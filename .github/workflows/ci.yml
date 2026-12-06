@@ -45,6 +45,13 @@ jobs:
     - name: Run tests
       env:
         PYTHONPATH: ${{ github.workspace }}
+        # The fixtures were blessed on an AVX2 host (numpy baseline X86_V2, numba generic). The
+        # runner is X86_V4 (AVX-512), where numpy's float64 kernels dispatch differently and
+        # bit-identity drifted (runs 47648862564, 47689666894, 47692690345, 47692741560). Pin the
+        # runner's dispatch to the blessed host so the test checks the same bytes; the tolerance
+        # (byte-identity) is unchanged. Verified locally: both settings leave the test green.
+        NPY_DISABLE_CPU_FEATURES: "AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL AVX512_SPR"
+        NUMBA_CPU_NAME: generic
       # capture/ and pult/ are hermetic on a runner with no sound card: the real-hardware tests
       # in capture/ SKIP (honest absence) rather than pass, and everything else uses fakes. A
       # suite that is written but never run is a suite that can never fail.
