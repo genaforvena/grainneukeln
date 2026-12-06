@@ -1,0 +1,30 @@
+{
+ "generator": "tests/reference/make_onset_detect_reference.py",
+ "command": ".venv/bin/python tests/reference/make_onset_detect_reference.py",
+ "librosa_version": "0.11.0",
+ "numpy_version": "2.4.6",
+ "fixture": "tests/reference/m1/m1_F1_canonical.wav",
+ "fixture_sha256": "24e629dbb69b025d1e30cfa82ff74a17ea9491d1e367402cc6d50bd6f70c565f",
+ "sr": 22050,
+ "n_samples": 70560,
+ "call": "librosa.onset.onset_detect(y, sr, units=...) default args, no backtrack",
+ "tolerance": "exact: onset sample indices must match",
+ "onset_samples": [
+  9216,
+  17920,
+  26624,
+  35328,
+  44544,
+  53248,
+  61952
+ ],
+ "onset_times_s": [
+  0.417959184,
+  0.812698413,
+  1.207437642,
+  1.602176871,
+  2.020136054,
+  2.414875283,
+  2.809614512
+ ]
+}
