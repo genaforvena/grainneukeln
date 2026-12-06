@@ -193,6 +193,10 @@ mod tests {
     /// `automixer.iterators.onsets.onset_positions`). Grain log: the 64 `slice_source` calls in draw order,
     /// recorded by a porter-local probe of the venv (scratch, not a golden). Oracle's
     /// `q_e3_8_fill_golden.json` has an empty grain log; this check is to be re-pointed at it.
+    const PY_GRAINS_NOFILL_HITS: [i64; 24] = [
+        2814, 1580, 2814, 1580, 395, 1185, 2024, 1580, 1580, 2814, 2814, 1185, 1580, 1185, 2024,
+        790, 2024, 790, 1185, 790, 2814, 395, 2024, 2814,
+    ];
     const PY_GRAINS_FILL: [i64; 64] = [
         2814, 1580, 2814, 1580, 395, 1185, 2024, 1580, 1580, 2814, 2814, 1185, 1580, 1185, 2024,
         790, 2024, 790, 1185, 790, 2814, 395, 2024, 2814, 1382, 2221, 2616, 2221, 987, 1382, 592,
@@ -245,8 +249,11 @@ mod tests {
         );
         assert_eq!(plan.len(), 24);
         assert!(plan.iter().all(|g| !g.fill));
-        // the first hit draw is the same as the fill run's first draw
-        assert_eq!(plan[0].start_ms, PY_GRAINS_FILL[0]);
+        // tests/reference/q_e3_8_nofill_golden.json records 48 slice_source calls: each of the
+        // 24 hits twice in a row. De-duplicated, they are the 24 hit draws of the fill run, in order.
+        let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
+        assert_eq!(starts, PY_GRAINS_NOFILL_HITS.to_vec());
+        assert_eq!(starts, PY_GRAINS_FILL[..24].to_vec());
     }
 }
 
