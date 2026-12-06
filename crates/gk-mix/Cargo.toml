@@ -10,3 +10,6 @@ gk-audio = { path = "../gk-audio" }
 gk-filter = { path = "../gk-filter" }
 gk-grains = { path = "../gk-grains" }
 gk-stretch = { path = "../gk-stretch" }
+
+[dev-dependencies]
+serde_json = "1"
