@@ -28,6 +28,13 @@ jobs:
       # constraints-ci.txt pins the numerical stack the bit-identity fixtures were blessed on.
       run: pip install -r requirements.txt -c constraints-ci.txt pytest
 
+    # Record the runner's CPU: bit-identity drifted on this runner with the blessed library
+    # versions, so the hardware (SIMD features) is the next suspect. Evidence for the wall.
+    - name: Record runner CPU
+      run: |
+        lscpu | grep -E "Model name|^CPU\(s\)|Flags" | cut -c1-400
+        grep -o -E "avx512[a-z_0-9]*" /proc/cpuinfo | sort -u | tr '\n' ' '; echo
+
     # tests/test_uxn_cli_flag.py runs before automixer/test_uxn_stream.py (the only test that
     # builds the toolchain), so build the vendored uxncli here, not inside a test.
     - name: Build uxn toolchain
