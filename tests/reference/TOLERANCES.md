@@ -80,8 +80,9 @@ it is not a loosening after a failing result.
    `make_m1_reference.py`, mir_eval itself is not installed). GREEN if
    `F >= min(0.90, null_beat_f_seed01 - 0.05)`.
 4. **Grain-length histogram**: L1 distance between normalised histograms (10 ms bins, 0–1000 ms) of
-   grain lengths. Must be `<= 0.10`. **Status: not measurable yet.** Needs an instrumented grain log on
-   both sides; until it exists the metric reports UNKNOWN, never GREEN.
+   grain lengths. Must be `<= 0.10`. **Status (2026-12-06): measurable.** `--dump-grains` exists and
+   `compare_m1.py` reads it. Seed 0, F1 and F3 at 120 ms: L1 0.0000 on both (28 and 42 grains). This is
+   weak evidence, since every grain is 120 ms on both sides; see the `l 250` section below for a second length.
 5. **RMS-envelope correlation**: frames of 2048 samples, hop 512, RMS in dB with a -80 dBFS floor; Pearson
    correlation of the two envelopes (equal length because `fc` is exact). GREEN if
    `r >= min(0.90, null_rms_corr_seed01 - 0.05)`.
@@ -250,3 +251,30 @@ band-pass is compared. Never loosen after a failing result.
   information and must match when the samples match.
 - Stability: the generator must reproduce `manifest.json` byte-for-byte on a rerun.
 - Negative controls: a golden with cutoffs swapped or changed must produce RED; a missing golden WAV must produce UNKNOWN.
+
+## Grain length at `amc l 250` (oracle, written before any Rust compare at this length)
+
+The M1 golden is fixed at 120 ms grains, so metric 4 there cannot show that the Rust honours a grain
+length. This section adds a second length on the same M1 fixtures.
+
+- Reference: Python `rw` mode with `sample_length=250`, `sample_speed=1.0`, `speed=1.0`, `window_divider=4`,
+  bypass channel, `env_pct=0`, seed 0, on F1 (`m1_F1_canonical.wav`) and F3 (`m1_F3_click90_44k.wav`), with
+  beats from the M1 pipeline. Written by `make_grain_l250_reference.py` to `grain_l250/golden.json`.
+- Rust: `grainneukeln-cli <fixture> DIR amc l 250 --seed 0 --dump-grains LOG`. The comparator reads LOG.
+- Metric: 10 ms bins over 0–1000 ms, L1 distance of the normalised histograms, GREEN if `<= 0.10`.
+  The grain count must also match exactly (`grain_count`), a count mismatch is RED.
+- Verdict: as M1. A missing grain log or golden is UNKNOWN, never GREEN.
+- Frame count: exact, as M1 metric 1 (`fc` equal to the golden). This gate was added to the comparator
+  after the first run had shown a 7-frame difference on F1 (see the result below). It is recorded as RED,
+  not tolerated: the M1 rule for frame count is exact, and that rule is carried over unchanged.
+- Command: `compare_grain_l250.py LOG FIXTURE FRAMES` (F1 or F3; FRAMES is the rendered frame count).
+
+First result (seed 0, `amc l 250`, Rust at the tip of master 9003550 plus the renderer as built):
+F1: grain_count 14 = 14 GREEN, grain_hist L1 0.0000 GREEN, fc 77175 vs 77168 RED.
+F3: grain_count 21 = 21 GREEN, grain_hist L1 0.0000 GREEN, fc 231525 = 231525 GREEN.
+The F1 difference is 7 frames. Rust 77175 = 3500.0 ms exactly at 22050 Hz; Python 77168 = 3499.7 ms.
+Cause not established. Ruled out: pydub's per-slice frame rounding alone. Summing `len(audio[s:s+250])`
+over the actual F1 grain starts gives 77176, not 77168, so the Python output length comes from how the mixer
+places the grains, not from the slice sums. The M1 120 ms F1 frame count matched exactly (74088). Resolver: porter for the Rust side, oracle for
+the golden's cause. Disposition: at the next porter commit that touches the grain plan, or at the next
+oracle wake (the golden does not change).
