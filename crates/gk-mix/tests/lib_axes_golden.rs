@@ -86,4 +86,37 @@ fn library_axes_match_librosa_golden() {
     }
     eprintln!("calibrated worst abs err {worst_cal:e}");
     assert!(worst_cal <= 1e-12, "calibrated worst abs err {worst_cal:e}");
+
+    // k-means (k from the golden, seed 0): labels exact, centroids to 1e-9.
+    let k = v["k"].as_u64().unwrap() as usize;
+    let seed = v["seed"].as_u64().unwrap() as u32;
+    let rows: Vec<Vec<f64>> = (0..n)
+        .map(|i| {
+            calibrated[i]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect()
+        })
+        .collect();
+    let (labels, centroids) = gk_mix::cluster::cluster(&rows, k, seed);
+    let want_labels: Vec<usize> = v["labels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap() as usize)
+        .collect();
+    assert_eq!(labels, want_labels, "k-means labels");
+    let want_cent = v["centroids"].as_array().unwrap();
+    assert_eq!(centroids.len(), want_cent.len());
+    let mut worst_cc = 0.0_f64;
+    for (c, row) in centroids.iter().enumerate() {
+        for (j, val) in row.iter().enumerate() {
+            let want = want_cent[c].as_array().unwrap()[j].as_f64().unwrap();
+            worst_cc = worst_cc.max((val - want).abs());
+        }
+    }
+    eprintln!("k-means centroid worst abs err {worst_cc:e}");
+    assert!(worst_cc <= 1e-9, "centroid worst abs err {worst_cc:e}");
 }

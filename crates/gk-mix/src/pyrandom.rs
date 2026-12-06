@@ -32,6 +32,32 @@ impl PyRandom {
         Self::init_by_array(&key)
     }
 
+    /// `np.random.seed(seed)` / `RandomState(seed)` for an integer seed: numpy's legacy seeding
+    /// is init_genrand on the 32-bit seed (not Python's init_by_array).
+    pub fn numpy_seed(seed: u32) -> Self {
+        Self {
+            mt: Self::init_genrand(seed),
+            index: N,
+        }
+    }
+
+    /// numpy legacy `random_interval(max)`: uniform in `0..=max` by masked rejection over 32-bit
+    /// draws (the draw scheme behind `RandomState.shuffle` and `permutation`).
+    pub fn numpy_interval(&mut self, max: u32) -> u32 {
+        let mut mask = max;
+        mask |= mask >> 1;
+        mask |= mask >> 2;
+        mask |= mask >> 4;
+        mask |= mask >> 8;
+        mask |= mask >> 16;
+        loop {
+            let v = self.next_u32() & mask;
+            if v <= max {
+                return v;
+            }
+        }
+    }
+
     fn init_genrand(s: u32) -> [u32; N] {
         let mut mt = [0u32; N];
         mt[0] = s;
