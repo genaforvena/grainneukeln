@@ -1,0 +1,74 @@
+{
+  "cases": [
+    {
+      "file": "input_sine440_1s_44100.wav",
+      "kind": "input",
+      "name": "sine440_1s",
+      "samples": 44100,
+      "sha256_f32le": "61cdc3a3600c8886e803e928c1fb6894f95fc58472dbd26477afe6e2e227015c"
+    },
+    {
+      "expected_samples": 88200,
+      "file": "stretch_sine440_1s_rate0.5.wav",
+      "input": "sine440_1s",
+      "kind": "stretch",
+      "length_ok": true,
+      "peak_abs": 0.5198930501937866,
+      "rate": 0.5,
+      "samples": 88200,
+      "sha256_f32le": "1a04bae7d2e1de1063b4a2239a9710ec14836bcb1edad6d6e4c0d884c99ba69f"
+    },
+    {
+      "expected_samples": 22050,
+      "file": "stretch_sine440_1s_rate2.wav",
+      "input": "sine440_1s",
+      "kind": "stretch",
+      "length_ok": true,
+      "peak_abs": 0.5016518235206604,
+      "rate": 2.0,
+      "samples": 22050,
+      "sha256_f32le": "fe44a9bd7d2c2f108272c2a1ef94f48eabc5cb159ee14f5e9f814138e01c8ec6"
+    },
+    {
+      "file": "input_grain120ms_44100.wav",
+      "kind": "input",
+      "name": "grain120ms",
+      "samples": 5292,
+      "sha256_f32le": "896e7346b9704744ff105e0dee2bf0ded9f324b776bed940add9c1060cdae04b"
+    },
+    {
+      "expected_samples": 10584,
+      "file": "stretch_grain120ms_rate0.5.wav",
+      "input": "grain120ms",
+      "kind": "stretch",
+      "length_ok": true,
+      "peak_abs": 0.5198930501937866,
+      "rate": 0.5,
+      "samples": 10584,
+      "sha256_f32le": "ee358067f4050e11935e66f961fa23dba24595c16146050f52f2b9572742b2c4"
+    },
+    {
+      "expected_samples": 2646,
+      "file": "stretch_grain120ms_rate2.wav",
+      "input": "grain120ms",
+      "kind": "stretch",
+      "length_ok": true,
+      "peak_abs": 0.5030420422554016,
+      "rate": 2.0,
+      "samples": 2646,
+      "sha256_f32le": "37b53f31031dd0d0bca6e66615af24c635fe355691b84879c9763ce32d4b89a6"
+    }
+  ],
+  "command": ".venv/bin/python tests/reference/make_timestretch_reference.py",
+  "dtype": "float32",
+  "generator": "tests/reference/make_timestretch_reference.py",
+  "librosa_version": "0.11.0",
+  "numpy_version": "2.4.6",
+  "sample_rate": 44100,
+  "stft": {
+    "center": true,
+    "hop_length": 512,
+    "n_fft": 2048,
+    "window": "hann"
+  }
+}

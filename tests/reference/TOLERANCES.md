@@ -198,3 +198,17 @@ M1 PASS = all four criteria hold on F1, F2 and F3. Any failure is RED with the m
 command. Tolerances are not changed after a result is seen. Missing golden or WAV is UNKNOWN, never GREEN.
 
 Hallucination gates (H1 to H8, above) stay in the M1 gate alongside this section.
+
+## Seam 5 — time stretch (phase vocoder, `librosa.effects.time_stretch`)
+
+Golden: `tests/reference/timestretch/` (generator `tests/reference/make_timestretch_reference.py`,
+librosa 0.11.0, n_fft 2048, hop 512, hann, center=True; see `manifest.json` for sha256 per file).
+Fixed by oracle BEFORE any Rust time-stretch is compared. Never loosen after a failing result.
+
+Cases: `sine440_1s` (440 Hz, 1 s, 44100 Hz, amp 0.5) and `grain120ms` (120 ms slice from 0.25 s),
+each at rate 0.5 and 2.0. Samples are float32 in [-1, 1].
+
+- Length: exact. `samples == round(len_in / rate)`: 88200 and 22050 for the sine; 10584 and 2646 for the grain.
+- Samples: `max_abs_diff <= 1e-4` (about -80 dBFS) against the golden, per case.
+- Stability: the Python golden must reproduce its manifest hashes byte-for-byte on a rerun of the generator.
+- Not checked here: rubberband (the Python tree no longer uses it; `change_tempo.py` uses librosa).
