@@ -905,6 +905,62 @@ mod tests {
         assert_eq!(head, want);
     }
 
+    fn f1_head(audio: &Audio) -> Vec<i64> {
+        audio.samples[..4096]
+            .iter()
+            .map(|&v| (v * 32768.0).round_ties_even() as i64)
+            .collect()
+    }
+
+    fn f1_source() -> Audio {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        gk_audio::read_wav(format!("{root}/tests/reference/m1/m1_F1_canonical.wav"))
+            .expect("fixture decodes")
+    }
+
+    fn golden_head(name: &str) -> Vec<i64> {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let text = std::fs::read_to_string(format!("{root}/tests/reference/{name}"))
+            .expect("golden is committed");
+        let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+        g["head_i16le"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
+        // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
+        let src = f1_source();
+        let fill = render_q(&src, 0, 3, 8, true).expect("mono fixture renders");
+        assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
+        let nofill = render_q(&src, 0, 3, 8, false).expect("mono fixture renders");
+        assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
+        let poly = render_poly(&src, 0).expect("mono fixture renders");
+        assert_eq!(f1_head(&poly), golden_head("poly_golden.json"));
+    }
+
+    #[test]
+    fn snap_head_matches_oracle_golden_within_four_lsb() {
+        // `amc m rw snap w 4 env 0 l 120 seed 0` against rw_snap_d4_golden.json. The stretch is a float
+        // recurrence, so the fixed seam bound is 4 LSB (tests/reference/TOLERANCES.md); measured 4 LSB max.
+        let want = golden_head("rw_snap_d4_golden.json");
+        let src = f1_source();
+        // snap, window divider 4, env 0, 120 ms, seed 0 (render_request's snap arm without shaping).
+        let (out, _) = render_m1_traced(&src, 0, 120, 1.0, None, true, 0.0, 0.0, 4);
+        let head = f1_head(&out);
+        let worst = head
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| (a - b).abs())
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 4, "snap head max diff {worst} LSB exceeds 4");
+    }
+
     #[test]
     fn window_divider_token_parses_and_w4_is_the_default_render() {
         assert_eq!(
