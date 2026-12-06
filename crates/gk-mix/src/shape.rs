@@ -100,6 +100,61 @@ pub fn apply_envelope(
     }
 }
 
+/// The envelope of one mono int16 grain (Python `apply_envelope` on the int16 segment): the same fade
+/// gains as [`apply_envelope`], each sample `floor(x * gain)` saturated to int16 (`audioop.mul`). Returns
+/// the frames pydub keeps. `pct <= 0` and a zero taper return the grain unchanged.
+pub fn apply_envelope_i16(samples: &[i16], rate: u32, length_ms: i64, pct: f64) -> Vec<i16> {
+    if pct <= 0.0 || length_ms <= 0 {
+        return samples.to_vec();
+    }
+    let taper = ((length_ms as f64 * (pct / 100.0)) as i64).clamp(0, length_ms / 2);
+    if taper <= 0 {
+        return samples.to_vec();
+    }
+    let mut gain = vec![1.0f64; samples.len()];
+    fade_in_gains(&mut gain, rate, taper);
+    let kept = fade_out_gains(&mut gain, rate, length_ms, taper).min(samples.len());
+    samples[..kept]
+        .iter()
+        .zip(&gain)
+        .map(|(&x, &g)| (f64::from(x) * g).floor().clamp(-32768.0, 32767.0) as i16)
+        .collect()
+}
+
+/// One grain of an int16 mono plan (the audio side of Python `_create_grain` after the cut): the source
+/// slice `[start, start + len)` truncated at the source end, reversed when `reverse`, laid at the start of
+/// a silent slot of `len` frames, then the envelope when `shaped`. `shaped` is false when the source is no
+/// longer than one grain: Python returns `audio[:grain_len]` there, with neither reverse nor envelope.
+pub fn cut_grain_i16(
+    source: &[i16],
+    rate: u32,
+    start_ms: i64,
+    len_ms: i64,
+    reverse: bool,
+    shaped: bool,
+    env_pct: f64,
+) -> Vec<i16> {
+    let slot = ms_to_frames(len_ms, rate);
+    // pydub cuts `audio[start:start+len]` as floor(start) .. floor(start + len), which can be one frame
+    // longer than the slot. Python reverses that whole chunk and overlays it on the slot, keeping the
+    // slot's first frames, so the reverse must run over the full chunk (not over the first `slot` frames).
+    let begin = ms_to_frames(start_ms, rate).min(source.len());
+    let end = ms_to_frames(start_ms + len_ms, rate)
+        .min(source.len())
+        .max(begin);
+    let mut piece = source[begin..end].to_vec();
+    if reverse {
+        piece.reverse();
+    }
+    piece.truncate(slot);
+    piece.resize(slot, 0);
+    if shaped {
+        apply_envelope_i16(&piece, rate, len_ms, env_pct)
+    } else {
+        piece
+    }
+}
+
 /// Reverse the frames of an interleaved slice in place.
 fn reverse_frames(samples: &mut [f32], channels: usize) {
     let frames = samples.len() / channels;
@@ -164,6 +219,22 @@ pub fn render_rw_shaped(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reversed_grain_takes_pydub_chunk_not_the_first_slot_frames() {
+        // 49 ms at 22050 Hz: the slot is 1080 frames, but pydub's chunk audio[2814:2863] is
+        // floor(62048.7)..floor(63129.15) = 1081 frames. Python reverses the chunk, then keeps the slot's
+        // first 1080 frames: out[0] is source frame 63128, out[1079] is source frame 62049.
+        let src: Vec<i16> = (0..64000).map(|i| (i % 30000) as i16).collect();
+        let out = cut_grain_i16(&src, 22050, 2814, 49, true, false, 0.0);
+        assert_eq!(out.len(), 1080);
+        assert_eq!(out[0], 3128);
+        assert_eq!(out[1079], 2049);
+        // Forward keeps the first slot frames of the same chunk.
+        let fwd = cut_grain_i16(&src, 22050, 2814, 49, false, false, 0.0);
+        assert_eq!(fwd[0], 2048);
+        assert_eq!(fwd[1079], 3127);
+    }
 
     #[test]
     fn reverse_flips_frames_per_channel() {

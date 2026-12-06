@@ -150,7 +150,11 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `plan_rw_shaped`). The reverse draw follows `_create_chunk`'s order (choice, then uniform when snapping, then
   `random()` when `rv > 0`). The envelope is pydub's fade_in/fade_out, which drops the last frame of a sub-100 ms
   fade-out, so a 120 ms grain is 2645 frames. `rw_env8_rv50_d4` head is exact (max 0 LSB, 74060 frames) on the
-  CLI. Still to port: `ss` with env or rv (speed).
+  CLI. The same shape runs on `m q` and `m poly` (mono, int16; `cut_grain_i16` in `shape.rs`, reverse draw
+  in `q_plan::pick_grain`): default env 8 is the default there too. Checked bit-identical to the Python render
+  (env 8 rv 0.5, env 8 rv 0, env 0 rv 0.5 on F1: 72720 frames for `m q` ek 3 en 8, 70560 for `m poly` 4;3). pydub
+  cuts `[floor(start), floor(start + len))`, one frame longer than the slot sometimes; a reversed grain reverses
+  that whole chunk and keeps the slot's first frames. Still to port: `ss` with env or rv (speed).
 - Seam 5 (output mix, M1 `rw_nobpf`): `crates/gk-mix`, depends on gk-audio and gk-grains only.
   `render_rw_nobpf` lays each grain as a `length_ms` slot (source slice truncated at the source end,
   rest silent), concatenates in plan order and cuts to `output_ms`. Unit tests: output length, bit-exact

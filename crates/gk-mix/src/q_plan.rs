@@ -5,18 +5,24 @@
 //! Draw order is Python's: one `random.choice` per HIT slot over the onset candidates, then one per REST
 //! slot (gap-fill) over the remnant candidates. When no candidate exists, Python falls back to
 //! `random.randint(0, max_start)`. When the source is shorter than one grain, no draw happens and the
-//! cut starts at 0. Reverse is off (`reverse_prob = 0`), so it draws nothing here.
+//! cut starts at 0. Each grain whose source is longer than one grain then draws `random()` for reverse
+//! (Python `maybe_reverse`, only when `reverse_prob > 0`), right after its start draw.
 
 use crate::pyrandom::PyRandom;
 use crate::quantize::{euclidean, grid_slots};
+use crate::shape::cut_grain_i16;
 
 /// One grain of the plan: placed at `place_ms` on the output, cut from the source at `start_ms`, `len_ms` long.
+/// `reverse` is the reverse draw; `shaped` is false when the source is no longer than one grain (Python
+/// returns the bare slice then: no reverse, no envelope).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QGrain {
     pub place_ms: i64,
     pub start_ms: i64,
     pub len_ms: i64,
     pub fill: bool,
+    pub reverse: bool,
+    pub shaped: bool,
 }
 
 /// Python `grain_len = max(1, int(round(slot_ms)))` (round half to even).
@@ -40,6 +46,22 @@ pub fn remnants(onsets: &[i64], audio_ms: i64, grain_len: i64) -> Vec<i64> {
             (mid != w[0] && mid != w[1]).then_some(mid)
         })
         .collect()
+}
+
+/// One grain's draws in Python `_create_grain` order: the source pick, then the reverse decision. Returns
+/// `(start_ms, reverse, shaped)`. The reverse `random()` is drawn only when the source is longer than one
+/// grain and `reverse_prob > 0` (Python `maybe_reverse` short-circuits otherwise).
+pub(crate) fn pick_grain(
+    rng: &mut PyRandom,
+    candidates: &[i64],
+    audio_ms: i64,
+    grain_len: i64,
+    reverse_prob: f64,
+) -> (i64, bool, bool) {
+    let start = pick_start(rng, candidates, audio_ms, grain_len);
+    let shaped = audio_ms - grain_len > 0;
+    let reverse = shaped && reverse_prob > 0.0 && rng.random() < reverse_prob;
+    (start, reverse, shaped)
 }
 
 /// Python `_create_grain`'s source pick: `random.choice(candidates)`, or `random.randint(0, max_start)`
@@ -83,6 +105,7 @@ pub fn plan_q(
     onsets: &[i64],
     fill: bool,
     swing_pct: f64,
+    reverse_prob: f64,
     rng: &mut PyRandom,
 ) -> Vec<QGrain> {
     let n = pattern.len();
@@ -115,7 +138,7 @@ pub fn plan_q(
 
     let mut out = Vec::new();
     for pos in grid_slots(beat_period, pattern, total_ms as f64, cycle_beats) {
-        let start = pick_start(rng, &cand, audio_ms, grain_len);
+        let (start, reverse, shaped) = pick_grain(rng, &cand, audio_ms, grain_len, reverse_prob);
         // Python `int(round(pos + swing_offset(slot_idx, ...)))`: the slot index is round(pos / slot_ms).
         let slot_idx = (pos / slot_ms).round_ties_even() as usize;
         let offset = swing_offset(slot_idx, swing_pct, slot_ms);
@@ -124,6 +147,8 @@ pub fn plan_q(
             start_ms: start,
             len_ms: grain_len,
             fill: false,
+            reverse,
+            shaped,
         });
     }
     if fill {
@@ -134,13 +159,16 @@ pub fn plan_q(
                 continue;
             }
             let pos = i as f64 * slot_ms;
-            let start = pick_start(rng, &rem_cand, audio_ms, grain_len);
+            let (start, reverse, shaped) =
+                pick_grain(rng, &rem_cand, audio_ms, grain_len, reverse_prob);
             let offset = swing_offset(i, swing_pct, slot_ms);
             out.push(QGrain {
                 place_ms: (pos + offset).round_ties_even() as i64,
                 start_ms: start,
                 len_ms: grain_len,
                 fill: true,
+                reverse,
+                shaped,
             });
         }
     }
@@ -166,6 +194,7 @@ pub fn apply_gain_i16(x: i16, db: f64) -> i16 {
 /// `frames_of(len)` frames; fill grains are attenuated by `fill_gain_db`; slots are overlaid at
 /// `frames_of(place)` with saturating int16 add (pydub `audioop.add`). The canvas is
 /// `frames_of(canvas_ms)` long, with `canvas_ms = round(total + slot + grain)` as Python does.
+#[allow(clippy::too_many_arguments)]
 pub fn render_q_mono_i16(
     source: &[i16],
     rate: u32,
@@ -174,15 +203,17 @@ pub fn render_q_mono_i16(
     slot_ms: f64,
     grain_len: i64,
     fill_gain_db: f64,
+    env_pct: f64,
 ) -> Vec<i16> {
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate)];
     for g in plan {
-        let slot = frames_of(g.len_ms, rate);
-        let src_begin = frames_of(g.start_ms, rate).min(source.len());
-        let src_end = (src_begin + slot).min(source.len());
+        // Python order per grain: cut, reverse, envelope (in `_create_grain`), then the fill gain.
+        let piece = cut_grain_i16(
+            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct,
+        );
         let at = frames_of(g.place_ms, rate);
-        for (k, &s) in source[src_begin..src_end].iter().enumerate() {
+        for (k, &s) in piece.iter().enumerate() {
             let v = if g.fill {
                 apply_gain_i16(s, fill_gain_db)
             } else {
@@ -246,7 +277,9 @@ mod tests {
         let onsets = [395i64, 790, 1185, 1580, 2024, 2419, 2814];
         let pattern = euclid_pattern(3, 8);
         let mut rng = PyRandom::seed(0);
-        let plan = plan_q(395.0, &pattern, 3200, 1.0, &onsets, true, 0.0, &mut rng);
+        let plan = plan_q(
+            395.0, &pattern, 3200, 1.0, &onsets, true, 0.0, 0.0, &mut rng,
+        );
         assert_eq!(plan.len(), 64);
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
         assert_eq!(starts, PY_GRAINS_FILL.to_vec());
@@ -266,6 +299,7 @@ mod tests {
             1.0,
             &onsets,
             false,
+            0.0,
             0.0,
             &mut rng,
         );
@@ -303,15 +337,19 @@ mod render_tests {
                 start_ms: 0,
                 len_ms: 2,
                 fill: false,
+                reverse: false,
+                shaped: true,
             },
             QGrain {
                 place_ms: 1,
                 start_ms: 0,
                 len_ms: 2,
                 fill: false,
+                reverse: false,
+                shaped: true,
             },
         ];
-        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0);
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0);
         assert_eq!(out[0], 30000);
         assert_eq!(out[1], i16::MAX); // 30000 + 30000 saturates
         assert_eq!(out[2], 30000);
@@ -327,8 +365,10 @@ mod render_tests {
             start_ms: 0,
             len_ms: 2,
             fill: true,
+            reverse: false,
+            shaped: true,
         }];
-        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0);
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0);
         assert_eq!(out[0], apply_gain_i16(10000, -6.0));
     }
 }

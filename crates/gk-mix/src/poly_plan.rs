@@ -9,15 +9,19 @@
 //! drawn.
 
 use crate::pyrandom::PyRandom;
-use crate::q_plan::pick_start;
+use crate::q_plan::pick_grain;
+use crate::shape::cut_grain_i16;
 
-/// One grain of a polyrhythm stream: stream index, placement on that stream's grid, source cut start, length.
+/// One grain of a polyrhythm stream: stream index, placement on that stream's grid, source cut start, length,
+/// and its reverse draw and shape flag (see [`crate::q_plan::QGrain`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PolyGrain {
     pub stream: usize,
     pub place_ms: i64,
     pub start_ms: i64,
     pub len_ms: i64,
+    pub reverse: bool,
+    pub shaped: bool,
 }
 
 /// One stream of a polyrhythm mix: `ratio` grains per beat and an optional grain length (Python `pr`
@@ -65,6 +69,7 @@ pub fn plan_poly(
     streams: &[PolyStream],
     total_ms: i64,
     onsets: &[i64],
+    reverse_prob: f64,
     rng: &mut PyRandom,
 ) -> Vec<PolyGrain> {
     let mut out = Vec::new();
@@ -87,12 +92,15 @@ pub fn plan_poly(
             .collect();
         let mut pos = 0.0_f64;
         while pos < total_ms as f64 {
-            let start_ms = pick_start(rng, &cand, total_ms, grain_len);
+            let (start_ms, reverse, shaped) =
+                pick_grain(rng, &cand, total_ms, grain_len, reverse_prob);
             out.push(PolyGrain {
                 stream,
                 place_ms: pos.round_ties_even() as i64,
                 start_ms,
                 len_ms: grain_len,
+                reverse,
+                shaped,
             });
             pos += step_ms;
         }
@@ -109,16 +117,17 @@ pub fn render_poly_mono_i16(
     plan: &[PolyGrain],
     n_streams: usize,
     total_ms: i64,
+    env_pct: f64,
 ) -> Vec<i16> {
     let frames = crate::ms_to_frames(total_ms, rate);
     let mut streams = vec![vec![0i16; frames]; n_streams];
     for g in plan {
-        let slot = crate::ms_to_frames(g.len_ms, rate);
-        let src_begin = crate::ms_to_frames(g.start_ms, rate).min(source.len());
-        let src_end = (src_begin + slot).min(source.len());
+        let piece = cut_grain_i16(
+            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct,
+        );
         let at = crate::ms_to_frames(g.place_ms, rate);
         let canvas = &mut streams[g.stream];
-        for (k, &v) in source[src_begin..src_end].iter().enumerate() {
+        for (k, &v) in piece.iter().enumerate() {
             if at + k < canvas.len() {
                 canvas[at + k] = canvas[at + k].saturating_add(v);
             }
@@ -152,7 +161,7 @@ mod tests {
     #[test]
     fn three_against_four_counts_and_lengths_match_python() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, 0.0, &mut rng);
         let s0: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 0).collect();
         let s1: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 1).collect();
         assert_eq!(s0.len(), 33);
@@ -165,7 +174,7 @@ mod tests {
     #[test]
     fn three_against_four_starts_match_python_draw_order() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, 0.0, &mut rng);
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
         assert_eq!(starts, PY_STARTS.to_vec());
     }
@@ -173,7 +182,7 @@ mod tests {
     #[test]
     fn placement_is_stream_grid_with_python_rounding() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, 0.0, &mut rng);
         let s0: Vec<i64> = plan
             .iter()
             .filter(|g| g.stream == 0)
@@ -216,7 +225,7 @@ mod tests {
                 length_ms: Some(0.0),
             },
         ];
-        let plan = plan_poly(395.0, &streams, 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &streams, 3200, &ONSETS, 0.0, &mut rng);
         assert!(plan
             .iter()
             .filter(|g| g.stream == 0)

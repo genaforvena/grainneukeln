@@ -404,6 +404,8 @@ pub fn render_poly(
     source: &Audio,
     seed: u64,
     streams: &[gk_mix::poly_plan::PolyStream],
+    env_pct: f64,
+    reverse_prob: f64,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -418,14 +420,27 @@ pub fn render_poly(
     let sub_ms = beat_period / cycle as f64;
     let onsets = gk_onset::detect::onset_positions_ms(&source.samples, rate, sub_ms);
     let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
-    let plan = gk_mix::poly_plan::plan_poly(beat_period, streams, total_ms, &onsets, &mut rng);
+    let plan = gk_mix::poly_plan::plan_poly(
+        beat_period,
+        streams,
+        total_ms,
+        &onsets,
+        reverse_prob,
+        &mut rng,
+    );
     let mono_i16: Vec<i16> = source
         .samples
         .iter()
         .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
         .collect();
-    let out =
-        gk_mix::poly_plan::render_poly_mono_i16(&mono_i16, rate, &plan, streams.len(), total_ms);
+    let out = gk_mix::poly_plan::render_poly_mono_i16(
+        &mono_i16,
+        rate,
+        &plan,
+        streams.len(),
+        total_ms,
+        env_pct,
+    );
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
         channels: 1,
@@ -436,6 +451,7 @@ pub fn render_poly(
 /// Python `QuantizedAutoMixer` on decoded mono audio (`m q`): the beat grid of the M1 pipeline sets the beat
 /// period, the euclid E(k, n) sets the slot grid, and onsets (snapped to the slot) are the grain sources.
 /// Fill grains sit at -6 dB. The render is 16-bit grid exact (Python works on int16 too); stereo is refused.
+#[allow(clippy::too_many_arguments)]
 pub fn render_q(
     source: &Audio,
     seed: u64,
@@ -443,6 +459,8 @@ pub fn render_q(
     n: i64,
     fill: bool,
     swing_pct: f64,
+    env_pct: f64,
+    reverse_prob: f64,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -464,6 +482,7 @@ pub fn render_q(
         &onsets,
         fill,
         swing_pct,
+        reverse_prob,
         &mut rng,
     );
     let mono_i16: Vec<i16> = source
@@ -473,7 +492,7 @@ pub fn render_q(
         .collect();
     let fill_db = if fill { -6.0 } else { 0.0 };
     let out = gk_mix::q_plan::render_q_mono_i16(
-        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db,
+        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db, env_pct,
     );
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
@@ -711,23 +730,6 @@ fn main() -> ExitCode {
 }
 
 /// Render one checked amc request from the already-decoded source and write it.
-/// Python's quantized and polyrhythm mixers envelope every grain by `env` (default 8) and may reverse
-/// by `rv` (default 0). Rust renders them without a shape, so the line is refused unless it says
-/// `env 0` and has no `rv` (the same rule `ss` follows for the default env).
-fn unshaped_only(request: &AmcRequest, mode: &str) -> Option<String> {
-    if request.env_pct.unwrap_or(8.0) > 0.0 {
-        return Some(format!(
-            "UNSUPPORTED: amc {mode} with the default or a non-zero env is not ported yet; pass `env 0` (docs/parity-matrix.md)"
-        ));
-    }
-    if request.reverse_prob.unwrap_or(0.0) > 0.0 {
-        return Some(format!(
-            "UNSUPPORTED: amc {mode} with rv is not ported yet (docs/parity-matrix.md)"
-        ));
-    }
-    None
-}
-
 fn render_request(
     cli: &Cli,
     source: &Audio,
@@ -735,6 +737,10 @@ fn render_request(
     label: Option<&str>,
 ) -> ExitCode {
     let seed = request.seed.unwrap_or_else(clock_seed);
+    // Python's quantized and polyrhythm mixers envelope every grain by `env` (default 8) and may reverse by
+    // `rv` (default 0): both are ported for `m q` and `m poly` (mono sources).
+    let env_pct = request.env_pct.unwrap_or(8.0);
+    let reverse_prob = request.reverse_prob.unwrap_or(0.0);
     if request.window_divider.is_some() && (request.lib || request.poly || request.quantized) {
         eprintln!("UNSUPPORTED: amc w is only ported with m rw (docs/parity-matrix.md)");
         return ExitCode::from(2);
@@ -776,13 +782,9 @@ fn render_request(
             );
             return ExitCode::from(2);
         }
-        if let Some(msg) = unshaped_only(request, "m poly") {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
         let default = gk_mix::poly_plan::default_streams();
         let streams = request.streams.as_deref().unwrap_or(&default);
-        let rendered = match render_poly(source, seed, streams) {
+        let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob) {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
@@ -806,15 +808,11 @@ fn render_request(
             eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
             return ExitCode::from(2);
         }
-        if let Some(msg) = unshaped_only(request, "m q") {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
         let k = request.euclid_k.unwrap_or(3);
         let n = request.euclid_n.unwrap_or(8);
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
-        let rendered = match render_q(source, seed, k, n, fill, swing) {
+        let rendered = match render_q(source, seed, k, n, fill, swing, env_pct, reverse_prob) {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
@@ -1088,9 +1086,10 @@ mod tests {
         let pattern = gk_mix::quantize::euclidean(8, 8);
         let mut rng = gk_mix::pyrandom::PyRandom::seed(0);
         let straight =
-            gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 50.0, &mut rng);
+            gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 50.0, 0.0, &mut rng);
         let mut rng = gk_mix::pyrandom::PyRandom::seed(0);
-        let plain = gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 0.0, &mut rng);
+        let plain =
+            gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 0.0, 0.0, &mut rng);
         assert_eq!(straight, plain);
         let slot = 395.0 / 8.0;
         assert!((gk_mix::q_plan::swing_offset(1, 66.0, slot) - 0.32 * slot).abs() < 1e-9);
@@ -1102,11 +1101,11 @@ mod tests {
     fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
-        let fill = render_q(&src, 0, 3, 8, true, 0.0).expect("mono fixture renders");
+        let fill = render_q(&src, 0, 3, 8, true, 0.0, 0.0, 0.0).expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill = render_q(&src, 0, 3, 8, false, 0.0).expect("mono fixture renders");
+        let nofill = render_q(&src, 0, 3, 8, false, 0.0, 0.0, 0.0).expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
-        let poly = render_poly(&src, 0, &gk_mix::poly_plan::default_streams())
+        let poly = render_poly(&src, 0, &gk_mix::poly_plan::default_streams(), 0.0, 0.0)
             .expect("mono fixture renders");
         assert_eq!(f1_head(&poly), golden_head("poly_golden.json"));
     }
