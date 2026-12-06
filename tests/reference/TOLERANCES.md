@@ -340,3 +340,17 @@ Owner decision DM #70 (delegated, final), made after the 200-seed reference (com
   (seeds 0..39 for F1, F2, F3 with `amc --seed N`) is needed after any Rust change to the M1 path.
 - **Not in M1:** the `l /N` non-divisible grain length (Python float grain length) is an M2 item, porter to
   schedule.
+
+## Band filter rw (`amc c 200 3000`, Python rw with one band channel)
+
+Written 2026-12-06 by oracle, before any Rust render of this path exists. Golden:
+`tests/reference/band_pass_rw_golden.json`, generator `tests/reference/make_band_pass_rw_reference.py`.
+Fixture F1, seed 0, rw, sample_length 120 ms, one channel `200,3000` with bypass false.
+
+- Frame count of the finished mix: exact equality (74088 frames at 22050 Hz, mono).
+- First 4096 int16 samples: every sample within 4 LSB of the golden (`|rust - python| <= 4`).
+- `head_sha256_i16le` is recorded for the human reader only; it is not a pass criterion.
+- Two-channel start_cut order (`two_channel_order`): the Rust path must draw one start per channel in
+  channels_config order. Compared as an exact list of (start_ms, length_ms) pairs when the Rust side
+  exposes its grain log; until then this is documentation, not a verdict.
+- Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
