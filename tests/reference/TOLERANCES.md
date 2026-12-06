@@ -234,3 +234,19 @@ Cases: `tempo_<fixture>_speed1.5` (`change_audioseg_tempo(seg, 1.5)`), `snap_<fi
 - Stability: the generator must reproduce `manifest.json` byte-for-byte on a rerun.
 - Negative controls: a golden with speed changed (1.5 -> 1.501) must produce RED on frame count or samples;
   a missing golden WAV must produce UNKNOWN.
+
+## Seam 7 - band pass (`band_pass_filer` = high-pass at low, then low-pass at high, pydub 0.25)
+
+Golden: `tests/reference/band_pass/` (generator `tests/reference/make_band_pass_reference.py`, pydub 0.25,
+`manifest.json` lists per case the frame rate, channels, frame counts, sha256 of the little-endian int16 samples).
+Inputs are the committed clips `pcm16_mono_44100.wav` (4410 frames) and `pcm16_stereo_22050.wav` (2205 frames
+per channel). Cases: `band_<fixture>_200_3000` and `band_<fixture>_50_8000`. Fixed by oracle BEFORE any Rust
+band-pass is compared. Never loosen after a failing result.
+
+- Channels, frame rate and sample width: exact.
+- Frame count: exact, per channel (equal to the input frame count).
+- Samples: `max_abs_diff == 0` LSB of int16. The filter is a float recurrence on the int16 grid with int()
+  truncation toward zero, so any nonzero difference is a real mismatch, not rounding. sha256 is recorded for
+  information and must match when the samples match.
+- Stability: the generator must reproduce `manifest.json` byte-for-byte on a rerun.
+- Negative controls: a golden with cutoffs swapped or changed must produce RED; a missing golden WAV must produce UNKNOWN.

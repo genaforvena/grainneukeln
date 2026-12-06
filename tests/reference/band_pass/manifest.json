@@ -1,0 +1,78 @@
+{
+  "cases": [
+    {
+      "case": "band_mono44k_200_3000",
+      "channels": 1,
+      "file": "tests/reference/band_pass/band_mono44k_200_3000.wav",
+      "fixture": "mono44k",
+      "frame_rate": 44100,
+      "in_frames": 4410,
+      "out_frames": 4410,
+      "out_ms": 100,
+      "out_peak_abs": 20758,
+      "out_sha256_i16le": "e204c8476d203472e56e9241f8592981fbfb8178bc02bf65564522f96691259d",
+      "params": {
+        "high_hz": 3000,
+        "low_hz": 200
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "band_mono44k_50_8000",
+      "channels": 1,
+      "file": "tests/reference/band_pass/band_mono44k_50_8000.wav",
+      "fixture": "mono44k",
+      "frame_rate": 44100,
+      "in_frames": 4410,
+      "out_frames": 4410,
+      "out_ms": 100,
+      "out_peak_abs": 27487,
+      "out_sha256_i16le": "6b5d8d3e14838cdfd0a536c35386b98d2e6d5e27f1d1d87f27cc64d81a6d7fdb",
+      "params": {
+        "high_hz": 8000,
+        "low_hz": 50
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "band_stereo22k_200_3000",
+      "channels": 2,
+      "file": "tests/reference/band_pass/band_stereo22k_200_3000.wav",
+      "fixture": "stereo22k",
+      "frame_rate": 22050,
+      "in_frames": 2205,
+      "out_frames": 2205,
+      "out_ms": 100,
+      "out_peak_abs": 20461,
+      "out_sha256_i16le": "f465a76bc74b1406fc66aec2c23651de5ccdfebb0f82c0fd69ad8e3f7f133ab4",
+      "params": {
+        "high_hz": 3000,
+        "low_hz": 200
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "band_stereo22k_50_8000",
+      "channels": 2,
+      "file": "tests/reference/band_pass/band_stereo22k_50_8000.wav",
+      "fixture": "stereo22k",
+      "frame_rate": 22050,
+      "in_frames": 2205,
+      "out_frames": 2205,
+      "out_ms": 100,
+      "out_peak_abs": 28297,
+      "out_sha256_i16le": "12608ecfddc4240b12f829f92e23f8970a0edaa165ccf3cc2189bcc7cba762de",
+      "params": {
+        "high_hz": 8000,
+        "low_hz": 50
+      },
+      "sample_width": 2
+    }
+  ],
+  "command": ".venv/bin/python tests/reference/make_band_pass_reference.py",
+  "dtype": "int16",
+  "generator": "tests/reference/make_band_pass_reference.py",
+  "librosa_version": "0.11.0",
+  "numpy_version": "2.4.6",
+  "pydub_version": "unknown"
+}
