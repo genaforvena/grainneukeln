@@ -1,7 +1,7 @@
 """Poly golden (oracle, W1 seam "polyrhythm", mode `poly`, default streams = 3 against 4).
 
 Owned by oracle. Fixture F1 (tests/reference/m1/m1_F1_canonical.wav), seed 0, sample_length 120 ms,
-speed 1.0, sample_speed 1.0, no band channels (channels_config empty), default poly streams (None).
+speed 1.0, sample_speed 1.0, default channels (one raw bypass 0..15000), default poly streams (None).
 Records frame count (exact), first 4096 int16 samples (|rust - python| <= 4 LSB), their sha256 (human
 reader only) and the slice_source grain log in draw order (start_ms, length_ms), which is exact.
 
@@ -42,11 +42,14 @@ def main():
     beats = m1._pipeline_beats(src)
     m1.GRAINS.clear()
     cfg = AutoMixerConfig(src, beats, sample_length=120, mode="poly", sample_speed=1.0, speed=1.0,
-                          channels_config=[], seed=SEED, env_pct=0)
+                          seed=SEED, env_pct=0)  # default channels; channels_config=[] is silence
     mix = AutoMixerRunner().run(cfg)
     grains = [list(g) for g in m1.GRAINS]
     frames = int(mix.frame_count())
-    samples = np.array(mix.get_array_of_samples(), dtype="<i2")[:HEAD]
+    all_samples = np.array(mix.get_array_of_samples(), dtype="<i2")
+    if not np.any(all_samples):
+        raise RuntimeError("poly render is silent; the golden would be meaningless")
+    samples = all_samples[:HEAD]
     os.makedirs(OUT, exist_ok=True)
     mix.export(os.path.join(OUT, "poly3v4_F1_seed0.wav"), format="wav")
     golden = {

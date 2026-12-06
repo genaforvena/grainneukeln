@@ -1,0 +1,92 @@
+"""W1 goldens (oracle): quantized euclid + gap-fill (`q`), and the library mixer (`lib`).
+
+Owned by oracle. Fixture F1 (tests/reference/m1/m1_F1_canonical.wav), seed 0, sample_length 120 ms,
+speed 1.0, sample_speed 1.0, no band channels. Each case writes tests/reference/<name>_golden.json with:
+frame count (exact), first 4096 int16 samples (|rust - python| <= 4 LSB), sha256 (human reader only), and
+the slice_source grain log in draw order (start_ms, length_ms; exact list equality when the mixer uses it).
+
+Run from the repo root:  .venv/bin/python tests/reference/make_w1_reference.py [case ...]
+Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6
+Tolerances: tests/reference/TOLERANCES.md ("W1 goldens"). Never regenerate to match a Rust render.
+"""
+import hashlib
+import json
+import os
+import sys
+
+import numpy as np
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+sys.path.insert(0, os.path.join(ROOT, "tests", "reference"))
+
+import librosa  # noqa: E402
+from pydub import AudioSegment  # noqa: E402
+
+from automixer.config import AutoMixerConfig  # noqa: E402
+from automixer.runner import AutoMixerRunner  # noqa: E402
+import make_m1_reference as m1  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = "/mnt/mishe-scratch/grainneukeln/w1_ref"
+SEED = 0
+HEAD = 4096
+
+CASES = {
+    "q_e3_8_fill": dict(mode="q", euclid_k=3, euclid_n=8, fill=True),
+    "q_e3_8_nofill": dict(mode="q", euclid_k=3, euclid_n=8, fill=False),
+    "lib_similarity_6": dict(mode="lib", lib_policy="similarity", lib_clusters=6),
+}
+
+
+def run_case(name, params, src, beats):
+    m1._install_grain_recorder()
+    m1.GRAINS.clear()
+    # channels_config left to the default (one raw bypass channel 0..15000, as the CLI does). An empty
+    # list renders SILENCE, which an earlier draft of this golden did by mistake.
+    cfg = AutoMixerConfig(src, beats, sample_length=120, sample_speed=1.0, speed=1.0,
+                          seed=SEED, env_pct=0, **params)
+    mix = AutoMixerRunner().run(cfg)
+    grains = [list(g) for g in m1.GRAINS]
+    frames = int(mix.frame_count())
+    all_samples = np.array(mix.get_array_of_samples(), dtype="<i2")
+    if not np.any(all_samples):
+        raise RuntimeError(f"{name}: render is silent; the golden would be meaningless")
+    samples = all_samples[:HEAD]
+    os.makedirs(OUT, exist_ok=True)
+    mix.export(os.path.join(OUT, f"{name}_F1_seed0.wav"), format="wav")
+    golden = {
+        "generator": "tests/reference/make_w1_reference.py",
+        "command": f".venv/bin/python tests/reference/make_w1_reference.py {name}",
+        "librosa_version": librosa.__version__,
+        "fixture": "tests/reference/m1/m1_F1_canonical.wav",
+        "case": name,
+        "params": params,
+        "seed": SEED,
+        "sample_length_ms": 120,
+        "frame_rate": mix.frame_rate,
+        "channel_count": mix.channels,
+        "frames": frames,
+        "head_samples": HEAD,
+        "head_sha256_i16le": hashlib.sha256(samples.tobytes()).hexdigest(),
+        "head_i16le": samples.tolist(),
+        "slice_source_calls_start_ms_len_ms": grains,
+    }
+    with open(os.path.join(HERE, f"{name}_golden.json"), "w") as f:
+        json.dump(golden, f, indent=1)
+        f.write("\n")
+    print(f"{name}: frames={frames} calls={len(grains)} sha={golden['head_sha256_i16le'][:16]}")
+
+
+def main(argv):
+    names = argv[1:] or list(CASES)
+    path, _ = m1._fixture_f1()
+    src = AudioSegment.from_wav(path)
+    beats = m1._pipeline_beats(src)
+    for n in names:
+        run_case(n, CASES[n], src, beats)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -369,14 +369,29 @@ Same config as "Band filter rw" except `sample_speed` 2.0. Regenerated once to c
   These compare only when the Rust side exposes its grain log; until then they are documentation.
 - Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
 
-## Poly 3 against 4 (`mode poly`, default streams, F1 seed 0, no band channels)
+
+## Poly 3 against 4 (`mode poly`, default streams, F1 seed 0, default channels)
 
 Written 2026-12-06 by oracle (W1 seam "polyrhythm"), before any Rust poly render exists. Golden:
 `tests/reference/poly_golden.json`, generator `tests/reference/make_poly_reference.py`. Regenerated once, byte-identical.
+An earlier draft used `channels_config=[]`, which renders SILENCE; that draft was replaced, not compared with Rust.
 
 - Frame count: exact (70560 frames at 22050 Hz, mono).
 - First 4096 int16 samples: every sample within 4 LSB (`head_i16le`). `head_sha256_i16le` is for the human reader only.
-- `slice_source_calls_start_ms_len_ms` is EMPTY: the poly mixer does not call `slice_source`; it draws its
-  start with `random.choice(candidates)` inside `poly_mixer.py`. So the grain log is NOT a verdict yet.
-  Until a recorder for poly exists, the frame count and head are the only checks for this seam.
+- The generator refuses to write a golden from a silent render.
+- `slice_source_calls_start_ms_len_ms` is EMPTY: the poly mixer does not call `slice_source`, so the grain log
+  is not a verdict yet. Frames and head are the only checks for this seam.
 - Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
+
+## W1 goldens (`tests/reference/make_w1_reference.py`): quantized euclid + gap-fill, library mixer
+
+Written 2026-12-06 by oracle, before any Rust render of these modes exists. Fixture F1, seed 0, default channels,
+sample_length 120 ms, speed 1.0, sample_speed 1.0. Regenerated once, byte-identical.
+
+- `q_e3_8_fill` (`mode q`, euclid 3 of 8, fill on): frames 72720. Head within 4 LSB (`q_e3_8_fill_golden.json`).
+- `q_e3_8_nofill` (same, fill off): frames 72720. Head within 4 LSB. Its head sha differs from the fill case, so gap-fill
+  is visible in the head.
+- `lib_similarity_6` (`mode lib`, similarity policy, 6 clusters): frames 71442. Head within 4 LSB.
+- Frame count: exact. Head: |rust - python| <= 4 LSB. Heads are non-silent (the generator refuses silence).
+- Grain logs are EMPTY for all three (these mixers do not reach `slice_source`); not a verdict yet.
+- Not loosened after a failing result. Regenerating to match a Rust render is forbidden.
