@@ -13,6 +13,7 @@ use gk_audio::Audio;
 use gk_grains::Plan;
 
 pub mod pyrandom;
+pub mod q_plan;
 pub mod quantize;
 
 /// Python `band_pass_filer(low, high, chunk)` on one grain's source slice (`c <low> <high>` on the
