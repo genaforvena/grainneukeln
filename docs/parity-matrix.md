@@ -62,8 +62,8 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Mixer choice | `tui/amc.py` | `m rw\|q\|poly\|lib` | none (Seam 5, 6; M1: `rw` only, band-pass off) | `tests/test_patterns.py` | todo |
 | Grain length | `tui/amc.py` | `l <ms>`, `l /N`, `l *N` | `crates/gk-cli` `amc` (commit 71bb967; whole ms only; `/N` that does not divide the current length is rejected as UNSUPPORTED, Python keeps a float, e.g. `l /7` on 120 ms gives 17.14; Seam 4, 6) | `tests/test_grain_shape.py` (not yet run against Rust for these tokens) | ported |
 | Window divider | `tui/amc.py` | `w <1-10>` | `crates/gk-grains` `rolling_windows` (Seam 4) | `tests/reference/seam4_golden.json` via `oracle-structure`, dividers 1 to 10, 1250 of 1250 exact checks GREEN (window math only; the `w` key is not ported, so status stays todo) | todo |
-| Whole-track speed | `tui/amc.py` | `s <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
-| Per-grain speed | `tui/amc.py` | `ss <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
+| Whole-track speed | `tui/amc.py` | `s <0.1-10>` | primitive `gk-stretch::time_stretch` (seam 5, verified against golden); gk-cli rejects other than 1.0 (Seam 4, 6) | `tests/test_target_length.py`; `tests/reference/compare_timestretch.py` (primitive only) | todo |
+| Per-grain speed | `tui/amc.py` | `ss <0.1-10>` | primitive `gk-stretch::time_stretch` (seam 5, verified against golden); gk-cli rejects other than 1.0 (Seam 4, 6) | `tests/test_target_length.py`; `tests/reference/compare_timestretch.py` (primitive only) | todo |
 | Band filter string | `tui/amc.py` | `c <bands>` or `c raw` | none (Seam 2-4, 6) | `tests/test_features.py` | todo |
 | Quantized euclid | `tui/amc.py` | `ek <n>`, `en <n>` | none (Seam 5) | `tests/test_quantized_mixer.py` | todo |
 | Quantized gap-fill | `tui/amc.py` | `nofill`, `fill`, `fg <dB>` | none (Seam 5) | `tests/test_quantized_mixer.py` | todo |
