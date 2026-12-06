@@ -6,7 +6,7 @@ frame count (exact), first 4096 int16 samples (|rust - python| <= 4 LSB), sha256
 the slice_source grain log in draw order (start_ms, length_ms; exact list equality when the mixer uses it).
 
 Run from the repo root:  .venv/bin/python tests/reference/make_w1_reference.py [case ...]
-Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6
+Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6, rw_snap, rw_env8_rv50
 Tolerances: tests/reference/TOLERANCES.md ("W1 goldens"). Never regenerate to match a Rust render.
 """
 import hashlib
@@ -37,6 +37,8 @@ CASES = {
     "q_e3_8_fill": dict(mode="q", euclid_k=3, euclid_n=8, fill=True),
     "q_e3_8_nofill": dict(mode="q", euclid_k=3, euclid_n=8, fill=False),
     "lib_similarity_6": dict(mode="lib", lib_policy="similarity", lib_clusters=6),
+    "rw_snap": dict(mode="rw", snap=True),
+    "rw_env8_rv50": dict(mode="rw", env_pct=8.0, reverse_prob=0.5),
 }
 
 
@@ -45,8 +47,9 @@ def run_case(name, params, src, beats):
     m1.GRAINS.clear()
     # channels_config left to the default (one raw bypass channel 0..15000, as the CLI does). An empty
     # list renders SILENCE, which an earlier draft of this golden did by mistake.
-    cfg = AutoMixerConfig(src, beats, sample_length=120, sample_speed=1.0, speed=1.0,
-                          seed=SEED, env_pct=0, **params)
+    kwargs = dict(sample_length=120, sample_speed=1.0, speed=1.0, seed=SEED, env_pct=0)
+    kwargs.update(params)
+    cfg = AutoMixerConfig(src, beats, **kwargs)
     mix = AutoMixerRunner().run(cfg)
     grains = [list(g) for g in m1.GRAINS]
     frames = int(mix.frame_count())

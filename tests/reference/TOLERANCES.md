@@ -395,3 +395,23 @@ sample_length 120 ms, speed 1.0, sample_speed 1.0. Regenerated once, byte-identi
 - Frame count: exact. Head: |rust - python| <= 4 LSB. Heads are non-silent (the generator refuses silence).
 - Grain logs are EMPTY for all three (these mixers do not reach `slice_source`); not a verdict yet.
 - Not loosened after a failing result. Regenerating to match a Rust render is forbidden.
+
+## W1 additions: snap and envelope + reverse (`mode rw`, F1 seed 0, default channels)
+
+- `rw_snap` (`snap=True`): frames 52920, grain log 20 calls, head within 4 LSB. Golden `rw_snap_golden.json`.
+- `rw_env8_rv50` (`env_pct 8`, `reverse_prob 0.5`): frames 52900, grain log 40 calls, head within 4 LSB.
+  Golden `rw_env8_rv50_golden.json`. Both regenerated once, byte-identical.
+- Frame count exact; head |rust - python| <= 4 LSB; grain log (start_ms, length_ms) exact in draw order, because
+  these two go through `slice_source`.
+- Note: both frame counts differ from the rw unity render (74088) and from each other, while beats are the same. Python is the
+  reference; nothing here is a bug until a Rust render disagrees with it.
+
+## Series expansion (`automixer/series.py`, golden `tests/reference/series_golden.json`)
+
+Deterministic, so checked EXACTLY. Generator `tests/reference/make_series_reference.py`. Regenerated once, byte-identical.
+
+- `parse_series_token`: for each input string, the returned list of value strings (or the error class name) must match exactly.
+  Covers range forms (ascending, descending, floats, inclusive endpoints), list forms (numeric, ratios, modes,
+  whitespace), and error cases (`[]`, `[100]`, zero step, non-series tokens returning None).
+- `expand_amc_series`: exact list-of-token-lists equality, including cartesian order (last param fastest).
+- Not loosened after a failing result.
