@@ -3,8 +3,8 @@
 //!
 //! Only the placement is here: the Bjorklund euclidean pattern E(k, n), the tiling of that pattern over
 //! the output, and the gap-fill slot list (the rest slots that `fill` gives a grain). The random choice of
-//! which onset feeds each slot is not here, because Python's `random` stream is not reproduced (see
-//! `gk-grains`); the caller supplies it.
+//! which onset feeds each slot is not here; the caller draws it with `pyrandom::PyRandom`, which
+//! reproduces Python's `random` stream.
 
 /// Python `euclidean(k, n)`: the canonical Bjorklund rhythm as 0/1 values.
 ///
