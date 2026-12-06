@@ -62,6 +62,8 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
 ## Current state
 
 - Seam 1 (audio I/O) started: `crates/gk-audio` (workspace `Cargo.toml`). WAV decode and encode
-  via `hound`, f32 scaling as `soundfile` (value / 2^(bits-1)). Deterministic unit tests only;
-  the oracle's soundfile reference for seam 1 is still to be supplied. Decoding of mp3, ogg,
-  flac and m4a (symphonia) and resampling (rubato) are not yet ported.
+  via `hound`, f32 scaling as `soundfile` (value / 2^(bits-1)). WAV PCM16/24 is bit-identical to
+  the oracle's soundfile golden (`tests/reference/rust-oracle`, GREEN). mp3 decode via `symphonia`
+  (pure Rust, mp3 feature only) is in, with a deterministic error-path test; no mp3 golden yet.
+  Still to port: ogg, flac, m4a, webm (symphonia features), resampling (rubato), float/8-bit/
+  multichannel goldens.

@@ -8,6 +8,13 @@ use std::io::{Read, Seek, Write};
 use std::path::Path;
 
 use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
+use symphonia::core::audio::SampleBuffer;
+use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::FormatOptions;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
+use symphonia::core::meta::MetadataOptions;
+use symphonia::core::probe::Hint;
 
 /// Decoded audio: interleaved f32 samples plus the stream layout.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +39,7 @@ impl Audio {
 pub enum AudioError {
     Io(std::io::Error),
     Wav(hound::Error),
+    Decode(String),
     Unsupported(String),
 }
 
@@ -40,6 +48,7 @@ impl std::fmt::Display for AudioError {
         match self {
             AudioError::Io(e) => write!(f, "io error: {e}"),
             AudioError::Wav(e) => write!(f, "wav error: {e}"),
+            AudioError::Decode(s) => write!(f, "decode error: {s}"),
             AudioError::Unsupported(s) => write!(f, "unsupported audio: {s}"),
         }
     }
@@ -92,6 +101,74 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
 pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let file = std::fs::File::open(path)?;
     decode_wav(std::io::BufReader::new(file))
+}
+
+/// Decode a compressed stream (mp3 for now) with symphonia, a pure-Rust decoder.
+/// `extension` is a format hint such as "mp3". Output is interleaved f32 in [-1, 1]
+/// for the first decodable track; decode errors other than end-of-stream are returned.
+pub fn decode_symphonia(
+    source: Box<dyn MediaSource>,
+    extension: Option<&str>,
+) -> Result<Audio, AudioError> {
+    let mss = MediaSourceStream::new(source, Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = extension {
+        hint.with_extension(ext);
+    }
+    let probed = symphonia::default::get_probe()
+        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .map_err(|e| AudioError::Decode(e.to_string()))?;
+    let mut format = probed.format;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .ok_or_else(|| AudioError::Unsupported("no decodable track".into()))?
+        .clone();
+    let channels = track
+        .codec_params
+        .channels
+        .map(|c| c.count() as u16)
+        .ok_or_else(|| AudioError::Unsupported("unknown channel layout".into()))?;
+    let sample_rate = track
+        .codec_params
+        .sample_rate
+        .ok_or_else(|| AudioError::Unsupported("unknown sample rate".into()))?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| AudioError::Decode(e.to_string()))?;
+
+    let mut samples: Vec<f32> = Vec::new();
+    let mut buf: Option<SampleBuffer<f32>> = None;
+    loop {
+        let packet = match format.next_packet() {
+            Ok(p) => p,
+            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(SymError::ResetRequired) => break,
+            Err(e) => return Err(AudioError::Decode(e.to_string())),
+        };
+        if packet.track_id() != track.id {
+            continue;
+        }
+        let decoded = decoder
+            .decode(&packet)
+            .map_err(|e| AudioError::Decode(e.to_string()))?;
+        let spec = *decoded.spec();
+        let sb = buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
+        sb.copy_interleaved_ref(decoded);
+        samples.extend_from_slice(sb.samples());
+    }
+    Ok(Audio {
+        samples,
+        channels,
+        sample_rate,
+    })
+}
+
+/// Decode an mp3 file from disk.
+pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let file = std::fs::File::open(path)?;
+    decode_symphonia(Box::new(file), Some("mp3"))
 }
 
 /// Encode audio as 16-bit PCM WAV. Samples are clamped to [-1, 1] before scaling.
@@ -187,6 +264,13 @@ mod tests {
         buf.set_position(0);
         let a = decode_wav(buf).unwrap();
         assert_eq!(a.samples, vec![-1.0, -0.5, 0.0, 0.5, 32767.0 / 32768.0]);
+    }
+
+    #[test]
+    fn mp3_garbage_is_a_decode_error_not_a_panic() {
+        let junk = Cursor::new(vec![0u8; 256]);
+        let r = decode_symphonia(Box::new(junk), Some("mp3"));
+        assert!(matches!(r, Err(AudioError::Decode(_)) | Err(AudioError::Unsupported(_))));
     }
 
     #[test]
