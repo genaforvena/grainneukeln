@@ -32,7 +32,7 @@ pub struct Cli {
     pub source: PathBuf,
     /// Directory where the rendered WAV is written.
     pub dest_dir: PathBuf,
-    /// Command string. M1 accepts only `amc`.
+    /// Command string. M1 accepts `amc` and `amc m rw` (see `parse_amc_line`).
     pub commands: String,
     /// Seed for the random generator (default: taken from the clock).
     #[arg(long)]
@@ -42,15 +42,32 @@ pub struct Cli {
     pub dump_grains: Option<PathBuf>,
 }
 
+/// Parse the amc command line for M1. Accepted: `amc` alone, or `amc m rw` (the M1 mixer, stated
+/// explicitly). Every other amc token (`l`, `s`, `m q`, `c`, ...) is outside M1 and is rejected by
+/// name, so the parity-matrix row that is still `todo` is visible in the error.
+pub fn parse_amc_line(line: &str) -> Result<(), String> {
+    let mut tokens = line.split_whitespace();
+    match tokens.next() {
+        Some("amc") => {}
+        _ => {
+            return Err(format!(
+                "command string {line:?} does not start with \"amc\""
+            ))
+        }
+    }
+    let rest: Vec<&str> = tokens.collect();
+    match rest.as_slice() {
+        [] => Ok(()),
+        ["m", "rw"] => Ok(()),
+        [key, ..] => Err(format!(
+            "amc token {key:?} is not in M1 scope (M1 accepts \"amc\" or \"amc m rw\"; see docs/parity-matrix.md)"
+        )),
+    }
+}
+
 /// Reject arguments outside the M1 scope.
 pub fn check_m1_scope(cli: &Cli) -> Result<(), String> {
-    if cli.commands != "amc" {
-        return Err(format!(
-            "command string {:?} is not in M1 scope (only \"amc\")",
-            cli.commands
-        ));
-    }
-    Ok(())
+    parse_amc_line(&cli.commands)
 }
 
 /// What the M1 pipeline decided on the way to the render, for evidence and debugging.
@@ -200,6 +217,19 @@ mod tests {
         assert!(check_m1_scope(&cli).is_err());
         let amc = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc"]).unwrap();
         assert!(check_m1_scope(&amc).is_ok());
+    }
+
+    #[test]
+    fn amc_line_accepts_m1_tokens_only() {
+        assert!(parse_amc_line("amc").is_ok());
+        assert!(parse_amc_line("amc m rw").is_ok());
+        assert!(parse_amc_line("amc  m   rw ").is_ok());
+        // Out-of-M1 tokens are named in the error, not silently dropped.
+        let q = parse_amc_line("amc m q").unwrap_err();
+        assert!(q.contains("\"m\""), "{q}");
+        assert!(parse_amc_line("amc l 250").is_err());
+        assert!(parse_amc_line("amc m rw l 250").is_err());
+        assert!(parse_amc_line("xyz").is_err());
     }
 
     #[test]
