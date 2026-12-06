@@ -175,6 +175,30 @@
     "wake_on": "state"
    },
    "covers": "the repository stays presentable: no tracked file at the root off the allowlist, no untracked root file, no log/profile/backup or file over 5 MB (reads the live checkout via {home}/..)"
+  },
+  {
+   "name": "cross-target",
+   "command": [
+    "{python}",
+    "{repo}/checks/cross-target.py"
+   ],
+   "every": 3600,
+   "timeout": 1500,
+   "max_age": 7300,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "oracle",
+   "signal": {
+    "max_age": 7300,
+    "subscribers": [
+     "oracle",
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "the Rust workspace type-checks for Linux musl (x86_64, aarch64), Windows MSVC and macOS (x86_64, aarch64) and Cargo.lock has no C-backed crate; cargo check does not link, so it proves compilation per target, not a linked binary. A missing target std is UNKNOWN, never green (producer: checks/cross-target.py, builds into CARGO_TARGET_DIR)"
   }
  ],
  "retired": [],
