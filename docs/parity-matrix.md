@@ -81,10 +81,10 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Reverse chance | `tui/amc.py` | `rv <0-1>` | `crates/gk-grains` `plan_rw_shaped` + `gk-mix` shape (rw, unity speed; `ss` with rv not ported) | `tests/test_grain_shape.py` | todo |
 | Source B | `tui/amc.py` | `src2 <path>` | none (Seam 1, 6) | `tests/test_slice_source.py` | todo |
 | Reproducible seed | `tui/amc.py` | `seed <n>` | none (Seam 6) | `tests/test_bit_identity.py` | todo |
-| Series bracket: value list | `automixer/series.py` | `l \[/2,/3,/4]` | none (Seam 6) | `automixer/test_series.py` | todo |
-| Series bracket: range | `automixer/series.py` | `s \[0.8:1.2:0.2]` | none (Seam 6) | `automixer/test_series.py` | todo |
-| Series cartesian product | `automixer/series.py` | `l \[..] m \[..]` | none (Seam 6) | `automixer/test_series.py` | todo |
-| Series seed pack | `automixer/series.py` | `seed \[1,2,3,4,5]` | none (Seam 6) | `automixer/test_series.py` | todo |
+| Series bracket: value list | `automixer/series.py` | `l \[/2,/3,/4]` | `crates/gk-cli/src/series.rs` (CLI: list, range, product, seed; TUI bar not wired; check: `amc l [120,250] seed 0` writes `_l250_seed0` byte-identical to `amc l 250 seed 0`) | `automixer/test_series.py` | todo |
+| Series bracket: range | `automixer/series.py` | `s \[0.8:1.2:0.2]` | `crates/gk-cli/src/series.rs` (CLI: list, range, product, seed; TUI bar not wired; check: `amc l [120,250] seed 0` writes `_l250_seed0` byte-identical to `amc l 250 seed 0`) | `automixer/test_series.py` | todo |
+| Series cartesian product | `automixer/series.py` | `l \[..] m \[..]` | `crates/gk-cli/src/series.rs` (CLI: list, range, product, seed; TUI bar not wired; check: `amc l [120,250] seed 0` writes `_l250_seed0` byte-identical to `amc l 250 seed 0`) | `automixer/test_series.py` | todo |
+| Series seed pack | `automixer/series.py` | `seed \[1,2,3,4,5]` | `crates/gk-cli/src/series.rs` (CLI: list, range, product, seed; TUI bar not wired; check: `amc l [120,250] seed 0` writes `_l250_seed0` byte-identical to `amc l 250 seed 0`) | `automixer/test_series.py` | todo |
 | Series combination labels in filenames | `automixer/series.py`, `cutter/sample_cut_tool.py` | filename label | none (Seam 6) | `automixer/test_series.py`, `cutter/test_series_cli.py` | todo |
 
 ## D. Cutter (`cutter/sample_cut_tool.py`)

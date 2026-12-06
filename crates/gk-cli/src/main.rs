@@ -17,6 +17,8 @@ use clap::Parser;
 use gk_audio::Audio;
 use gk_stretch::change_tempo;
 
+mod series;
+
 /// M1 grain length in milliseconds (`sample_length=120` in the M1 reference).
 pub const M1_SAMPLE_LENGTH_MS: i64 = 120;
 /// M1 window divider (`window_divider=4` in the M1 reference).
@@ -238,8 +240,13 @@ fn parse_hz(key: &str, arg: &str) -> Result<f64, String> {
 /// Reject arguments outside the M1 scope, and resolve the seed: the `seed <n>` token and `--seed`
 /// must agree when both are given. Returns the amc request with the resolved seed.
 pub fn check_m1_scope(cli: &Cli) -> Result<AmcRequest, String> {
-    let mut req = parse_amc_line(&cli.commands)?;
-    match (req.seed, cli.seed) {
+    check_m1_scope_line(&cli.commands, cli.seed)
+}
+
+/// `check_m1_scope` for one amc line: `--seed` fills the seed when the line has none.
+pub fn check_m1_scope_line(line: &str, seed_flag: Option<u64>) -> Result<AmcRequest, String> {
+    let mut req = parse_amc_line(line)?;
+    match (req.seed, seed_flag) {
         (Some(t), Some(f)) if t != f => {
             return Err(format!(
                 "seed {t} in the amc line conflicts with --seed {f}; give one of them"
@@ -464,6 +471,15 @@ pub fn grain_log(plan: &gk_grains::Plan) -> String {
         .collect()
 }
 
+/// Output path for one combination of a series: `DEST_DIR/<source stem>_<label>_rw.wav`.
+pub fn labeled_output(dest_dir: &Path, source: &Path, label: &str) -> PathBuf {
+    let stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "output".to_string());
+    dest_dir.join(format!("{stem}_{label}_rw.wav"))
+}
+
 /// Output path for a source: `DEST_DIR/<source stem>_rw.wav`.
 pub fn output_path(dest_dir: &Path, source: &Path) -> PathBuf {
     let stem = source
@@ -496,13 +512,39 @@ fn clock_seed() -> u64 {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let request = match check_m1_scope(&cli) {
-        Ok(t) => t,
+    // A bracketed amc line expands to one plain amc line per combination (series.rs). Every
+    // combination is checked before the source is decoded, so a bad token fails as it did before.
+    let combos = match series::expand_command_line(&cli.commands) {
+        Ok(c) => c,
         Err(msg) => {
             eprintln!("UNSUPPORTED: {msg}");
             return ExitCode::from(2);
         }
     };
+    let mut requests = Vec::with_capacity(combos.len());
+    for combo in combos {
+        match check_m1_scope_line(&combo.line, cli.seed) {
+            Ok(r) => requests.push((combo.label, r)),
+            Err(msg) => {
+                eprintln!("UNSUPPORTED: {msg}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let is_series = requests.len() > 1 || requests.iter().any(|(label, _)| label.is_some());
+    if is_series && cli.dump_grains.is_some() {
+        eprintln!("UNSUPPORTED: --dump-grains with a series amc line (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
+    if is_series
+        && cli
+            .dest_dir
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+    {
+        eprintln!("UNSUPPORTED: a series amc line needs a directory destination, not a .wav file");
+        return ExitCode::from(2);
+    }
     let source = match gk_audio::read_wav(&cli.source) {
         Ok(a) => a,
         Err(e) => {
@@ -510,6 +552,22 @@ fn main() -> ExitCode {
             return ExitCode::from(3);
         }
     };
+    for (label, request) in &requests {
+        let code = render_request(&cli, &source, request, label.as_deref());
+        if code != ExitCode::SUCCESS {
+            return code;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Render one checked amc request from the already-decoded source and write it.
+fn render_request(
+    cli: &Cli,
+    source: &Audio,
+    request: &AmcRequest,
+    label: Option<&str>,
+) -> ExitCode {
     let seed = request.seed.unwrap_or_else(clock_seed);
     if request.poly {
         if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
@@ -518,14 +576,14 @@ fn main() -> ExitCode {
             );
             return ExitCode::from(2);
         }
-        let rendered = match render_poly(&source, seed) {
+        let rendered = match render_poly(source, seed) {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
                 return ExitCode::from(2);
             }
         };
-        return write_output(&cli, &rendered, seed);
+        return write_output(cli, &rendered, seed, label);
     }
     if request.quantized {
         if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
@@ -537,14 +595,14 @@ fn main() -> ExitCode {
         let k = request.euclid_k.unwrap_or(3);
         let n = request.euclid_n.unwrap_or(8);
         let fill = request.fill.unwrap_or(true);
-        let rendered = match render_q(&source, seed, k, n, fill) {
+        let rendered = match render_q(source, seed, k, n, fill) {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
                 return ExitCode::from(2);
             }
         };
-        return write_output(&cli, &rendered, seed);
+        return write_output(cli, &rendered, seed, label);
     }
     let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
     let grain_speed = request.grain_speed.unwrap_or(1.0);
@@ -559,7 +617,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let (mix, trace) = render_m1_traced(
-        &source,
+        source,
         seed,
         sample_length_ms,
         grain_speed,
@@ -588,12 +646,15 @@ fn main() -> ExitCode {
         trace.plan.grains.len(),
         trace.grid_ms.len().saturating_sub(1)
     );
-    write_output(&cli, &rendered, seed)
+    write_output(cli, &rendered, seed, label)
 }
 
 /// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
-fn write_output(cli: &Cli, rendered: &Audio, seed: u64) -> ExitCode {
-    let out = resolve_output(&cli.dest_dir, &cli.source);
+fn write_output(cli: &Cli, rendered: &Audio, seed: u64, label: Option<&str>) -> ExitCode {
+    let out = match label {
+        None => resolve_output(&cli.dest_dir, &cli.source),
+        Some(label) => labeled_output(&cli.dest_dir, &cli.source, label),
+    };
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty());
     let result = parent
         .map_or(Ok(()), fs::create_dir_all)
