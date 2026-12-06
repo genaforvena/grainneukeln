@@ -22,8 +22,8 @@ do not expand `$...` or `~`.
 Keep your plate, findings and next action in `SITE_HOME/walls/ROLE.md`, written for a human who
 has nothing else open: what you do and why, the exact next command, short quoted evidence with
 where to look, and what would change your mind. Ask the peer by addressed message
-(`mishe wall dm`). Commit your own scoped work on `main` with `git commit -- <your paths>`;
-never commit the site home. Commits stay local; pushing is the owner's decision. End every wake
+(`mishe wall dm`). Commit your own scoped work on `master` (this repo's branch) with `git commit -- <your paths>`;
+never commit the site home. A pre-commit hook runs `tools/gate.sh fast` (fmt, clippy -D warnings, tests, oracle comparison) when Rust files change, and a post-commit hook pushes every commit to `origin/master`: never bypass either (`--no-verify`, `core.hooksPath`). End every wake
 with `mishe yield --result changed|verified|blocked`, the updated wall on stdin.
 
 Before waiting, name the missing evidence, its resolver and one bounded action to get it; do

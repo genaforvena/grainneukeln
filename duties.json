@@ -34,6 +34,56 @@
    },
    "replaces": [],
    "covers": "the spare drive under 60 GiB free, or this plant's scratch tree over 20 GiB: the porter builds nothing new and only cleans scratch"
+  },
+  {
+   "name": "push-lag",
+   "command": [
+    "{python}",
+    "{repo}/checks/push-lag.py",
+    "--repo",
+    "{repo}"
+   ],
+   "every": 600,
+   "timeout": 120,
+   "max_age": 1300,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "porter",
+   "signal": {
+    "max_age": 1300,
+    "subscribers": [
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "local master ahead of origin/master for more than 15 minutes, or diverged: the post-commit push failed or was skipped"
+  },
+  {
+   "name": "gate",
+   "command": [
+    "/bin/sh",
+    "{repo}/tools/gate.sh",
+    "fast"
+   ],
+   "every": 1800,
+   "timeout": 1500,
+   "max_age": 3700,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "porter",
+   "signal": {
+    "max_age": 3700,
+    "subscribers": [
+     "porter",
+     "oracle"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "fmt, clippy -D warnings, workspace tests or the oracle comparison failing on master HEAD, whoever committed it"
   }
  ],
  "retired": [],

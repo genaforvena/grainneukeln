@@ -73,9 +73,7 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
     let mut wav = WavReader::new(reader)?;
     let spec = wav.spec();
     let samples = match (spec.sample_format, spec.bits_per_sample) {
-        (SampleFormat::Float, 32) => wav
-            .samples::<f32>()
-            .collect::<Result<Vec<f32>, _>>()?,
+        (SampleFormat::Float, 32) => wav.samples::<f32>().collect::<Result<Vec<f32>, _>>()?,
         (SampleFormat::Int, 8..=32) => {
             let scale = 2f32.powi(spec.bits_per_sample as i32 - 1);
             // Read as i32 so 8/16/24/32-bit PCM share one path; the division is exact
@@ -84,11 +82,7 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
                 .map(|s| s.map(|v| v as f32 / scale))
                 .collect::<Result<Vec<f32>, _>>()?
         }
-        (fmt, bits) => {
-            return Err(AudioError::Unsupported(format!(
-                "{fmt:?} {bits}-bit WAV"
-            )))
-        }
+        (fmt, bits) => return Err(AudioError::Unsupported(format!("{fmt:?} {bits}-bit WAV"))),
     };
     Ok(Audio {
         samples,
@@ -116,7 +110,12 @@ pub fn decode_symphonia(
         hint.with_extension(ext);
     }
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|e| AudioError::Decode(e.to_string()))?;
     let mut format = probed.format;
     let track = format
@@ -154,7 +153,8 @@ pub fn decode_symphonia(
             .decode(&packet)
             .map_err(|e| AudioError::Decode(e.to_string()))?;
         let spec = *decoded.spec();
-        let sb = buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
+        let sb =
+            buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
         sb.copy_interleaved_ref(decoded);
         samples.extend_from_slice(sb.samples());
     }
@@ -291,7 +291,10 @@ mod tests {
     fn mp3_garbage_is_a_decode_error_not_a_panic() {
         let junk = Cursor::new(vec![0u8; 256]);
         let r = decode_symphonia(Box::new(junk), Some("mp3"));
-        assert!(matches!(r, Err(AudioError::Decode(_)) | Err(AudioError::Unsupported(_))));
+        assert!(matches!(
+            r,
+            Err(AudioError::Decode(_)) | Err(AudioError::Unsupported(_))
+        ));
     }
 
     #[test]

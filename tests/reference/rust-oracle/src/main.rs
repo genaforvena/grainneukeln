@@ -49,7 +49,10 @@ fn default_dir() -> PathBuf {
 }
 
 fn main() -> ExitCode {
-    let dir = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(default_dir);
+    let dir = std::env::args()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(default_dir);
     let tsv = match std::fs::read_to_string(dir.join("audio_io_golden.tsv")) {
         Ok(t) => t,
         Err(e) => {

@@ -21,7 +21,7 @@ Read `docs/rust-port.md` first; it is the contract. Then, per seam:
    no system library: `cargo tree -e normal` shows no `*-sys` crate, no `cc`/`cmake` build step.
    Preferred: `symphonia`, `rubato`, `realfft`, `hound`, `cpal`, `ratatui`+`crossterm`, `clap`.
    `yt-dlp` is an optional external program found on PATH; never required to run.
-5. **Gate before commit** (all must pass; build output goes to `$CARGO_TARGET_DIR`):
+5. **Gate before commit** (`tools/gate.sh fast`, and `tools/gate.sh full` before calling a seam done; the steps below are what they run; build output goes to `$CARGO_TARGET_DIR`):
    ```sh
    cargo fmt --check && cargo clippy -j2 --all-targets -- -D warnings && cargo test -j2
    for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu \
@@ -32,5 +32,5 @@ Read `docs/rust-port.md` first; it is the contract. Then, per seam:
    check is a red slice, not a note. A target you could not check is UNKNOWN, say so.
 6. **Platform seams** (audio device, terminal, paths, line endings) must not assume Unix: use
    `std::path`, `crossterm`, `cpal`; no `libc`, no `/dev/*`, no shelling out to `sh`.
-7. Commit the seam alone: `git commit -- <your paths>`; local only. Leave the Python in place until
+7. Commit the seam alone: `git commit -- <your paths>`; the hooks gate it (`tools/gate.sh fast`) and push it; never `--no-verify`. Leave the Python in place until
    the whole oracle passes (then tag `python-final` and delete it in one commit).
