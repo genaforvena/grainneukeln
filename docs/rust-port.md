@@ -182,3 +182,29 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   251370, 222264. The M1 reference is speed 1.0 and sample_speed 1.0 (oracle rebase, f73d794), so
   no tempo change is ported for M1. Open at M1 gate: tempo and beat F for F2 and F3 against Python's
   own seed spread (oracle's #35); the tolerance is not changed here.
+
+## Schedule: full port in 24 hours (owner request, 2026-12-06 18:45Z → 2026-12-07 18:45Z)
+
+M1 passed on 2026-12-06 (40-seed KS gate). The rest, in waves. Each wave ends at its checkpoint with the listed
+matrix rows `verified` by the oracle, not `ported`. A wave that slips is cut down, not stretched: rows move to the
+next wave only by a written line in the porter's wall, and the cut list below is applied in order.
+
+| Wave | Checkpoint (UTC) | Scope | Done when |
+|---|---|---|---|
+| W1 engine | 12-06 23:30 | Section C complete: mixer choice (`rw`, `poly`, `quantized`, `library`), window divider, euclid, gap-fill, polyrhythm, snap, grain envelope, reverse, source B, series brackets, ranges, cartesian product, seed pack, filename labels; `c raw` and multi-band | every C row verified; one binary renders any `amc` line the Python accepts |
+| W2 CLI + tools | 12-07 06:00 | Section A flags (all), G audio I/O, `--low-memory`, destination rules, D cutter, F YouTube via the optional external `yt-dlp` process, H grind scripts as series presets | every A, D, F, G row verified except capture and uxn rows; `--help` lists every Python flag |
+| W3 TUI + pult | 12-07 12:30 | B: the full TUI on pure-Rust `ratatui` + `crossterm` (same screens, keys, HELP_TEXT); E: the pult server on a pure-Rust HTTP crate; A: capture (`--record`, devices) | B and E rows verified (TUI by scripted-keys test against the Python screen model); capture decision recorded (see below) |
+| W4 release | 12-07 17:00 | M7: release workflow building and smoke-testing the six targets as one self-contained binary each, README and install notes rewritten, GUI decision applied, tag `python-final`, Python tree deleted | parity matrix has only verified or owner-decision-pending rows; Rust CI green on the tag |
+
+Rules that hold for every wave: one seam per commit; the oracle verifies against Python on the statistical gate
+(same grooves, different random picks) with tolerances fixed before the comparison; the hallucination gates H1-H8
+stay hard; pure Rust only, no C or system library dependency in the shipped binary.
+
+Capture needs a decision the owner has not made: a pure-Rust audio-input path does not exist on every platform
+without linking the system audio library (ALSA on Linux). Default until the owner says otherwise: capture is an
+optional feature that shells out to the platform recorder (`arecord`, `ffmpeg`, `sox`), like `yt-dlp`, so the
+shipped binary stays dependency-free.
+
+Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
+(3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.
+Never cut: the CLI amc grammar, the TUI's core screens, the hallucination character, the six binaries.
