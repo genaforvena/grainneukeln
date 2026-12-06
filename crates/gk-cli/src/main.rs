@@ -177,6 +177,12 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             tail = after;
             continue;
         }
+        if let ["nosnap", after @ ..] = tail {
+            // Python `nosnap` (state snap = False): the default, so it only cancels an earlier `snap`.
+            req.snap = false;
+            tail = after;
+            continue;
+        }
         if let [flag @ ("fill" | "nofill"), after @ ..] = tail {
             req.fill = Some(*flag == "fill");
             tail = after;
@@ -964,6 +970,14 @@ mod tests {
         assert!(!parse_amc_line("amc m rw").unwrap().quantized);
         assert!(parse_amc_line("amc ek 3").unwrap_err().contains("only for"));
         assert!(parse_amc_line("amc m q ek 0").is_err());
+    }
+
+    #[test]
+    fn nosnap_token_is_the_default_and_cancels_snap() {
+        assert!(!parse_amc_line("amc m rw nosnap").unwrap().snap);
+        assert!(!parse_amc_line("amc m rw snap nosnap").unwrap().snap);
+        assert!(parse_amc_line("amc m rw nosnap snap").unwrap().snap);
+        assert!(parse_amc_line("amc m q nosnap").is_ok());
     }
 
     #[test]
