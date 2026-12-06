@@ -78,7 +78,7 @@ same regime on the same input (a drone or digital silence gives 0 detected beats
 
 **Oracle fixtures and checks (tolerances fixed before the Rust is compared):** seeded white noise; synthetic
 beatless ambient (filtered noise, hum with flutter); a steady drone; digital silence; the 400 ms click track
-(Rust reads 400 ms +- 1 ms); a real-rhythm clip. For each, the Rust beat count and tempo are compared with
+(Rust's beat period equals librosa's reading of the same samples within the stated tolerance; the README's 400.1 ms was measured on a different clip and rate, and beat times are quantised to the 512-sample hop, so the oracle's click reads 394.7 ms in librosa and that is the reference); a real-rhythm clip. For each, the Rust beat count and tempo are compared with
 `librosa` run on the *same samples*: regime (0 vs more than 0 detected beats) must match exactly, beat count
 and tempo within the tolerance written in `tests/reference/TOLERANCES.md`; over a set of at least 20 seeded
 noise clips the **median detected tempo must sit near the prior** like librosa's, and no clip may error or
