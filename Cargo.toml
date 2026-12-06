@@ -1,3 +1,3 @@
 [workspace]
 resolver = "2"
-members = ["crates/gk-audio", "crates/gk-cli", "crates/gk-grid", "crates/gk-onset"]
+members = ["crates/gk-audio", "crates/gk-cli", "crates/gk-grid", "crates/gk-grains", "crates/gk-onset"]

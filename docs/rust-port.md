@@ -134,4 +134,12 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
 - Seam 3 (beat grid): `crates/gk-grid`, pure Rust with no dependencies. `beat_grid_floor`
   (500 ms floor grid below 4 beats) with exact unit tests. Matches `beat_grid_floor_ms` in the
   hallucination golden on all 25 fixtures (H6, checked through the dump harness). Still to port:
-  integer subdivisions of the grid (M2+) and grid snapping of grains (seam 4).
+  integer subdivisions of the grid (M2+).
+- Seam 4 (grain placement, M1 `rw`): `crates/gk-grains`, pure Rust with no runtime dependencies.
+  Ports `rolling_window` (windows of grid entries), `calculate_step` / `beat_interval` and the
+  per-window grain count of the `rw` chunk loop; grains start on a seeded random entry of each
+  window (splitmix64, so distributions match Python, not its exact picks). Gates: every grain start
+  is a `beat_grid_floor_ms` entry on all 25 hallucination fixtures for dividers 1, 2, 4, 8 and seeds
+  0 to 2 (`tests/hallucination_grid.rs`); window and grain counts equal the Python structure on the
+  same 100 cases (checked with a throwaway script, not committed). Still to port: the grain shape
+  (envelope, reverse, speed), snapping, and the output mix (seam 5).
