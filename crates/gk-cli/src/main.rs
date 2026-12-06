@@ -201,6 +201,20 @@ pub fn output_path(dest_dir: &Path, source: &Path) -> PathBuf {
     dest_dir.join(format!("{stem}_rw.wav"))
 }
 
+/// Where the render is written. An existing directory (as Python requires for DEST, main.py:199)
+/// gets `<stem>_rw.wav` inside it, whatever its name. A path that does not exist and ends in `.wav`
+/// is the output file itself. Any other path is a directory, as before.
+pub fn resolve_output(dest: &Path, source: &Path) -> PathBuf {
+    let is_wav = dest
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    if is_wav && !dest.exists() {
+        dest.to_path_buf()
+    } else {
+        output_path(dest, source)
+    }
+}
+
 fn clock_seed() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -240,8 +254,10 @@ fn main() -> ExitCode {
         trace.plan.grains.len(),
         trace.grid_ms.len().saturating_sub(1)
     );
-    let out = output_path(&cli.dest_dir, &cli.source);
-    let result = fs::create_dir_all(&cli.dest_dir)
+    let out = resolve_output(&cli.dest_dir, &cli.source);
+    let parent = out.parent().filter(|p| !p.as_os_str().is_empty());
+    let result = parent
+        .map_or(Ok(()), fs::create_dir_all)
         .and_then(|_| File::create(&out))
         .map_err(gk_audio::AudioError::Io)
         .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &rendered));
@@ -360,6 +376,30 @@ mod tests {
             output_path(Path::new("out"), Path::new("/x/track.wav")),
             PathBuf::from("out/track_rw.wav")
         );
+    }
+
+    #[test]
+    fn dest_ending_wav_that_does_not_exist_is_the_file() {
+        let src = Path::new("/x/track.wav");
+        let missing = Path::new("/nonexistent-porter-dir/render.wav");
+        assert_eq!(
+            resolve_output(missing, src),
+            PathBuf::from("/nonexistent-porter-dir/render.wav")
+        );
+        // A plain name that is not .wav stays a directory, even if it does not exist yet.
+        assert_eq!(
+            resolve_output(Path::new("/nonexistent-porter-dir/out"), src),
+            PathBuf::from("/nonexistent-porter-dir/out/track_rw.wav")
+        );
+    }
+
+    #[test]
+    fn existing_directory_named_wav_stays_a_directory() {
+        let dir = std::env::temp_dir().join(format!("porter-wavdir-{}.wav", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let out = resolve_output(&dir, Path::new("/x/track.wav"));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(out, dir.join("track_rw.wav"));
     }
 
     #[test]
