@@ -398,18 +398,32 @@ sample_length 120 ms, speed 1.0, sample_speed 1.0. Regenerated once, byte-identi
 
 ## W1 additions: snap and envelope + reverse (`mode rw`, F1 seed 0, default channels)
 
-- `rw_snap` (`snap=True`): frames 52920, grain log 20 calls, head within 4 LSB. Golden `rw_snap_golden.json`.
-- `rw_env8_rv50` (`env_pct 8`, `reverse_prob 0.5`): frames 52900, grain log 40 calls, head within 4 LSB.
-  Golden `rw_env8_rv50_golden.json`. Both regenerated once, byte-identical.
+- `rw_snap` (`snap=True`, divider 2, the W1 default): frames 52920, grain log 20 calls, head within 4 LSB.
+  Golden `rw_snap_golden.json`. Byte-identical on regeneration with the fixed recorder (2026-12-06, oracle).
+- `rw_env8_rv50` (`env_pct 8`, `reverse_prob 0.5`, divider 2): frames 52900, head within 4 LSB. Golden
+  `rw_env8_rv50_golden.json`. Regenerated 2026-12-06 with the recorder installed on `default_mixer`: head, frames and sha are
+  unchanged; the grain log is now 20 calls (was 40). The old 40-entry log did not match a single render of 20 windows and
+  its cause is not established. The 20-call log is the one a single recorder install produces.
+- `rw_snap_d4` (`snap=True`, `window_divider 4`, the CLI's rw setting): frames 74088, grain log 28 calls, head within 4 LSB
+  is NOT yet met by Rust. Golden `rw_snap_d4_golden.json`. The Rust CLI (`amc m rw snap seed 0`, debug build) also writes
+  74088 frames and 28 grains, so the frame count and grain count agree. Its head does not: max abs diff 2611 over 4096 samples,
+  3927 samples above 4 LSB, and sample 0 differs by about 15 LSB (Python 2035, Rust 2050). This is the first snap render
+  compared sample-wise, so the cause is not established. Hypothesis to test, not a verdict: the time-stretch in
+  `snap_to_length` (Python `change_audioseg_tempo` vs Rust) differs for the first grain (start 417 ms, length 144 ms
+  stretched to 120 ms), which would explain the offset and the shape being close.
+- `rw_env8_rv50_d4` (`env_pct 8`, `reverse_prob 0.5`, divider 4): frames 74060, grain log 28 calls. Golden
+  `rw_env8_rv50_d4_golden.json`. No Rust comparison yet.
 - `rw_ss2` (`sample_speed 2.0`, `window_divider 4`, rw, F1, seed 0, 120 ms): frames 64827, head within 4 LSB,
   golden `rw_ss2_golden.json`. The window divider must be 4 (the CLI's rw setting; the W1 default of 2 gives 46305 frames
-  and does not match Rust). Its grain log is EMPTY (0 slice_source calls) and the cause is NOT established: the W1 recorder
-  may not hook the ss path, since `compare_ss_grains.py` (M1 recorder, l 250) reads a non-empty ss layout. Do not read the
-  empty log as a fact about Python. Ss layout is covered by `compare_ss_grains.py` (l 250). Rust check (oracle 2026-12-06
+  and does not match Rust). Grain log: 49 slice_source calls, start_ms and length_ms, recorded once the recorder hooks
+  `default_mixer` (2026-12-06). The earlier "empty by design" note was wrong: the empty log was the recorder gap, not a fact
+  about Python. Ss layout is still covered by `compare_ss_grains.py` (l 250). Rust check (oracle 2026-12-06
   21:31 UTC): `grainneukeln-cli ... amc l 120 ss 2 seed 0` gives 64827 frames exact, head max diff 1 LSB.
 - Frame count exact; head |rust - python| <= 4 LSB; grain log (start_ms, length_ms) exact in draw order, because
-  these two go through `slice_source`.
-- Note: both frame counts differ from the rw unity render (74088) and from each other, while beats are the same. Python is the
+  these go through `slice_source`.
+- Recorder fact (2026-12-06): `make_w1_reference.py` installs the grain recorder on both `quantized_mixer` and
+  `default_mixer`, once per process. Before this, only `quantized_mixer` was hooked, so every `rw` log was empty by construction.
+- Note: the rw unity render is 74088 frames at divider 4 and 52920 at divider 2; beats are the same. Python is the
   reference; nothing here is a bug until a Rust render disagrees with it.
 
 ## Series expansion (`automixer/series.py`, golden `tests/reference/series_golden.json`)

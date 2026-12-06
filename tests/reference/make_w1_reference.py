@@ -6,7 +6,7 @@ frame count (exact), first 4096 int16 samples (|rust - python| <= 4 LSB), sha256
 the slice_source grain log in draw order (start_ms, length_ms; exact list equality when the mixer uses it).
 
 Run from the repo root:  .venv/bin/python tests/reference/make_w1_reference.py [case ...]
-Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6, rw_snap, rw_env8_rv50
+Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6, rw_snap, rw_env8_rv50, rw_ss2, rw_snap_d4, rw_env8_rv50_d4
 Tolerances: tests/reference/TOLERANCES.md ("W1 goldens"). Never regenerate to match a Rust render.
 """
 import hashlib
@@ -40,24 +40,31 @@ CASES = {
     "rw_snap": dict(mode="rw", snap=True),
     "rw_env8_rv50": dict(mode="rw", env_pct=8.0, reverse_prob=0.5),
     "rw_ss2": dict(mode="rw", sample_speed=2.0, window_divider=4),
+    # The CLI's rw setting is window_divider 4 (amc m rw ...). These are the same cases at 4.
+    "rw_snap_d4": dict(mode="rw", snap=True, window_divider=4),
+    "rw_env8_rv50_d4": dict(mode="rw", env_pct=8.0, reverse_prob=0.5, window_divider=4),
 }
 
 
 def _install_w1_grain_recorder():
-    # The mixers import slice_source by name (``from automixer.utils import slice_source``), so the
-    # recorder must be installed on each mixer module that calls it, not only on default_mixer.
+    # Each mixer imports slice_source by name (``from automixer.utils import slice_source``), so the
+    # recorder must be installed on every mixer module that calls it: quantized (q, lib) and default
+    # (rw, the CLI's ``amc m rw``). Installing only on quantized_mixer left the rw grain logs empty,
+    # which read as a divider problem before it was found to be the recorder.
     # Installed ONCE per process: a second install wraps the first and records every call twice
     # (the committed q_e3_8_nofill golden had 48 calls, each start doubled, from that bug).
+    import automixer.mixers.default_mixer as dm
     import automixer.mixers.quantized_mixer as qm
-    if getattr(qm.slice_source, "_w1_recorder", False):
-        return
-    orig = qm.slice_source
+    for mod in (qm, dm):
+        if getattr(mod.slice_source, "_w1_recorder", False):
+            continue
+        orig = mod.slice_source
 
-    def rec(config, channel, start_ms, length_ms):
-        m1.GRAINS.append((int(start_ms), int(length_ms)))
-        return orig(config, channel, start_ms, length_ms)
-    rec._w1_recorder = True
-    qm.slice_source = rec
+        def rec(config, channel, start_ms, length_ms, _orig=orig):
+            m1.GRAINS.append((int(start_ms), int(length_ms)))
+            return _orig(config, channel, start_ms, length_ms)
+        rec._w1_recorder = True
+        mod.slice_source = rec
 
 
 def run_case(name, params, src, beats):
