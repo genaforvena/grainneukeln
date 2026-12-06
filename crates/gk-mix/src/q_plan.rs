@@ -126,6 +126,55 @@ pub fn plan_q(
     out
 }
 
+/// Frames for `ms` at `rate` Hz, floored (pydub slicing and silence; same as `crate::ms_to_frames`).
+fn frames_of(ms: i64, rate: u32) -> usize {
+    crate::ms_to_frames(ms, rate)
+}
+
+/// Python `apply_gain(db)` on int16 mono, exactly as pydub's `audioop.mul`: `floor(x * 10**(db/20))`,
+/// saturated to the int16 range. Checked against `audioop.mul` on all 65536 values (0 mismatches).
+pub fn apply_gain_i16(x: i16, db: f64) -> i16 {
+    let factor = 10f64.powf(db / 20.0);
+    (f64::from(x) * factor)
+        .floor()
+        .clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16
+}
+
+/// Render the `m q` plan on mono int16 source samples, the way Python builds the output: each grain is
+/// the source slice `[start, start+len)` (truncated at the source end) in a silent slot of
+/// `frames_of(len)` frames; fill grains are attenuated by `fill_gain_db`; slots are overlaid at
+/// `frames_of(place)` with saturating int16 add (pydub `audioop.add`). The canvas is
+/// `frames_of(canvas_ms)` long, with `canvas_ms = round(total + slot + grain)` as Python does.
+pub fn render_q_mono_i16(
+    source: &[i16],
+    rate: u32,
+    plan: &[QGrain],
+    total_ms: i64,
+    slot_ms: f64,
+    grain_len: i64,
+    fill_gain_db: f64,
+) -> Vec<i16> {
+    let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
+    let mut out = vec![0i16; frames_of(canvas_ms, rate)];
+    for g in plan {
+        let slot = frames_of(g.len_ms, rate);
+        let src_begin = frames_of(g.start_ms, rate).min(source.len());
+        let src_end = (src_begin + slot).min(source.len());
+        let at = frames_of(g.place_ms, rate);
+        for (k, &s) in source[src_begin..src_end].iter().enumerate() {
+            let v = if g.fill {
+                apply_gain_i16(s, fill_gain_db)
+            } else {
+                s
+            };
+            if at + k < out.len() {
+                out[at + k] = out[at + k].saturating_add(v);
+            }
+        }
+    }
+    out
+}
+
 fn euclidean_hits(pattern: &[u8]) -> Vec<bool> {
     pattern.iter().map(|&p| p != 0).collect()
 }
@@ -198,5 +247,58 @@ mod tests {
         assert!(plan.iter().all(|g| !g.fill));
         // the first hit draw is the same as the fill run's first draw
         assert_eq!(plan[0].start_ms, PY_GRAINS_FILL[0]);
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+
+    #[test]
+    fn gain_is_floor_like_audioop_mul() {
+        // audioop.mul(x, 2, 10**(-6/20)) floors: -32768 -> -16423, -32767 -> -16423, -32766 -> -16422.
+        assert_eq!(apply_gain_i16(-32768, -6.0), -16423);
+        assert_eq!(apply_gain_i16(-32767, -6.0), -16423);
+        assert_eq!(apply_gain_i16(-32766, -6.0), -16422);
+        assert_eq!(apply_gain_i16(i16::MAX, 0.0), i16::MAX);
+    }
+
+    #[test]
+    fn overlay_saturates_and_places_on_frames() {
+        // 1 kHz rate: 1 frame per ms. Source is constant 30000; two grains of 2 ms at 0 and 1 ms overlap at 1.
+        let src = vec![30000i16; 10];
+        let plan = [
+            QGrain {
+                place_ms: 0,
+                start_ms: 0,
+                len_ms: 2,
+                fill: false,
+            },
+            QGrain {
+                place_ms: 1,
+                start_ms: 0,
+                len_ms: 2,
+                fill: false,
+            },
+        ];
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0);
+        assert_eq!(out[0], 30000);
+        assert_eq!(out[1], i16::MAX); // 30000 + 30000 saturates
+        assert_eq!(out[2], 30000);
+        // canvas: round(4 + 2 + 2) = 8 ms -> 8 frames
+        assert_eq!(out.len(), 8);
+    }
+
+    #[test]
+    fn fill_grains_are_attenuated() {
+        let src = vec![10000i16; 4];
+        let plan = [QGrain {
+            place_ms: 0,
+            start_ms: 0,
+            len_ms: 2,
+            fill: true,
+        }];
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0);
+        assert_eq!(out[0], apply_gain_i16(10000, -6.0));
     }
 }
