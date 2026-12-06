@@ -6,7 +6,7 @@ Writes tests/reference/seam4_golden.json only.
 
 Input grid per fixture: `beat_grid_floor_ms` from hallucination/hallucination_golden.json (the same
 grid the Rust side receives), so this checks the structure math in isolation, not the tracker.
-Dividers: 1, 2, 4, 8. Grain length (sample_length_ms): 120, the value the Rust tests use.
+Dividers: 1 to 10 (the `w <1-10>` flag range). Grain length (sample_length_ms): 120, the value the Rust tests use.
 
 Per case the Python reference records:
 - window_count: len(list(automixer.iterators.rolling_window.rolling_window(grid, divider)))
@@ -31,7 +31,7 @@ from automixer.iterators.rolling_window import rolling_window  # noqa: E402
 from automixer.utils import calculate_step  # noqa: E402
 
 SAMPLE_LENGTH_MS = 120
-DIVIDERS = [1, 2, 4, 8]
+DIVIDERS = list(range(1, 11))  # the w <1-10> flag range
 
 
 def grains_per_window(step_int, length):

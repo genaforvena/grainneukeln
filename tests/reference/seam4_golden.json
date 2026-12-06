@@ -4,8 +4,14 @@
  "dividers": [
   1,
   2,
+  3,
   4,
-  8
+  5,
+  6,
+  7,
+  8,
+  9,
+  10
  ],
  "cases": [
   {
@@ -28,7 +34,43 @@
   },
   {
    "fixture": "white_noise_seed00.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed00.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed00.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed00.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed00.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -45,6 +87,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed00.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed00.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed01.wav",
    "divider": 1,
    "window_count": 1,
@@ -64,6 +124,15 @@
   },
   {
    "fixture": "white_noise_seed01.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed01.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -73,7 +142,52 @@
   },
   {
    "fixture": "white_noise_seed01.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed01.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed01.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed01.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed01.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed01.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -100,7 +214,43 @@
   },
   {
    "fixture": "white_noise_seed02.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed02.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed02.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed02.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed02.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -117,6 +267,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed02.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed02.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed03.wav",
    "divider": 1,
    "window_count": 1,
@@ -136,6 +304,15 @@
   },
   {
    "fixture": "white_noise_seed03.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed03.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -145,7 +322,52 @@
   },
   {
    "fixture": "white_noise_seed03.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed03.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed03.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed03.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed03.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed03.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -172,7 +394,43 @@
   },
   {
    "fixture": "white_noise_seed04.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed04.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed04.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed04.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed04.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -189,6 +447,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed04.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed04.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed05.wav",
    "divider": 1,
    "window_count": 1,
@@ -208,6 +484,15 @@
   },
   {
    "fixture": "white_noise_seed05.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed05.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -217,7 +502,52 @@
   },
   {
    "fixture": "white_noise_seed05.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed05.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed05.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed05.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed05.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed05.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -244,7 +574,43 @@
   },
   {
    "fixture": "white_noise_seed06.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed06.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed06.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed06.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed06.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -261,6 +627,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed06.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed06.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed07.wav",
    "divider": 1,
    "window_count": 1,
@@ -280,6 +664,15 @@
   },
   {
    "fixture": "white_noise_seed07.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed07.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -289,7 +682,52 @@
   },
   {
    "fixture": "white_noise_seed07.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed07.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed07.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed07.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed07.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed07.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -316,7 +754,43 @@
   },
   {
    "fixture": "white_noise_seed08.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed08.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed08.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed08.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed08.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -333,6 +807,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed08.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed08.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed09.wav",
    "divider": 1,
    "window_count": 1,
@@ -352,6 +844,15 @@
   },
   {
    "fixture": "white_noise_seed09.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed09.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -361,7 +862,52 @@
   },
   {
    "fixture": "white_noise_seed09.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed09.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed09.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed09.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed09.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed09.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -388,7 +934,43 @@
   },
   {
    "fixture": "white_noise_seed10.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed10.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed10.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed10.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed10.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -405,6 +987,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed10.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed10.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed11.wav",
    "divider": 1,
    "window_count": 1,
@@ -424,6 +1024,15 @@
   },
   {
    "fixture": "white_noise_seed11.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed11.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -433,7 +1042,52 @@
   },
   {
    "fixture": "white_noise_seed11.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed11.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed11.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed11.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed11.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed11.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -460,7 +1114,43 @@
   },
   {
    "fixture": "white_noise_seed12.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed12.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed12.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed12.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed12.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -477,6 +1167,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed12.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed12.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed13.wav",
    "divider": 1,
    "window_count": 1,
@@ -496,6 +1204,15 @@
   },
   {
    "fixture": "white_noise_seed13.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed13.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -505,7 +1222,52 @@
   },
   {
    "fixture": "white_noise_seed13.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed13.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed13.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed13.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed13.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed13.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -532,7 +1294,43 @@
   },
   {
    "fixture": "white_noise_seed14.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed14.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed14.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed14.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed14.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -549,6 +1347,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed14.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed14.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed15.wav",
    "divider": 1,
    "window_count": 1,
@@ -568,6 +1384,15 @@
   },
   {
    "fixture": "white_noise_seed15.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed15.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -577,7 +1402,52 @@
   },
   {
    "fixture": "white_noise_seed15.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed15.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed15.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed15.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed15.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed15.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -604,7 +1474,43 @@
   },
   {
    "fixture": "white_noise_seed16.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed16.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed16.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed16.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed16.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -621,6 +1527,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed16.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed16.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed17.wav",
    "divider": 1,
    "window_count": 1,
@@ -640,7 +1564,43 @@
   },
   {
    "fixture": "white_noise_seed17.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed17.wav",
    "divider": 4,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed17.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed17.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed17.wav",
+   "divider": 7,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -657,6 +1617,24 @@
    "grain_count": 20
   },
   {
+   "fixture": "white_noise_seed17.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed17.wav",
+   "divider": 10,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
    "fixture": "white_noise_seed18.wav",
    "divider": 1,
    "window_count": 1,
@@ -676,6 +1654,15 @@
   },
   {
    "fixture": "white_noise_seed18.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed18.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -685,7 +1672,52 @@
   },
   {
    "fixture": "white_noise_seed18.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed18.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed18.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed18.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed18.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed18.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -712,6 +1744,15 @@
   },
   {
    "fixture": "white_noise_seed19.wav",
+   "divider": 3,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed19.wav",
    "divider": 4,
    "window_count": 4,
    "window_size": 1,
@@ -721,7 +1762,52 @@
   },
   {
    "fixture": "white_noise_seed19.wav",
+   "divider": 5,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed19.wav",
+   "divider": 6,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed19.wav",
+   "divider": 7,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed19.wav",
    "divider": 8,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed19.wav",
+   "divider": 9,
+   "window_count": 4,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 20
+  },
+  {
+   "fixture": "white_noise_seed19.wav",
+   "divider": 10,
    "window_count": 4,
    "window_size": 1,
    "step_ms": 500,
@@ -748,6 +1834,15 @@
   },
   {
    "fixture": "room_hum_flutter.wav",
+   "divider": 3,
+   "window_count": 9,
+   "window_size": 4,
+   "step_ms": 488,
+   "grains_per_window": 5,
+   "grain_count": 45
+  },
+  {
+   "fixture": "room_hum_flutter.wav",
    "divider": 4,
    "window_count": 10,
    "window_size": 3,
@@ -757,7 +1852,52 @@
   },
   {
    "fixture": "room_hum_flutter.wav",
+   "divider": 5,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 488,
+   "grains_per_window": 5,
+   "grain_count": 55
+  },
+  {
+   "fixture": "room_hum_flutter.wav",
+   "divider": 6,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 488,
+   "grains_per_window": 5,
+   "grain_count": 55
+  },
+  {
+   "fixture": "room_hum_flutter.wav",
+   "divider": 7,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 488,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "room_hum_flutter.wav",
    "divider": 8,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 488,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "room_hum_flutter.wav",
+   "divider": 9,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 488,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "room_hum_flutter.wav",
+   "divider": 10,
    "window_count": 12,
    "window_size": 1,
    "step_ms": 488,
@@ -784,6 +1924,15 @@
   },
   {
    "fixture": "steady_drone.wav",
+   "divider": 3,
+   "window_count": 9,
+   "window_size": 4,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 45
+  },
+  {
+   "fixture": "steady_drone.wav",
    "divider": 4,
    "window_count": 10,
    "window_size": 3,
@@ -793,7 +1942,52 @@
   },
   {
    "fixture": "steady_drone.wav",
+   "divider": 5,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 55
+  },
+  {
+   "fixture": "steady_drone.wav",
+   "divider": 6,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 55
+  },
+  {
+   "fixture": "steady_drone.wav",
+   "divider": 7,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "steady_drone.wav",
    "divider": 8,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "steady_drone.wav",
+   "divider": 9,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "steady_drone.wav",
+   "divider": 10,
    "window_count": 12,
    "window_size": 1,
    "step_ms": 500,
@@ -820,6 +2014,15 @@
   },
   {
    "fixture": "digital_silence.wav",
+   "divider": 3,
+   "window_count": 9,
+   "window_size": 4,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 45
+  },
+  {
+   "fixture": "digital_silence.wav",
    "divider": 4,
    "window_count": 10,
    "window_size": 3,
@@ -829,7 +2032,52 @@
   },
   {
    "fixture": "digital_silence.wav",
+   "divider": 5,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 55
+  },
+  {
+   "fixture": "digital_silence.wav",
+   "divider": 6,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 55
+  },
+  {
+   "fixture": "digital_silence.wav",
+   "divider": 7,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "digital_silence.wav",
    "divider": 8,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "digital_silence.wav",
+   "divider": 9,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 500,
+   "grains_per_window": 5,
+   "grain_count": 60
+  },
+  {
+   "fixture": "digital_silence.wav",
+   "divider": 10,
    "window_count": 12,
    "window_size": 1,
    "step_ms": 500,
@@ -856,6 +2104,15 @@
   },
   {
    "fixture": "click_400ms.wav",
+   "divider": 3,
+   "window_count": 11,
+   "window_size": 4,
+   "step_ms": 395,
+   "grains_per_window": 4,
+   "grain_count": 44
+  },
+  {
+   "fixture": "click_400ms.wav",
    "divider": 4,
    "window_count": 12,
    "window_size": 3,
@@ -865,7 +2122,52 @@
   },
   {
    "fixture": "click_400ms.wav",
+   "divider": 5,
+   "window_count": 13,
+   "window_size": 2,
+   "step_ms": 395,
+   "grains_per_window": 4,
+   "grain_count": 52
+  },
+  {
+   "fixture": "click_400ms.wav",
+   "divider": 6,
+   "window_count": 13,
+   "window_size": 2,
+   "step_ms": 395,
+   "grains_per_window": 4,
+   "grain_count": 52
+  },
+  {
+   "fixture": "click_400ms.wav",
+   "divider": 7,
+   "window_count": 13,
+   "window_size": 2,
+   "step_ms": 395,
+   "grains_per_window": 4,
+   "grain_count": 52
+  },
+  {
+   "fixture": "click_400ms.wav",
    "divider": 8,
+   "window_count": 14,
+   "window_size": 1,
+   "step_ms": 395,
+   "grains_per_window": 4,
+   "grain_count": 56
+  },
+  {
+   "fixture": "click_400ms.wav",
+   "divider": 9,
+   "window_count": 14,
+   "window_size": 1,
+   "step_ms": 395,
+   "grains_per_window": 4,
+   "grain_count": 56
+  },
+  {
+   "fixture": "click_400ms.wav",
+   "divider": 10,
    "window_count": 14,
    "window_size": 1,
    "step_ms": 395,
@@ -892,6 +2194,15 @@
   },
   {
    "fixture": "real_rhythm_100bpm.wav",
+   "divider": 3,
+   "window_count": 9,
+   "window_size": 4,
+   "step_ms": 604,
+   "grains_per_window": 6,
+   "grain_count": 54
+  },
+  {
+   "fixture": "real_rhythm_100bpm.wav",
    "divider": 4,
    "window_count": 10,
    "window_size": 3,
@@ -901,7 +2212,52 @@
   },
   {
    "fixture": "real_rhythm_100bpm.wav",
+   "divider": 5,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 604,
+   "grains_per_window": 6,
+   "grain_count": 66
+  },
+  {
+   "fixture": "real_rhythm_100bpm.wav",
+   "divider": 6,
+   "window_count": 11,
+   "window_size": 2,
+   "step_ms": 604,
+   "grains_per_window": 6,
+   "grain_count": 66
+  },
+  {
+   "fixture": "real_rhythm_100bpm.wav",
+   "divider": 7,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 604,
+   "grains_per_window": 6,
+   "grain_count": 72
+  },
+  {
+   "fixture": "real_rhythm_100bpm.wav",
    "divider": 8,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 604,
+   "grains_per_window": 6,
+   "grain_count": 72
+  },
+  {
+   "fixture": "real_rhythm_100bpm.wav",
+   "divider": 9,
+   "window_count": 12,
+   "window_size": 1,
+   "step_ms": 604,
+   "grains_per_window": 6,
+   "grain_count": 72
+  },
+  {
+   "fixture": "real_rhythm_100bpm.wav",
+   "divider": 10,
    "window_count": 12,
    "window_size": 1,
    "step_ms": 604,
