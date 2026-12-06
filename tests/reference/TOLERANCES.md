@@ -212,3 +212,25 @@ each at rate 0.5 and 2.0. Samples are float32 in [-1, 1].
 - Samples: `max_abs_diff <= 1e-4` (about -80 dBFS) against the golden, per case.
 - Stability: the Python golden must reproduce its manifest hashes byte-for-byte on a rerun of the generator.
 - Not checked here: rubberband (the Python tree no longer uses it; `change_tempo.py` uses librosa).
+
+## Seam 6 - tempo change and snap to length (int16, `change_tempo.py`)
+
+Golden: `tests/reference/tempo_snap/` (generator `tests/reference/make_tempo_snap_reference.py`, librosa 0.11.0,
+pydub; `manifest.json` lists per case the frame rate, channels, frame counts, sha256 of the little-endian int16
+samples). Inputs are the committed clips `pcm16_mono_44100.wav` (4410 frames, 100 ms) and
+`pcm16_stereo_22050.wav` (2205 frames per channel, 100 ms). Fixed by oracle BEFORE any Rust tempo or snap is
+compared. Never loosen after a failing result.
+
+Cases: `tempo_<fixture>_speed1.5` (`change_audioseg_tempo(seg, 1.5)`), `snap_<fixture>_x1.3` and
+`snap_<fixture>_x0.7` (`snap_to_length(seg, round(len_ms * f))`).
+
+- Channels, frame rate and sample width: exact (1 / 44100 or 22050 / 16-bit as in the input).
+- Frame count: exact, per channel. The golden counts are: tempo 2940 mono and 1470 stereo; snap x1.3 5733 mono
+  and 2866 stereo; snap x0.7 3087 mono and 1544 stereo. The snap target is in ms as pydub computes it, so the
+  Rust side must reproduce pydub's ms-to-frame conversion; the golden frame counts are the truth.
+- Samples: `max_abs_diff <= 4` LSB of int16 against the golden, per case. Four LSB is the seam 5 float bound
+  (1e-4 of full scale, about 3.3 LSB) rounded up to whole LSB; the int16 rounding itself is not a tolerance.
+  sha256 is recorded for information and is not a pass criterion.
+- Stability: the generator must reproduce `manifest.json` byte-for-byte on a rerun.
+- Negative controls: a golden with speed changed (1.5 -> 1.501) must produce RED on frame count or samples;
+  a missing golden WAV must produce UNKNOWN.

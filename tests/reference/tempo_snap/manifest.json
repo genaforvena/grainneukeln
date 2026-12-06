@@ -1,0 +1,154 @@
+{
+  "cases": [
+    {
+      "case": "input_mono44k",
+      "channels": 1,
+      "file": "tests/reference/pcm16_mono_44100.wav",
+      "fixture": "mono44k",
+      "frame_rate": 44100,
+      "in_frames": 4410,
+      "in_ms": 100,
+      "kind": "input",
+      "out_frames": 4410,
+      "out_ms": 100,
+      "out_peak_abs": 29412,
+      "out_sha256_i16le": "4ceaaf6010e656bb374a458d0f4087ca7c37c172f670a8537c8af5962aad9424",
+      "params": {},
+      "sample_width": 2
+    },
+    {
+      "case": "tempo_mono44k_speed1.5",
+      "channels": 1,
+      "file": "tests/reference/tempo_snap/tempo_mono44k_speed1.5.wav",
+      "fixture": "mono44k",
+      "frame_rate": 44100,
+      "in_frames": 4410,
+      "in_ms": 100,
+      "kind": "tempo",
+      "out_frames": 2940,
+      "out_ms": 67,
+      "out_peak_abs": 28885,
+      "out_sha256_i16le": "1ba791e5ee6ad758cc39d94dc1fd8dee7ef5d78b3fa1deb9802c62ed9f506185",
+      "params": {
+        "speed": 1.5
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "snap_mono44k_x1.3",
+      "channels": 1,
+      "file": "tests/reference/tempo_snap/snap_mono44k_x1.3.wav",
+      "fixture": "mono44k",
+      "frame_rate": 44100,
+      "in_frames": 4410,
+      "in_ms": 100,
+      "kind": "snap",
+      "out_frames": 5733,
+      "out_ms": 130,
+      "out_peak_abs": 30340,
+      "out_sha256_i16le": "0f45a14aa264b5c39b96c310ee1f4e1c934e1001ccdcc77494a3b69f74bcdef4",
+      "params": {
+        "factor": 1.3,
+        "target_ms": 130
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "snap_mono44k_x0.7",
+      "channels": 1,
+      "file": "tests/reference/tempo_snap/snap_mono44k_x0.7.wav",
+      "fixture": "mono44k",
+      "frame_rate": 44100,
+      "in_frames": 4410,
+      "in_ms": 100,
+      "kind": "snap",
+      "out_frames": 3087,
+      "out_ms": 70,
+      "out_peak_abs": 28864,
+      "out_sha256_i16le": "83f4e68df196cea76ae3ad4324c2e01c21358eda95ffdb4a9f0e8b0648a4d41c",
+      "params": {
+        "factor": 0.7,
+        "target_ms": 70
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "input_stereo22k",
+      "channels": 2,
+      "file": "tests/reference/pcm16_stereo_22050.wav",
+      "fixture": "stereo22k",
+      "frame_rate": 22050,
+      "in_frames": 2205,
+      "in_ms": 100,
+      "kind": "input",
+      "out_frames": 2205,
+      "out_ms": 100,
+      "out_peak_abs": 31301,
+      "out_sha256_i16le": "7c2acdbee8691ac7e9f7b5832f3cf4598c023d0bc53ee412ff973ab2f80d6c52",
+      "params": {},
+      "sample_width": 2
+    },
+    {
+      "case": "tempo_stereo22k_speed1.5",
+      "channels": 2,
+      "file": "tests/reference/tempo_snap/tempo_stereo22k_speed1.5.wav",
+      "fixture": "stereo22k",
+      "frame_rate": 22050,
+      "in_frames": 2205,
+      "in_ms": 100,
+      "kind": "tempo",
+      "out_frames": 1470,
+      "out_ms": 67,
+      "out_peak_abs": 29940,
+      "out_sha256_i16le": "ea416591bbfb303703f6254e34744654bc99318ca5bce6f3c33e8706a789b7eb",
+      "params": {
+        "speed": 1.5
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "snap_stereo22k_x1.3",
+      "channels": 2,
+      "file": "tests/reference/tempo_snap/snap_stereo22k_x1.3.wav",
+      "fixture": "stereo22k",
+      "frame_rate": 22050,
+      "in_frames": 2205,
+      "in_ms": 100,
+      "kind": "snap",
+      "out_frames": 2866,
+      "out_ms": 130,
+      "out_peak_abs": 30712,
+      "out_sha256_i16le": "b437b6f804603d96c61796d6eb16a51b2075ce23e83d55aeb84b45f66ac0e86d",
+      "params": {
+        "factor": 1.3,
+        "target_ms": 130
+      },
+      "sample_width": 2
+    },
+    {
+      "case": "snap_stereo22k_x0.7",
+      "channels": 2,
+      "file": "tests/reference/tempo_snap/snap_stereo22k_x0.7.wav",
+      "fixture": "stereo22k",
+      "frame_rate": 22050,
+      "in_frames": 2205,
+      "in_ms": 100,
+      "kind": "snap",
+      "out_frames": 1544,
+      "out_ms": 70,
+      "out_peak_abs": 30032,
+      "out_sha256_i16le": "44bd803a7d8d04cc2935636e73bb237576a652a7552e2ac4b5e94a81c1435d6b",
+      "params": {
+        "factor": 0.7,
+        "target_ms": 70
+      },
+      "sample_width": 2
+    }
+  ],
+  "command": ".venv/bin/python tests/reference/make_tempo_snap_reference.py",
+  "dtype": "int16",
+  "generator": "tests/reference/make_tempo_snap_reference.py",
+  "librosa_version": "0.11.0",
+  "numpy_version": "2.4.6",
+  "pydub_version": "unknown"
+}
