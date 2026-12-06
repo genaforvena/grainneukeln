@@ -57,6 +57,13 @@ pub struct AmcRequest {
     pub grain_speed: Option<f64>,
     /// Band filter of the `c <low> <high>` token (Python `band_pass_filer`, Hz). `None` is no band.
     pub band: Option<(f64, f64)>,
+    /// `m q` (quantized euclid mixer): `true` selects it; the rest of the `q` fields default to k=3, n=8, fill.
+    pub quantized: bool,
+    /// `ek <n>` (euclid hits, default 3) and `en <n>` (euclid steps, default 8); only with `m q`.
+    pub euclid_k: Option<i64>,
+    pub euclid_n: Option<i64>,
+    /// `fill` / `nofill` (gap-fill of the rest slots, default on); only with `m q`.
+    pub fill: Option<bool>,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -120,14 +127,23 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         }
     }
     let rest: Vec<&str> = tokens.collect();
+    let mut req = AmcRequest::default();
     let mut tail: &[&str] = match rest.as_slice() {
         ["m", "rw", tail @ ..] => tail,
+        ["m", "q", tail @ ..] => {
+            req.quantized = true;
+            tail
+        }
         other => other,
     };
-    let mut req = AmcRequest::default();
     loop {
         if let ["c", low, high, after @ ..] = tail {
             req.band = Some((parse_hz("c", low)?, parse_hz("c", high)?));
+            tail = after;
+            continue;
+        }
+        if let [flag @ ("fill" | "nofill"), after @ ..] = tail {
+            req.fill = Some(*flag == "fill");
             tail = after;
             continue;
         }
@@ -144,6 +160,16 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             }
             "s" => req.speed = Some(parse_speed(key, arg)?),
             "ss" => req.grain_speed = Some(parse_speed(key, arg)?),
+            "ek" | "en" => {
+                let v = arg.parse::<i64>().ok().filter(|v| *v >= 1).ok_or_else(|| {
+                    format!("amc token {key} takes a whole number >= 1, got {arg:?}")
+                })?;
+                if *key == "ek" {
+                    req.euclid_k = Some(v);
+                } else {
+                    req.euclid_n = Some(v);
+                }
+            }
             other => {
                 return Err(format!(
                     "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\", \"l <ms>|*N|/N\", \"c <low> <high>\" and \"ss\"; see docs/parity-matrix.md)"
@@ -154,6 +180,9 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     }
     if let [key] = tail {
         return Err(format!("amc token {key:?} is missing its argument"));
+    }
+    if !req.quantized && (req.euclid_k.is_some() || req.euclid_n.is_some() || req.fill.is_some()) {
+        return Err("amc tokens ek, en, fill and nofill are only for \"amc m q\"".to_string());
     }
     Ok(req)
 }
@@ -206,6 +235,60 @@ pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, 
         }
         _ => Ok(mix),
     }
+}
+
+/// Python `QuantizedAutoMixer` on decoded mono audio (`m q`): the beat grid of the M1 pipeline sets the beat
+/// period, the euclid E(k, n) sets the slot grid, and onsets (snapped to the slot) are the grain sources.
+/// Fill grains sit at -6 dB. The render is 16-bit grid exact (Python works on int16 too); stereo is refused.
+pub fn render_q(source: &Audio, seed: u64, k: i64, n: i64, fill: bool) -> Result<Audio, String> {
+    if source.channels != 1 {
+        return Err(
+            "UNSUPPORTED: amc m q renders mono sources only so far (docs/parity-matrix.md)".into(),
+        );
+    }
+    let rate = source.sample_rate;
+    let env = gk_onset::beat_onset_envelope(&source.samples, rate);
+    let (_tempo, frames) = gk_onset::beat_track(&env, rate, M1_TIGHTNESS, true);
+    let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, rate)
+        .iter()
+        .map(|t| (t * 1000.0) as i64)
+        .collect();
+    let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
+    let grid = gk_grid::grid_ms(&beats_ms, total_ms as f64);
+    let beat_period = gk_grains::beat_interval(&grid);
+    let beat_period = if beat_period > 0 {
+        beat_period as f64
+    } else {
+        M1_SAMPLE_LENGTH_MS as f64
+    };
+    let pattern = gk_mix::quantize::euclidean(k, n);
+    let slot_ms = beat_period / pattern.len().max(1) as f64;
+    let grain_len = gk_mix::q_plan::grain_len_for(slot_ms);
+    let onsets = gk_onset::detect::onset_positions_ms(&source.samples, rate, slot_ms);
+    let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
+    let plan = gk_mix::q_plan::plan_q(
+        beat_period,
+        &pattern,
+        total_ms,
+        1.0,
+        &onsets,
+        fill,
+        &mut rng,
+    );
+    let mono_i16: Vec<i16> = source
+        .samples
+        .iter()
+        .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+        .collect();
+    let fill_db = if fill { -6.0 } else { 0.0 };
+    let out = gk_mix::q_plan::render_q_mono_i16(
+        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db,
+    );
+    Ok(Audio {
+        samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
+        channels: 1,
+        sample_rate: rate,
+    })
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
@@ -315,6 +398,25 @@ fn main() -> ExitCode {
         }
     };
     let seed = request.seed.unwrap_or_else(clock_seed);
+    if request.quantized {
+        if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
+            eprintln!(
+                "UNSUPPORTED: amc m q with c, s or ss is not ported yet (docs/parity-matrix.md)"
+            );
+            return ExitCode::from(2);
+        }
+        let k = request.euclid_k.unwrap_or(3);
+        let n = request.euclid_n.unwrap_or(8);
+        let fill = request.fill.unwrap_or(true);
+        let rendered = match render_q(&source, seed, k, n, fill) {
+            Ok(a) => a,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        };
+        return write_output(&cli, &rendered, seed);
+    }
     let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
     let grain_speed = request.grain_speed.unwrap_or(1.0);
     let (mix, trace) = render_m1_traced(&source, seed, sample_length_ms, grain_speed, request.band);
@@ -338,13 +440,18 @@ fn main() -> ExitCode {
         trace.plan.grains.len(),
         trace.grid_ms.len().saturating_sub(1)
     );
+    write_output(&cli, &rendered, seed)
+}
+
+/// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
+fn write_output(cli: &Cli, rendered: &Audio, seed: u64) -> ExitCode {
     let out = resolve_output(&cli.dest_dir, &cli.source);
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty());
     let result = parent
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|_| File::create(&out))
         .map_err(gk_audio::AudioError::Io)
-        .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &rendered));
+        .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), rendered));
     match result {
         Ok(()) => {
             println!(
@@ -424,13 +531,27 @@ mod tests {
     }
 
     #[test]
+    fn quantized_mixer_tokens_parse_and_are_gated_to_m_q() {
+        let q = parse_amc_line("amc m q ek 3 en 8 nofill").unwrap();
+        assert!(q.quantized);
+        assert_eq!(
+            (q.euclid_k, q.euclid_n, q.fill),
+            (Some(3), Some(8), Some(false))
+        );
+        assert!(parse_amc_line("amc m q fill").unwrap().fill == Some(true));
+        assert!(!parse_amc_line("amc m rw").unwrap().quantized);
+        assert!(parse_amc_line("amc ek 3").unwrap_err().contains("only for"));
+        assert!(parse_amc_line("amc m q ek 0").is_err());
+    }
+
+    #[test]
     fn amc_line_accepts_m1_tokens_only() {
         assert_eq!(parse_amc_line("amc"), Ok(AmcRequest::default()));
         assert_eq!(parse_amc_line("amc m rw"), Ok(AmcRequest::default()));
         assert_eq!(parse_amc_line("amc  m   rw "), Ok(AmcRequest::default()));
-        // Out-of-M1 tokens are named in the error, not silently dropped.
-        let q = parse_amc_line("amc m q").unwrap_err();
-        assert!(q.contains("\"m\""), "{q}");
+        // `m q` is the quantized mixer (see quantized_mixer_tokens_parse_and_are_gated_to_m_q); an
+        // unknown mixer name is still named in the error, not silently dropped.
+        assert!(parse_amc_line("amc m zz").unwrap_err().contains("\"m\""));
         assert_eq!(parse_amc_line("amc ss 4").unwrap().grain_speed, Some(4.0));
         assert!(parse_amc_line("xyz").is_err());
     }
