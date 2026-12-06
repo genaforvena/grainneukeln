@@ -63,6 +63,11 @@ pub struct AmcRequest {
     pub quantized: bool,
     /// `m poly` (polyrhythm mixer): `true` selects it; only the default streams (3 against 4) are ported.
     pub poly: bool,
+    /// `m lib` (library mixer): `true` selects it. `lib sim|con` sets `lib_contrast` (default similarity),
+    /// `lk <n>` sets `lib_clusters` (default 6).
+    pub lib: bool,
+    pub lib_contrast: Option<bool>,
+    pub lib_clusters: Option<i64>,
     /// `ek <n>` (euclid hits, default 3) and `en <n>` (euclid steps, default 8); only with `m q`.
     pub euclid_k: Option<i64>,
     pub euclid_n: Option<i64>,
@@ -148,6 +153,10 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             req.poly = true;
             tail
         }
+        ["m", "lib", tail @ ..] => {
+            req.lib = true;
+            tail
+        }
         other => other,
     };
     loop {
@@ -195,6 +204,19 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                 let current = req.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
                 req.sample_length_ms = Some(apply_length(arg, current)?);
             }
+            "lib" => {
+                req.lib_contrast = Some(match *arg {
+                    "sim" | "similarity" => false,
+                    "con" | "contrast" => true,
+                    _ => return Err(format!("amc token lib takes sim or con, got {arg:?}")),
+                });
+            }
+            "lk" => {
+                let v = arg.parse::<i64>().ok().filter(|v| (1..=64).contains(v)).ok_or_else(|| {
+                    format!("amc token lk takes a whole number 1-64, got {arg:?}")
+                })?;
+                req.lib_clusters = Some(v);
+            }
             "s" => req.speed = Some(parse_speed(key, arg)?),
             "ss" => req.grain_speed = Some(parse_speed(key, arg)?),
             "ek" | "en" => {
@@ -220,6 +242,9 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     }
     if req.poly && (req.euclid_k.is_some() || req.euclid_n.is_some() || req.fill.is_some()) {
         return Err("amc tokens ek, en, fill and nofill are not for \"amc m poly\"".to_string());
+    }
+    if !req.lib && (req.lib_contrast.is_some() || req.lib_clusters.is_some()) {
+        return Err("amc tokens lib and lk are only for \"amc m lib\"".to_string());
     }
     if !req.quantized && (req.euclid_k.is_some() || req.euclid_n.is_some() || req.fill.is_some()) {
         return Err("amc tokens ek, en, fill and nofill are only for \"amc m q\"".to_string());
@@ -373,6 +398,46 @@ pub fn render_q(source: &Audio, seed: u64, k: i64, n: i64, fill: bool) -> Result
         channels: 1,
         sample_rate: rate,
     })
+}
+
+/// Python `LibraryAutoMixer` on decoded mono audio (`m lib`): grains are cut on the beat grid, their four
+/// axes are calibrated and clustered (k-means), and the sequence walks the clusters (`sim` or `con`).
+/// Every grain is enveloped by `env_pct` (Python default 8). The render is f32 like `rw`; stereo is refused.
+pub fn render_lib(
+    source: &Audio,
+    seed: u64,
+    k: usize,
+    contrast: bool,
+    grain_len_ms: i64,
+    env_pct: f64,
+) -> Result<Audio, String> {
+    if source.channels != 1 {
+        return Err(
+            "UNSUPPORTED: amc m lib renders mono sources only so far (docs/parity-matrix.md)"
+                .into(),
+        );
+    }
+    let rate = source.sample_rate;
+    let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
+    let (_tempo, frames) = {
+        let env = gk_onset::beat_onset_envelope(&source.samples, rate);
+        gk_onset::beat_track(&env, rate, M1_TIGHTNESS, true)
+    };
+    let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, rate)
+        .iter()
+        .map(|t| (t * 1000.0) as i64)
+        .collect();
+    let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
+    let norm = gk_mix::lib_plan::library_features(source, &positions, grain_len_ms);
+    let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
+    let seq = gk_mix::lib_plan::lib_sequence(&norm, k, contrast, seed, steps);
+    Ok(gk_mix::lib_plan::render_lib(
+        source,
+        &positions,
+        grain_len_ms,
+        &seq,
+        env_pct,
+    ))
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
@@ -569,6 +634,36 @@ fn render_request(
     label: Option<&str>,
 ) -> ExitCode {
     let seed = request.seed.unwrap_or_else(clock_seed);
+    if request.lib {
+        if request.band.is_some()
+            || request.speed.is_some()
+            || request.grain_speed.is_some()
+            || request.snap
+        {
+            eprintln!(
+                "UNSUPPORTED: amc m lib with c, s, ss or snap is not ported yet (docs/parity-matrix.md)"
+            );
+            return ExitCode::from(2);
+        }
+        if request.reverse_prob.unwrap_or(0.0) > 0.0 {
+            eprintln!(
+                "UNSUPPORTED: amc m lib with rv is not ported yet: Python's reverse gate is unseeded (docs/parity-matrix.md)"
+            );
+            return ExitCode::from(2);
+        }
+        let grain_len = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
+        let k = request.lib_clusters.unwrap_or(6) as usize;
+        let contrast = request.lib_contrast.unwrap_or(false);
+        let env_pct = request.env_pct.unwrap_or(8.0);
+        let rendered = match render_lib(source, seed, k, contrast, grain_len, env_pct) {
+            Ok(a) => a,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        };
+        return write_output(cli, &rendered, seed, label);
+    }
     if request.poly {
         if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
             eprintln!(
@@ -767,6 +862,32 @@ mod tests {
             .contains("not for"));
         assert!(parse_amc_line("amc m poly nofill").is_err());
         assert!(!parse_amc_line("amc m q").unwrap().poly);
+    }
+
+    #[test]
+    fn lib_mixer_head_matches_oracle_golden() {
+        // `amc m lib lib sim lk 6 seed 0 env 0` on F1 (the oracle's env-0 golden): 71442 frames, head exact.
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let src = gk_audio::read_wav(format!("{root}/tests/reference/m1/m1_F1_canonical.wav"))
+            .expect("fixture decodes");
+        let text = std::fs::read_to_string(format!(
+            "{root}/tests/reference/lib_similarity_6_golden.json"
+        ))
+        .expect("lib golden is committed");
+        let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+        let out = render_lib(&src, 0, 6, false, 120, 0.0).expect("mono fixture renders");
+        assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
+        let head: Vec<i64> = out.samples[..4096]
+            .iter()
+            .map(|&v| (v * 32768.0).round_ties_even() as i64)
+            .collect();
+        let want: Vec<i64> = g["head_i16le"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(head, want);
     }
 
     #[test]

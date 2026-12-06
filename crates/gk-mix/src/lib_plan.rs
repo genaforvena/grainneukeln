@@ -1,0 +1,130 @@
+//! The library mixer (`m lib`, Python `automixer/mixers/library_mixer.py::mix`), mono only: cut the
+//! grains on the beat grid, measure and calibrate their four axes, cluster them, then sequence them
+//! with a Markov walk over the clusters (`similarity` or `contrast`). Each grain is the source slice
+//! of its grain length, enveloped (`env`, default 8 %), and the slots are concatenated.
+//!
+//! Draw order (numpy `default_rng(seed)`): `integers(n_clusters)` for the start cluster, then per
+//! step `choice(pool)` and one `next_cluster` step. Reverse is off here (`rv 0`): Python's reverse
+//! gate uses an unseeded `random.Random()`, so a reversed render is not reproducible and is refused.
+
+use crate::calibrate::calibrate_axis;
+use crate::cluster::{cluster, next_cluster};
+use crate::features::{
+    hpss_ratio, mono_peak_normalised, rhythm_density, rms_mean, spectral_centroid_mean,
+};
+use crate::ms_to_frames;
+use crate::npgen::DefaultRng;
+use crate::shape::apply_envelope;
+use gk_audio::Audio;
+
+/// Number of library axes, in the golden column order: centroid, rms, rhythm_density, hpss_ratio.
+pub const AXES: usize = 4;
+
+/// Raw axes of one grain (mono samples, already cut): `measure_grain` in Python's order.
+pub fn measure_grain(grain: &[f32], rate: u32) -> [f64; AXES] {
+    let y = mono_peak_normalised(grain, 1);
+    [
+        spectral_centroid_mean(&y, rate),
+        rms_mean(&y),
+        rhythm_density(&y, rate),
+        hpss_ratio(&y),
+    ]
+}
+
+/// Grain positions on the beat grid that fit the source: beats in `[0, total - grain_len]`. Fewer than
+/// two beats tiles the source at `grain_len` steps (Python's honest fallback).
+pub fn grain_positions(beats_ms: &[i64], total_ms: i64, grain_len_ms: i64) -> Vec<i64> {
+    let mut beats: Vec<i64> = beats_ms.to_vec();
+    beats.sort_unstable();
+    let last = total_ms - grain_len_ms;
+    let positions: Vec<i64> = beats.into_iter().filter(|&b| 0 <= b && b <= last).collect();
+    if positions.len() >= 2 {
+        return positions;
+    }
+    let step = grain_len_ms.max(1);
+    let stop = (total_ms - grain_len_ms).max(1);
+    (0..stop).step_by(step as usize).collect()
+}
+
+/// Calibrated axis rows (one per grain) of the grains at `positions`, each `grain_len_ms` long.
+pub fn library_features(source: &Audio, positions: &[i64], grain_len_ms: i64) -> Vec<Vec<f64>> {
+    let rate = source.sample_rate;
+    let ch = source.channels as usize;
+    let raw: Vec<[f64; AXES]> = positions
+        .iter()
+        .map(|&p| {
+            let begin = ms_to_frames(p, rate).min(source.frames());
+            let end = ms_to_frames(p + grain_len_ms, rate).min(source.frames());
+            measure_grain(&source.samples[begin * ch..end * ch], rate)
+        })
+        .collect();
+    let mut cols: Vec<Vec<f64>> = (0..AXES).map(|_| Vec::with_capacity(raw.len())).collect();
+    for row in &raw {
+        for (col, v) in cols.iter_mut().zip(row) {
+            col.push(*v);
+        }
+    }
+    let calibrated: Vec<Vec<f64>> = cols.iter().map(|c| calibrate_axis(c)).collect();
+    (0..raw.len())
+        .map(|i| calibrated.iter().map(|c| c[i]).collect())
+        .collect()
+}
+
+/// The grain sequence (indices into the grain list), `steps` long. Clustering is k-means seed 0 (Python
+/// `np.random.seed(0)` inside `cluster`); the walk draws from `default_rng(seed)`.
+pub fn lib_sequence(
+    norm: &[Vec<f64>],
+    k: usize,
+    contrast: bool,
+    seed: u64,
+    steps: usize,
+) -> Vec<usize> {
+    let (labels, centroids) = cluster(norm, k, 0);
+    let n_clusters = centroids.len();
+    let n_grains = norm.len();
+    let members: Vec<Vec<usize>> = (0..n_clusters)
+        .map(|c| (0..n_grains).filter(|&i| labels[i] == c).collect())
+        .collect();
+    let mut rng = DefaultRng::new(seed);
+    let mut cur = rng.integers(n_clusters as u32) as usize;
+    let mut seq = Vec::with_capacity(steps);
+    for _ in 0..steps {
+        let pool: Vec<usize> = if members[cur].is_empty() {
+            (0..n_grains).collect()
+        } else {
+            members[cur].clone()
+        };
+        seq.push(pool[rng.choice_index(pool.len() as u32) as usize]);
+        cur = next_cluster(cur, &centroids, contrast, &mut rng);
+    }
+    seq
+}
+
+/// Render the sequenced grains. Each slot is the source slice of `grain_len_ms` (zero-padded to its
+/// length), enveloped by `env_pct`, and the slots are concatenated in sequence order.
+pub fn render_lib(
+    source: &Audio,
+    positions: &[i64],
+    grain_len_ms: i64,
+    seq: &[usize],
+    env_pct: f64,
+) -> Audio {
+    let rate = source.sample_rate;
+    let ch = source.channels as usize;
+    let slot_frames = ms_to_frames(grain_len_ms, rate);
+    let mut samples: Vec<f32> = Vec::with_capacity(seq.len() * slot_frames * ch);
+    for &gi in seq {
+        let begin = ms_to_frames(positions[gi], rate).min(source.frames());
+        let end = ms_to_frames(positions[gi] + grain_len_ms, rate).min(source.frames());
+        let mut slot = vec![0.0f32; slot_frames * ch];
+        let n = (end - begin) * ch;
+        slot[..n].copy_from_slice(&source.samples[begin * ch..begin * ch + n]);
+        apply_envelope(&mut slot, ch, rate, grain_len_ms, env_pct);
+        samples.extend_from_slice(&slot);
+    }
+    Audio {
+        samples,
+        channels: source.channels,
+        sample_rate: rate,
+    }
+}

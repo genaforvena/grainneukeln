@@ -121,6 +121,10 @@ impl DefaultRng {
     /// 32-bit draws (`buffered_bounded_lemire_uint32`, range `n` exclusive).
     pub fn integers(&mut self, n: u32) -> u32 {
         assert!(n >= 1, "integers bound must be positive");
+        // numpy's bounded draw returns `low` without touching the bit generator when the range is 0.
+        if n == 1 {
+            return 0;
+        }
         let mut m = (self.next_u32() as u64) * (n as u64);
         let mut leftover = (m & 0xffff_ffff) as u32;
         if leftover < n {
