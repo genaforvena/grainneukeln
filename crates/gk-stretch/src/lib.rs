@@ -251,6 +251,122 @@ pub fn time_stretch(audio: &Audio, rate: f64) -> Result<Audio, &'static str> {
     })
 }
 
+/// Python's int16 round trip in `change_audioseg_tempo` scales by 2**15 - 1, not 2**15: a clipped
+/// +1.0 times 32768 wraps to -32768 and clicks. Input is read as `/ 2**15` (the Audio convention).
+const PCM_SCALE: f32 = 32767.0;
+const PCM_DIVISOR: f32 = 32768.0;
+
+/// Clip to [-1, 1], round half to even to the int16 grid (numpy `np.round`), and return the value
+/// on the `/ 2**15` read-back grid.
+fn quantise_pcm(v: f32) -> f32 {
+    let q = (v.clamp(-1.0, 1.0) * PCM_SCALE).round_ties_even() as i16;
+    q as f32 / PCM_DIVISOR
+}
+
+/// Port of `change_audioseg_tempo`: time-stretch by `speed` (`> 1` shortens, same semantics as
+/// `time_stretch`), then quantise every sample to 16-bit PCM as the Python pydub segment does.
+/// Input is taken as-is; the Python input is already on the int16 grid, so this is a no-op there.
+pub fn change_tempo(audio: &Audio, speed: f64) -> Result<Audio, &'static str> {
+    let stretched = time_stretch(audio, speed)?;
+    let samples = stretched.samples.iter().map(|&v| quantise_pcm(v)).collect();
+    Ok(Audio {
+        samples,
+        ..stretched
+    })
+}
+
+/// Port of `snap_to_length`: pitch-preserving stretch so the segment lands on `target` frames, then
+/// trim or zero-pad to exactly `target`. Returns the input untouched when it is already on length or
+/// the target is degenerate. The Python works in milliseconds; this works in frames, so the caller
+/// converts (`ms * sample_rate / 1000`) and sample-exact fit is in frames, not ms.
+pub fn snap_to_length(audio: &Audio, target: usize) -> Result<Audio, &'static str> {
+    let cur = audio.frames();
+    if cur == 0 || target == 0 || cur == target {
+        return Ok(audio.clone());
+    }
+    let rate = cur as f64 / target as f64;
+    let stretched = change_tempo(audio, rate)?;
+    let ch = audio.channels as usize;
+    let mut samples = stretched.samples;
+    samples.resize(target * ch, 0.0);
+    Ok(Audio {
+        samples,
+        channels: audio.channels,
+        sample_rate: audio.sample_rate,
+    })
+}
+
+#[cfg(test)]
+mod tempo_tests {
+    use super::*;
+
+    fn sine(frames: usize, channels: u16, hz: f64) -> Audio {
+        let sr = 22050.0;
+        let mut samples = Vec::with_capacity(frames * channels as usize);
+        for f in 0..frames {
+            for _ in 0..channels {
+                samples.push((0.5 * (2.0 * PI * hz * f as f64 / sr).sin()) as f32);
+            }
+        }
+        Audio {
+            samples,
+            channels,
+            sample_rate: 22050,
+        }
+    }
+
+    #[test]
+    fn quantise_clips_without_wrapping_at_full_scale() {
+        // +1.0 must stay positive (32767), not wrap to -32768.
+        assert_eq!(quantise_pcm(1.0), 32767.0 / 32768.0);
+        assert_eq!(quantise_pcm(2.5), 32767.0 / 32768.0);
+        assert_eq!(quantise_pcm(-1.0), -32767.0 / 32768.0);
+        assert_eq!(quantise_pcm(0.0), 0.0);
+    }
+
+    #[test]
+    fn change_tempo_output_sits_on_int16_grid_and_matches_stretch_length() {
+        let a = sine(6000, 1, 440.0);
+        let out = change_tempo(&a, 1.5).unwrap();
+        let raw = time_stretch(&a, 1.5).unwrap();
+        assert_eq!(out.samples.len(), raw.samples.len());
+        for v in &out.samples {
+            let grid = (v * PCM_DIVISOR).round();
+            assert_eq!(*v, grid / PCM_DIVISOR, "sample {v} off the int16 grid");
+            assert!(v.abs() <= 1.0);
+        }
+    }
+
+    #[test]
+    fn snap_lands_exactly_on_target_frames_mono_and_stereo() {
+        let mono = sine(4000, 1, 220.0);
+        for target in [3000usize, 4000, 5123] {
+            let out = snap_to_length(&mono, target).unwrap();
+            assert_eq!(out.frames(), target, "mono target {target}");
+        }
+        let stereo = sine(4000, 2, 220.0);
+        for target in [2500usize, 4700] {
+            let out = snap_to_length(&stereo, target).unwrap();
+            assert_eq!(out.frames(), target, "stereo target {target}");
+            assert_eq!(out.samples.len(), target * 2);
+            assert_eq!(out.channels, 2);
+        }
+    }
+
+    #[test]
+    fn snap_returns_input_untouched_when_on_length_or_degenerate() {
+        let a = sine(1000, 1, 300.0);
+        assert_eq!(snap_to_length(&a, 1000).unwrap(), a);
+        assert_eq!(snap_to_length(&a, 0).unwrap(), a);
+        let empty = Audio {
+            samples: vec![],
+            channels: 1,
+            sample_rate: 22050,
+        };
+        assert_eq!(snap_to_length(&empty, 500).unwrap(), empty);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

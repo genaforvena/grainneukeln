@@ -152,6 +152,10 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   radix-2 FFT. Matches the four oracle golden cases (sine and grain, rates 0.5 and 2.0) within the fixed
   1e-4 tolerance; the worst case is about 6.7e-5. Two details were needed to match librosa's complex64 and
   float32 arithmetic: the STFT spectrum is rounded to f32, and the phase accumulator is kept in f32.
+  `change_tempo` ports `change_audioseg_tempo` (stretch, then int16 quantisation at scale 2**15-1 with clip
+  and round-half-even) and `snap_to_length` ports `snap_to_length` (stretch to the target, then trim or
+  zero-pad). `snap_to_length` works in frames, not ms: the caller converts. Unit tests cover the grid,
+  full-scale no-wrap, exact length and identity cases; there is no Python golden for these yet.
   Not wired into `gk-cli` yet, so the M2 speed rejection in `gk-cli` still applies.
 - Seam 6 slice (M1 CLI, `amc`): `crates/gk-cli` runs decode -> beat_onset_envelope/beat_track
   (tightness 100, trim) -> grid_ms -> plan_rw (sample length 120 ms, divider 4, no target) ->
