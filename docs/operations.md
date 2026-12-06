@@ -15,3 +15,10 @@
   `tools/release-sync.sh`, anything else (`tools/`, `docs/`) must be addressed as `{home}/..` (the checkout).
 - **Doctor.** Run it as the unit does (`PYTHONPATH` = the release `src`); without it the main plant's code is
   imported and every unit reads as foreign-generated.
+
+## Self-recovery after a host trip
+
+`plant-gk-revive.timer` runs `operator/gk-revive.sh` every 5 minutes. Once the host guard is NORMAL (the main plant's
+`plant-mishe-revive.timer` owns the rearm and its readiness gates) it rebuilds the inner tmux (`gk-tmux.sh`), re-adds
+the `gk` window to the user's `plants` session, restarts the wake paths and timers, and starts producers the trip
+killed. Check it with `journalctl --user -u plant-gk-revive`. Exercised by killing `gk-current` (2026-12-06).
