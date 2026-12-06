@@ -128,3 +128,10 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   (pure Rust, mp3 feature only) is in, with a deterministic error-path test; no mp3 golden yet.
   Still to port: ogg, flac, m4a, webm (symphonia features), resampling (rubato), float/8-bit/
   multichannel goldens.
+- Seam 2 (onset, tempo, beats): `crates/gk-onset`, librosa 0.11 defaults (median onset envelope,
+  120 BPM prior, DP tightness 100, trim). Golden tests on the seam-2 click clip and the 25
+  hallucination fixtures (`tests/reference/hallucination/`).
+- Seam 3 (beat grid): `crates/gk-grid`, pure Rust with no dependencies. `beat_grid_floor`
+  (500 ms floor grid below 4 beats) with exact unit tests. Matches `beat_grid_floor_ms` in the
+  hallucination golden on all 25 fixtures (H6, checked through the dump harness). Still to port:
+  integer subdivisions of the grid (M2+) and grid snapping of grains (seam 4).

@@ -7,7 +7,7 @@
 //! `tests/reference/seam2_golden.json` ("onset_env", 517 frames) in this crate's tests.
 //!
 //! Tempo and beats (`beat` module) port librosa 0.11 `beat_track` defaults on the median-aggregated
-//! envelope (`beat_onset_envelope`), and `beat_grid_floor` from `automixer/utils.py`. The tracker
+//! envelope (`beat_onset_envelope`). The grid floor that follows beat tracking is in `gk-grid`. The tracker
 //! is deliberately not smarter than librosa: it fits a pulse to noise too (see
 //! `docs/rust-port.md`, "The character to preserve").
 
@@ -19,9 +19,7 @@ pub const HOP: usize = 512;
 pub const N_MELS: usize = 128;
 
 pub mod beat;
-pub use beat::{
-    beat_grid_floor, beat_onset_envelope, beat_times_s, beat_track, tempo_bpm, TIGHTNESS,
-};
+pub use beat::{beat_onset_envelope, beat_times_s, beat_track, tempo_bpm, TIGHTNESS};
 
 /// Mono mixdown of interleaved samples (mean over channels).
 pub fn mono(samples: &[f32], channels: u16) -> Vec<f32> {

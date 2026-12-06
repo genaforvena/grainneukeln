@@ -159,10 +159,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gk-grid"
+version = "0.0.1"
+
+[[package]]
 name = "gk-onset"
 version = "0.0.1"
 dependencies = [
  "gk-audio",
+ "gk-grid",
 ]
 
 [[package]]

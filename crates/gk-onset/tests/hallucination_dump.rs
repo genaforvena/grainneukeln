@@ -6,7 +6,8 @@
 //! is done by the oracle's gate script; run with
 //! `GK_HALLU_OUT=/tmp/hallu.tsv cargo test -p gk-onset --test hallucination_dump -- --ignored`.
 
-use gk_onset::{beat_grid_floor, beat_onset_envelope, beat_times_s, beat_track, TIGHTNESS};
+use gk_grid::beat_grid_floor;
+use gk_onset::{beat_onset_envelope, beat_times_s, beat_track, TIGHTNESS};
 use std::fmt::Write as _;
 
 #[test]

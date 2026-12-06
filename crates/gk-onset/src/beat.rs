@@ -1,11 +1,11 @@
 //! librosa 0.11 `beat.beat_track` with its defaults (tempo from the prior-weighted onset
 //! autocorrelation, dynamic-programming beat tracker with tightness 100, trim=True), and the
-//! automixer `beat_grid_floor`. Pure Rust, no dependencies.
+//! Pure Rust, no dependencies. The automixer `beat_grid_floor` lives in `gk-grid`.
 //!
 //! This is a faithful port, not a "better" tracker. Noise, drone and silence keep producing
 //! whatever librosa's tracker produces (a confident grid on noise); the only empty result is the
 //! all-zero envelope, which librosa also returns as zero beats. The floor then replaces fewer than
-//! four beats with an even 500 ms grid (`beat_grid_floor`).
+//! four beats with an even 500 ms grid (`gk_grid::beat_grid_floor`).
 
 use crate::HOP;
 
@@ -281,26 +281,6 @@ pub fn beat_times_s(frames: &[usize], sr: u32) -> Vec<f64> {
         .collect()
 }
 
-/// Port of `automixer/utils.py` `beat_grid_floor` (defaults: grid 500 ms, min_beats 4).
-/// Fewer than `min_beats` beats and a source of at least two grid periods are replaced by an
-/// even grid `0, period, 2 * period, ...` below `int(duration_ms)`. Otherwise the beats are
-/// returned untouched. Times are integer milliseconds.
-pub fn beat_grid_floor(
-    beats_ms: &[i64],
-    duration_ms: f64,
-    grid_period_ms: i64,
-    min_beats: usize,
-) -> Vec<i64> {
-    if beats_ms.len() >= min_beats {
-        return beats_ms.to_vec();
-    }
-    if duration_ms < (grid_period_ms * 2) as f64 {
-        return beats_ms.to_vec();
-    }
-    let end = duration_ms.trunc() as i64;
-    (0..end).step_by(grid_period_ms as usize).collect()
-}
-
 /// librosa `onset_strength(aggregate=np.median)`, as `beat_track(y=...)` uses it. Same frames and
 /// dB values as `onset_envelope`; only the band aggregate differs (median over 128 bands).
 pub fn beat_onset_envelope(mono: &[f32], sample_rate: u32) -> Vec<f32> {
@@ -312,46 +292,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn floor_untouched_at_four_or_more() {
-        assert_eq!(
-            beat_grid_floor(&[10, 20, 30, 40], 10_000.0, 500, 4),
-            vec![10, 20, 30, 40]
-        );
-        assert_eq!(beat_grid_floor(&[1, 2, 3, 4, 5], 10_000.0, 500, 4).len(), 5);
-    }
-
-    #[test]
-    fn floor_zero_beats_gives_full_grid() {
-        let g = beat_grid_floor(&[], 5_000.0, 500, 4);
-        assert_eq!(
-            g,
-            vec![0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500]
-        );
-    }
-
-    #[test]
-    fn floor_one_and_three_beats_replaced() {
-        let one = beat_grid_floor(&[1234], 2_000.0, 500, 4);
-        assert_eq!(one, vec![0, 500, 1000, 1500]);
-        let three = beat_grid_floor(&[100, 700, 1300], 1_000.0, 500, 4);
-        assert_eq!(three, vec![0, 500]);
-    }
-
-    #[test]
-    fn floor_short_source_untouched() {
-        // Below two grid periods (1000 ms) the beats are returned as they are, even when few.
-        assert_eq!(beat_grid_floor(&[], 999.0, 500, 4), Vec::<i64>::new());
-        assert_eq!(beat_grid_floor(&[7], 999.0, 500, 4), vec![7]);
-        assert_eq!(beat_grid_floor(&[7], 1000.0, 500, 4), vec![0, 500]);
-    }
-
-    #[test]
     fn silence_has_no_beats_and_floors_to_grid() {
         let env = vec![0.0f32; 300];
         let (bpm, frames) = beat_track(&env, 22050, TIGHTNESS, true);
         assert_eq!(bpm, 0.0);
         assert!(frames.is_empty());
-        let g = beat_grid_floor(&[], 6_000.0, 500, 4);
+        let g = gk_grid::grid_ms(&[], 6_000.0);
         assert_eq!(g.len(), 12);
     }
 

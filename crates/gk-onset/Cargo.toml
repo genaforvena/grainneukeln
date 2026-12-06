@@ -9,3 +9,4 @@ description = "Seam 2 of the grainneukeln Rust port: onset envelope and tempo es
 
 [dev-dependencies]
 gk-audio = { path = "../gk-audio" }
+gk-grid = { path = "../gk-grid" }
