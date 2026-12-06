@@ -66,6 +66,8 @@ pub struct AmcRequest {
     pub euclid_n: Option<i64>,
     /// `fill` / `nofill` (gap-fill of the rest slots, default on); only with `m q`.
     pub fill: Option<bool>,
+    /// Bare `snap` (Python `snap=True`): each `rw` grain is stretched to its slot (pitch kept).
+    pub snap: bool,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -145,6 +147,11 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     loop {
         if let ["c", low, high, after @ ..] = tail {
             req.band = Some((parse_hz("c", low)?, parse_hz("c", high)?));
+            tail = after;
+            continue;
+        }
+        if let ["snap", after @ ..] = tail {
+            req.snap = true;
             tail = after;
             continue;
         }
@@ -347,7 +354,7 @@ pub fn render_m1(
     grain_speed: f64,
     band: Option<(f64, f64)>,
 ) -> Audio {
-    render_m1_traced(source, seed, sample_length_ms, grain_speed, band).0
+    render_m1_traced(source, seed, sample_length_ms, grain_speed, band, false).0
 }
 
 /// Run the M1 pipeline and also return its trace (tempo, beats, grid, grain plan).
@@ -357,6 +364,7 @@ pub fn render_m1_traced(
     sample_length_ms: i64,
     grain_speed: f64,
     band: Option<(f64, f64)>,
+    snap: bool,
 ) -> (Audio, M1Trace) {
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
@@ -371,17 +379,25 @@ pub fn render_m1_traced(
     let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
     let stretched_ms =
         |length_ms: i64| gk_mix::stretched_grain_ms(length_ms, source.sample_rate, grain_speed);
-    let plan = gk_grains::plan_rw_speed(
-        &grid,
-        M1_WINDOW_DIVIDER,
-        sample_length_ms,
-        seed,
-        None,
-        &stretched_ms,
-    );
-    // Grain speed 1.0 is the unity path; the stretch cannot fail on the slots built here.
-    let rendered = gk_mix::render_rw_nobpf(source, &plan, grain_speed, band)
-        .expect("per-grain stretch of an in-range speed");
+    let (plan, rendered) = if snap {
+        let plan = gk_grains::plan_rw_snap(&grid, M1_WINDOW_DIVIDER, sample_length_ms, seed, None);
+        let rendered =
+            gk_mix::render_rw_snap(source, &plan, band).expect("snap stretch of an in-range slot");
+        (plan, rendered)
+    } else {
+        let plan = gk_grains::plan_rw_speed(
+            &grid,
+            M1_WINDOW_DIVIDER,
+            sample_length_ms,
+            seed,
+            None,
+            &stretched_ms,
+        );
+        // Grain speed 1.0 is the unity path; the stretch cannot fail on the slots built here.
+        let rendered = gk_mix::render_rw_nobpf(source, &plan, grain_speed, band)
+            .expect("per-grain stretch of an in-range speed");
+        (plan, rendered)
+    };
     let trace = M1Trace {
         tempo_bpm: tempo,
         beats_ms,
@@ -483,7 +499,18 @@ fn main() -> ExitCode {
     }
     let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
     let grain_speed = request.grain_speed.unwrap_or(1.0);
-    let (mix, trace) = render_m1_traced(&source, seed, sample_length_ms, grain_speed, request.band);
+    if request.snap && grain_speed != 1.0 {
+        eprintln!("UNSUPPORTED: amc snap with ss is not ported yet (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
+    let (mix, trace) = render_m1_traced(
+        &source,
+        seed,
+        sample_length_ms,
+        grain_speed,
+        request.band,
+        request.snap,
+    );
     let rendered = match apply_whole_track_speed(mix, request.speed) {
         Ok(a) => a,
         Err(msg) => {

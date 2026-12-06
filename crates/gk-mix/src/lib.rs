@@ -70,6 +70,45 @@ pub fn render_rw_nobpf(
     }
 }
 
+/// Snap render (Python `_create_chunk` with `snap`): each grain is the source slice of its `cut_ms`
+/// (truncated at the source end), band-filtered, then stretched by `snap_to_length` to exactly the
+/// slot `length_ms` (pitch kept). An empty slice (start at the source end) is a silent slot. The
+/// grains are concatenated in plan order and cut to `output_ms`.
+pub fn render_rw_snap(
+    source: &Audio,
+    plan: &Plan,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, &'static str> {
+    let ch = source.channels as usize;
+    let rate = source.sample_rate;
+    let src_frames = source.frames();
+    let mut samples: Vec<f32> = Vec::new();
+    for grain in &plan.grains {
+        let slot_frames = ms_to_frames(grain.length_ms, rate);
+        let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
+        let src_end = (src_begin + ms_to_frames(grain.cut_ms, rate)).min(src_frames);
+        let n = (src_end - src_begin) * ch;
+        if n == 0 {
+            samples.resize(samples.len() + slot_frames * ch, 0.0);
+            continue;
+        }
+        let piece = Audio {
+            samples: source.samples[src_begin * ch..src_begin * ch + n].to_vec(),
+            channels: source.channels,
+            sample_rate: rate,
+        };
+        let filtered = band_filter(piece, band)?;
+        let stretched = gk_stretch::snap_to_length(&filtered, grain.length_ms as u32)?;
+        samples.extend_from_slice(&stretched.samples);
+    }
+    samples.truncate(ms_to_frames(plan.output_ms, rate) * ch);
+    Ok(Audio {
+        samples,
+        channels: source.channels,
+        sample_rate: rate,
+    })
+}
+
 /// Per-grain stretch: each slot is the source slice zero-padded to `length_ms` (the Python chunk
 /// before its tempo change), stretched by `change_tempo`, and the stretched frames are appended.
 fn render_stretched(
@@ -188,11 +227,46 @@ mod tests {
                     window: i,
                     start_ms,
                     length_ms,
+                    cut_ms: length_ms,
                 })
                 .collect(),
             output_ms,
             target_ms: None,
         }
+    }
+
+    #[test]
+    fn snap_render_has_one_exact_slot_per_grain() {
+        // Each snapped grain is stretched to its slot: 3 grains of 120 ms -> 360 ms of frames.
+        let src = ramp(44_100, 1, 44_100); // 1000 ms
+        let grains = vec![
+            gk_grains::Grain {
+                window: 0,
+                start_ms: 100,
+                length_ms: 120,
+                cut_ms: 80,
+            },
+            gk_grains::Grain {
+                window: 0,
+                start_ms: 500,
+                length_ms: 120,
+                cut_ms: 150,
+            },
+            gk_grains::Grain {
+                window: 1,
+                start_ms: 990,
+                length_ms: 120,
+                cut_ms: 120,
+            },
+        ];
+        let plan = Plan {
+            grains,
+            output_ms: 360,
+            target_ms: None,
+        };
+        let out = render_rw_snap(&src, &plan, None).unwrap();
+        assert_eq!(out.frames(), ms_to_frames(360, 44_100));
+        assert_eq!(out.channels, 1);
     }
 
     #[test]

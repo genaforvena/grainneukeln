@@ -29,6 +29,11 @@ impl Rng {
         z ^ (z >> 31)
     }
 
+    /// Uniform in `[0, 1)` with 53 random bits (the snap cut draw; not Python's stream).
+    pub fn unit(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
     /// Uniform index in `0..n` (`n > 0`). The modulo bias is below 2^-40 for grid sizes here.
     pub fn below(&mut self, n: usize) -> usize {
         (self.next_u64() % n as u64) as usize
@@ -99,6 +104,9 @@ pub struct Grain {
     pub window: usize,
     pub start_ms: i64,
     pub length_ms: i64,
+    /// Source cut length before the snap stretch (Python `cut_len`). Equal to `length_ms` unless
+    /// the plan was built with `snap` (`plan_rw_snap`), where the cut is `sample_length * U(0.6, 1.4)`.
+    pub cut_ms: i64,
 }
 
 /// The grain plan of one `rw` render. `output_ms` is the length after the optional `target_ms`
@@ -147,6 +155,47 @@ pub fn plan_rw_speed(
     target_ms: Option<i64>,
     stretched_ms: &dyn Fn(i64) -> i64,
 ) -> Plan {
+    plan_rw_core(
+        grid,
+        divider,
+        sample_length_ms,
+        seed,
+        target_ms,
+        stretched_ms,
+        false,
+    )
+}
+
+/// `rw` with snap (Python `_create_chunk` with `snap`): each grain cuts `int(sample_length * U(0.6, 1.4))`
+/// ms (at least 1 ms) from its start, then is stretched to exactly `sample_length` ms, so every grain
+/// lands at its slot length and the window loop counts grains as in `plan_rw`. Speed 1 (no `ss`).
+pub fn plan_rw_snap(
+    grid: &[i64],
+    divider: usize,
+    sample_length_ms: i64,
+    seed: u64,
+    target_ms: Option<i64>,
+) -> Plan {
+    plan_rw_core(
+        grid,
+        divider,
+        sample_length_ms,
+        seed,
+        target_ms,
+        &|ms| ms,
+        true,
+    )
+}
+
+fn plan_rw_core(
+    grid: &[i64],
+    divider: usize,
+    sample_length_ms: i64,
+    seed: u64,
+    target_ms: Option<i64>,
+    stretched_ms: &dyn Fn(i64) -> i64,
+    snap: bool,
+) -> Plan {
     let mut plan = Plan {
         grains: Vec::new(),
         output_ms: 0,
@@ -164,12 +213,21 @@ pub fn plan_rw_speed(
         let mut filled = 0i64;
         loop {
             let start_ms = window[rng.below(window.len())];
+            let (cut_ms, length_ms) = if snap {
+                // Python: cut_len = max(1, int(sample_length * random.uniform(0.6, 1.4))).
+                let u = rng.unit();
+                let cut = ((sample_length_ms as f64) * (0.6 + 0.8 * u)) as i64;
+                (cut.max(1), sample_length_ms)
+            } else {
+                (sample_length_ms, sample_length_ms)
+            };
             plan.grains.push(Grain {
                 window: w,
                 start_ms,
-                length_ms: sample_length_ms,
+                length_ms,
+                cut_ms,
             });
-            let out = stretched_ms(sample_length_ms);
+            let out = stretched_ms(length_ms);
             plan.output_ms += out;
             filled += out;
             // A grain that stretches to nothing would never fill the window: stop after it.
@@ -190,6 +248,30 @@ pub fn plan_rw_speed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snap_cuts_are_in_range_and_slots_are_exact() {
+        // Python snap: cut = int(L * U(0.6, 1.4)), so 120 ms gives 72..=167 ms cuts; the slot is L.
+        let g: Vec<i64> = (0..40).map(|k| k * 400).collect();
+        let snap = plan_rw_snap(&g, 2, 120, 5, None);
+        assert!(!snap.grains.is_empty());
+        for grain in &snap.grains {
+            assert_eq!(grain.length_ms, 120);
+            assert!((72..=167).contains(&grain.cut_ms), "cut {}", grain.cut_ms);
+        }
+        // Every grain outputs one slot, so the grain count per window equals the plain plan's.
+        let plain = plan_rw(&g, 2, 120, 5, None);
+        assert_eq!(snap.grains.len(), plain.grains.len());
+        assert_eq!(snap.output_ms, plain.output_ms);
+    }
+
+    #[test]
+    fn plain_grains_cut_their_slot() {
+        let g: Vec<i64> = (0..10).map(|k| k * 500).collect();
+        for grain in &plan_rw(&g, 2, 120, 1, None).grains {
+            assert_eq!(grain.cut_ms, grain.length_ms);
+        }
+    }
 
     #[test]
     fn windows_follow_rolling_window() {

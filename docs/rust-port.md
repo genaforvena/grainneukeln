@@ -140,8 +140,12 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   window (splitmix64, so distributions match Python, not its exact picks). Gates: every grain start
   is a `beat_grid_floor_ms` entry on all 25 hallucination fixtures for dividers 1, 2, 4, 8 and seeds
   0 to 2 (`tests/hallucination_grid.rs`); window and grain counts equal the Python structure on the
-  same 100 cases (checked with a throwaway script, not committed). Still to port: the grain shape
-  (envelope, reverse, speed), snapping.
+  same 100 cases (checked with a throwaway script, not committed). `snap` (M1 `amc m rw snap`): each grain
+  cuts `int(L * U(0.6, 1.4))` ms, then `snap_to_length` stretches it to exactly L (`plan_rw_snap`, `render_rw_snap`).
+  Structure only: grain count and frame count match the plain `rw` (CLI: 28 grains, 74088 frames at seed 0 on
+  m1_F1_canonical). `tests/reference/rw_snap_golden.json` is not a pick check (picks differ by design) and was
+  made with window divider 2; the CLI uses 4, so the golden is open until oracle regenerates it. `snap` with `ss`
+  is UNSUPPORTED. Still to port: the grain shape (envelope, reverse, speed).
 - Seam 5 (output mix, M1 `rw_nobpf`): `crates/gk-mix`, depends on gk-audio and gk-grains only.
   `render_rw_nobpf` lays each grain as a `length_ms` slot (source slice truncated at the source end,
   rest silent), concatenates in plan order and cuts to `output_ms`. Unit tests: output length, bit-exact
