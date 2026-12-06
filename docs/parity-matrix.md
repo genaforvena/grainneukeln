@@ -15,7 +15,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 |---|---|---|---|---|---|
 | Launch GUI (PySide6) | `main.py` `--gui` | `--gui` | none | none (owner decision: egui or drop) | owner decision pending |
 | Launch TUI | `main.py` `run_tui()` | `--tui` | none | `tui/test_app.py` (Python), TUI oracle TBD | todo |
-| Deterministic RNG seed | `main.py` | `--seed N` | none | `tests/test_bit_identity.py` | todo |
+| Deterministic RNG seed | `main.py` | `--seed N` | none (M1: `rw` seed, oracle `m1_golden.json` seeds 0-2) | `tests/test_bit_identity.py` | todo |
 | Record mic take, measured | `capture/mic.py` | `--record [SECONDS]` (default 10) | none (Seam 8) | `capture/test_mic.py` | todo |
 | Record device pick | `capture/mic.py` | `--record-device DEV` | none (Seam 8) | `capture/test_mic.py` | todo |
 | Record backend pin | `capture/mic.py` | `--record-backend pw-record\|parecord\|ffmpeg\|arecord` | none (Seam 8) | `capture/test_mic.py` | todo |
@@ -23,8 +23,8 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Serve LAN pult | `pult/server.py` | `--pult [PORT]` (default 8731) | none (Seam 9) | `pult/test_server.py` | todo |
 | Pult bind address | `pult/server.py` | `--pult-bind ADDR` (default 0.0.0.0) | none (Seam 9) | `pult/test_server.py` | todo |
 | Low-memory mode | `main.py`, `cutter/` | `--low-memory` | none | `tests/test_low_memory_bit_identity.py` | todo |
-| Source: file, URL or search query | `main.py`, `youtube/search.py` | positional `source_path` | none (Seam 1 for files) | `youtube/test_search.py` | todo |
-| Destination directory | `main.py` | positional `destination_path` | none | `tests/test_bare_launch.py` | todo |
+| Source: file, URL or search query | `main.py`, `youtube/search.py` | positional `source_path` | none (Seam 1 for files; M1: local WAV source) | `youtube/test_search.py` | todo |
+| Destination directory | `main.py` | positional `destination_path` | none (M1: WAV output into it) | `tests/test_bare_launch.py` | todo |
 | Positional amc command list | `main.py`, `automixer/series.py` | positional `commands...` (e.g. `amc l 250 m rw`) | none (Seam 6) | `tests/test_patterns.py`, `automixer/test_series.py` | todo |
 | Pick search result N | `youtube/search.py` | `--pick N` | none (Seam 9) | `youtube/test_search.py` | todo |
 | Uxn ROM control (bare or path) | `uxn_ctrl/`, `automixer/uxn_stream.py` | `--uxn-ctrl [ROM_PATH]` | none (Seam 9 or later) | `tests/test_uxn_cli_flag.py`, `automixer/test_uxn_stream.py` | todo |
@@ -59,7 +59,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 
 | Capability | Python entry point | Grammar token | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
-| Mixer choice | `tui/amc.py` | `m rw\|q\|poly\|lib` | none (Seam 5, 6) | `tests/test_patterns.py` | todo |
+| Mixer choice | `tui/amc.py` | `m rw\|q\|poly\|lib` | none (Seam 5, 6; M1: `rw` only, band-pass off) | `tests/test_patterns.py` | todo |
 | Grain length | `tui/amc.py` | `l <ms>`, `l /N`, `l *N` | none (Seam 4, 6) | `tests/test_grain_shape.py` | todo |
 | Window divider | `tui/amc.py` | `w <1-10>` | none (Seam 5, 6) | `tests/test_rolling_window.py` | todo |
 | Whole-track speed | `tui/amc.py` | `s <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
