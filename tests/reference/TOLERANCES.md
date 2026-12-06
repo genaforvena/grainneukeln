@@ -368,3 +368,15 @@ Same config as "Band filter rw" except `sample_speed` 2.0. Regenerated once to c
   (start_ms, length_ms) pairs, in draw order. Both logs hold 7 distinct start positions.
   These compare only when the Rust side exposes its grain log; until then they are documentation.
 - Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
+
+## Poly 3 against 4 (`mode poly`, default streams, F1 seed 0, no band channels)
+
+Written 2026-12-06 by oracle (W1 seam "polyrhythm"), before any Rust poly render exists. Golden:
+`tests/reference/poly_golden.json`, generator `tests/reference/make_poly_reference.py`. Regenerated once, byte-identical.
+
+- Frame count: exact (70560 frames at 22050 Hz, mono).
+- First 4096 int16 samples: every sample within 4 LSB (`head_i16le`). `head_sha256_i16le` is for the human reader only.
+- `slice_source_calls_start_ms_len_ms` is EMPTY: the poly mixer does not call `slice_source`; it draws its
+  start with `random.choice(candidates)` inside `poly_mixer.py`. So the grain log is NOT a verdict yet.
+  Until a recorder for poly exists, the frame count and head are the only checks for this seam.
+- Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
