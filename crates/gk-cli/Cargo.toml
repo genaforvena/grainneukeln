@@ -1,0 +1,14 @@
+[package]
+name = "gk-cli"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "grainneukeln-cli: the Rust binary that M2..M6 extend (M1: one source, one rendered WAV)."
+
+[[bin]]
+name = "grainneukeln-cli"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+gk-audio = { path = "../gk-audio" }
