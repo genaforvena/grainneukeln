@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "doc": "Detection duties of the grainneukeln plant (Rust port). Each is a producer, a signal with max_age and a resolver role. Exit codes: 0 GREEN, 2 RED, anything else a failed observation that ages to UNKNOWN. The oracle adds parity and cross-target duties as the port gains something to measure.",
+ "duties": [
+  {
+   "name": "dispatch",
+   "builtin": true,
+   "every": 60,
+   "timeout": 30,
+   "max_age": 300,
+   "resolver": "porter",
+   "replaces": [],
+   "covers": "a wake left open (started/unknown) longer than 30 minutes"
+  },
+  {
+   "name": "disk-floor",
+   "command": [
+    "{python}",
+    "{repo}/checks/disk-floor.py"
+   ],
+   "every": 600,
+   "timeout": 600,
+   "max_age": 1300,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "porter",
+   "signal": {
+    "max_age": 1300,
+    "subscribers": [
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "the spare drive under 60 GiB free, or this plant's scratch tree over 20 GiB: the porter builds nothing new and only cleans scratch"
+  }
+ ],
+ "retired": [],
+ "kept": []
+}

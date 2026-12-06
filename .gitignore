@@ -15,3 +15,8 @@ yt_*
 *.prof
 build/
 dist/
+
+# gk plant
+.mishe-*/
+scratch/
+target/

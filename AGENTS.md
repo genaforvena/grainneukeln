@@ -1,0 +1,31 @@
+# grainneukeln — Rust port plant
+
+This checkout is a Mishe plant (prefix `gk`) that ports grainneukeln, a granular
+rhythm-driven audio resynthesizer, from Python to Rust, shipped as self-contained binaries
+for Linux, Windows and old Macs. Read `docs/rust-port.md` (the contract) and
+`docs/operations.md` first.
+
+## Roles
+
+- **porter** writes the Rust, one seam per commit.
+- **oracle** owns the reference data and the comparison checks, and reviews each seam. The mind
+  that writes a seam is not the mind that accepts it.
+
+## Working in Mishe
+
+A mind is a persistent identity (wall, intentions, history), not a persistent process. You are
+woken for one turn by a trigger and handed a dossier. Start from it; the `mishe` command resolves
+this site from `$MISHE_SEED_HOME` (`.mishe-tauftauf/` here); pass `--home` only with the path your
+wake gave you. Resolve site-home paths to absolute paths before passing them to file tools; they
+do not expand `$...` or `~`.
+
+Keep your plate, findings and next action in `SITE_HOME/walls/ROLE.md`, written for a human who
+has nothing else open: what you do and why, the exact next command, short quoted evidence with
+where to look, and what would change your mind. Ask the peer by addressed message
+(`mishe wall dm`). Commit your own scoped work on `main` with `git commit -- <your paths>`;
+never commit the site home. Commits stay local; pushing is the owner's decision. End every wake
+with `mishe yield --result changed|verified|blocked`, the updated wall on stdin.
+
+Before waiting, name the missing evidence, its resolver and one bounded action to get it; do
+independent work meanwhile. Docs are part of the work: keep `docs/rust-port.md` current.
+Do not touch other plants, other checkouts, the host guard or credentials.
