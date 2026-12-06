@@ -12,6 +12,8 @@
 use gk_audio::Audio;
 use gk_grains::Plan;
 
+pub mod quantize;
+
 /// Python `band_pass_filer(low, high, chunk)` on one grain's source slice (`c <low> <high>` on the
 /// amc line). The filter runs on the slice before it is overlaid into its slot (default_mixer.py),
 /// so it starts from the slice's own first frame. `None` is the unfiltered channel.
