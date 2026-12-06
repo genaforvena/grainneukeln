@@ -417,6 +417,9 @@ sample_length 120 ms, speed 1.0, sample_speed 1.0. Regenerated once, byte-identi
   `default_mixer` (2026-12-06). The earlier "empty by design" note was wrong: the empty log was the recorder gap, not a fact
   about Python. Ss layout is still covered by `compare_ss_grains.py` (l 250). Rust check (oracle 2026-12-06
   21:31 UTC): `grainneukeln-cli ... amc l 120 ss 2 seed 0` gives 64827 frames exact, head max diff 1 LSB.
+  Path check (oracle 2026-12-06 22:08 UTC): that command takes the rw path by default. Its output is byte-identical to
+  `amc m rw l 120 ss 2 seed 0`, and both give head max diff 1 LSB against `rw_ss2_golden.json`. So this is rw evidence.
+  The grain-log (start_ms, length_ms) check for this case is not yet run.
 - Frame count exact; head |rust - python| <= 4 LSB; grain log (start_ms, length_ms) exact in draw order, because
   these go through `slice_source`.
 - Recorder fact (2026-12-06): `make_w1_reference.py` installs the grain recorder on both `quantized_mixer` and
