@@ -45,12 +45,17 @@ CASES = {
 def _install_w1_grain_recorder():
     # The mixers import slice_source by name (``from automixer.utils import slice_source``), so the
     # recorder must be installed on each mixer module that calls it, not only on default_mixer.
+    # Installed ONCE per process: a second install wraps the first and records every call twice
+    # (the committed q_e3_8_nofill golden had 48 calls, each start doubled, from that bug).
     import automixer.mixers.quantized_mixer as qm
+    if getattr(qm.slice_source, "_w1_recorder", False):
+        return
     orig = qm.slice_source
 
     def rec(config, channel, start_ms, length_ms):
         m1.GRAINS.append((int(start_ms), int(length_ms)))
         return orig(config, channel, start_ms, length_ms)
+    rec._w1_recorder = True
     qm.slice_source = rec
 
 
