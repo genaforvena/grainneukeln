@@ -4,7 +4,7 @@
 //! 500 ms floor (seam 3) -> rw grain plan (seam 4) -> nobpf output mix (seam 5) -> 16-bit WAV.
 //! Parameters follow `tests/reference/make_m1_reference.py`: sample length 120 ms, window
 //! divider 4, no target cut. Whole-track speed `s` is applied to the mix (Python runner.py); per-grain
-//! speed `ss` and band-pass are not ported yet and are rejected by name.
+//! speed `ss` is applied per grain slot (Python `_create_chunk`); band-pass is not ported yet and is named.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -45,13 +45,15 @@ pub struct Cli {
 }
 
 /// What the amc line asked for: the `seed <n>` token, the grain length from the `l` tokens and
-/// the whole-track speed from `s`. `sample_length_ms` is `None` when no `l` token was given (the M1
-/// default applies); `speed` is `None` when no `s` token was given (1.0).
+/// the whole-track speed from `s` and the per-grain speed from `ss`. `sample_length_ms` is `None`
+/// when no `l` token was given (the M1 default applies); `speed` and `grain_speed` are `None` when
+/// no `s` or `ss` token was given (1.0).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AmcRequest {
     pub seed: Option<u64>,
     pub sample_length_ms: Option<i64>,
     pub speed: Option<f64>,
+    pub grain_speed: Option<f64>,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -132,15 +134,7 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                 req.sample_length_ms = Some(apply_length(arg, current)?);
             }
             "s" => req.speed = Some(parse_speed(key, arg)?),
-            "ss" => {
-                // Parsed and range-checked as Python does; per-grain stretch is not ported yet
-                // (parity-matrix row \"Per-grain speed\"), so only 1.0 is accepted.
-                if parse_speed(key, arg)? != 1.0 {
-                    return Err(format!(
-                        "amc token ss {arg} changes per-grain speed: not ported yet (parity-matrix row \"Per-grain speed\")"
-                    ));
-                }
-            }
+            "ss" => req.grain_speed = Some(parse_speed(key, arg)?),
             other => {
                 return Err(format!(
                     "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\" and \"l <ms>|*N|/N\"; see docs/parity-matrix.md)"
@@ -196,12 +190,17 @@ pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, 
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
-pub fn render_m1(source: &Audio, seed: u64, sample_length_ms: i64) -> Audio {
-    render_m1_traced(source, seed, sample_length_ms).0
+pub fn render_m1(source: &Audio, seed: u64, sample_length_ms: i64, grain_speed: f64) -> Audio {
+    render_m1_traced(source, seed, sample_length_ms, grain_speed).0
 }
 
 /// Run the M1 pipeline and also return its trace (tempo, beats, grid, grain plan).
-pub fn render_m1_traced(source: &Audio, seed: u64, sample_length_ms: i64) -> (Audio, M1Trace) {
+pub fn render_m1_traced(
+    source: &Audio,
+    seed: u64,
+    sample_length_ms: i64,
+    grain_speed: f64,
+) -> (Audio, M1Trace) {
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
     let (tempo, frames) = gk_onset::beat_track(&env, source.sample_rate, M1_TIGHTNESS, true);
@@ -213,8 +212,19 @@ pub fn render_m1_traced(source: &Audio, seed: u64, sample_length_ms: i64) -> (Au
     let duration_ms =
         (mono.len() as f64 * 1000.0 / f64::from(source.sample_rate)).round_ties_even();
     let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
-    let plan = gk_grains::plan_rw(&grid, M1_WINDOW_DIVIDER, sample_length_ms, seed, None);
-    let rendered = gk_mix::render_rw_nobpf(source, &plan);
+    let stretched_ms =
+        |length_ms: i64| gk_mix::stretched_grain_ms(length_ms, source.sample_rate, grain_speed);
+    let plan = gk_grains::plan_rw_speed(
+        &grid,
+        M1_WINDOW_DIVIDER,
+        sample_length_ms,
+        seed,
+        None,
+        &stretched_ms,
+    );
+    // Grain speed 1.0 is the unity path; the stretch cannot fail on the slots built here.
+    let rendered = gk_mix::render_rw_nobpf(source, &plan, grain_speed)
+        .expect("per-grain stretch of an in-range speed");
     let trace = M1Trace {
         tempo_bpm: tempo,
         beats_ms,
@@ -280,7 +290,8 @@ fn main() -> ExitCode {
     };
     let seed = request.seed.unwrap_or_else(clock_seed);
     let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
-    let (mix, trace) = render_m1_traced(&source, seed, sample_length_ms);
+    let grain_speed = request.grain_speed.unwrap_or(1.0);
+    let (mix, trace) = render_m1_traced(&source, seed, sample_length_ms, grain_speed);
     let rendered = match apply_whole_track_speed(mix, request.speed) {
         Ok(a) => a,
         Err(msg) => {
@@ -394,7 +405,7 @@ mod tests {
         // Out-of-M1 tokens are named in the error, not silently dropped.
         let q = parse_amc_line("amc m q").unwrap_err();
         assert!(q.contains("\"m\""), "{q}");
-        assert!(parse_amc_line("amc ss 4").is_err());
+        assert_eq!(parse_amc_line("amc ss 4").unwrap().grain_speed, Some(4.0));
         assert!(parse_amc_line("xyz").is_err());
     }
 
@@ -409,10 +420,8 @@ mod tests {
             parse_amc_line("amc ss 1.0 seed 2").map(|r| r.seed),
             Ok(Some(2))
         );
-        // Per-grain speed is not ported, so it is named, not dropped.
-        assert!(parse_amc_line("amc ss 0.5")
-            .unwrap_err()
-            .contains("per-grain speed"));
+        assert_eq!(parse_amc_line("amc ss 0.5").unwrap().grain_speed, Some(0.5));
+        assert_eq!(parse_amc_line("amc").unwrap().grain_speed, None);
         // Out of range, not a number, and NaN are errors (Python raises AmcError).
         assert!(parse_amc_line("amc s 0.05").unwrap_err().contains("0.1-10"));
         assert!(parse_amc_line("amc ss 11").unwrap_err().contains("0.1-10"));
@@ -517,8 +526,8 @@ mod tests {
             channels: 1,
             sample_rate: 44100,
         };
-        let a = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS);
-        let b = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS);
+        let a = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0);
+        let b = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0);
         assert_eq!(a, b);
         assert!(a.frames() > 0);
         assert_eq!(a.channels, 1);

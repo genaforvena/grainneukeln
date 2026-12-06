@@ -107,6 +107,8 @@ pub struct Grain {
 pub struct Plan {
     pub grains: Vec<Grain>,
     pub output_ms: i64,
+    /// The `target_ms` cut when one was given (Python `mixed[:target_ms]`); `None` keeps the whole mix.
+    pub target_ms: Option<i64>,
 }
 
 /// Number of grains one window emits: `int(step)` ms are covered by grains of `length_ms`, at least
@@ -130,26 +132,50 @@ pub fn plan_rw(
     seed: u64,
     target_ms: Option<i64>,
 ) -> Plan {
+    plan_rw_speed(grid, divider, sample_length_ms, seed, target_ms, &|ms| ms)
+}
+
+/// `plan_rw` with the per-grain speed `ss`. `stretched_ms(length)` is the length one grain of
+/// `length` ms takes after its stretch (Python: the chunk's `len()` after `change_audioseg_tempo`).
+/// A window keeps adding grains while its output is below the step (Python
+/// `while chunk_total < int(chunk_length_in_window)`), so a faster grain means more grains per window.
+pub fn plan_rw_speed(
+    grid: &[i64],
+    divider: usize,
+    sample_length_ms: i64,
+    seed: u64,
+    target_ms: Option<i64>,
+    stretched_ms: &dyn Fn(i64) -> i64,
+) -> Plan {
     let mut plan = Plan {
         grains: Vec::new(),
         output_ms: 0,
+        target_ms: None,
     };
     if sample_length_ms <= 0 {
         return plan;
     }
     let windows = rolling_windows(grid, divider);
-    let per_window = grains_per_window(calculate_step(grid), sample_length_ms);
+    let step = calculate_step(grid);
     let target = target_ms.filter(|t| *t > 0);
+    plan.target_ms = target;
     let mut rng = Rng::new(seed);
     for (w, window) in windows.iter().enumerate() {
-        for _ in 0..per_window {
+        let mut filled = 0i64;
+        loop {
             let start_ms = window[rng.below(window.len())];
             plan.grains.push(Grain {
                 window: w,
                 start_ms,
                 length_ms: sample_length_ms,
             });
-            plan.output_ms += sample_length_ms;
+            let out = stretched_ms(sample_length_ms);
+            plan.output_ms += out;
+            filled += out;
+            // A grain that stretches to nothing would never fill the window: stop after it.
+            if filled >= step || out <= 0 {
+                break;
+            }
         }
         if let Some(t) = target {
             if plan.output_ms >= t {
@@ -188,6 +214,19 @@ mod tests {
         // Positions with no positive gap are unknowable.
         assert_eq!(beat_interval(&[5, 5]), 0);
         assert_eq!(beat_interval(&[7]), 0);
+    }
+
+    #[test]
+    fn faster_grains_fill_each_window_with_more_grains() {
+        // Step 400 ms, grains of 100 ms: 4 per window (unity). Stretched to 50 ms: 8 per window.
+        let g = [0, 400, 800];
+        let unity = plan_rw_speed(&g, 2, 100, 1, None, &|ms| ms);
+        let fast = plan_rw_speed(&g, 2, 100, 1, None, &|ms| ms / 2);
+        // Three windows here (window size 3 / 2 = 1).
+        assert_eq!(unity.grains.len(), 12);
+        assert_eq!(fast.grains.len(), 24);
+        assert_eq!(fast.output_ms, 1200);
+        assert_eq!(plan_rw(&g, 2, 100, 1, None), unity);
     }
 
     #[test]
