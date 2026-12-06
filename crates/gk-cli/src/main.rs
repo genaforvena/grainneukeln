@@ -59,6 +59,8 @@ pub struct AmcRequest {
     pub band: Option<(f64, f64)>,
     /// `m q` (quantized euclid mixer): `true` selects it; the rest of the `q` fields default to k=3, n=8, fill.
     pub quantized: bool,
+    /// `m poly` (polyrhythm mixer): `true` selects it; only the default streams (3 against 4) are ported.
+    pub poly: bool,
     /// `ek <n>` (euclid hits, default 3) and `en <n>` (euclid steps, default 8); only with `m q`.
     pub euclid_k: Option<i64>,
     pub euclid_n: Option<i64>,
@@ -134,6 +136,10 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             req.quantized = true;
             tail
         }
+        ["m", "poly", tail @ ..] => {
+            req.poly = true;
+            tail
+        }
         other => other,
     };
     loop {
@@ -180,6 +186,9 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     }
     if let [key] = tail {
         return Err(format!("amc token {key:?} is missing its argument"));
+    }
+    if req.poly && (req.euclid_k.is_some() || req.euclid_n.is_some() || req.fill.is_some()) {
+        return Err("amc tokens ek, en, fill and nofill are not for \"amc m poly\"".to_string());
     }
     if !req.quantized && (req.euclid_k.is_some() || req.euclid_n.is_some() || req.fill.is_some()) {
         return Err("amc tokens ek, en, fill and nofill are only for \"amc m q\"".to_string());
@@ -237,15 +246,9 @@ pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, 
     }
 }
 
-/// Python `QuantizedAutoMixer` on decoded mono audio (`m q`): the beat grid of the M1 pipeline sets the beat
-/// period, the euclid E(k, n) sets the slot grid, and onsets (snapped to the slot) are the grain sources.
-/// Fill grains sit at -6 dB. The render is 16-bit grid exact (Python works on int16 too); stereo is refused.
-pub fn render_q(source: &Audio, seed: u64, k: i64, n: i64, fill: bool) -> Result<Audio, String> {
-    if source.channels != 1 {
-        return Err(
-            "UNSUPPORTED: amc m q renders mono sources only so far (docs/parity-matrix.md)".into(),
-        );
-    }
+/// The beat period (ms) the M1 beat pipeline gives the source, and the source length (ms). Falls back to the
+/// 120 ms sample length when the grid has no beat interval, as Python does.
+fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
     let rate = source.sample_rate;
     let env = gk_onset::beat_onset_envelope(&source.samples, rate);
     let (_tempo, frames) = gk_onset::beat_track(&env, rate, M1_TIGHTNESS, true);
@@ -261,6 +264,51 @@ pub fn render_q(source: &Audio, seed: u64, k: i64, n: i64, fill: bool) -> Result
     } else {
         M1_SAMPLE_LENGTH_MS as f64
     };
+    (beat_period, total_ms)
+}
+
+/// Python `PolyphonicAutoMixer` with its default streams (3 against 4) on decoded mono audio (`m poly`).
+/// Streams are ratios [4, 3] of the beat; onsets are snapped to the finest shared grid (beat / 12).
+/// The render is 16-bit exact (Python works on int16 too); stereo is refused.
+pub fn render_poly(source: &Audio, seed: u64) -> Result<Audio, String> {
+    if source.channels != 1 {
+        return Err(
+            "UNSUPPORTED: amc m poly renders mono sources only so far (docs/parity-matrix.md)"
+                .into(),
+        );
+    }
+    let rate = source.sample_rate;
+    let (beat_period, total_ms) = beat_period_and_total_ms(source);
+    let ratios = [4i64, 3];
+    let sub_ms = beat_period / 12.0;
+    let onsets = gk_onset::detect::onset_positions_ms(&source.samples, rate, sub_ms);
+    let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
+    let plan = gk_mix::poly_plan::plan_poly(beat_period, &ratios, total_ms, &onsets, &mut rng);
+    let mono_i16: Vec<i16> = source
+        .samples
+        .iter()
+        .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+        .collect();
+    let out =
+        gk_mix::poly_plan::render_poly_mono_i16(&mono_i16, rate, &plan, ratios.len(), total_ms);
+    Ok(Audio {
+        samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
+        channels: 1,
+        sample_rate: rate,
+    })
+}
+
+/// Python `QuantizedAutoMixer` on decoded mono audio (`m q`): the beat grid of the M1 pipeline sets the beat
+/// period, the euclid E(k, n) sets the slot grid, and onsets (snapped to the slot) are the grain sources.
+/// Fill grains sit at -6 dB. The render is 16-bit grid exact (Python works on int16 too); stereo is refused.
+pub fn render_q(source: &Audio, seed: u64, k: i64, n: i64, fill: bool) -> Result<Audio, String> {
+    if source.channels != 1 {
+        return Err(
+            "UNSUPPORTED: amc m q renders mono sources only so far (docs/parity-matrix.md)".into(),
+        );
+    }
+    let rate = source.sample_rate;
+    let (beat_period, total_ms) = beat_period_and_total_ms(source);
     let pattern = gk_mix::quantize::euclidean(k, n);
     let slot_ms = beat_period / pattern.len().max(1) as f64;
     let grain_len = gk_mix::q_plan::grain_len_for(slot_ms);
@@ -398,6 +446,22 @@ fn main() -> ExitCode {
         }
     };
     let seed = request.seed.unwrap_or_else(clock_seed);
+    if request.poly {
+        if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
+            eprintln!(
+                "UNSUPPORTED: amc m poly with c, s or ss is not ported yet (docs/parity-matrix.md)"
+            );
+            return ExitCode::from(2);
+        }
+        let rendered = match render_poly(&source, seed) {
+            Ok(a) => a,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        };
+        return write_output(&cli, &rendered, seed);
+    }
     if request.quantized {
         if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
             eprintln!(
@@ -542,6 +606,17 @@ mod tests {
         assert!(!parse_amc_line("amc m rw").unwrap().quantized);
         assert!(parse_amc_line("amc ek 3").unwrap_err().contains("only for"));
         assert!(parse_amc_line("amc m q ek 0").is_err());
+    }
+
+    #[test]
+    fn polyrhythm_token_parses_and_rejects_euclid_and_fill() {
+        let p = parse_amc_line("amc m poly").unwrap();
+        assert!(p.poly && !p.quantized);
+        assert!(parse_amc_line("amc m poly ek 3")
+            .unwrap_err()
+            .contains("not for"));
+        assert!(parse_amc_line("amc m poly nofill").is_err());
+        assert!(!parse_amc_line("amc m q").unwrap().poly);
     }
 
     #[test]
