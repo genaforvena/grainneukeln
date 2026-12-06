@@ -133,6 +133,30 @@ impl DefaultRng {
         (m >> 32) as u32
     }
 
+    /// numpy `Generator.random()`: 53-bit double in [0, 1) from one 64-bit draw.
+    pub fn next_f64(&mut self) -> f64 {
+        ((self.next_u64() >> 11) as f64) * (1.0 / 9007199254740992.0)
+    }
+
+    /// `Generator.choice(n, p=weights)` (replace=True): numpy's inverse-CDF draw. The cumulative
+    /// sum is normalised by its last entry, one double is drawn, and the index is
+    /// `searchsorted(cdf, u, side="right")`.
+    pub fn choice_weighted(&mut self, weights: &[f64]) -> usize {
+        let mut cdf = Vec::with_capacity(weights.len());
+        let mut acc = 0.0f64;
+        for &w in weights {
+            acc += w;
+            cdf.push(acc);
+        }
+        let last = *cdf.last().expect("choice over an empty weight list");
+        for c in cdf.iter_mut() {
+            *c /= last;
+        }
+        let u = self.next_f64();
+        // side="right": first index whose cdf value is strictly greater than u.
+        cdf.partition_point(|&c| c <= u)
+    }
+
     /// `Generator.choice(a)` with replace=True over a sequence of `len` items: the index drawn
     /// by `integers(len)`.
     pub fn choice_index(&mut self, len: u32) -> u32 {
@@ -162,6 +186,24 @@ mod tests {
             let got: Vec<u32> = (0..8).map(|_| rng.integers(n)).collect();
             assert_eq!(got, want.to_vec(), "seed {seed} integers({n})");
         }
+    }
+
+    // Scratch numpy 2.4.6 run (not yet an oracle golden): default_rng(0).random() and the
+    // weighted choice used by features.next_cluster. Oracle to pin these in a golden.
+    #[test]
+    fn weighted_choice_matches_numpy_p() {
+        // Scratch numpy: default_rng(1).choice(3, p=[.5,.3,.2]) x8.
+        let mut rng = DefaultRng::new(1);
+        let got: Vec<usize> = (0..8)
+            .map(|_| rng.choice_weighted(&[0.5, 0.3, 0.2]))
+            .collect();
+        assert_eq!(got, vec![1, 2, 0, 2, 0, 0, 2, 0]);
+    }
+
+    #[test]
+    fn next_f64_matches_numpy_random() {
+        let mut rng = DefaultRng::new(0);
+        assert_eq!(rng.next_f64(), 0.6369616873214543);
     }
 
     #[test]

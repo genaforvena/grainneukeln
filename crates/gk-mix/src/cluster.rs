@@ -102,3 +102,82 @@ fn nearest(row: &[f64], code: &[Vec<f64>]) -> usize {
     }
     best
 }
+
+/// Python `automixer.features.next_cluster(current, centroids, policy, rng)`: one Markov step over
+/// the cluster centroids. `contrast` weights by distance (self-distance 0, so it never stays),
+/// `similarity` by `1 / (0.15 + d)` (near, and self, are likely). The weights are normalised by
+/// their total before `Generator.choice(k, p=...)` draws from `rng`; a zero total draws
+/// `integers(k)`.
+pub fn next_cluster(
+    current: usize,
+    centroids: &[Vec<f64>],
+    contrast: bool,
+    rng: &mut crate::npgen::DefaultRng,
+) -> usize {
+    let k = centroids.len();
+    if k <= 1 {
+        return 0;
+    }
+    let cur = &centroids[current];
+    let d: Vec<f64> = centroids
+        .iter()
+        .map(|c| {
+            // numpy linalg.norm(axis=1): sqrt of the sum of squared differences.
+            c.iter()
+                .zip(cur.iter())
+                .map(|(a, b)| (a - b) * (a - b))
+                .sum::<f64>()
+                .sqrt()
+        })
+        .collect();
+    let w: Vec<f64> = if contrast {
+        d
+    } else {
+        d.iter().map(|x| 1.0 / (0.15 + x)).collect()
+    };
+    let total: f64 = w.iter().sum();
+    if total <= 0.0 {
+        return rng.integers(k as u32) as usize;
+    }
+    let p: Vec<f64> = w.iter().map(|x| x / total).collect();
+    rng.choice_weighted(&p)
+}
+
+#[cfg(test)]
+mod next_cluster_tests {
+    use super::*;
+    use crate::npgen::DefaultRng;
+
+    // Scratch numpy 2.4.6 run of automixer.features.next_cluster on the centroids below, seed 0
+    // (start cluster from integers(4), then 8 steps). Oracle has not pinned this as a golden yet.
+    fn centroids() -> Vec<Vec<f64>> {
+        vec![
+            vec![0.0, 0.0, 0.0, 0.0],
+            vec![1.0, 0.5, -0.2, 0.3],
+            vec![-0.7, 1.2, 0.4, -1.0],
+            vec![0.2, -0.4, 0.9, 0.1],
+        ]
+    }
+
+    fn walk(contrast: bool) -> Vec<usize> {
+        let c = centroids();
+        let mut rng = DefaultRng::new(0);
+        let mut cur = rng.integers(4) as usize;
+        let mut seq = vec![cur];
+        for _ in 0..8 {
+            cur = next_cluster(cur, &c, contrast, &mut rng);
+            seq.push(cur);
+        }
+        seq
+    }
+
+    #[test]
+    fn similarity_walk_matches_numpy() {
+        assert_eq!(walk(false), vec![3, 3, 0, 0, 1, 2, 2, 2, 2]);
+    }
+
+    #[test]
+    fn contrast_walk_matches_numpy() {
+        assert_eq!(walk(true), vec![3, 1, 0, 1, 3, 2, 1, 3, 1]);
+    }
+}
