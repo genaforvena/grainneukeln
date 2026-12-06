@@ -34,6 +34,7 @@ jobs:
       run: |
         lscpu | grep -E "Model name|^CPU\(s\)|Flags" | cut -c1-400
         grep -o -E "avx512[a-z_0-9]*" /proc/cpuinfo | sort -u | tr '\n' ' '; echo
+        ldd --version | head -1; python -c "import platform,llvmlite.binding as b; b.initialize_native_target(); print(platform.python_version(), b.get_host_cpu_name(), len(b.get_host_cpu_features().flatten().split('+'))-1)"
 
     # tests/test_uxn_cli_flag.py runs before automixer/test_uxn_stream.py (the only test that
     # builds the toolchain), so build the vendored uxncli here, not inside a test.
