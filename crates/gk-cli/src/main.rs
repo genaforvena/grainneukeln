@@ -1,13 +1,25 @@
 //! `grainneukeln-cli SOURCE DEST_DIR amc [--seed N]`: the M1 single-line binary.
 //!
-//! M1 pipeline: decode (seam 1, done) -> onset/tempo/beats (seam 2, todo) -> grid (seam 3, todo)
-//! -> grains (seam 4, todo) -> nobpf mixer (seam 5, todo) -> WAV out. Until seam 2 lands this
-//! binary decodes SOURCE and exits with an explicit UNKNOWN status. It never writes a fake render.
+//! M1 pipeline: decode (seam 1) -> onset envelope and beat track (seam 2) -> beat grid with the
+//! 500 ms floor (seam 3) -> rw grain plan (seam 4) -> nobpf output mix (seam 5) -> 16-bit WAV.
+//! Parameters follow `tests/reference/make_m1_reference.py`: sample length 120 ms, window
+//! divider 4, no target cut. Speed and band-pass are not applied in M1 (band-pass off, speed 1).
 
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
+use gk_audio::Audio;
+
+/// M1 grain length in milliseconds (`sample_length=120` in the M1 reference).
+pub const M1_SAMPLE_LENGTH_MS: i64 = 120;
+/// M1 window divider (`window_divider=4` in the M1 reference).
+pub const M1_WINDOW_DIVIDER: usize = 4;
+/// librosa `beat_track` tightness default, as used by the Python reference.
+pub const M1_TIGHTNESS: f64 = 100.0;
 
 /// Command-line arguments, same positional grammar as main.py.
 #[derive(Parser, Debug, PartialEq)]
@@ -22,61 +34,87 @@ pub struct Cli {
     pub dest_dir: PathBuf,
     /// Command string. M1 accepts only `amc`.
     pub commands: String,
-    /// Seed for the random generator (default: unseeded).
+    /// Seed for the random generator (default: taken from the clock).
     #[arg(long)]
     pub seed: Option<u64>,
 }
 
-/// Outcome of a run, separated from I/O so it can be tested.
-#[derive(Debug, PartialEq)]
-pub enum Outcome {
-    /// The arguments are outside the M1 scope.
-    Unsupported(String),
-    /// The source decoded; the named stage is not implemented yet.
-    StageMissing {
-        frames: usize,
-        sample_rate: u32,
-        stage: &'static str,
-    },
-}
-
-/// Decide the M1 outcome for parsed arguments and a decoded source.
-pub fn run_m1(cli: &Cli, frames: usize, sample_rate: u32) -> Outcome {
+/// Reject arguments outside the M1 scope.
+pub fn check_m1_scope(cli: &Cli) -> Result<(), String> {
     if cli.commands != "amc" {
-        return Outcome::Unsupported(format!(
+        return Err(format!(
             "command string {:?} is not in M1 scope (only \"amc\")",
             cli.commands
         ));
     }
-    Outcome::StageMissing {
-        frames,
-        sample_rate,
-        stage: "onset envelope and tempo (seam 2)",
-    }
+    Ok(())
+}
+
+/// Run the M1 pipeline on decoded audio and return the rendered audio.
+pub fn render_m1(source: &Audio, seed: u64) -> Audio {
+    let mono = gk_onset::mono(&source.samples, source.channels);
+    let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
+    let (_tempo, frames) = gk_onset::beat_track(&env, source.sample_rate, M1_TIGHTNESS, true);
+    let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, source.sample_rate)
+        .iter()
+        .map(|t| (t * 1000.0) as i64)
+        .collect();
+    // Duration in ms as the Python reference: int(round(len * 1000 / SR)).
+    let duration_ms =
+        (mono.len() as f64 * 1000.0 / f64::from(source.sample_rate)).round_ties_even();
+    let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
+    let plan = gk_grains::plan_rw(&grid, M1_WINDOW_DIVIDER, M1_SAMPLE_LENGTH_MS, seed, None);
+    gk_mix::render_rw_nobpf(source, &plan)
+}
+
+/// Output path for a source: `DEST_DIR/<source stem>_rw.wav`.
+pub fn output_path(dest_dir: &Path, source: &Path) -> PathBuf {
+    let stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "output".to_string());
+    dest_dir.join(format!("{stem}_rw.wav"))
+}
+
+fn clock_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let audio = match gk_audio::read_wav(&cli.source) {
+    if let Err(msg) = check_m1_scope(&cli) {
+        eprintln!("UNSUPPORTED: {msg}");
+        return ExitCode::from(2);
+    }
+    let source = match gk_audio::read_wav(&cli.source) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source.display());
             return ExitCode::from(3);
         }
     };
-    match run_m1(&cli, audio.frames(), audio.sample_rate) {
-        Outcome::Unsupported(msg) => {
-            eprintln!("UNSUPPORTED: {msg}");
-            ExitCode::from(2)
-        }
-        Outcome::StageMissing {
-            frames,
-            sample_rate,
-            stage,
-        } => {
-            eprintln!(
-                "UNKNOWN: decoded {frames} frames at {sample_rate} Hz; stage not implemented: {stage}"
+    let seed = cli.seed.unwrap_or_else(clock_seed);
+    let rendered = render_m1(&source, seed);
+    let out = output_path(&cli.dest_dir, &cli.source);
+    let result = fs::create_dir_all(&cli.dest_dir)
+        .and_then(|_| File::create(&out))
+        .map_err(gk_audio::AudioError::Io)
+        .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &rendered));
+    match result {
+        Ok(()) => {
+            println!(
+                "wrote {} ({} frames at {} Hz, seed {seed})",
+                out.display(),
+                rendered.frames(),
+                rendered.sample_rate
             );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("UNKNOWN: cannot write {}: {e:?}", out.display());
             ExitCode::from(3)
         }
     }
@@ -110,19 +148,41 @@ mod tests {
     #[test]
     fn non_amc_command_is_unsupported_in_m1() {
         let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "xyz"]).unwrap();
-        assert!(matches!(run_m1(&cli, 10, 44100), Outcome::Unsupported(_)));
+        assert!(check_m1_scope(&cli).is_err());
+        let amc = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc"]).unwrap();
+        assert!(check_m1_scope(&amc).is_ok());
     }
 
     #[test]
-    fn amc_reports_the_missing_onset_stage_not_a_fake_render() {
-        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc"]).unwrap();
+    fn output_path_uses_source_stem() {
         assert_eq!(
-            run_m1(&cli, 100, 44100),
-            Outcome::StageMissing {
-                frames: 100,
-                sample_rate: 44100,
-                stage: "onset envelope and tempo (seam 2)"
-            }
+            output_path(Path::new("out"), Path::new("/x/track.wav")),
+            PathBuf::from("out/track_rw.wav")
         );
+    }
+
+    #[test]
+    fn render_m1_is_deterministic_for_a_seed_and_never_empty_on_noise() {
+        // Deterministic pseudo-noise: the rhythm hallucinator must still produce a grid (floor).
+        let mut s = 12345u64;
+        let samples: Vec<f32> = (0..44100 * 2)
+            .map(|_| {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
+            })
+            .collect();
+        let src = Audio {
+            samples,
+            channels: 1,
+            sample_rate: 44100,
+        };
+        let a = render_m1(&src, 0);
+        let b = render_m1(&src, 0);
+        assert_eq!(a, b);
+        assert!(a.frames() > 0);
+        assert_eq!(a.channels, 1);
+        assert_eq!(a.sample_rate, 44100);
     }
 }

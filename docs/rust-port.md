@@ -147,4 +147,11 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `render_rw_nobpf` lays each grain as a `length_ms` slot (source slice truncated at the source end,
   rest silent), concatenates in plan order and cuts to `output_ms`. Unit tests: output length, bit-exact
   slices, truncation and silence, target cut, stereo interleaving. Still open: ms-to-frame rounding
-  (floor chosen; oracle's M1 golden must confirm pydub's slicing), and the WAV write path in gk-cli.
+  (floor chosen; oracle's M1 golden must confirm pydub's slicing).
+- Seam 6 slice (M1 CLI, `amc`): `crates/gk-cli` runs decode -> beat_onset_envelope/beat_track
+  (tightness 100, trim) -> grid_ms -> plan_rw (sample length 120 ms, divider 4, no target) ->
+  render_rw_nobpf -> 16-bit WAV into `DEST_DIR/<stem>_rw.wav`. Seed defaults to the clock when
+  `--seed` is absent. NOT yet at M1 parity: frame counts differ from `tests/reference/m1_golden.json`
+  (F1 74088 vs fc 64750; F3 222264 vs 222055). Unported in the Python path: the post-mix
+  `speed=1.1` tempo change (`change_audioseg_tempo`), `sample_speed=1.3`, and the exact per-window
+  chunk length. Oracle owns the M1 gate; the tolerance is not changed here.
