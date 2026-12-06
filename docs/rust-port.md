@@ -35,8 +35,9 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
 
 ## What "same" means (the oracle)
 
-Two runs already differ (grain picks are random), so output is judged by distributions, not
-samples. The Python code stays in the repo as the reference until parity and is then deleted
+Python runs differ only through their random picks. The rw plan now draws CPython MT19937 in
+default_mixer order (`gk-grains::pyrandom`), so rw grain starts and cuts match the reference sample
+for sample; the other mixers are still judged by distributions until their draw order is ported. The Python code stays in the repo as the reference until parity and is then deleted
 (tag `python-final` before deletion).
 
 1. **Feature oracle.** A script runs librosa on `tests/fixtures` and stores tempo, beat times
