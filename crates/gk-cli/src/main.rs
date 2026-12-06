@@ -167,6 +167,12 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         other => other,
     };
     loop {
+        if let ["c", "raw", after @ ..] = tail {
+            // Python `c raw` (tui/amc.py parse_bands): one bypass band 0..15000, the same as no `c` at all.
+            req.band = None;
+            tail = after;
+            continue;
+        }
         if let ["c", low, high, after @ ..] = tail {
             req.band = Some((parse_hz("c", low)?, parse_hz("c", high)?));
             tail = after;
@@ -970,6 +976,19 @@ mod tests {
         assert!(!parse_amc_line("amc m rw").unwrap().quantized);
         assert!(parse_amc_line("amc ek 3").unwrap_err().contains("only for"));
         assert!(parse_amc_line("amc m q ek 0").is_err());
+    }
+
+    #[test]
+    fn c_raw_is_the_default_band_and_cancels_a_band() {
+        assert!(parse_amc_line("amc m rw c raw").unwrap().band.is_none());
+        assert!(parse_amc_line("amc m rw c 100 200 c raw")
+            .unwrap()
+            .band
+            .is_none());
+        assert!(parse_amc_line("amc m rw c raw c 100 200")
+            .unwrap()
+            .band
+            .is_some());
     }
 
     #[test]
