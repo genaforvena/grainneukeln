@@ -42,12 +42,50 @@ pub struct Cli {
     pub dump_grains: Option<PathBuf>,
 }
 
+/// What the amc line asked for: the `seed <n>` token and the grain length from the `l` tokens.
+/// `sample_length_ms` is `None` when no `l` token was given (the M1 default applies).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AmcRequest {
+    pub seed: Option<u64>,
+    pub sample_length_ms: Option<i64>,
+}
+
+/// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
+/// `*N` multiplies it and `/N` divides it. Rust keeps whole ms, so a `/N` that does not divide the
+/// current length evenly is rejected rather than rounded (Python keeps a float).
+fn apply_length(arg: &str, current: i64) -> Result<i64, String> {
+    let bad =
+        || format!("amc token l takes <ms>, *N or /N with a positive whole number, got {arg:?}");
+    if let Some(n) = arg.strip_prefix('*') {
+        let n: i64 = n.parse().map_err(|_| bad())?;
+        if n < 1 {
+            return Err(bad());
+        }
+        current.checked_mul(n).ok_or_else(bad)
+    } else if let Some(n) = arg.strip_prefix('/') {
+        let n: i64 = n.parse().map_err(|_| bad())?;
+        if n < 1 {
+            return Err(bad());
+        }
+        if current % n != 0 {
+            return Err(format!(
+                "amc token l /{n} on {current} ms is not a whole number of ms; M1 grain length is whole ms (Python keeps a float)"
+            ));
+        }
+        Ok(current / n)
+    } else {
+        match arg.parse::<i64>() {
+            Ok(n) if n >= 1 && arg.bytes().all(|b| b.is_ascii_digit()) => Ok(n),
+            _ => Err(bad()),
+        }
+    }
+}
+
 /// Parse the amc command line for M1. Accepted: `amc` alone, `amc m rw` (the M1 mixer, stated
-/// explicitly), and the `seed <n>` token (alone or after `m rw`), which sets the seed the same as
-/// `--seed`. Every other amc token (`l`, `s`, `m q`, `c`, ...) is outside M1 and is rejected by
-/// name, so the parity-matrix row that is still `todo` is visible in the error.
-/// Returns the seed from the `seed <n>` token, if one was given.
-pub fn parse_amc_line(line: &str) -> Result<Option<u64>, String> {
+/// explicitly), then any run of the `seed <n>` and `l <ms>|*N|/N` tokens. Every other amc token
+/// (`s`, `m q`, `c`, ...) is outside M1 and is rejected by name, so the parity-matrix row that is
+/// still `todo` is visible in the error. `seed <n>` sets the seed the same as `--seed`.
+pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     let mut tokens = line.split_whitespace();
     match tokens.next() {
         Some("amc") => {}
@@ -58,32 +96,50 @@ pub fn parse_amc_line(line: &str) -> Result<Option<u64>, String> {
         }
     }
     let rest: Vec<&str> = tokens.collect();
-    let seed_tokens: &[&str] = match rest.as_slice() {
+    let mut tail: &[&str] = match rest.as_slice() {
         ["m", "rw", tail @ ..] => tail,
         other => other,
     };
-    match seed_tokens {
-        [] => Ok(None),
-        ["seed", n] => n
-            .parse::<u64>()
-            .map(Some)
-            .map_err(|_| format!("amc token seed takes a whole number, got {n:?}")),
-        [key, ..] => Err(format!(
-            "amc token {key:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\" and \"seed <n>\"; see docs/parity-matrix.md)"
-        )),
+    let mut req = AmcRequest::default();
+    while let [key, arg, after @ ..] = tail {
+        match *key {
+            "seed" => {
+                req.seed = Some(arg.parse::<u64>().map_err(|_| {
+                    format!("amc token seed takes a whole number, got {arg:?}")
+                })?);
+            }
+            "l" => {
+                let current = req.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
+                req.sample_length_ms = Some(apply_length(arg, current)?);
+            }
+            other => {
+                return Err(format!(
+                    "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\" and \"l <ms>|*N|/N\"; see docs/parity-matrix.md)"
+                ))
+            }
+        }
+        tail = after;
     }
+    if let [key] = tail {
+        return Err(format!("amc token {key:?} is missing its argument"));
+    }
+    Ok(req)
 }
 
 /// Reject arguments outside the M1 scope, and resolve the seed: the `seed <n>` token and `--seed`
-/// must agree when both are given. Returns the seed the amc line asked for, if any.
-pub fn check_m1_scope(cli: &Cli) -> Result<Option<u64>, String> {
-    let token = parse_amc_line(&cli.commands)?;
-    match (token, cli.seed) {
-        (Some(t), Some(f)) if t != f => Err(format!(
-            "seed {t} in the amc line conflicts with --seed {f}; give one of them"
-        )),
-        (t, _) => Ok(t),
+/// must agree when both are given. Returns the amc request with the resolved seed.
+pub fn check_m1_scope(cli: &Cli) -> Result<AmcRequest, String> {
+    let mut req = parse_amc_line(&cli.commands)?;
+    match (req.seed, cli.seed) {
+        (Some(t), Some(f)) if t != f => {
+            return Err(format!(
+                "seed {t} in the amc line conflicts with --seed {f}; give one of them"
+            ))
+        }
+        (None, Some(f)) => req.seed = Some(f),
+        _ => {}
     }
+    Ok(req)
 }
 
 /// What the M1 pipeline decided on the way to the render, for evidence and debugging.
@@ -100,12 +156,12 @@ pub struct M1Trace {
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
-pub fn render_m1(source: &Audio, seed: u64) -> Audio {
-    render_m1_traced(source, seed).0
+pub fn render_m1(source: &Audio, seed: u64, sample_length_ms: i64) -> Audio {
+    render_m1_traced(source, seed, sample_length_ms).0
 }
 
 /// Run the M1 pipeline and also return its trace (tempo, beats, grid, grain plan).
-pub fn render_m1_traced(source: &Audio, seed: u64) -> (Audio, M1Trace) {
+pub fn render_m1_traced(source: &Audio, seed: u64, sample_length_ms: i64) -> (Audio, M1Trace) {
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
     let (tempo, frames) = gk_onset::beat_track(&env, source.sample_rate, M1_TIGHTNESS, true);
@@ -117,7 +173,7 @@ pub fn render_m1_traced(source: &Audio, seed: u64) -> (Audio, M1Trace) {
     let duration_ms =
         (mono.len() as f64 * 1000.0 / f64::from(source.sample_rate)).round_ties_even();
     let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
-    let plan = gk_grains::plan_rw(&grid, M1_WINDOW_DIVIDER, M1_SAMPLE_LENGTH_MS, seed, None);
+    let plan = gk_grains::plan_rw(&grid, M1_WINDOW_DIVIDER, sample_length_ms, seed, None);
     let rendered = gk_mix::render_rw_nobpf(source, &plan);
     let trace = M1Trace {
         tempo_bpm: tempo,
@@ -154,7 +210,7 @@ fn clock_seed() -> u64 {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let token_seed = match check_m1_scope(&cli) {
+    let request = match check_m1_scope(&cli) {
         Ok(t) => t,
         Err(msg) => {
             eprintln!("UNSUPPORTED: {msg}");
@@ -168,8 +224,9 @@ fn main() -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    let seed = cli.seed.or(token_seed).unwrap_or_else(clock_seed);
-    let (rendered, trace) = render_m1_traced(&source, seed);
+    let seed = request.seed.unwrap_or_else(clock_seed);
+    let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
+    let (rendered, trace) = render_m1_traced(&source, seed, sample_length_ms);
     if let Some(path) = &cli.dump_grains {
         if let Err(e) = fs::write(path, grain_log(&trace.plan)) {
             eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
@@ -241,7 +298,7 @@ mod tests {
     #[test]
     fn seed_token_sets_seed_and_must_agree_with_flag() {
         let tok = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc seed 5"]).unwrap();
-        assert_eq!(check_m1_scope(&tok), Ok(Some(5)));
+        assert_eq!(check_m1_scope(&tok).unwrap().seed, Some(5));
         let both = Cli::try_parse_from([
             "grainneukeln-cli",
             "in.wav",
@@ -251,7 +308,7 @@ mod tests {
             "5",
         ])
         .unwrap();
-        assert_eq!(check_m1_scope(&both), Ok(Some(5)));
+        assert_eq!(check_m1_scope(&both).unwrap().seed, Some(5));
         let clash = Cli::try_parse_from([
             "grainneukeln-cli",
             "in.wav",
@@ -268,15 +325,33 @@ mod tests {
 
     #[test]
     fn amc_line_accepts_m1_tokens_only() {
-        assert_eq!(parse_amc_line("amc"), Ok(None));
-        assert_eq!(parse_amc_line("amc m rw"), Ok(None));
-        assert_eq!(parse_amc_line("amc  m   rw "), Ok(None));
+        assert_eq!(parse_amc_line("amc"), Ok(AmcRequest::default()));
+        assert_eq!(parse_amc_line("amc m rw"), Ok(AmcRequest::default()));
+        assert_eq!(parse_amc_line("amc  m   rw "), Ok(AmcRequest::default()));
         // Out-of-M1 tokens are named in the error, not silently dropped.
         let q = parse_amc_line("amc m q").unwrap_err();
         assert!(q.contains("\"m\""), "{q}");
-        assert!(parse_amc_line("amc l 250").is_err());
-        assert!(parse_amc_line("amc m rw l 250").is_err());
+        assert!(parse_amc_line("amc s 4").is_err());
         assert!(parse_amc_line("xyz").is_err());
+    }
+
+    #[test]
+    fn length_token_sets_and_scales_grain_length_in_order() {
+        let len = |line: &str| parse_amc_line(line).map(|r| r.sample_length_ms);
+        assert_eq!(len("amc l 250"), Ok(Some(250)));
+        assert_eq!(len("amc m rw l 250"), Ok(Some(250)));
+        assert_eq!(len("amc l *2"), Ok(Some(240)));
+        assert_eq!(len("amc l /2"), Ok(Some(60)));
+        // Applied in order to the current length (Python set_length): 120 /2 *3 = 180.
+        assert_eq!(len("amc l /2 l *3"), Ok(Some(180)));
+        assert_eq!(len("amc l 300 l /2 seed 1"), Ok(Some(150)));
+        // Rejected, not rounded: 120 / 7 is not whole ms; zero and junk are errors.
+        assert!(len("amc l /7").unwrap_err().contains("whole number"));
+        assert!(len("amc l 0").is_err());
+        assert!(len("amc l *0").is_err());
+        assert!(len("amc l x").is_err());
+        assert!(len("amc l").is_err());
+        assert!(len("amc l -5").is_err());
     }
 
     #[test]
@@ -304,8 +379,8 @@ mod tests {
             channels: 1,
             sample_rate: 44100,
         };
-        let a = render_m1(&src, 0);
-        let b = render_m1(&src, 0);
+        let a = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS);
+        let b = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS);
         assert_eq!(a, b);
         assert!(a.frames() > 0);
         assert_eq!(a.channels, 1);
