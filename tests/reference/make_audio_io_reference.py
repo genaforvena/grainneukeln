@@ -77,3 +77,34 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# Other WAV layouts (oracle, parity row "WAV decode of other WAV layouts"). Kept in a separate TSV
+# so the existing audio_io_golden.tsv that the gate reads is unchanged until porter's decoder
+# handles these layouts; they are wired into the harness only then.
+LAYOUT_CASES = [
+    ("float32_mono_44100.wav", 4410, 1, 44100, "FLOAT"),
+    ("pcm_u8_mono_8000.wav", 800, 1, 8000, "PCM_U8"),
+    ("pcm16_3ch_48000.wav", 480, 3, 48000, "PCM_16"),
+    ("pcm16_mono_37800.wav", 3780, 1, 37800, "PCM_16"),
+]
+
+
+def main_layouts():
+    rng = np.random.default_rng(SEED + 1)
+    rows = []
+    for name, n, ch, rate, subtype in LAYOUT_CASES:
+        path = os.path.join(HERE, name)
+        data = synth(n, ch, rng)
+        sf.write(path, data, rate, subtype=subtype)
+        decoded, got_rate = sf.read(path, dtype="float32", always_2d=False)
+        assert got_rate == rate
+        rows.append((name, digest(decoded)["count"], digest(decoded)["sha256"]))
+    with open(os.path.join(HERE, "audio_io_layouts_golden.tsv"), "w") as fh:
+        fh.write("file\tcount\tsha256\n")
+        for name, count, sha in rows:
+            fh.write(f"{name}\t{count}\t{sha}\n")
+
+
+if __name__ == "__main__":
+    main_layouts()
