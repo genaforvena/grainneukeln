@@ -159,7 +159,9 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `round_half_even(target_ms * sr / 1000)`. Seam 6 golden (`tests/reference/tempo_snap/`, compared in
   `crates/gk-stretch/tests/seam6_golden.rs`): all six cases pass, max abs diff 1 LSB against the fixed 4 LSB
   tolerance. Unit tests cover the grid, full-scale no-wrap, exact length and identity cases.
-  Not wired into `gk-cli` yet, so the M2 speed rejection in `gk-cli` still applies.
+  Wired into `gk-cli` for whole-track `s` only: `apply_whole_track_speed` runs `change_tempo` on the
+  finished mix (Python `AutoMixerRunner.run`), unity is untouched. Per-grain `ss` is still rejected by name
+  until it is ported. No oracle row for the CLI speed path yet; parity row stays `todo`.
 - Band-pass (M2, `crates/gk-filter`): `high_pass`, `low_pass` and `band_pass` port pydub 0.25's
   `high_pass_filter`, `low_pass_filter` and `band_pass_filer` on the int16 grid (state from frame 0,
   `int()` truncation toward zero, high-pass clamp before truncation). Self-check against pydub output on

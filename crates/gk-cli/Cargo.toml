@@ -16,3 +16,4 @@ gk-onset = { path = "../gk-onset" }
 gk-grid = { path = "../gk-grid" }
 gk-grains = { path = "../gk-grains" }
 gk-mix = { path = "../gk-mix" }
+gk-stretch = { path = "../gk-stretch" }

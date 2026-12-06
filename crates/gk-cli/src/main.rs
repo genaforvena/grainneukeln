@@ -3,7 +3,8 @@
 //! M1 pipeline: decode (seam 1) -> onset envelope and beat track (seam 2) -> beat grid with the
 //! 500 ms floor (seam 3) -> rw grain plan (seam 4) -> nobpf output mix (seam 5) -> 16-bit WAV.
 //! Parameters follow `tests/reference/make_m1_reference.py`: sample length 120 ms, window
-//! divider 4, no target cut. Speed and band-pass are not applied in M1 (band-pass off, speed 1).
+//! divider 4, no target cut. Whole-track speed `s` is applied to the mix (Python runner.py); per-grain
+//! speed `ss` and band-pass are not ported yet and are rejected by name.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -13,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
 use gk_audio::Audio;
+use gk_stretch::change_tempo;
 
 /// M1 grain length in milliseconds (`sample_length=120` in the M1 reference).
 pub const M1_SAMPLE_LENGTH_MS: i64 = 120;
@@ -42,12 +44,14 @@ pub struct Cli {
     pub dump_grains: Option<PathBuf>,
 }
 
-/// What the amc line asked for: the `seed <n>` token and the grain length from the `l` tokens.
-/// `sample_length_ms` is `None` when no `l` token was given (the M1 default applies).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// What the amc line asked for: the `seed <n>` token, the grain length from the `l` tokens and
+/// the whole-track speed from `s`. `sample_length_ms` is `None` when no `l` token was given (the M1
+/// default applies); `speed` is `None` when no `s` token was given (1.0).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct AmcRequest {
     pub seed: Option<u64>,
     pub sample_length_ms: Option<i64>,
+    pub speed: Option<f64>,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -127,11 +131,13 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                 let current = req.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
                 req.sample_length_ms = Some(apply_length(arg, current)?);
             }
-            "s" | "ss" => {
-                // Parsed and range-checked as Python does; only 1.0 is a no-op in M1.
+            "s" => req.speed = Some(parse_speed(key, arg)?),
+            "ss" => {
+                // Parsed and range-checked as Python does; per-grain stretch is not ported yet
+                // (parity-matrix row \"Per-grain speed\"), so only 1.0 is accepted.
                 if parse_speed(key, arg)? != 1.0 {
                     return Err(format!(
-                        "amc token {key} {arg} changes speed: the phase-vocoder time-stretch is not ported yet (Seam 4; parity-matrix rows \"Whole-track speed\" and \"Per-grain speed\")"
+                        "amc token ss {arg} changes per-grain speed: not ported yet (parity-matrix row \"Per-grain speed\")"
                     ));
                 }
             }
@@ -176,6 +182,17 @@ pub struct M1Trace {
     pub grid_ms: Vec<i64>,
     /// Grain plan (window index, start, length).
     pub plan: gk_grains::Plan,
+}
+
+/// Whole-track speed (Python `AutoMixerRunner.run`): `change_audioseg_tempo` on the finished mix,
+/// only when the speed is not 1.0. Unity returns the mix untouched, so the default M1 path is unchanged.
+pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, String> {
+    match speed {
+        Some(s) if s != 1.0 => {
+            change_tempo(&mix, s).map_err(|e| format!("UNKNOWN: whole-track speed {s} failed: {e}"))
+        }
+        _ => Ok(mix),
+    }
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
@@ -263,7 +280,14 @@ fn main() -> ExitCode {
     };
     let seed = request.seed.unwrap_or_else(clock_seed);
     let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
-    let (rendered, trace) = render_m1_traced(&source, seed, sample_length_ms);
+    let (mix, trace) = render_m1_traced(&source, seed, sample_length_ms);
+    let rendered = match apply_whole_track_speed(mix, request.speed) {
+        Ok(a) => a,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(3);
+        }
+    };
     if let Some(path) = &cli.dump_grains {
         if let Err(e) = fs::write(path, grain_log(&trace.plan)) {
             eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
@@ -370,30 +394,59 @@ mod tests {
         // Out-of-M1 tokens are named in the error, not silently dropped.
         let q = parse_amc_line("amc m q").unwrap_err();
         assert!(q.contains("\"m\""), "{q}");
-        assert!(parse_amc_line("amc s 4").is_err());
+        assert!(parse_amc_line("amc ss 4").is_err());
         assert!(parse_amc_line("xyz").is_err());
     }
 
     #[test]
-    fn speed_tokens_are_range_checked_and_only_unity_renders_in_m1() {
-        // Python `_num`: a float in 0.1-10 inclusive. Unity is the M1 no-op.
-        assert_eq!(parse_amc_line("amc s 1"), Ok(AmcRequest::default()));
+    fn speed_tokens_are_range_checked_and_per_grain_speed_is_named() {
+        // Python `_num`: a float in 0.1-10 inclusive. Whole-track `s` is kept; unity is a no-op.
+        assert_eq!(parse_amc_line("amc s 1").unwrap().speed, Some(1.0));
+        assert_eq!(parse_amc_line("amc s 4").unwrap().speed, Some(4.0));
+        assert_eq!(parse_amc_line("amc s 0.5 seed 3").unwrap().seed, Some(3));
+        assert_eq!(parse_amc_line("amc").unwrap().speed, None);
         assert_eq!(
             parse_amc_line("amc ss 1.0 seed 2").map(|r| r.seed),
             Ok(Some(2))
         );
-        // Any other in-range speed needs the time-stretch (Seam 4), so it is named, not dropped.
-        let s4 = parse_amc_line("amc s 4").unwrap_err();
-        assert!(s4.contains("not ported"), "{s4}");
+        // Per-grain speed is not ported, so it is named, not dropped.
         assert!(parse_amc_line("amc ss 0.5")
             .unwrap_err()
-            .contains("not ported"));
+            .contains("per-grain speed"));
         // Out of range, not a number, and NaN are errors (Python raises AmcError).
         assert!(parse_amc_line("amc s 0.05").unwrap_err().contains("0.1-10"));
         assert!(parse_amc_line("amc ss 11").unwrap_err().contains("0.1-10"));
         assert!(parse_amc_line("amc s x").is_err());
         assert!(parse_amc_line("amc ss nan").is_err());
         assert!(parse_amc_line("amc s").is_err());
+    }
+
+    #[test]
+    fn whole_track_speed_is_identity_at_unity_and_shortens_otherwise() {
+        let mix = Audio {
+            samples: (0..22050)
+                .map(|i| ((i as f32) * 0.01).sin() * 0.5)
+                .collect(),
+            channels: 1,
+            sample_rate: 22050,
+        };
+        let same = apply_whole_track_speed(mix.clone(), None).unwrap();
+        assert_eq!(same.samples, mix.samples);
+        let same = apply_whole_track_speed(mix.clone(), Some(1.0)).unwrap();
+        assert_eq!(same.samples, mix.samples);
+        // s 2 halves the length (rate > 1 shortens, as librosa time_stretch).
+        let fast = apply_whole_track_speed(mix.clone(), Some(2.0)).unwrap();
+        assert!(
+            (fast.frames() as i64 - 11025).abs() <= 2,
+            "{}",
+            fast.frames()
+        );
+        let slow = apply_whole_track_speed(mix.clone(), Some(0.5)).unwrap();
+        assert!(
+            (slow.frames() as i64 - 44100).abs() <= 2,
+            "{}",
+            slow.frames()
+        );
     }
 
     #[test]

@@ -160,6 +160,7 @@ dependencies = [
  "gk-grid",
  "gk-mix",
  "gk-onset",
+ "gk-stretch",
 ]
 
 [[package]]
