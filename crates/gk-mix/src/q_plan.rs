@@ -44,7 +44,12 @@ pub fn remnants(onsets: &[i64], audio_ms: i64, grain_len: i64) -> Vec<i64> {
 
 /// Python `_create_grain`'s source pick: `random.choice(candidates)`, or `random.randint(0, max_start)`
 /// with no candidates, or 0 when the audio is no longer than one grain (no draw).
-fn pick_start(rng: &mut PyRandom, candidates: &[i64], audio_ms: i64, grain_len: i64) -> i64 {
+pub(crate) fn pick_start(
+    rng: &mut PyRandom,
+    candidates: &[i64],
+    audio_ms: i64,
+    grain_len: i64,
+) -> i64 {
     let max_start = audio_ms - grain_len;
     if max_start <= 0 {
         return 0;
