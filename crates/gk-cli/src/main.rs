@@ -42,10 +42,12 @@ pub struct Cli {
     pub dump_grains: Option<PathBuf>,
 }
 
-/// Parse the amc command line for M1. Accepted: `amc` alone, or `amc m rw` (the M1 mixer, stated
-/// explicitly). Every other amc token (`l`, `s`, `m q`, `c`, ...) is outside M1 and is rejected by
+/// Parse the amc command line for M1. Accepted: `amc` alone, `amc m rw` (the M1 mixer, stated
+/// explicitly), and the `seed <n>` token (alone or after `m rw`), which sets the seed the same as
+/// `--seed`. Every other amc token (`l`, `s`, `m q`, `c`, ...) is outside M1 and is rejected by
 /// name, so the parity-matrix row that is still `todo` is visible in the error.
-pub fn parse_amc_line(line: &str) -> Result<(), String> {
+/// Returns the seed from the `seed <n>` token, if one was given.
+pub fn parse_amc_line(line: &str) -> Result<Option<u64>, String> {
     let mut tokens = line.split_whitespace();
     match tokens.next() {
         Some("amc") => {}
@@ -56,18 +58,32 @@ pub fn parse_amc_line(line: &str) -> Result<(), String> {
         }
     }
     let rest: Vec<&str> = tokens.collect();
-    match rest.as_slice() {
-        [] => Ok(()),
-        ["m", "rw"] => Ok(()),
+    let seed_tokens: &[&str] = match rest.as_slice() {
+        ["m", "rw", tail @ ..] => tail,
+        other => other,
+    };
+    match seed_tokens {
+        [] => Ok(None),
+        ["seed", n] => n
+            .parse::<u64>()
+            .map(Some)
+            .map_err(|_| format!("amc token seed takes a whole number, got {n:?}")),
         [key, ..] => Err(format!(
-            "amc token {key:?} is not in M1 scope (M1 accepts \"amc\" or \"amc m rw\"; see docs/parity-matrix.md)"
+            "amc token {key:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\" and \"seed <n>\"; see docs/parity-matrix.md)"
         )),
     }
 }
 
-/// Reject arguments outside the M1 scope.
-pub fn check_m1_scope(cli: &Cli) -> Result<(), String> {
-    parse_amc_line(&cli.commands)
+/// Reject arguments outside the M1 scope, and resolve the seed: the `seed <n>` token and `--seed`
+/// must agree when both are given. Returns the seed the amc line asked for, if any.
+pub fn check_m1_scope(cli: &Cli) -> Result<Option<u64>, String> {
+    let token = parse_amc_line(&cli.commands)?;
+    match (token, cli.seed) {
+        (Some(t), Some(f)) if t != f => Err(format!(
+            "seed {t} in the amc line conflicts with --seed {f}; give one of them"
+        )),
+        (t, _) => Ok(t),
+    }
 }
 
 /// What the M1 pipeline decided on the way to the render, for evidence and debugging.
@@ -138,10 +154,13 @@ fn clock_seed() -> u64 {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    if let Err(msg) = check_m1_scope(&cli) {
-        eprintln!("UNSUPPORTED: {msg}");
-        return ExitCode::from(2);
-    }
+    let token_seed = match check_m1_scope(&cli) {
+        Ok(t) => t,
+        Err(msg) => {
+            eprintln!("UNSUPPORTED: {msg}");
+            return ExitCode::from(2);
+        }
+    };
     let source = match gk_audio::read_wav(&cli.source) {
         Ok(a) => a,
         Err(e) => {
@@ -149,7 +168,7 @@ fn main() -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    let seed = cli.seed.unwrap_or_else(clock_seed);
+    let seed = cli.seed.or(token_seed).unwrap_or_else(clock_seed);
     let (rendered, trace) = render_m1_traced(&source, seed);
     if let Some(path) = &cli.dump_grains {
         if let Err(e) = fs::write(path, grain_log(&trace.plan)) {
@@ -220,10 +239,38 @@ mod tests {
     }
 
     #[test]
+    fn seed_token_sets_seed_and_must_agree_with_flag() {
+        let tok = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc seed 5"]).unwrap();
+        assert_eq!(check_m1_scope(&tok), Ok(Some(5)));
+        let both = Cli::try_parse_from([
+            "grainneukeln-cli",
+            "in.wav",
+            "out",
+            "amc m rw seed 5",
+            "--seed",
+            "5",
+        ])
+        .unwrap();
+        assert_eq!(check_m1_scope(&both), Ok(Some(5)));
+        let clash = Cli::try_parse_from([
+            "grainneukeln-cli",
+            "in.wav",
+            "out",
+            "amc seed 5",
+            "--seed",
+            "6",
+        ])
+        .unwrap();
+        assert!(check_m1_scope(&clash).unwrap_err().contains("conflicts"));
+        assert!(parse_amc_line("amc seed x").is_err());
+        assert!(parse_amc_line("amc seed").is_err());
+    }
+
+    #[test]
     fn amc_line_accepts_m1_tokens_only() {
-        assert!(parse_amc_line("amc").is_ok());
-        assert!(parse_amc_line("amc m rw").is_ok());
-        assert!(parse_amc_line("amc  m   rw ").is_ok());
+        assert_eq!(parse_amc_line("amc"), Ok(None));
+        assert_eq!(parse_amc_line("amc m rw"), Ok(None));
+        assert_eq!(parse_amc_line("amc  m   rw "), Ok(None));
         // Out-of-M1 tokens are named in the error, not silently dropped.
         let q = parse_amc_line("amc m q").unwrap_err();
         assert!(q.contains("\"m\""), "{q}");
