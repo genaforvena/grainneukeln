@@ -25,8 +25,15 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y ffmpeg
     
     - name: Install Python dependencies
-      run: pip install -r requirements.txt pytest
-    
+      # constraints-ci.txt pins the numerical stack the bit-identity fixtures were blessed on.
+      run: pip install -r requirements.txt -c constraints-ci.txt pytest
+
+    # tests/test_uxn_cli_flag.py runs before automixer/test_uxn_stream.py (the only test that
+    # builds the toolchain), so build the vendored uxncli here, not inside a test.
+    - name: Build uxn toolchain
+      working-directory: uxn_ctrl
+      run: ./build.sh
+
     - name: Run tests
       env:
         PYTHONPATH: ${{ github.workspace }}
