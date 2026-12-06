@@ -163,6 +163,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gk-filter"
+version = "0.0.1"
+dependencies = [
+ "gk-audio",
+]
+
+[[package]]
 name = "gk-grains"
 version = "0.0.1"
 dependencies = [

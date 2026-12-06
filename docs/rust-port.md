@@ -160,6 +160,11 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `crates/gk-stretch/tests/seam6_golden.rs`): all six cases pass, max abs diff 1 LSB against the fixed 4 LSB
   tolerance. Unit tests cover the grid, full-scale no-wrap, exact length and identity cases.
   Not wired into `gk-cli` yet, so the M2 speed rejection in `gk-cli` still applies.
+- Band-pass (M2, `crates/gk-filter`): `high_pass`, `low_pass` and `band_pass` port pydub 0.25's
+  `high_pass_filter`, `low_pass_filter` and `band_pass_filer` on the int16 grid (state from frame 0,
+  `int()` truncation toward zero, high-pass clamp before truncation). Self-check against pydub output on
+  both committed fixtures at (200, 3000) and (50, 8000): 0 LSB, bit-identical. That check is a scratch run,
+  not a golden; the oracle golden (`tests/reference/band_pass/`) is requested and not yet compared.
 - Seam 6 slice (M1 CLI, `amc`): `crates/gk-cli` runs decode -> beat_onset_envelope/beat_track
   (tightness 100, trim) -> grid_ms -> plan_rw (sample length 120 ms, divider 4, no target) ->
   render_rw_nobpf -> 16-bit WAV into `DEST_DIR/<stem>_rw.wav`. `--seed` defaults to the clock when
