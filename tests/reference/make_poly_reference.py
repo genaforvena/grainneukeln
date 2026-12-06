@@ -12,6 +12,7 @@ Tolerances: tests/reference/TOLERANCES.md ("Poly 3 against 4"). Never regenerate
 import hashlib
 import json
 import os
+import random
 import sys
 
 import numpy as np
@@ -43,7 +44,22 @@ def main():
     m1.GRAINS.clear()
     cfg = AutoMixerConfig(src, beats, sample_length=120, mode="poly", sample_speed=1.0, speed=1.0,
                           seed=SEED, env_pct=0)  # default channels; channels_config=[] is silence
-    mix = AutoMixerRunner().run(cfg)
+    # Every random.choice draw of the run, in order: [number of candidates, chosen value]. The poly
+    # mixer picks each grain's start with random.choice (automixer/mixers/poly_mixer.py), not with a
+    # slice_source call, so the grain log above is empty and this is the draw-order check.
+    real_choice = random.choice
+    choice_log = []
+
+    def logged_choice(seq):
+        picked = real_choice(seq)
+        choice_log.append([len(seq), int(picked) if isinstance(picked, (int, np.integer)) else picked])
+        return picked
+
+    random.choice = logged_choice
+    try:
+        mix = AutoMixerRunner().run(cfg)
+    finally:
+        random.choice = real_choice
     grains = [list(g) for g in m1.GRAINS]
     frames = int(mix.frame_count())
     all_samples = np.array(mix.get_array_of_samples(), dtype="<i2")
@@ -68,6 +84,7 @@ def main():
         "head_sha256_i16le": hashlib.sha256(samples.tobytes()).hexdigest(),
         "head_i16le": samples.tolist(),
         "slice_source_calls_start_ms_len_ms": grains,
+        "random_choice_log_candidates_chosen": choice_log,
     }
     with open(GOLDEN, "w") as f:
         json.dump(golden, f, indent=1)
