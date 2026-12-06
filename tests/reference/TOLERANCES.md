@@ -354,3 +354,17 @@ Fixture F1, seed 0, rw, sample_length 120 ms, one channel `200,3000` with bypass
   channels_config order. Compared as an exact list of (start_ms, length_ms) pairs when the Rust side
   exposes its grain log; until then this is documentation, not a verdict.
 - Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
+
+## Band filter ss 2 (`amc c 200 3000 ss 2`, Python rw with one band channel and sample_speed 2.0)
+
+Written 2026-12-06 by oracle, at the porter's request (mailbox #82), before any Rust render of this path.
+Golden: `tests/reference/band_pass_ss2_golden.json`, generator `tests/reference/make_band_pass_ss2_reference.py`.
+Same config as "Band filter rw" except `sample_speed` 2.0. Regenerated once to confirm byte-identical output (deterministic).
+
+- Frame count: exact equality (64827 frames at 22050 Hz, mono).
+- First 4096 int16 samples: every sample within 4 LSB of the golden. Comparator: `compare_band_pass_rw.py <wav> tests/reference/band_pass_ss2_golden.json`.
+- `head_sha256_i16le` is for the human reader only.
+- Grain logs (`single_band_slice_source_calls_start_ms_len_ms`, `two_channel_order`): exact list equality of
+  (start_ms, length_ms) pairs, in draw order. Both logs hold 7 distinct start positions.
+  These compare only when the Rust side exposes its grain log; until then they are documentation.
+- Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
