@@ -148,6 +148,11 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   rest silent), concatenates in plan order and cuts to `output_ms`. Unit tests: output length, bit-exact
   slices, truncation and silence, target cut, stereo interleaving. Still open: ms-to-frame rounding
   (floor chosen; the M1 golden confirms it: frame counts match exactly).
+- Time stretch (M2, `librosa.effects.time_stretch`): `crates/gk-stretch`, depends on gk-audio only, own
+  radix-2 FFT. Matches the four oracle golden cases (sine and grain, rates 0.5 and 2.0) within the fixed
+  1e-4 tolerance; the worst case is about 6.7e-5. Two details were needed to match librosa's complex64 and
+  float32 arithmetic: the STFT spectrum is rounded to f32, and the phase accumulator is kept in f32.
+  Not wired into `gk-cli` yet, so the M2 speed rejection in `gk-cli` still applies.
 - Seam 6 slice (M1 CLI, `amc`): `crates/gk-cli` runs decode -> beat_onset_envelope/beat_track
   (tightness 100, trim) -> grid_ms -> plan_rw (sample length 120 ms, divider 4, no target) ->
   render_rw_nobpf -> 16-bit WAV into `DEST_DIR/<stem>_rw.wav`. `--seed` defaults to the clock when
