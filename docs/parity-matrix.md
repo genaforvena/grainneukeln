@@ -61,7 +61,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 |---|---|---|---|---|---|
 | Mixer choice | `tui/amc.py` | `m rw\|q\|poly\|lib` | none (Seam 5, 6; M1: `rw` only, band-pass off) | `tests/test_patterns.py` | todo |
 | Grain length | `tui/amc.py` | `l <ms>`, `l /N`, `l *N` | none (Seam 4, 6) | `tests/test_grain_shape.py` | todo |
-| Window divider | `tui/amc.py` | `w <1-10>` | none (Seam 5, 6) | `tests/test_rolling_window.py` | todo |
+| Window divider | `tui/amc.py` | `w <1-10>` | `crates/gk-grains` `rolling_windows` (Seam 4) | `tests/reference/seam4_golden.json` via `oracle-structure`, dividers 1/2/4/8 GREEN; 3, 5-10 not yet run | todo |
 | Whole-track speed | `tui/amc.py` | `s <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
 | Per-grain speed | `tui/amc.py` | `ss <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
 | Band filter string | `tui/amc.py` | `c <bands>` or `c raw` | none (Seam 2-4, 6) | `tests/test_features.py` | todo |

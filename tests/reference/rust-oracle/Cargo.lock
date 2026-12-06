@@ -103,6 +103,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gk-grains"
+version = "0.0.1"
+
+[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -167,6 +171,7 @@ name = "rust-oracle"
 version = "0.0.1"
 dependencies = [
  "gk-audio",
+ "gk-grains",
  "serde_json",
  "sha2",
 ]

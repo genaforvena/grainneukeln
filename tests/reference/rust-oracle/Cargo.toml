@@ -18,9 +18,14 @@ path = "src/main.rs"
 name = "oracle-hallucination"
 path = "src/bin/hallucination.rs"
 
+[[bin]]
+name = "oracle-structure"
+path = "src/bin/structure.rs"
+
 [dependencies]
 # Pure Rust. Reason: SHA-256 of decoded float32 bytes, to compare bit-identity without a C toolchain.
 gk-audio = { path = "../../../crates/gk-audio" }
+gk-grains = { path = "../../../crates/gk-grains" }
 sha2 = "0.10"
 # Pure Rust JSON reader for the hallucination golden (H6).
 serde_json = "1"
