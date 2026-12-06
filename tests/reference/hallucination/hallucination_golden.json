@@ -1,0 +1,561 @@
+{
+  "librosa_version": "0.11.0",
+  "seed": 20261206,
+  "sr": 22050,
+  "noise_clips": 20,
+  "noise_median_tempo_bpm": 103.359375,
+  "noise_min_tempo_bpm": 69.837416,
+  "noise_max_tempo_bpm": 151.999081,
+  "fixtures": [
+    {
+      "name": "white_noise_seed00.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 103.359375,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed01.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 143.554688,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed02.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 103.359375,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed03.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 107.666016,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed04.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 89.102909,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed05.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 151.999081,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed06.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 73.828125,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed07.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 95.703125,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed08.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 95.703125,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed09.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 112.347147,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed10.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 112.347147,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed11.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 69.837416,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed12.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 143.554688,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed13.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 135.999178,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed14.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 86.132812,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed15.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 83.354335,
+      "librosa_beat_count": 2,
+      "librosa_beat_times_s": [
+        0.06966,
+        0.719819
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed16.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 117.453835,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed17.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 80.749512,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed18.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 92.285156,
+      "librosa_beat_count": 2,
+      "librosa_beat_times_s": [
+        0.06966,
+        0.719819
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "white_noise_seed19.wav",
+      "samples": 44100,
+      "duration_ms": 2000,
+      "librosa_tempo_bpm": 112.347147,
+      "librosa_beat_count": 1,
+      "librosa_beat_times_s": [
+        0.06966
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500
+      ],
+      "beat_grid_floor_count": 4,
+      "floored": true
+    },
+    {
+      "name": "room_hum_flutter.wav",
+      "samples": 132300,
+      "duration_ms": 6000,
+      "librosa_tempo_bpm": 123.046875,
+      "librosa_beat_count": 12,
+      "librosa_beat_times_s": [
+        0.06966,
+        0.534059,
+        1.044898,
+        1.532517,
+        2.043356,
+        2.554195,
+        3.041814,
+        3.552653,
+        4.040272,
+        4.527891,
+        5.03873,
+        5.526349
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        69,
+        534,
+        1044,
+        1532,
+        2043,
+        2554,
+        3041,
+        3552,
+        4040,
+        4527,
+        5038,
+        5526
+      ],
+      "beat_grid_floor_count": 12,
+      "floored": false
+    },
+    {
+      "name": "steady_drone.wav",
+      "samples": 132300,
+      "duration_ms": 6000,
+      "librosa_tempo_bpm": 0.0,
+      "librosa_beat_count": 0,
+      "librosa_beat_times_s": [],
+      "regime": "none",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500,
+        2000,
+        2500,
+        3000,
+        3500,
+        4000,
+        4500,
+        5000,
+        5500
+      ],
+      "beat_grid_floor_count": 12,
+      "floored": true
+    },
+    {
+      "name": "digital_silence.wav",
+      "samples": 132300,
+      "duration_ms": 6000,
+      "librosa_tempo_bpm": 0.0,
+      "librosa_beat_count": 0,
+      "librosa_beat_times_s": [],
+      "regime": "none",
+      "beat_grid_floor_ms": [
+        0,
+        500,
+        1000,
+        1500,
+        2000,
+        2500,
+        3000,
+        3500,
+        4000,
+        4500,
+        5000,
+        5500
+      ],
+      "beat_grid_floor_count": 12,
+      "floored": true
+    },
+    {
+      "name": "click_400ms.wav",
+      "samples": 132300,
+      "duration_ms": 6000,
+      "librosa_tempo_bpm": 151.999081,
+      "librosa_beat_count": 14,
+      "librosa_beat_times_s": [
+        0.417959,
+        0.812698,
+        1.207438,
+        1.625397,
+        2.020136,
+        2.414875,
+        2.809615,
+        3.227574,
+        3.622313,
+        4.017052,
+        4.411791,
+        4.806531,
+        5.22449,
+        5.619229
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        417,
+        812,
+        1207,
+        1625,
+        2020,
+        2414,
+        2809,
+        3227,
+        3622,
+        4017,
+        4411,
+        4806,
+        5224,
+        5619
+      ],
+      "beat_grid_floor_count": 14,
+      "floored": false
+    },
+    {
+      "name": "real_rhythm_100bpm.wav",
+      "samples": 176400,
+      "duration_ms": 8000,
+      "librosa_tempo_bpm": 99.384014,
+      "librosa_beat_count": 12,
+      "librosa_beat_times_s": [
+        0.928798,
+        1.532517,
+        2.113016,
+        2.716735,
+        3.320454,
+        3.924172,
+        4.527891,
+        5.13161,
+        5.712109,
+        6.315828,
+        6.919546,
+        7.523265
+      ],
+      "regime": "beats",
+      "beat_grid_floor_ms": [
+        928,
+        1532,
+        2113,
+        2716,
+        3320,
+        3924,
+        4527,
+        5131,
+        5712,
+        6315,
+        6919,
+        7523
+      ],
+      "beat_grid_floor_count": 12,
+      "floored": false
+    }
+  ]
+}

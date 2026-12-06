@@ -150,6 +150,14 @@ Rows are grouped; the Rust port must reproduce the same CLI surface before the s
 | Benchmark | `scripts/bench.py` | none | none | TBD (oracle) | todo |
 | TUI screenshot capture | `scripts/capture_tui_screenshot.py`, `tests/tui-record-e2e.sh` | none | none | TBD (oracle) | todo |
 
+## J. Beat tracking and grid (`cutter/sample_cut_tool.py`, `automixer/utils.py`) — M1
+
+| Capability | Python entry point | CLI flag / TUI screen / key | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| [M1] Beat tracking incl. hallucination on beatless input (120 BPM prior) | `cutter/sample_cut_tool.py` `_detect_beats` (librosa `beat_track`, defaults) | none (every mixer, through `rw`) | none (Seam 2) | `tests/reference/TOLERANCES.md` "Rhythm hallucination" H1, H2, H3, H4, H5, H8 (`tests/reference/hallucination/`) | todo |
+| [M1] beat_grid_floor (500 ms floor grid below 4 beats) | `automixer/utils.py` `beat_grid_floor` | none (applied inside `rw`) | none (Seam 3) | H6, exact (`hallucination_golden.json`, `beat_grid_floor_ms`) | todo |
+| [M1] Hallucination render non-empty and grid-aligned | `automixer/` `rw` on beatless fixtures | `amc` grammar, `rw` | none (M1) | H7 (grain log; UNKNOWN until it exists) | todo |
+
 ## I. Not yet surveyed (open rows)
 
 - `automixer/` mixer internals (`automixer/mixers/`, `automixer/effects/`, `automixer/iterators/`, `automixer/memory.py`): rows to be split per mixer and per effect.

@@ -93,3 +93,46 @@ or a rendered WAV is missing, or any metric is not measurable. Exit codes as in 
 Command (oracle, to be added in `tests/reference/rust-oracle`): `cargo run -j2 -- m1 <rendered.wav> <fixture-id> <seed>`
 prints one verdict line per metric. Negative controls: a golden `fc` off by one gives RED; a missing
 rendered WAV gives UNKNOWN.
+
+## Rhythm hallucination — M1 acceptance (the character to preserve)
+
+Written 2026-12-06 before any Rust beat tracker or `beat_grid_floor` is compared. Not loosened after a
+failing result. Reference: `make_hallucination_reference.py` writes `hallucination/*.wav` (22050 Hz mono
+PCM16, seeded, synthetic, licence-free) and `hallucination/hallucination_golden.json`: librosa 0.11.0
+`beat_track(units='frames')` with defaults on the samples read back from those WAVs, and
+`automixer/utils.py::beat_grid_floor` on the librosa beat lists. The golden records what librosa gives,
+not what the README says.
+
+Fixtures: 20 × `white_noise_seedNN.wav` (2 s, seed 20261206+NN); `room_hum_flutter.wav` (6 s, low-passed
+noise with 4 Hz flutter); `steady_drone.wav` (6 s, 110 Hz harmonic stack); `digital_silence.wav` (6 s);
+`click_400ms.wav` (6 s, clicks every 400 ms); `real_rhythm_100bpm.wav` (8 s, kick and hat at 100 BPM).
+
+Per-fixture gates (the Rust run is the same fixture, same samples):
+
+- **H1 regime (exact):** Rust detects 0 beats iff librosa detects 0 beats. A "no rhythm" verdict, an error
+  or a panic on any fixture is RED.
+- **H2 beat count:** `|rust_count - librosa_count| <= 1`.
+- **H3 tempo:** when librosa's tempo is > 0, `|rust - librosa| / librosa <= 0.01`. When librosa's tempo is 0
+  (drone, silence), Rust's tempo must be 0 (H1 covers this).
+- **H4 click period:** on `click_400ms.wav`, `|median_interval_rust - median_interval_librosa| <= 1 ms`.
+  **Deviation recorded:** the nominal 400 ms cannot be the gate. librosa 0.11.0 on this fixture reads
+  intervals of 394.7 and 417.9 ms (its beats are quantised to the 512-sample hop, 23.2 ms steps), median
+  394.7 ms. The contract's "Rust reads 400 ms ± 1 ms" would fail the reference itself, so the gate compares
+  with the librosa output on the same samples. Owner to confirm.
+- **H5 noise prior:** over the 20 noise clips, `|median_tempo_rust - median_tempo_librosa| <= 2 BPM`. The
+  golden median is 103.359375 BPM (range 69.8 to 152.0). Self-check: the golden median must lie in
+  [90, 130] (near the 120 BPM prior), otherwise this gate is UNKNOWN, not GREEN.
+- **H6 `beat_grid_floor` (exact):** Rust output equals `beat_grid_floor_ms` in the golden for every fixture,
+  integer for integer. Unit cases also exact: 0, 1, 3 beats (floored to the 500 ms grid), 4 beats (returned
+  untouched), and a source under 1000 ms (returned untouched, including the empty list).
+- **H7 render (non-empty, grid-aligned):** the Rust render of every hallucination fixture is a non-empty WAV,
+  and every grain onset lies on the floored grid within 1 ms. This needs the grain log (as in M1 metric 4).
+  Until it exists this gate is UNKNOWN, never GREEN.
+- **H8 no tracker cleverness:** a Rust tracker that snaps to a different tempo prior, or that returns "no
+  beat" where librosa returns beats, is RED even if its musical answer is better.
+
+Negative controls: a golden median changed by 5 % gives RED on H5; a missing golden gives UNKNOWN for all
+gates; a missing WAV gives UNKNOWN for that fixture.
+
+Command (to be added in `tests/reference/rust-oracle`): `cargo run -j2 -- hallucination <fixtures-dir> <rust-json>`
+prints one verdict line per gate. Exit codes 0 GREEN, 2 RED, 3 UNKNOWN.
