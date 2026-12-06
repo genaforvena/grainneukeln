@@ -5,6 +5,7 @@
 [package]
 name = "rust-oracle"
 version = "0.0.1"
+default-run = "oracle-audio-io"
 edition = "2021"
 license = "MIT"
 description = "Compares gk Rust outputs with the Python/soundfile golden data in tests/reference/."
@@ -13,7 +14,13 @@ description = "Compares gk Rust outputs with the Python/soundfile golden data in
 name = "oracle-audio-io"
 path = "src/main.rs"
 
+[[bin]]
+name = "oracle-hallucination"
+path = "src/bin/hallucination.rs"
+
 [dependencies]
 # Pure Rust. Reason: SHA-256 of decoded float32 bytes, to compare bit-identity without a C toolchain.
 gk-audio = { path = "../../../crates/gk-audio" }
 sha2 = "0.10"
+# Pure Rust JSON reader for the hallucination golden (H6).
+serde_json = "1"

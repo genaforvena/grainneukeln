@@ -134,5 +134,6 @@ Per-fixture gates (the Rust run is the same fixture, same samples):
 Negative controls: a golden median changed by 5 % gives RED on H5; a missing golden gives UNKNOWN for all
 gates; a missing WAV gives UNKNOWN for that fixture.
 
-Command (to be added in `tests/reference/rust-oracle`): `cargo run -j2 -- hallucination <fixtures-dir> <rust-json>`
-prints one verdict line per gate. Exit codes 0 GREEN, 2 RED, 3 UNKNOWN.
+Command for H6 (added): `GK_HALLU_OUT=<dir>/hallu.tsv cargo test -p gk-onset --test hallucination_dump -- --ignored`, then
+`cd tests/reference/rust-oracle && cargo run -j2 --bin oracle-hallucination -- <dir>/hallu.tsv` prints one verdict line per fixture.
+Exit codes 0 GREEN, 2 RED, 3 UNKNOWN. H1 to H5 and H7 are not yet in this command.
