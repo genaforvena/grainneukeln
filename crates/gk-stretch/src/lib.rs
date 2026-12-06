@@ -275,16 +275,22 @@ pub fn change_tempo(audio: &Audio, speed: f64) -> Result<Audio, &'static str> {
     })
 }
 
-/// Port of `snap_to_length`: pitch-preserving stretch so the segment lands on `target` frames, then
-/// trim or zero-pad to exactly `target`. Returns the input untouched when it is already on length or
-/// the target is degenerate. The Python works in milliseconds; this works in frames, so the caller
-/// converts (`ms * sample_rate / 1000`) and sample-exact fit is in frames, not ms.
-pub fn snap_to_length(audio: &Audio, target: usize) -> Result<Audio, &'static str> {
+/// Port of `snap_to_length(seg, target_ms)`: pitch-preserving stretch so the segment lands on
+/// `target_ms`, then trim or zero-pad to the target length. The Python derives the stretch rate
+/// from millisecond lengths (`rate = len_ms / target_ms`, pydub `len`), so this does too: the rate
+/// is `frames * 1000 / sample_rate / target_ms`, not a frame ratio (the two differ on stereo 22.05k,
+/// where 130 ms is 2866.5 frames). The target length in frames is `target_ms * sample_rate / 1000`
+/// rounded half-to-even, which reproduces pydub's conversion (2866 and 1544 on the 22.05k golden).
+/// Returns the input untouched when it is already on length or the target is degenerate.
+pub fn snap_to_length(audio: &Audio, target_ms: u32) -> Result<Audio, &'static str> {
     let cur = audio.frames();
-    if cur == 0 || target == 0 || cur == target {
+    let sr = audio.sample_rate as f64;
+    let cur_ms = cur as f64 * 1000.0 / sr;
+    if cur == 0 || target_ms == 0 || cur_ms.round() == target_ms as f64 {
         return Ok(audio.clone());
     }
-    let rate = cur as f64 / target as f64;
+    let target = (target_ms as f64 * sr / 1000.0).round_ties_even() as usize;
+    let rate = cur_ms / target_ms as f64;
     let stretched = change_tempo(audio, rate)?;
     let ch = audio.channels as usize;
     let mut samples = stretched.samples;
@@ -338,17 +344,20 @@ mod tempo_tests {
     }
 
     #[test]
-    fn snap_lands_exactly_on_target_frames_mono_and_stereo() {
+    fn snap_lands_on_target_ms_mono_and_stereo() {
+        // 22050 Hz fixtures: target frames are round_half_even(ms * 22.05), as the golden derives.
         let mono = sine(4000, 1, 220.0);
-        for target in [3000usize, 4000, 5123] {
-            let out = snap_to_length(&mono, target).unwrap();
-            assert_eq!(out.frames(), target, "mono target {target}");
+        for ms in [150u32, 190, 220] {
+            let out = snap_to_length(&mono, ms).unwrap();
+            let want = (ms as f64 * 22.05).round_ties_even() as usize;
+            assert_eq!(out.frames(), want, "mono target {ms} ms");
         }
         let stereo = sine(4000, 2, 220.0);
-        for target in [2500usize, 4700] {
-            let out = snap_to_length(&stereo, target).unwrap();
-            assert_eq!(out.frames(), target, "stereo target {target}");
-            assert_eq!(out.samples.len(), target * 2);
+        for ms in [120u32, 200] {
+            let out = snap_to_length(&stereo, ms).unwrap();
+            let want = (ms as f64 * 22.05).round_ties_even() as usize;
+            assert_eq!(out.frames(), want, "stereo target {ms} ms");
+            assert_eq!(out.samples.len(), want * 2);
             assert_eq!(out.channels, 2);
         }
     }
@@ -356,7 +365,8 @@ mod tempo_tests {
     #[test]
     fn snap_returns_input_untouched_when_on_length_or_degenerate() {
         let a = sine(1000, 1, 300.0);
-        assert_eq!(snap_to_length(&a, 1000).unwrap(), a);
+        // 1000 frames at 22050 Hz is 45.35 ms: a 45 ms target is already on length.
+        assert_eq!(snap_to_length(&a, 45).unwrap(), a);
         assert_eq!(snap_to_length(&a, 0).unwrap(), a);
         let empty = Audio {
             samples: vec![],

@@ -154,8 +154,11 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   float32 arithmetic: the STFT spectrum is rounded to f32, and the phase accumulator is kept in f32.
   `change_tempo` ports `change_audioseg_tempo` (stretch, then int16 quantisation at scale 2**15-1 with clip
   and round-half-even) and `snap_to_length` ports `snap_to_length` (stretch to the target, then trim or
-  zero-pad). `snap_to_length` works in frames, not ms: the caller converts. Unit tests cover the grid,
-  full-scale no-wrap, exact length and identity cases; there is no Python golden for these yet.
+  zero-pad). `snap_to_length(audio, target_ms)` takes milliseconds like the Python: the stretch rate is
+  `len_ms / target_ms` (not a frame ratio, which differs on 22.05k stereo), and the target length is
+  `round_half_even(target_ms * sr / 1000)`. Seam 6 golden (`tests/reference/tempo_snap/`, compared in
+  `crates/gk-stretch/tests/seam6_golden.rs`): all six cases pass, max abs diff 1 LSB against the fixed 4 LSB
+  tolerance. Unit tests cover the grid, full-scale no-wrap, exact length and identity cases.
   Not wired into `gk-cli` yet, so the M2 speed rejection in `gk-cli` still applies.
 - Seam 6 slice (M1 CLI, `amc`): `crates/gk-cli` runs decode -> beat_onset_envelope/beat_track
   (tightness 100, trim) -> grid_ms -> plan_rw (sample length 120 ms, divider 4, no target) ->
