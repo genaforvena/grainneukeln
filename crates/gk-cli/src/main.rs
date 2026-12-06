@@ -610,8 +610,13 @@ fn render_request(
         eprintln!("UNSUPPORTED: amc snap with ss is not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
     }
-    let env_pct = request.env_pct.unwrap_or(0.0);
+    // Python AutoMixerConfig default is env_pct=8.0; an unset env means 8.
+    let env_pct = request.env_pct.unwrap_or(8.0);
     let reverse_prob = request.reverse_prob.unwrap_or(0.0);
+    if request.env_pct.is_none() && grain_speed != 1.0 && env_pct > 0.0 {
+        eprintln!("UNSUPPORTED: amc ss with the default env 8 is not ported yet; pass `env 0` explicitly (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
     if (env_pct > 0.0 || reverse_prob > 0.0) && grain_speed != 1.0 {
         eprintln!("UNSUPPORTED: amc env and rv with ss are not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
