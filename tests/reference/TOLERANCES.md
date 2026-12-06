@@ -403,8 +403,9 @@ sample_length 120 ms, speed 1.0, sample_speed 1.0. Regenerated once, byte-identi
   Golden `rw_env8_rv50_golden.json`. Both regenerated once, byte-identical.
 - `rw_ss2` (`sample_speed 2.0`, `window_divider 4`, rw, F1, seed 0, 120 ms): frames 64827, head within 4 LSB,
   golden `rw_ss2_golden.json`. The window divider must be 4 (the CLI's rw setting; the W1 default of 2 gives 46305 frames
-  and does not match Rust). Its grain log is EMPTY (0 slice_source calls): with sample_speed != 1 the Python rw path stretches
-  grains without calling slice_source. Ss layout is covered by `compare_ss_grains.py` (l 250). Rust check (oracle 2026-12-06
+  and does not match Rust). Its grain log is EMPTY (0 slice_source calls) and the cause is NOT established: the W1 recorder
+  may not hook the ss path, since `compare_ss_grains.py` (M1 recorder, l 250) reads a non-empty ss layout. Do not read the
+  empty log as a fact about Python. Ss layout is covered by `compare_ss_grains.py` (l 250). Rust check (oracle 2026-12-06
   21:31 UTC): `grainneukeln-cli ... amc l 120 ss 2 seed 0` gives 64827 frames exact, head max diff 1 LSB.
 - Frame count exact; head |rust - python| <= 4 LSB; grain log (start_ms, length_ms) exact in draw order, because
   these two go through `slice_source`.
