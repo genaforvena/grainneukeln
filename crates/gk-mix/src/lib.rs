@@ -21,12 +21,20 @@ pub fn ms_to_frames(ms: i64, rate: u32) -> usize {
 }
 
 /// Render the plan against the decoded source. Returns audio with the same channel layout and
-/// sample rate as `source`, and exactly `ms_to_frames(plan.output_ms)` frames.
+/// sample rate as `source`, and `min(ms_to_frames(plan.output_ms), sum of per-grain frames)` frames.
 pub fn render_rw_nobpf(source: &Audio, plan: &Plan) -> Audio {
     let ch = source.channels as usize;
     let rate = source.sample_rate;
     let src_frames = source.frames();
-    let out_frames = ms_to_frames(plan.output_ms, rate);
+    // Python concatenates grains of `ms_to_frames(length_ms)` frames each (pydub floors per grain),
+    // so the total is the sum of per-grain frames, not the frames of the summed ms. At 22050 Hz and
+    // 250 ms: 14 * 5512 = 77168 (Python golden), while ms_to_frames(3500) = 77175.
+    let grain_frames: usize = plan
+        .grains
+        .iter()
+        .map(|g| ms_to_frames(g.length_ms, rate))
+        .sum();
+    let out_frames = ms_to_frames(plan.output_ms, rate).min(grain_frames);
     let mut samples = vec![0.0f32; out_frames * ch];
 
     // Each grain is a slot of `length_ms`, written at the slot position in the output.
@@ -91,6 +99,17 @@ mod tests {
         assert_eq!(out.frames(), 22_050);
         assert_eq!(out.sample_rate, 44_100);
         assert_eq!(out.channels, 1);
+    }
+
+    #[test]
+    fn output_is_sum_of_per_grain_frames_as_python() {
+        // 22050 Hz, 250 ms grains: pydub floors each grain to 5512 frames, so 14 grains are 77168
+        // frames (Python golden at amc l 250, F1), not ms_to_frames(3500) = 77175.
+        let src = ramp(100_000, 1, 22_050);
+        let grains: Vec<(i64, i64)> = (0..14).map(|i| (i * 250, 250)).collect();
+        let p = plan(&grains, 3500);
+        let out = render_rw_nobpf(&src, &p);
+        assert_eq!(out.frames(), 77_168);
     }
 
     #[test]
