@@ -404,13 +404,11 @@ sample_length 120 ms, speed 1.0, sample_speed 1.0. Regenerated once, byte-identi
   `rw_env8_rv50_golden.json`. Regenerated 2026-12-06 with the recorder installed on `default_mixer`: head, frames and sha are
   unchanged; the grain log is now 20 calls (was 40). The old 40-entry log did not match a single render of 20 windows and
   its cause is not established. The 20-call log is the one a single recorder install produces.
-- `rw_snap_d4` (`snap=True`, `window_divider 4`, the CLI's rw setting): frames 74088, grain log 28 calls, head within 4 LSB
-  is NOT yet met by Rust. Golden `rw_snap_d4_golden.json`. The Rust CLI (`amc m rw snap seed 0`, debug build) also writes
-  74088 frames and 28 grains, so the frame count and grain count agree. Its head does not: max abs diff 2611 over 4096 samples,
-  3927 samples above 4 LSB, and sample 0 differs by about 15 LSB (Python 2035, Rust 2050). This is the first snap render
-  compared sample-wise, so the cause is not established. Hypothesis to test, not a verdict: the time-stretch in
-  `snap_to_length` (Python `change_audioseg_tempo` vs Rust) differs for the first grain (start 417 ms, length 144 ms
-  stretched to 120 ms), which would explain the offset and the shape being close.
+- `rw_snap_d4` (`snap=True`, `window_divider 4`, the CLI's rw setting): frames 74088, grain log 28 calls, head within 4 LSB.
+  Golden `rw_snap_d4_golden.json`. Oracle run 2026-12-06 22:00 UTC on Rust commit 2e92581 (release build,
+  `amc m rw snap seed 0` on `m1_F1_canonical.wav`, then `cmp_head.py`): frames 74088 exact, head max abs diff 4 LSB, 4096 samples.
+  PASS at the unchanged 4 LSB gate. History: 2611 before the MT19937 draw order (edbf8b2), 114 after it, 4 after the pydub
+  slice-end fix (2e92581). The earlier stretch hypothesis was not the cause.
 - `rw_env8_rv50_d4` (`env_pct 8`, `reverse_prob 0.5`, divider 4): frames 74060, grain log 28 calls. Golden
   `rw_env8_rv50_d4_golden.json`. No Rust comparison yet.
 - `rw_ss2` (`sample_speed 2.0`, `window_divider 4`, rw, F1, seed 0, 120 ms): frames 64827, head within 4 LSB,
