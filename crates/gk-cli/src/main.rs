@@ -656,6 +656,23 @@ fn main() -> ExitCode {
 }
 
 /// Render one checked amc request from the already-decoded source and write it.
+/// Python's quantized and polyrhythm mixers envelope every grain by `env` (default 8) and may reverse
+/// by `rv` (default 0). Rust renders them without a shape, so the line is refused unless it says
+/// `env 0` and has no `rv` (the same rule `ss` follows for the default env).
+fn unshaped_only(request: &AmcRequest, mode: &str) -> Option<String> {
+    if request.env_pct.unwrap_or(8.0) > 0.0 {
+        return Some(format!(
+            "UNSUPPORTED: amc {mode} with the default or a non-zero env is not ported yet; pass `env 0` (docs/parity-matrix.md)"
+        ));
+    }
+    if request.reverse_prob.unwrap_or(0.0) > 0.0 {
+        return Some(format!(
+            "UNSUPPORTED: amc {mode} with rv is not ported yet (docs/parity-matrix.md)"
+        ));
+    }
+    None
+}
+
 fn render_request(
     cli: &Cli,
     source: &Audio,
@@ -704,6 +721,10 @@ fn render_request(
             );
             return ExitCode::from(2);
         }
+        if let Some(msg) = unshaped_only(request, "m poly") {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
         let rendered = match render_poly(source, seed) {
             Ok(a) => a,
             Err(msg) => {
@@ -726,6 +747,10 @@ fn render_request(
         }
         if request.snap {
             eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
+            return ExitCode::from(2);
+        }
+        if let Some(msg) = unshaped_only(request, "m q") {
+            eprintln!("{msg}");
             return ExitCode::from(2);
         }
         let k = request.euclid_k.unwrap_or(3);
