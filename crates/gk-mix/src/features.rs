@@ -13,6 +13,8 @@ use std::f64::consts::PI;
 
 pub const N_FFT: usize = 2048;
 pub const HOP: usize = 512;
+/// Median-filter length of librosa `hpss` (kernel_size default).
+const KERNEL: usize = 31;
 /// numpy/librosa `util.tiny` for float32: the smallest positive normal.
 const TINY: f64 = 1.175_494_4e-38;
 
@@ -97,35 +99,198 @@ fn hann() -> Vec<f64> {
         .collect()
 }
 
-/// Mean spectral centroid in Hz (librosa `spectral_centroid`, then `np.mean`).
-pub fn spectral_centroid_mean(y: &[f64], sr: u32) -> f64 {
+/// STFT of a centre-padded signal (librosa `stft`, periodic Hann, n_fft 2048, hop 512).
+/// Returns `(re, im)`, each `frames x (N_FFT/2 + 1)`.
+fn stft_centre(y: &[f64]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
     let padded = centre_pad(y);
     let frames = n_frames(padded.len());
+    let win = hann();
+    let bins = N_FFT / 2 + 1;
+    let mut out_re = Vec::with_capacity(frames);
+    let mut out_im = Vec::with_capacity(frames);
+    for t in 0..frames {
+        let off = t * HOP;
+        let mut re: Vec<f64> = (0..N_FFT).map(|n| padded[off + n] * win[n]).collect();
+        let mut im = vec![0.0; N_FFT];
+        fft(&mut re, &mut im);
+        re.truncate(bins);
+        im.truncate(bins);
+        out_re.push(re);
+        out_im.push(im);
+    }
+    (out_re, out_im)
+}
+
+/// Mean spectral centroid in Hz (librosa `spectral_centroid`, then `np.mean`).
+pub fn spectral_centroid_mean(y: &[f64], sr: u32) -> f64 {
+    let (re, im) = stft_centre(y);
+    if re.is_empty() {
+        return 0.0;
+    }
+    let total: f64 = re
+        .iter()
+        .zip(&im)
+        .map(|(fr, fi)| {
+            let (mut num, mut den) = (0.0, 0.0);
+            for k in 0..fr.len() {
+                let mag = (fr[k] * fr[k] + fi[k] * fi[k]).sqrt();
+                num += k as f64 * sr as f64 / N_FFT as f64 * mag;
+                den += mag;
+            }
+            num / (den + TINY)
+        })
+        .sum();
+    total / re.len() as f64
+}
+
+/// Index with scipy `mode="reflect"` (d c b a | a b c d | d c b a) for a length-`n` axis.
+fn reflect(i: isize, n: usize) -> usize {
+    let n = n as isize;
+    let mut i = i;
+    loop {
+        if i < 0 {
+            i = -i - 1;
+        } else if i >= n {
+            i = 2 * n - i - 1;
+        } else {
+            return i as usize;
+        }
+    }
+}
+
+/// Median of a window of `KERNEL` values centred on index `c` along an axis of length `n`,
+/// read through `at` (scipy `median_filter(size=KERNEL, mode="reflect")`).
+fn median_at(c: usize, n: usize, at: impl Fn(usize) -> f64) -> f64 {
+    let half = (KERNEL / 2) as isize;
+    let mut w: Vec<f64> = (-half..=half)
+        .map(|d| at(reflect(c as isize + d, n)))
+        .collect();
+    w.sort_by(|a, b| a.partial_cmp(b).expect("finite magnitudes"));
+    w[w.len() / 2]
+}
+
+/// Soft mask `X^p / (X^p + R^p)` with librosa's `split_zeros` rule (both zero: 0.5).
+fn softmask(x: f64, r: f64, power: f64) -> f64 {
+    let z = x.max(r);
+    if z < f32::MIN_POSITIVE as f64 {
+        return 0.5;
+    }
+    let a = (x / z).powf(power);
+    let b = (r / z).powf(power);
+    a / (a + b)
+}
+
+/// Inverse STFT of the centre-padded frames, trimmed to `length` (librosa `istft`,
+/// `center=True`, `length=length`): irfft per frame, Hann synthesis, overlap-add, divide by the
+/// summed squared window.
+fn istft(re: &[Vec<f64>], im: &[Vec<f64>], length: usize) -> Vec<f64> {
+    let n_frames = re.len().min((length + 2 * (N_FFT / 2)).div_ceil(HOP));
+    let win = hann();
+    let buf_len = N_FFT + HOP * n_frames.saturating_sub(1);
+    let mut y = vec![0.0; buf_len];
+    let mut ssq = vec![0.0; buf_len];
+    let half = N_FFT / 2;
+    for t in 0..n_frames {
+        // Full Hermitian spectrum; irfft drops the imaginary part of DC and Nyquist.
+        let mut fr = vec![0.0; N_FFT];
+        let mut fi = vec![0.0; N_FFT];
+        for k in 0..=half {
+            fr[k] = re[t][k];
+            fi[k] = -im[t][k]; // conjugate, so one forward FFT gives the inverse
+        }
+        for k in 1..half {
+            fr[N_FFT - k] = re[t][k];
+            fi[N_FFT - k] = im[t][k];
+        }
+        fi[0] = 0.0;
+        fi[half] = 0.0;
+        fft(&mut fr, &mut fi);
+        for n in 0..N_FFT {
+            let v = fr[n] / N_FFT as f64 * win[n];
+            y[t * HOP + n] += v;
+            ssq[t * HOP + n] += win[n] * win[n];
+        }
+    }
+    (0..length)
+        .map(|i| {
+            let j = i + half;
+            if j < buf_len && ssq[j] > f32::MIN_POSITIVE as f64 {
+                y[j] / ssq[j]
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// Onsets per second within the grain (`len(onset_detect(y, sr)) / duration`), with the
+/// librosa-default onset detector of `gk-onset`.
+pub fn rhythm_density(y: &[f64], sr: u32) -> f64 {
+    let dur = y.len() as f64 / sr as f64;
+    if dur <= 0.0 {
+        return 0.0;
+    }
+    let mono: Vec<f32> = y.iter().map(|&v| v as f32).collect();
+    gk_onset::detect::onset_detect_times_s(&mono, sr).len() as f64 / dur
+}
+
+/// Percussive-energy fraction of one grain (`automixer.features.measure_grain` `hpss_ratio`):
+/// librosa `effects.hpss(y)` with its defaults (kernel 31, power 2, margin 1), then
+/// `sum(p^2) / (sum(h^2) + sum(p^2))`.
+pub fn hpss_ratio(y: &[f64]) -> f64 {
+    let (re, im) = stft_centre(y);
+    let frames = re.len();
     if frames == 0 {
         return 0.0;
     }
-    let win = hann();
-    let bins = N_FFT / 2 + 1;
-    let mut total = 0.0;
-    let mut re = vec![0.0; N_FFT];
-    let mut im = vec![0.0; N_FFT];
+    let bins = re[0].len();
+    let mag: Vec<Vec<f64>> = (0..frames)
+        .map(|t| {
+            (0..bins)
+                .map(|k| (re[t][k] * re[t][k] + im[t][k] * im[t][k]).sqrt())
+                .collect()
+        })
+        .collect();
+    // Harmonic: median over time (kernel along frames). Percussive: median over frequency.
+    let harm: Vec<Vec<f64>> = (0..frames)
+        .map(|t| {
+            (0..bins)
+                .map(|k| median_at(t, frames, |u| mag[u][k]))
+                .collect()
+        })
+        .collect();
+    let perc: Vec<Vec<f64>> = (0..frames)
+        .map(|t| {
+            (0..bins)
+                .map(|k| median_at(k, bins, |v| mag[t][v]))
+                .collect()
+        })
+        .collect();
+    let mut h_re = vec![vec![0.0; bins]; frames];
+    let mut h_im = vec![vec![0.0; bins]; frames];
+    let mut p_re = vec![vec![0.0; bins]; frames];
+    let mut p_im = vec![vec![0.0; bins]; frames];
     for t in 0..frames {
-        let off = t * HOP;
-        for n in 0..N_FFT {
-            re[n] = padded[off + n] * win[n];
-            im[n] = 0.0;
-        }
-        fft(&mut re, &mut im);
-        let (mut num, mut den) = (0.0, 0.0);
         for k in 0..bins {
-            let mag = (re[k] * re[k] + im[k] * im[k]).sqrt();
-            let freq = k as f64 * sr as f64 / N_FFT as f64;
-            num += freq * mag;
-            den += mag;
+            let mh = softmask(harm[t][k], perc[t][k], 2.0);
+            let mp = softmask(perc[t][k], harm[t][k], 2.0);
+            h_re[t][k] = re[t][k] * mh;
+            h_im[t][k] = im[t][k] * mh;
+            p_re[t][k] = re[t][k] * mp;
+            p_im[t][k] = im[t][k] * mp;
         }
-        total += num / (den + TINY);
     }
-    total / frames as f64
+    let len = y.len();
+    let h = istft(&h_re, &h_im, len);
+    let p = istft(&p_re, &p_im, len);
+    let h_energy: f64 = h.iter().map(|v| v * v).sum();
+    let p_energy: f64 = p.iter().map(|v| v * v).sum();
+    let total = h_energy + p_energy;
+    if total > 0.0 {
+        p_energy / total
+    } else {
+        0.0
+    }
 }
 
 /// Mean RMS over frames (librosa `rms`: unwindowed frames, `sqrt(mean(x^2))`).

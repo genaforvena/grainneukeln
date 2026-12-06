@@ -188,6 +188,7 @@ dependencies = [
  "gk-audio",
  "gk-filter",
  "gk-grains",
+ "gk-onset",
  "gk-stretch",
  "serde_json",
 ]

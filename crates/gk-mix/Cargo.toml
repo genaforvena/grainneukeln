@@ -9,6 +9,7 @@ description = "Seam 5 of the grainneukeln Rust port: the rw_nobpf output mix (gr
 gk-audio = { path = "../gk-audio" }
 gk-filter = { path = "../gk-filter" }
 gk-grains = { path = "../gk-grains" }
+gk-onset = { path = "../gk-onset" }
 gk-stretch = { path = "../gk-stretch" }
 
 [dev-dependencies]
