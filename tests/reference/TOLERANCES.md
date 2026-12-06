@@ -334,8 +334,9 @@ Owner decision DM #70 (delegated, final), made after the 200-seed reference (com
 - **Verdict (commit of this amendment, after the first run):** GREEN on all four criteria on F1, F2 and F3.
   F2 KS tempo D = 0.0500 p = 1.0000; KS beats D = 0.0750 p = 0.9879. F1 and F3 are GREEN on every criterion.
   The F2 range diagnostic still reports seed 4 outside the Python range (diagnostic only).
-- **Limit:** the Rust renders used are the 40-seed set at `m1-oracle/dist40-rust-r2` (release binary built
-  from commit 4e52cd2). `tools/gate.sh full` compares those existing renders and does not re-render; a
-  re-render is needed after any Rust change to the M1 path.
+- **Limit:** the Rust renders used are the 40-seed set at `m1-oracle/dist40-rust-r3` (release binary built
+  from commit cd52716, recorded in `HEAD.txt` in that directory). The earlier set `dist40-rust-r2` (commit 4e52cd2)
+  is kept as history. `tools/gate.sh full` compares existing renders and does not re-render; a re-render
+  (seeds 0..39 for F1, F2, F3 with `amc --seed N`) is needed after any Rust change to the M1 path.
 - **Not in M1:** the `l /N` non-divisible grain length (Python float grain length) is an M2 item, porter to
   schedule.

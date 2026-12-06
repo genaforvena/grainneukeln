@@ -30,7 +30,7 @@ if [ "$mode" = full ]; then
   # M1 distributional gate (owner amendment, TOLERANCES.md): KS on tempo and beats, exact frame count, median.
   # Needs the Python reference venv and the 40-seed Rust renders; either missing is UNKNOWN, never green.
   gpy=${GK_ORACLE_PY:-/mnt/mishe-scratch/grainneukeln/ci-pinned-venv/bin/python}
-  gren=${GK_M1_RENDER_ROOT:-/mnt/mishe-scratch/grainneukeln/m1-oracle/dist40-rust-r2}
+  gren=${GK_M1_RENDER_ROOT:-/mnt/mishe-scratch/grainneukeln/m1-oracle/dist40-rust-r3}
   if [ -x "$gpy" ] && [ -d "$gren" ]; then
     for f in F1 F2 F3; do step "m1-dist40:$f" "$gpy" tests/reference/compare_m1_dist40.py "$gren" "$f"; done
   else
