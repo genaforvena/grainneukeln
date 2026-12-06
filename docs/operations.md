@@ -22,3 +22,12 @@
 `plant-mishe-revive.timer` owns the rearm and its readiness gates) it rebuilds the inner tmux (`gk-tmux.sh`), re-adds
 the `gk` window to the user's `plants` session, restarts the wake paths and timers, and starts producers the trip
 killed. Check it with `journalctl --user -u plant-gk-revive`. Exercised by killing `gk-current` (2026-12-06).
+
+## Back-to-back wakes
+
+Minds wake on a message, a changed signal or a due intention, so a wake that yields without `--continue` or `--again`
+leaves the role idle until the next trigger (observed: 20 to 40 minute gaps). Three layers keep the work flowing:
+the charters tell each mind to chain seams inside one wake and to yield with `--continue` while wave rows remain;
+`plant-gk-keeper.timer` runs `operator/gk-keeper.sh` every 10 minutes and sends an idle role (no wake running, last
+yield older than 8 minutes) one DM that names the next step, until the parity matrix has only settled rows or the
+deadline passes; the hourly steering pass checks the gaps. Check it with `journalctl --user -u plant-gk-keeper`.
