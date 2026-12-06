@@ -1,0 +1,10 @@
+{
+  "count": 4410,
+  "float_roundtrip_sha256": "7a0bd62dcaee828188f7dfcb7b96f7e21f623227404fc9c510f6df7c249c5254",
+  "input_sha256": "7a0bd62dcaee828188f7dfcb7b96f7e21f623227404fc9c510f6df7c249c5254",
+  "pcm16_readback_count": 4410,
+  "pcm16_readback_sha256": "2e3230ea55fc8906139c6b252849d03b411c171c594a9dfe1941516141626fb4",
+  "reader": "soundfile 0.14.0 (libsndfile 1.2.2)",
+  "samplerate": 44100,
+  "seed_rule": "x[i] = f32(((i*7919) % 2001) - 1000) / f32(1000) * f32(1.2)"
+}
