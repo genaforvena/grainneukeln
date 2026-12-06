@@ -84,6 +84,32 @@
    },
    "replaces": [],
    "covers": "fmt, clippy -D warnings, workspace tests or the oracle comparison failing on master HEAD, whoever committed it"
+  },
+  {
+   "name": "parity",
+   "command": [
+    "{python}",
+    "{repo}/checks/parity.py",
+    "--matrix",
+    "{repo}/docs/parity-matrix.md"
+   ],
+   "every": 1800,
+   "timeout": 60,
+   "max_age": 3700,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "oracle",
+   "signal": {
+    "max_age": 3700,
+    "subscribers": [
+     "oracle",
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "parity-matrix rows not yet verified (exit 2 with the count and each row); a malformed matrix, a missing file or an unknown status is UNKNOWN, never green"
   }
  ],
  "retired": [],
