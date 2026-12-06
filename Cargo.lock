@@ -186,6 +186,7 @@ name = "gk-mix"
 version = "0.0.1"
 dependencies = [
  "gk-audio",
+ "gk-filter",
  "gk-grains",
  "gk-stretch",
 ]

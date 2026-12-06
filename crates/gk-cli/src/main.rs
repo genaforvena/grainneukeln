@@ -4,7 +4,8 @@
 //! 500 ms floor (seam 3) -> rw grain plan (seam 4) -> nobpf output mix (seam 5) -> 16-bit WAV.
 //! Parameters follow `tests/reference/make_m1_reference.py`: sample length 120 ms, window
 //! divider 4, no target cut. Whole-track speed `s` is applied to the mix (Python runner.py); per-grain
-//! speed `ss` is applied per grain slot (Python `_create_chunk`); band-pass is not ported yet and is named.
+//! speed `ss` is applied per grain slot (Python `_create_chunk`); `c <low> <high>` applies the band-pass to each
+//! grain slice before the overlay (one band channel; multi-channel start order is not wired yet).
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -54,6 +55,8 @@ pub struct AmcRequest {
     pub sample_length_ms: Option<i64>,
     pub speed: Option<f64>,
     pub grain_speed: Option<f64>,
+    /// Band filter of the `c <low> <high>` token (Python `band_pass_filer`, Hz). `None` is no band.
+    pub band: Option<(f64, f64)>,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -122,7 +125,13 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         other => other,
     };
     let mut req = AmcRequest::default();
-    while let [key, arg, after @ ..] = tail {
+    loop {
+        if let ["c", low, high, after @ ..] = tail {
+            req.band = Some((parse_hz("c", low)?, parse_hz("c", high)?));
+            tail = after;
+            continue;
+        }
+        let [key, arg, after @ ..] = tail else { break };
         match *key {
             "seed" => {
                 req.seed = Some(arg.parse::<u64>().map_err(|_| {
@@ -137,7 +146,7 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             "ss" => req.grain_speed = Some(parse_speed(key, arg)?),
             other => {
                 return Err(format!(
-                    "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\" and \"l <ms>|*N|/N\"; see docs/parity-matrix.md)"
+                    "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\", \"l <ms>|*N|/N\", \"c <low> <high>\" and \"ss\"; see docs/parity-matrix.md)"
                 ))
             }
         }
@@ -147,6 +156,16 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         return Err(format!("amc token {key:?} is missing its argument"));
     }
     Ok(req)
+}
+
+/// A band edge in Hz for the `c` token: a positive finite number.
+fn parse_hz(key: &str, arg: &str) -> Result<f64, String> {
+    match arg.parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
+        _ => Err(format!(
+            "amc token {key} takes a frequency in Hz, got {arg:?}"
+        )),
+    }
 }
 
 /// Reject arguments outside the M1 scope, and resolve the seed: the `seed <n>` token and `--seed`
@@ -190,8 +209,14 @@ pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, 
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
-pub fn render_m1(source: &Audio, seed: u64, sample_length_ms: i64, grain_speed: f64) -> Audio {
-    render_m1_traced(source, seed, sample_length_ms, grain_speed).0
+pub fn render_m1(
+    source: &Audio,
+    seed: u64,
+    sample_length_ms: i64,
+    grain_speed: f64,
+    band: Option<(f64, f64)>,
+) -> Audio {
+    render_m1_traced(source, seed, sample_length_ms, grain_speed, band).0
 }
 
 /// Run the M1 pipeline and also return its trace (tempo, beats, grid, grain plan).
@@ -200,6 +225,7 @@ pub fn render_m1_traced(
     seed: u64,
     sample_length_ms: i64,
     grain_speed: f64,
+    band: Option<(f64, f64)>,
 ) -> (Audio, M1Trace) {
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
@@ -223,7 +249,7 @@ pub fn render_m1_traced(
         &stretched_ms,
     );
     // Grain speed 1.0 is the unity path; the stretch cannot fail on the slots built here.
-    let rendered = gk_mix::render_rw_nobpf(source, &plan, grain_speed)
+    let rendered = gk_mix::render_rw_nobpf(source, &plan, grain_speed, band)
         .expect("per-grain stretch of an in-range speed");
     let trace = M1Trace {
         tempo_bpm: tempo,
@@ -291,7 +317,7 @@ fn main() -> ExitCode {
     let seed = request.seed.unwrap_or_else(clock_seed);
     let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
     let grain_speed = request.grain_speed.unwrap_or(1.0);
-    let (mix, trace) = render_m1_traced(&source, seed, sample_length_ms, grain_speed);
+    let (mix, trace) = render_m1_traced(&source, seed, sample_length_ms, grain_speed, request.band);
     let rendered = match apply_whole_track_speed(mix, request.speed) {
         Ok(a) => a,
         Err(msg) => {
@@ -407,6 +433,24 @@ mod tests {
         assert!(q.contains("\"m\""), "{q}");
         assert_eq!(parse_amc_line("amc ss 4").unwrap().grain_speed, Some(4.0));
         assert!(parse_amc_line("xyz").is_err());
+    }
+
+    #[test]
+    fn band_token_takes_two_hz_edges_and_composes_with_seed() {
+        // Python `c <low> <high>`: one band channel, bypass false (oracle golden amc c 200 3000).
+        assert_eq!(
+            parse_amc_line("amc c 200 3000").unwrap().band,
+            Some((200.0, 3000.0))
+        );
+        let with_seed = parse_amc_line("amc c 200 3000 seed 0").unwrap();
+        assert_eq!(
+            (with_seed.band, with_seed.seed),
+            (Some((200.0, 3000.0)), Some(0))
+        );
+        assert_eq!(parse_amc_line("amc").unwrap().band, None);
+        assert!(parse_amc_line("amc c 200").is_err());
+        assert!(parse_amc_line("amc c 0 3000").unwrap_err().contains("Hz"));
+        assert!(parse_amc_line("amc c x 3000").unwrap_err().contains("Hz"));
     }
 
     #[test]
@@ -526,8 +570,8 @@ mod tests {
             channels: 1,
             sample_rate: 44100,
         };
-        let a = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0);
-        let b = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0);
+        let a = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None);
+        let b = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None);
         assert_eq!(a, b);
         assert!(a.frames() > 0);
         assert_eq!(a.channels, 1);

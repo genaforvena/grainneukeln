@@ -12,6 +12,17 @@
 use gk_audio::Audio;
 use gk_grains::Plan;
 
+/// Python `band_pass_filer(low, high, chunk)` on one grain's source slice (`c <low> <high>` on the
+/// amc line). The filter runs on the slice before it is overlaid into its slot (default_mixer.py),
+/// so it starts from the slice's own first frame. `None` is the unfiltered channel.
+fn band_filter(piece: Audio, band: Option<(f64, f64)>) -> Result<Audio, &'static str> {
+    match band {
+        // An empty slice has no frame to start the recurrence from; there is nothing to filter.
+        Some((low, high)) if !piece.samples.is_empty() => gk_filter::band_pass(&piece, low, high),
+        _ => Ok(piece),
+    }
+}
+
 /// Frames for `ms` at `rate` Hz, floored.
 pub fn ms_to_frames(ms: i64, rate: u32) -> usize {
     if ms <= 0 {
@@ -44,17 +55,23 @@ pub fn render_rw_nobpf(
     source: &Audio,
     plan: &Plan,
     grain_speed: f64,
+    band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
     if grain_speed == 1.0 {
-        Ok(render_unity(source, plan))
+        render_unity(source, plan, band)
     } else {
-        render_stretched(source, plan, grain_speed)
+        render_stretched(source, plan, grain_speed, band)
     }
 }
 
 /// Per-grain stretch: each slot is the source slice zero-padded to `length_ms` (the Python chunk
 /// before its tempo change), stretched by `change_tempo`, and the stretched frames are appended.
-fn render_stretched(source: &Audio, plan: &Plan, speed: f64) -> Result<Audio, &'static str> {
+fn render_stretched(
+    source: &Audio,
+    plan: &Plan,
+    speed: f64,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, &'static str> {
     let ch = source.channels as usize;
     let rate = source.sample_rate;
     let src_frames = source.frames();
@@ -65,7 +82,14 @@ fn render_stretched(source: &Audio, plan: &Plan, speed: f64) -> Result<Audio, &'
         let src_end = (src_begin + slot_frames).min(src_frames);
         let mut slot = vec![0.0f32; slot_frames * ch];
         let n = (src_end - src_begin) * ch;
-        slot[..n].copy_from_slice(&source.samples[src_begin * ch..src_begin * ch + n]);
+        let piece = Audio {
+            samples: source.samples[src_begin * ch..src_begin * ch + n].to_vec(),
+            channels: source.channels,
+            sample_rate: rate,
+        };
+        // The filter sees only the slice, not the zero padding: Python filters the chunk, then
+        // overlays it into the silent slot.
+        slot[..n].copy_from_slice(&band_filter(piece, band)?.samples);
         let slot = Audio {
             samples: slot,
             channels: source.channels,
@@ -84,7 +108,11 @@ fn render_stretched(source: &Audio, plan: &Plan, speed: f64) -> Result<Audio, &'
     })
 }
 
-fn render_unity(source: &Audio, plan: &Plan) -> Audio {
+fn render_unity(
+    source: &Audio,
+    plan: &Plan,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, &'static str> {
     let ch = source.channels as usize;
     let rate = source.sample_rate;
     let src_frames = source.frames();
@@ -112,15 +140,22 @@ fn render_unity(source: &Audio, plan: &Plan) -> Audio {
         let src_from = src_begin * ch;
         let dst_from = slot_start * ch;
         let n = copy_frames * ch;
-        samples[dst_from..dst_from + n].copy_from_slice(&source.samples[src_from..src_from + n]);
+        // The band filter is causal, so filtering the copied prefix gives the same frames as
+        // filtering the whole slice and cutting it to the output length.
+        let piece = Audio {
+            samples: source.samples[src_from..src_from + n].to_vec(),
+            channels: source.channels,
+            sample_rate: rate,
+        };
+        samples[dst_from..dst_from + n].copy_from_slice(&band_filter(piece, band)?.samples);
         slot_start += slot_frames;
     }
 
-    Audio {
+    Ok(Audio {
         samples,
         channels: source.channels,
         sample_rate: rate,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -158,10 +193,28 @@ mod tests {
     fn output_length_is_plan_output_ms() {
         let src = ramp(44_100, 1, 44_100); // 1000 ms
         let p = plan(&[(0, 250), (500, 250)], 500);
-        let out = render_rw_nobpf(&src, &p, 1.0).unwrap();
+        let out = render_rw_nobpf(&src, &p, 1.0, None).unwrap();
         assert_eq!(out.frames(), 22_050);
         assert_eq!(out.sample_rate, 44_100);
         assert_eq!(out.channels, 1);
+    }
+
+    #[test]
+    fn band_filter_is_applied_to_each_slice_before_the_overlay() {
+        // Python: slice the source, band_pass_filer on the chunk, overlay it into the silent slot.
+        // The filter starts at the slice's own first frame, not at the zero padding of the slot.
+        let src = ramp(30_000, 1, 22_050);
+        let p = plan(&[(100, 120)], 120);
+        let out = render_rw_nobpf(&src, &p, 1.0, Some((200.0, 3000.0))).unwrap();
+        let start = ms_to_frames(100, 22_050);
+        let len = ms_to_frames(120, 22_050);
+        let slice = Audio {
+            samples: src.samples[start..start + len].to_vec(),
+            channels: 1,
+            sample_rate: 22_050,
+        };
+        let expect = gk_filter::band_pass(&slice, 200.0, 3000.0).unwrap();
+        assert_eq!(out.samples, expect.samples);
     }
 
     #[test]
@@ -171,7 +224,7 @@ mod tests {
         let src = ramp(100_000, 1, 22_050);
         let grains: Vec<(i64, i64)> = (0..14).map(|i| (i * 250, 250)).collect();
         let p = plan(&grains, 3500);
-        let out = render_rw_nobpf(&src, &p, 1.0).unwrap();
+        let out = render_rw_nobpf(&src, &p, 1.0, None).unwrap();
         assert_eq!(out.frames(), 77_168);
     }
 
@@ -180,7 +233,7 @@ mod tests {
         // 14 grains of 250 ms at 22050 Hz, stretched by 2: about half of the unity 77168 frames.
         let src = ramp(100_000, 1, 22_050);
         let grains: Vec<(i64, i64)> = (0..14).map(|i| (i * 250, 250)).collect();
-        let fast = render_rw_nobpf(&src, &plan(&grains, 3500), 2.0).unwrap();
+        let fast = render_rw_nobpf(&src, &plan(&grains, 3500), 2.0, None).unwrap();
         let half = 77_168 / 2;
         assert!(
             (fast.frames() as i64 - half as i64).abs() < 200,
@@ -192,7 +245,7 @@ mod tests {
         // With a target, the stretched mix is cut to ms_to_frames(target_ms).
         let mut targeted = plan(&grains, 100);
         targeted.target_ms = Some(100);
-        let cut = render_rw_nobpf(&src, &targeted, 2.0).unwrap();
+        let cut = render_rw_nobpf(&src, &targeted, 2.0, None).unwrap();
         assert_eq!(cut.frames(), ms_to_frames(100, 22_050));
     }
 
@@ -201,7 +254,7 @@ mod tests {
         let rate = 1000; // 1 frame per ms keeps the arithmetic obvious
         let src = ramp(1000, 1, rate);
         let p = plan(&[(100, 50), (400, 50)], 100);
-        let out = render_rw_nobpf(&src, &p, 1.0).unwrap();
+        let out = render_rw_nobpf(&src, &p, 1.0, None).unwrap();
         assert_eq!(out.frames(), 100);
         // Slot 0 is source [100, 150); slot 1 is source [400, 450) written at 50.
         assert_eq!(&out.samples[0..50], &src.samples[100..150]);
@@ -213,7 +266,7 @@ mod tests {
         let rate = 1000;
         let src = ramp(120, 1, rate); // 120 ms of source
         let p = plan(&[(100, 50)], 50);
-        let out = render_rw_nobpf(&src, &p, 1.0).unwrap();
+        let out = render_rw_nobpf(&src, &p, 1.0, None).unwrap();
         assert_eq!(&out.samples[0..20], &src.samples[100..120]);
         assert!(out.samples[20..50].iter().all(|&s| s == 0.0));
     }
@@ -223,7 +276,7 @@ mod tests {
         let rate = 1000;
         let src = ramp(1000, 1, rate);
         let p = plan(&[(0, 40), (100, 40)], 60);
-        let out = render_rw_nobpf(&src, &p, 1.0).unwrap();
+        let out = render_rw_nobpf(&src, &p, 1.0, None).unwrap();
         assert_eq!(out.frames(), 60);
         assert_eq!(&out.samples[40..60], &src.samples[100..120]);
     }
@@ -233,7 +286,7 @@ mod tests {
         let rate = 1000;
         let src = ramp(200, 2, rate);
         let p = plan(&[(10, 20)], 20);
-        let out = render_rw_nobpf(&src, &p, 1.0).unwrap();
+        let out = render_rw_nobpf(&src, &p, 1.0, None).unwrap();
         assert_eq!(out.samples.len(), 40);
         assert_eq!(&out.samples[..], &src.samples[20..60]);
     }
@@ -241,7 +294,7 @@ mod tests {
     #[test]
     fn empty_plan_is_empty_audio() {
         let src = ramp(100, 1, 1000);
-        let out = render_rw_nobpf(&src, &plan(&[], 0), 1.0).unwrap();
+        let out = render_rw_nobpf(&src, &plan(&[], 0), 1.0, None).unwrap();
         assert!(out.samples.is_empty());
     }
 }

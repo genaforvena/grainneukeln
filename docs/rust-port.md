@@ -169,7 +169,12 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `high_pass_filter`, `low_pass_filter` and `band_pass_filer` on the int16 grid (state from frame 0,
   `int()` truncation toward zero, high-pass clamp before truncation). Self-check against pydub output on
   both committed fixtures at (200, 3000) and (50, 8000): 0 LSB, bit-identical. That check is a scratch run,
-  not a golden; the oracle golden (`tests/reference/band_pass/`) is requested and not yet compared.
+  not a golden. Single-channel rw with one band channel (`amc c 200 3000`, F1 seed 0) is wired in
+  `gk-mix::render_rw_nobpf(.., band)` (filter per grain slice before the overlay, as Python does) and
+  `gk-cli` parses `c <low> <high>`. Against `tests/reference/band_pass_rw_golden.json`: 74088 frames
+  (exact) and the first 4096 int16 samples bit-identical (0 LSB, same head sha256). Verdict stays
+  with oracle (parity row "Band filter string" is still `todo`). Stretched (`ss`) with a band and
+  the two-channel start_cut order are not wired yet.
 - Seam 6 slice (M1 CLI, `amc`): `crates/gk-cli` runs decode -> beat_onset_envelope/beat_track
   (tightness 100, trim) -> grid_ms -> plan_rw (sample length 120 ms, divider 4, no target) ->
   render_rw_nobpf -> 16-bit WAV into `DEST_DIR/<stem>_rw.wav`. `--seed` defaults to the clock when
