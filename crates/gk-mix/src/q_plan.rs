@@ -61,9 +61,20 @@ pub(crate) fn pick_start(
     }
 }
 
+/// Python `automixer/effects/groove.py` `swing_offset`: off-beats (odd slots) are delayed by
+/// `max(0, (swing - 50) / 50) * sub_ms`; on-beats and `swing <= 50` never move.
+pub fn swing_offset(slot_index: usize, swing_pct: f64, sub_ms: f64) -> f64 {
+    if slot_index.is_multiple_of(2) {
+        return 0.0;
+    }
+    let delay_fraction = ((swing_pct - 50.0) / 50.0).max(0.0);
+    delay_fraction * sub_ms
+}
+
 /// The `m q` plan for one mix. `pattern` is the cyclic hit/rest pattern (use [`euclidean`] for `E(k, n)`),
 /// `beat_period` the beat in ms (0 means the caller falls back to the grain length, as Python does),
 /// `onsets` the snapped source onsets in ms. Requires `rng` seeded as Python's `random.seed(seed)`.
+#[allow(clippy::too_many_arguments)]
 pub fn plan_q(
     beat_period: f64,
     pattern: &[u8],
@@ -71,6 +82,7 @@ pub fn plan_q(
     cycle_beats: f64,
     onsets: &[i64],
     fill: bool,
+    swing_pct: f64,
     rng: &mut PyRandom,
 ) -> Vec<QGrain> {
     let n = pattern.len();
@@ -104,8 +116,11 @@ pub fn plan_q(
     let mut out = Vec::new();
     for pos in grid_slots(beat_period, pattern, total_ms as f64, cycle_beats) {
         let start = pick_start(rng, &cand, audio_ms, grain_len);
+        // Python `int(round(pos + swing_offset(slot_idx, ...)))`: the slot index is round(pos / slot_ms).
+        let slot_idx = (pos / slot_ms).round_ties_even() as usize;
+        let offset = swing_offset(slot_idx, swing_pct, slot_ms);
         out.push(QGrain {
-            place_ms: pos.round_ties_even() as i64,
+            place_ms: (pos + offset).round_ties_even() as i64,
             start_ms: start,
             len_ms: grain_len,
             fill: false,
@@ -120,8 +135,9 @@ pub fn plan_q(
             }
             let pos = i as f64 * slot_ms;
             let start = pick_start(rng, &rem_cand, audio_ms, grain_len);
+            let offset = swing_offset(i, swing_pct, slot_ms);
             out.push(QGrain {
-                place_ms: pos.round_ties_even() as i64,
+                place_ms: (pos + offset).round_ties_even() as i64,
                 start_ms: start,
                 len_ms: grain_len,
                 fill: true,
@@ -230,7 +246,7 @@ mod tests {
         let onsets = [395i64, 790, 1185, 1580, 2024, 2419, 2814];
         let pattern = euclid_pattern(3, 8);
         let mut rng = PyRandom::seed(0);
-        let plan = plan_q(395.0, &pattern, 3200, 1.0, &onsets, true, &mut rng);
+        let plan = plan_q(395.0, &pattern, 3200, 1.0, &onsets, true, 0.0, &mut rng);
         assert_eq!(plan.len(), 64);
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
         assert_eq!(starts, PY_GRAINS_FILL.to_vec());
@@ -250,6 +266,7 @@ mod tests {
             1.0,
             &onsets,
             false,
+            0.0,
             &mut rng,
         );
         assert_eq!(plan.len(), 24);

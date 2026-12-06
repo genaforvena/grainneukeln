@@ -81,6 +81,8 @@ pub struct AmcRequest {
     pub reverse_prob: Option<f64>,
     /// `w <n>`: window divider (Python `window_divider`, TUI range 1-10; default 4). Only with `m rw`.
     pub window_divider: Option<usize>,
+    /// `sw <0-100>`: swing percent (Python `swing`). Only `m q` places grains with it; default 0 (straight).
+    pub swing: Option<f64>,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -193,6 +195,15 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                     format!("amc token w takes a whole number >= 1, got {arg:?}")
                 })?;
                 req.window_divider = Some(v);
+            }
+            "sw" => {
+                let v: f64 = arg
+                    .parse()
+                    .map_err(|_| format!("amc token sw takes a number 0-100, got {arg:?}"))?;
+                if !(0.0..=100.0).contains(&v) {
+                    return Err(format!("amc token sw takes a number 0-100, got {arg:?}"));
+                }
+                req.swing = Some(v);
             }
             "rv" => {
                 let v: f64 = arg
@@ -370,7 +381,14 @@ pub fn render_poly(source: &Audio, seed: u64) -> Result<Audio, String> {
 /// Python `QuantizedAutoMixer` on decoded mono audio (`m q`): the beat grid of the M1 pipeline sets the beat
 /// period, the euclid E(k, n) sets the slot grid, and onsets (snapped to the slot) are the grain sources.
 /// Fill grains sit at -6 dB. The render is 16-bit grid exact (Python works on int16 too); stereo is refused.
-pub fn render_q(source: &Audio, seed: u64, k: i64, n: i64, fill: bool) -> Result<Audio, String> {
+pub fn render_q(
+    source: &Audio,
+    seed: u64,
+    k: i64,
+    n: i64,
+    fill: bool,
+    swing_pct: f64,
+) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
             "UNSUPPORTED: amc m q renders mono sources only so far (docs/parity-matrix.md)".into(),
@@ -390,6 +408,7 @@ pub fn render_q(source: &Audio, seed: u64, k: i64, n: i64, fill: bool) -> Result
         1.0,
         &onsets,
         fill,
+        swing_pct,
         &mut rng,
     );
     let mono_i16: Vec<i16> = source
@@ -694,6 +713,10 @@ fn render_request(
         };
         return write_output(cli, &rendered, seed, label);
     }
+    if request.swing.is_some() && !request.quantized {
+        eprintln!("UNSUPPORTED: amc sw is only ported with m q (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
     if request.quantized {
         if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
             eprintln!(
@@ -701,10 +724,15 @@ fn render_request(
             );
             return ExitCode::from(2);
         }
+        if request.snap {
+            eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
+            return ExitCode::from(2);
+        }
         let k = request.euclid_k.unwrap_or(3);
         let n = request.euclid_n.unwrap_or(8);
         let fill = request.fill.unwrap_or(true);
-        let rendered = match render_q(source, seed, k, n, fill) {
+        let swing = request.swing.unwrap_or(0.0);
+        let rendered = match render_q(source, seed, k, n, fill, swing) {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
@@ -932,12 +960,32 @@ mod tests {
     }
 
     #[test]
+    fn swing_token_parses_only_with_q_and_places_off_beats_late() {
+        let q = parse_amc_line("amc m q sw 66").unwrap();
+        assert_eq!(q.swing, Some(66.0));
+        assert!(parse_amc_line("amc m q sw 101").is_err());
+        assert!(parse_amc_line("amc sw -1").is_err());
+        // Straight (50 and below) and on-beat slots never move; 66 delays odd slots by 0.32 * slot.
+        let pattern = gk_mix::quantize::euclidean(8, 8);
+        let mut rng = gk_mix::pyrandom::PyRandom::seed(0);
+        let straight =
+            gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 50.0, &mut rng);
+        let mut rng = gk_mix::pyrandom::PyRandom::seed(0);
+        let plain = gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 0.0, &mut rng);
+        assert_eq!(straight, plain);
+        let slot = 395.0 / 8.0;
+        assert!((gk_mix::q_plan::swing_offset(1, 66.0, slot) - 0.32 * slot).abs() < 1e-9);
+        assert_eq!(gk_mix::q_plan::swing_offset(2, 66.0, slot), 0.0);
+        assert_eq!(gk_mix::q_plan::swing_offset(1, 50.0, slot), 0.0);
+    }
+
+    #[test]
     fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
-        let fill = render_q(&src, 0, 3, 8, true).expect("mono fixture renders");
+        let fill = render_q(&src, 0, 3, 8, true, 0.0).expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill = render_q(&src, 0, 3, 8, false).expect("mono fixture renders");
+        let nofill = render_q(&src, 0, 3, 8, false, 0.0).expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
         let poly = render_poly(&src, 0).expect("mono fixture renders");
         assert_eq!(f1_head(&poly), golden_head("poly_golden.json"));
