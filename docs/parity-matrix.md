@@ -128,7 +128,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | WAV decode PCM_16 and PCM_24, mono and stereo, float32 scaling value/2^(bits-1) | `soundfile` reference | source path | `crates/gk-audio` (`read_wav`) | `tests/reference/rust-oracle` (`oracle-audio-io`) against `tests/reference/audio_io_golden.tsv`; bit-identical | verified |
 | WAV decode of other WAV layouts (float WAV, 8-bit, >2 channels, odd rates) | `soundfile` reference | source path | `crates/gk-audio` (`read_wav`) | TBD (oracle: add golden cases) | todo |
 | WAV encode | `soundfile` reference | output path | `crates/gk-audio` (`encode`) | TBD (oracle) | ported |
-| mp3, ogg, flac, m4a, webm decode | `pydub` / `ffmpeg` | source path | none (symphonia planned) | TBD (oracle) | todo |
+| mp3, ogg, flac, m4a, webm decode | `pydub` / `ffmpeg` | source path | `crates/gk-audio` (`read_mp3`, `read_ogg`, `read_flac` via symphonia; m4a and webm not yet) | TBD (oracle goldens; only error paths tested) | todo |
 | Resampling | `librosa` / `ffmpeg` | implicit | none (rubato planned) | TBD (oracle) | todo |
 
 ## H. Grind workflows (`*.sh`, `scripts/`)

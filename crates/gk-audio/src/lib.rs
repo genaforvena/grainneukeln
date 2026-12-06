@@ -171,6 +171,18 @@ pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     decode_symphonia(Box::new(file), Some("mp3"))
 }
 
+/// Decode an ogg (Vorbis) file from disk.
+pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let file = std::fs::File::open(path)?;
+    decode_symphonia(Box::new(file), Some("ogg"))
+}
+
+/// Decode a flac file from disk.
+pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let file = std::fs::File::open(path)?;
+    decode_symphonia(Box::new(file), Some("flac"))
+}
+
 /// Encode audio as 16-bit PCM WAV. Samples are clamped to [-1, 1] before scaling.
 pub fn encode_wav_i16<W: Write + Seek>(writer: W, audio: &Audio) -> Result<(), AudioError> {
     let spec = WavSpec {
@@ -295,6 +307,21 @@ mod tests {
             r,
             Err(AudioError::Decode(_)) | Err(AudioError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn ogg_and_flac_garbage_are_decode_errors_not_panics() {
+        for ext in ["ogg", "flac"] {
+            let junk = Cursor::new(vec![0u8; 256]);
+            let r = decode_symphonia(Box::new(junk), Some(ext));
+            assert!(
+                matches!(
+                    r,
+                    Err(AudioError::Decode(_)) | Err(AudioError::Unsupported(_))
+                ),
+                "{ext} garbage should be an error"
+            );
+        }
     }
 
     #[test]
