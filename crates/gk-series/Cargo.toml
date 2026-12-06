@@ -1,0 +1,8 @@
+[package]
+name = "gk-series"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "Series runs of the grainneukeln Rust port: bracketed amc values expanded into one token list per combination (pure Rust, no dependencies)."
+
+[dependencies]

@@ -200,6 +200,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gk-series"
+version = "0.0.1"
+
+[[package]]
 name = "gk-stretch"
 version = "0.0.1"
 dependencies = [
