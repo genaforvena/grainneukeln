@@ -1,0 +1,164 @@
+# Parity matrix — Python program → Rust port
+
+Owned by `oracle`. One row per capability of the Python program. Only oracle sets `verified`,
+and only after running the named check itself. Status values: `todo | ported | verified | owner decision pending`.
+
+First pass, built from `main.py` (argparse), `tui/app.py`, `tui/screens.py` (HELP_TEXT),
+`pult/server.py` (routes), `cutter/sample_cut_tool.py`, `capture/mic.py`, `youtube/search.py`,
+`youtube/downloader.py`, `automixer/series.py` and the `*.sh` grind scripts. Rows marked
+*group* stand for several sub-items; they are split when the seam that owns them starts.
+Rust location is `none` until a seam lands code for it. Seam numbers follow `docs/rust-port.md`.
+
+## A. CLI (`main.py`)
+
+| Capability | Python entry point | CLI flag / TUI screen / key | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| Launch GUI (PySide6) | `main.py` `--gui` | `--gui` | none | none (owner decision: egui or drop) | owner decision pending |
+| Launch TUI | `main.py` `run_tui()` | `--tui` | none | `tui/test_app.py` (Python), TUI oracle TBD | todo |
+| Deterministic RNG seed | `main.py` | `--seed N` | none | `tests/test_bit_identity.py` | todo |
+| Record mic take, measured | `capture/mic.py` | `--record [SECONDS]` (default 10) | none (Seam 8) | `capture/test_mic.py` | todo |
+| Record device pick | `capture/mic.py` | `--record-device DEV` | none (Seam 8) | `capture/test_mic.py` | todo |
+| Record backend pin | `capture/mic.py` | `--record-backend pw-record\|parecord\|ffmpeg\|arecord` | none (Seam 8) | `capture/test_mic.py` | todo |
+| List capture sources and holders | `capture/mic.py` | `--list-inputs` | none (Seam 8) | `capture/test_mic.py` | todo |
+| Serve LAN pult | `pult/server.py` | `--pult [PORT]` (default 8731) | none (Seam 9) | `pult/test_server.py` | todo |
+| Pult bind address | `pult/server.py` | `--pult-bind ADDR` (default 0.0.0.0) | none (Seam 9) | `pult/test_server.py` | todo |
+| Low-memory mode | `main.py`, `cutter/` | `--low-memory` | none | `tests/test_low_memory_bit_identity.py` | todo |
+| Source: file, URL or search query | `main.py`, `youtube/search.py` | positional `source_path` | none (Seam 1 for files) | `youtube/test_search.py` | todo |
+| Destination directory | `main.py` | positional `destination_path` | none | `tests/test_bare_launch.py` | todo |
+| Positional amc command list | `main.py`, `automixer/series.py` | positional `commands...` (e.g. `amc l 250 m rw`) | none (Seam 6) | `tests/test_patterns.py`, `automixer/test_series.py` | todo |
+| Pick search result N | `youtube/search.py` | `--pick N` | none (Seam 9) | `youtube/test_search.py` | todo |
+| Uxn ROM control (bare or path) | `uxn_ctrl/`, `automixer/uxn_stream.py` | `--uxn-ctrl [ROM_PATH]` | none (Seam 9 or later) | `tests/test_uxn_cli_flag.py`, `automixer/test_uxn_stream.py` | todo |
+| Uxn tick count | `automixer/uxn_stream.py` | `--uxn-ticks N` (default 8) | none | `automixer/test_uxn_stream.py` | todo |
+| Uxn tick stride | `automixer/uxn_stream.py` | `--uxn-stride N` (default 1) | none | `automixer/test_uxn_stream.py` | todo |
+| Uxn start tick | `automixer/uxn_stream.py` | `--uxn-start N` (default 0) | none | `automixer/test_uxn_stream.py` | todo |
+| Uxn closed-loop feedback | `automixer/features.py`, `uxn_stream.py` | `--uxn-feedback` | none | `automixer/test_uxn_stream.py` | todo |
+
+## B. TUI (`tui/`)
+
+| Capability | Python entry point | CLI flag / TUI screen / key | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| Source panel | `tui/app.py`, `tui/screens.py` | `Ctrl+1` | none (Seam 7) | `tui/test_source_panel.py` | todo |
+| Params panel | `tui/app.py` | `Ctrl+2` | none (Seam 7) | `tui/test_params_panel.py` | todo |
+| Mixer panel | `tui/app.py` | `Ctrl+3` | none (Seam 7) | `tui/test_mode_panel.py` | todo |
+| Bands panel | `tui/app.py`, `tui/widgets/` | `Ctrl+4`; in bands: `a` add, `d` remove, `t` source A/B, `b` raw⇄filtered | none (Seam 7) | `tui/test_tracks_panel.py` | todo |
+| Run panel | `tui/app.py` | `Ctrl+5`; `Ctrl+R` run grind | none (Seam 7) | `tui/test_run_panel.py` | todo |
+| Uxn panel | `tui/app.py` | `Ctrl+6` | none (Seam 7) | `tui/test_uxn_panel.py` | todo |
+| Outputs panel | `tui/widgets/output_panel.py` | `Ctrl+O`; `space` play/pause, `s` stop, `.` FF 10s, `,` back 10s, `g` refresh | none (Seam 7) | `tui/test_output_panel.py` | todo |
+| amc command bar | `tui/widgets/command_bar.py` | `Ctrl+E`; `up`/`down` history | none (Seam 6, 7) | `tui/test_command_bar.py` | todo |
+| Help screen | `tui/screens.py` | `F1` or `?`; `Esc` or `q` close | none (Seam 7) | `tui/test_app.py` | todo |
+| Crash log | `tui/` | `Ctrl+T` | none (Seam 7) | `tui/test_engine_crash.py` | todo |
+| Jump to source | `tui/app.py` | `Ctrl+L` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |
+| Quit | `tui/app.py` | `q` or `ctrl+q` | none (Seam 7) | `tui/test_app.py` | todo |
+| Tab cycles panels | `tui/app.py` | `Tab` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |
+| Session restore and checkpoint | `tui/state.py` | automatic before each grind | none (Seam 6) | `tui/test_state.py`, `tui/test_keyboard_and_restore.py` | todo |
+| Record button in TUI | `tui/`, `capture/mic.py` | TUI RECORD control | none (Seam 8) | `tui/test_record.py` | todo |
+| Series field in Run panel | `tui/`, `automixer/series.py` | Run panel series field | none (Seam 6) | `tui/test_series_tui.py` | todo |
+| Theme | `tui/theme.py`, `tui/app.tcss` | none | none (Seam 7) | none (visual; owner decision on fidelity) | owner decision pending |
+
+## C. amc grammar (`automixer/series.py`, shared by CLI, TUI bar and pult)
+
+| Capability | Python entry point | Grammar token | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| Mixer choice | `tui/amc.py` | `m rw\|q\|poly\|lib` | none (Seam 5, 6) | `tests/test_patterns.py` | todo |
+| Grain length | `tui/amc.py` | `l <ms>`, `l /N`, `l *N` | none (Seam 4, 6) | `tests/test_grain_shape.py` | todo |
+| Window divider | `tui/amc.py` | `w <1-10>` | none (Seam 5, 6) | `tests/test_rolling_window.py` | todo |
+| Whole-track speed | `tui/amc.py` | `s <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
+| Per-grain speed | `tui/amc.py` | `ss <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
+| Band filter string | `tui/amc.py` | `c <bands>` or `c raw` | none (Seam 2-4, 6) | `tests/test_features.py` | todo |
+| Quantized euclid | `tui/amc.py` | `ek <n>`, `en <n>` | none (Seam 5) | `tests/test_quantized_mixer.py` | todo |
+| Quantized gap-fill | `tui/amc.py` | `nofill`, `fill`, `fg <dB>` | none (Seam 5) | `tests/test_quantized_mixer.py` | todo |
+| Polyrhythm spec | `tui/amc.py` | `pr <spec>` | none (Seam 5) | `tests/test_poly_mixer.py` | todo |
+| Library mixer | `tui/amc.py` | `lib sim\|con`, `lk <n>` | none (Seam 5) | `tests/test_library_mixer.py` | todo |
+| Snap placement | `tui/amc.py` | `snap`, `nosnap`, `sw <%>` | none (Seam 3) | `tests/test_snap.py`, `tests/test_grid.py` | todo |
+| Grain envelope | `tui/amc.py` | `env <0-50>` | none (Seam 4) | `tests/test_grain_shape.py` | todo |
+| Reverse chance | `tui/amc.py` | `rv <0-1>` | none (Seam 4) | `tests/test_grain_shape.py` | todo |
+| Source B | `tui/amc.py` | `src2 <path>` | none (Seam 1, 6) | `tests/test_slice_source.py` | todo |
+| Reproducible seed | `tui/amc.py` | `seed <n>` | none (Seam 6) | `tests/test_bit_identity.py` | todo |
+| Series bracket: value list | `automixer/series.py` | `l \[/2,/3,/4]` | none (Seam 6) | `automixer/test_series.py` | todo |
+| Series bracket: range | `automixer/series.py` | `s \[0.8:1.2:0.2]` | none (Seam 6) | `automixer/test_series.py` | todo |
+| Series cartesian product | `automixer/series.py` | `l \[..] m \[..]` | none (Seam 6) | `automixer/test_series.py` | todo |
+| Series seed pack | `automixer/series.py` | `seed \[1,2,3,4,5]` | none (Seam 6) | `automixer/test_series.py` | todo |
+| Series combination labels in filenames | `automixer/series.py`, `cutter/sample_cut_tool.py` | filename label | none (Seam 6) | `automixer/test_series.py`, `cutter/test_series_cli.py` | todo |
+
+## D. Cutter (`cutter/sample_cut_tool.py`)
+
+| Capability | Python entry point | Command | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| Interactive cutter session | `cutter/sample_cut_tool.py` `main()` | no commands → `run()` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| Batch commands then automix | `cutter/sample_cut_tool.py` `handle_input` | positional `commands...` | none (Seam 9) | `cutter/test_series_cli.py` | todo |
+| Play sample | `cutter/sample_cut_tool.py` | `p` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| WAV export toggle | `cutter/sample_cut_tool.py` | `set_wav_enabled`, `set_wav_disabled` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| Verbose toggle | `cutter/sample_cut_tool.py` | `set_verbose_enabled`, `set_verbose_disabled` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| Set begin / length / step | `cutter/sample_cut_tool.py` | `b <ms>`, `l <ms>`, `s <ms>` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| Fast forward / step | `cutter/sample_cut_tool.py` | `f` (step × count) | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| Loudness normalisation on export | `cutter/sample_cut_tool.py` | none (export path) | none (Seam 1, 9) | `cutter/test_normalize_loudness.py` | todo |
+| Filename length cap | `cutter/sample_cut_tool.py` | none (export path) | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| Help text | `cutter/sample_cut_tool.py` `print_help` | `help` | none (Seam 9) | none (text) | todo |
+
+## E. Pult server (`pult/server.py`)
+
+| Capability | Python entry point | Route | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| Phone control page | `pult/index.html` | `GET /` | none (Seam 9) | `pult/test_server.py` | todo |
+| State | `pult/server.py` | `GET /api/state` | none (Seam 9) | `pult/test_server.py` | todo |
+| Record start | `pult/server.py` | `POST /api/record/start` (optional `device`) | none (Seam 9) | `pult/test_server.py`, `capture/test_mic.py` | todo |
+| Record stop | `pult/server.py` | `POST /api/record/stop` | none (Seam 9) | `pult/test_server.py` | todo |
+| Record cancel | `pult/server.py` | `POST /api/record/cancel` | none (Seam 9) | `pult/test_server.py` | todo |
+| Set source | `pult/server.py` | `POST /api/source` (`value`) | none (Seam 9) | `pult/test_server.py` | todo |
+| Apply amc line | `pult/server.py` | `POST /api/amc` (`line`) | none (Seam 9) | `pult/test_server.py` | todo |
+| Run grind | `pult/server.py` | `POST /api/run` | none (Seam 9) | `pult/test_server.py` | todo |
+| Access token and LAN-only policy | `pult/server.py` | token printed at start | none (Seam 9) | `pult/test_server.py` | todo |
+
+## F. YouTube and media input (`youtube/`)
+
+| Capability | Python entry point | CLI / TUI | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| Free-text search, YouTube only | `youtube/search.py` `search()` | positional query, TUI source field | none (Seam 9; needs `yt-dlp` on PATH) | `youtube/test_search.py` | todo |
+| Query parse (artist - track) | `youtube/search.py` `parse_query` | same | none (Seam 9) | `youtube/test_search.py` | todo |
+| Result ranking | `youtube/search.py` `rank_entries` | `--pick N` overrides | none (Seam 9) | `youtube/test_search.py` | todo |
+| Result line formatting | `youtube/search.py` `format_result_line` | printed list before download | none (Seam 9) | `youtube/test_search.py` | todo |
+| URL or local-path detection | `youtube/search.py` `is_url`, `is_local_path` | positional source | none (Seam 9) | `youtube/test_search.py` | todo |
+| Download media (any yt-dlp host) | `youtube/downloader.py` `download_video` | positional URL, TUI source field | none (Seam 9; `yt-dlp` optional external) | `youtube/test_downloader.py` | todo |
+| Download progress callback | `youtube/downloader.py` | TUI progress display | none (Seam 9) | `youtube/test_downloader.py` | todo |
+
+## G. Audio I/O (`utils.py`, `main.py`, `automixer/`)
+
+| Capability | Python entry point | CLI / TUI | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| WAV decode PCM_16 and PCM_24, mono and stereo, float32 scaling value/2^(bits-1) | `soundfile` reference | source path | `crates/gk-audio` (`read_wav`) | `tests/reference/rust-oracle` (`oracle-audio-io`) against `tests/reference/audio_io_golden.tsv`; bit-identical | verified |
+| WAV decode of other WAV layouts (float WAV, 8-bit, >2 channels, odd rates) | `soundfile` reference | source path | `crates/gk-audio` (`read_wav`) | TBD (oracle: add golden cases) | todo |
+| WAV encode | `soundfile` reference | output path | `crates/gk-audio` (`encode`) | TBD (oracle) | ported (not verified) |
+| mp3, ogg, flac, m4a, webm decode | `pydub` / `ffmpeg` | source path | none (symphonia planned) | TBD (oracle) | todo |
+| Resampling | `librosa` / `ffmpeg` | implicit | none (rubato planned) | TBD (oracle) | todo |
+
+## H. Grind workflows (`*.sh`, `scripts/`)
+
+Each script drives `main.py` with a fixed source, an `amc` recipe list and an output directory.
+Rows are grouped; the Rust port must reproduce the same CLI surface before the scripts are retired.
+
+| Capability | Python entry point | CLI / TUI | Rust location | Oracle check | Status |
+|---|---|---|---|---|---|
+| Sasha Vnov grind batches (3 scripts) | `sasha_vnov_grind.sh`, `sasha_vnov_c_grind.sh`, `sasha_dontbesad_grind.sh` | `main.py <wav> <out>/ amc ...` | none | TBD (oracle) | todo |
+| Operator batch (ole 25) | `operator_ole_25.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Obscura grinds and redeliver | `obscura_grind.sh`, `sc_obscura_grind.sh`, `sc_obscura_redeliver.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Gong grinds and closed loop | `gong_grind.sh`, `gong_closed_loop.sh` | `main.py ... --uxn-ctrl --uxn-feedback` | none | TBD (oracle) | todo |
+| yyCZ closed loops | `yyCZ_closed_loop.sh`, `yyCZ_full_closed_loop.sh` | `main.py ... --uxn-ctrl` | none | TBD (oracle) | todo |
+| YouTube grind batches (≈12 scripts) | `yt_*_grind.sh`, `yt15_grind.sh` | `main.py <url> <out>/ amc ...` | none | TBD (oracle) | todo |
+| World grind | `world_grind.sh`, `scripts/world_harvest.py` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Ethnic grind | `ethnic_grind.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Run wrappers | `run.sh`, `run_tui.sh`, `run_with_params.sh`, `run_docker.sh` | `python main.py assets/test_audio.wav output/`; `main.py --tui` | none | TBD (oracle) | todo |
+| Benchmark | `scripts/bench.py` | none | none | TBD (oracle) | todo |
+| TUI screenshot capture | `scripts/capture_tui_screenshot.py`, `tests/tui-record-e2e.sh` | none | none | TBD (oracle) | todo |
+
+## I. Not yet surveyed (open rows)
+
+- `automixer/` mixer internals (`automixer/mixers/`, `automixer/effects/`, `automixer/iterators/`, `automixer/memory.py`): rows to be split per mixer and per effect.
+- `uxn_ctrl/` ROM protocol and the vendored `paramgen.rom`.
+- `ui/` and `main_window.py` PySide6 GUI: all rows owner decision pending (egui or drop).
+- Config files (`tui/state.py` session, `tests/test_config.py`): config keys to be listed.
+- `cutter` interactive command details beyond the list above.
+
+## Counts
+
+Rows: see the table above. Rows not verified (for the `parity` duty): every row except the
+`ported (not verified)` ones is not verified; the count is taken by the duty, not by hand.

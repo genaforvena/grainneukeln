@@ -1,0 +1,19 @@
+# Oracle comparison harness for the Rust port (owned by oracle).
+# Its own workspace, so the root workspace does not absorb it.
+[workspace]
+
+[package]
+name = "rust-oracle"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "Compares gk Rust outputs with the Python/soundfile golden data in tests/reference/."
+
+[[bin]]
+name = "oracle-audio-io"
+path = "src/main.rs"
+
+[dependencies]
+# Pure Rust. Reason: SHA-256 of decoded float32 bytes, to compare bit-identity without a C toolchain.
+gk-audio = { path = "../../../crates/gk-audio" }
+sha2 = "0.10"
