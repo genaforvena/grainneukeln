@@ -24,7 +24,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Pult bind address | `pult/server.py` | `--pult-bind ADDR` (default 0.0.0.0) | none (Seam 9) | `pult/test_server.py` | todo |
 | Low-memory mode | `main.py`, `cutter/` | `--low-memory` | none | `tests/test_low_memory_bit_identity.py` | todo |
 | Source: file, URL or search query | `main.py`, `youtube/search.py` | positional `source_path` | none (Seam 1 for files; M1: local WAV source) | `youtube/test_search.py` | todo |
-| Destination directory | `main.py` | positional `destination_path` | none (M1: WAV output into it) | `tests/test_bare_launch.py` | todo |
+| Destination directory | `main.py` | positional `destination_path` | `crates/gk-cli` (M1: WAV output into it; DEST ending `.wav` that does not exist is the output file, owner-requested divergence, Python main.py:199-201 requires an existing directory) | `tests/test_bare_launch.py` (Python only; no Rust parity check for the file form) | todo |
 | Positional amc command list | `main.py`, `automixer/series.py` | positional `commands...` (e.g. `amc l 250 m rw`) | none (Seam 6) | `tests/test_patterns.py`, `automixer/test_series.py` | todo |
 | Pick search result N | `youtube/search.py` | `--pick N` | none (Seam 9) | `youtube/test_search.py` | todo |
 | Uxn ROM control (bare or path) | `uxn_ctrl/`, `automixer/uxn_stream.py` | `--uxn-ctrl [ROM_PATH]` | none (Seam 9 or later) | `tests/test_uxn_cli_flag.py`, `automixer/test_uxn_stream.py` | todo |
@@ -60,7 +60,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Capability | Python entry point | Grammar token | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
 | Mixer choice | `tui/amc.py` | `m rw\|q\|poly\|lib` | none (Seam 5, 6; M1: `rw` only, band-pass off) | `tests/test_patterns.py` | todo |
-| Grain length | `tui/amc.py` | `l <ms>`, `l /N`, `l *N` | none (Seam 4, 6) | `tests/test_grain_shape.py` | todo |
+| Grain length | `tui/amc.py` | `l <ms>`, `l /N`, `l *N` | `crates/gk-cli` `amc` (commit 71bb967; whole ms only; `/N` that does not divide the current length is rejected as UNSUPPORTED, Python keeps a float, e.g. `l /7` on 120 ms gives 17.14; Seam 4, 6) | `tests/test_grain_shape.py` (not yet run against Rust for these tokens) | ported |
 | Window divider | `tui/amc.py` | `w <1-10>` | `crates/gk-grains` `rolling_windows` (Seam 4) | `tests/reference/seam4_golden.json` via `oracle-structure`, dividers 1 to 10, 1250 of 1250 exact checks GREEN (window math only; the `w` key is not ported, so status stays todo) | todo |
 | Whole-track speed | `tui/amc.py` | `s <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
 | Per-grain speed | `tui/amc.py` | `ss <0.1-10>` | none (Seam 4, 6) | `tests/test_target_length.py` | todo |
