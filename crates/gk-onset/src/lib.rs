@@ -1,4 +1,4 @@
-//! Onset envelope and tempo estimate for the grainneukeln Rust port (seam 2, first piece).
+//! Onset envelope, tempo and beat tracking for the grainneukeln Rust port (seam 2).
 //!
 //! The onset envelope follows librosa 0.11 `onset_strength` with its defaults (sr as given,
 //! n_fft 2048, hop 512, Hann window, centred frames with zero padding, 128 Slaney mel bands up to
@@ -6,8 +6,10 @@
 //! mean over bands, three leading zero frames). It is checked against
 //! `tests/reference/seam2_golden.json` ("onset_env", 517 frames) in this crate's tests.
 //!
-//! The tempo is still a simple autocorrelation estimate, NOT librosa's `beat_track`. It is not
-//! passing the seam-2 gate yet (`tests/reference/TOLERANCES.md`, tempo within 1 % of 117.453835).
+//! Tempo and beats (`beat` module) port librosa 0.11 `beat_track` defaults on the median-aggregated
+//! envelope (`beat_onset_envelope`), and `beat_grid_floor` from `automixer/utils.py`. The tracker
+//! is deliberately not smarter than librosa: it fits a pulse to noise too (see
+//! `docs/rust-port.md`, "The character to preserve").
 
 /// Analysis window / FFT length in samples (librosa `n_fft`).
 pub const N_FFT: usize = 2048;
@@ -15,6 +17,11 @@ pub const N_FFT: usize = 2048;
 pub const HOP: usize = 512;
 /// Number of Slaney mel bands (librosa `n_mels`).
 pub const N_MELS: usize = 128;
+
+pub mod beat;
+pub use beat::{
+    beat_grid_floor, beat_onset_envelope, beat_times_s, beat_track, tempo_bpm, TIGHTNESS,
+};
 
 /// Mono mixdown of interleaved samples (mean over channels).
 pub fn mono(samples: &[f32], channels: u16) -> Vec<f32> {
@@ -115,6 +122,23 @@ fn mel_filterbank(sample_rate: u32) -> Vec<Vec<f64>> {
 /// librosa-style onset envelope (`onset_strength` defaults) of a mono signal at `sample_rate`.
 /// Returns `1 + len / HOP` values, or an empty vector for an empty input.
 pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> Vec<f32> {
+    onset_envelope_with(mono, sample_rate, false)
+}
+
+/// Median of a non-empty slice (numpy `median`: mean of the two middle values when even).
+fn median_of(v: &mut [f64]) -> f64 {
+    v.sort_by(|a, b| a.total_cmp(b));
+    let m = v.len();
+    if m % 2 == 1 {
+        v[m / 2]
+    } else {
+        0.5 * (v[m / 2 - 1] + v[m / 2])
+    }
+}
+
+/// Onset envelope with the band aggregate either mean (`onset_strength` default) or median
+/// (what `beat_track` passes). Both use the same frames and dB values.
+pub(crate) fn onset_envelope_with(mono: &[f32], sample_rate: u32, median: bool) -> Vec<f32> {
     if mono.is_empty() {
         return Vec::new();
     }
@@ -168,67 +192,22 @@ pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> Vec<f32> {
     let pad = 1 + N_FFT / (2 * HOP);
     let mut out = vec![0.0f32; n_frames];
     for (j, pair) in frames.windows(2).enumerate() {
-        let mean: f64 = pair[0]
+        let mut diffs: Vec<f64> = pair[0]
             .iter()
             .zip(&pair[1])
             .map(|(prev, next)| (next - prev).max(0.0))
-            .sum::<f64>()
-            / N_MELS as f64;
+            .collect();
+        let agg = if median {
+            median_of(&mut diffs)
+        } else {
+            diffs.iter().sum::<f64>() / N_MELS as f64
+        };
         // D[j] = S[j+1] - S[j] lands at index j + pad.
         if j + pad < n_frames {
-            out[j + pad] = mean as f32;
+            out[j + pad] = agg as f32;
         }
     }
     out
-}
-
-/// Normalised autocorrelation of a zero-mean signal at `lag`.
-fn norm_autocorr(x: &[f64], lag: usize) -> f64 {
-    let n = x.len() - lag;
-    let s: f64 = x[..n].iter().zip(&x[lag..]).map(|(a, b)| a * b).sum();
-    s / n as f64
-}
-
-/// Tempo in BPM from an onset envelope at `sample_rate`, searched within `[min_bpm, max_bpm]`.
-/// Returns `None` for an empty, flat or too-short envelope.
-pub fn estimate_tempo_bpm(
-    env: &[f32],
-    sample_rate: u32,
-    min_bpm: f64,
-    max_bpm: f64,
-) -> Option<f64> {
-    let fps = f64::from(sample_rate) / HOP as f64;
-    // Lags in envelope frames; the shortest lag is the fastest tempo.
-    let lo = (60.0 / max_bpm * fps).floor() as usize;
-    let hi = (60.0 / min_bpm * fps).ceil() as usize;
-    if lo < 2 || env.len() < 2 * hi + 2 {
-        return None;
-    }
-    let mean = env.iter().map(|&v| f64::from(v)).sum::<f64>() / env.len() as f64;
-    let x: Vec<f64> = env.iter().map(|&v| f64::from(v) - mean).collect();
-    if x.iter().all(|v| v.abs() < 1e-12) {
-        return None;
-    }
-    // Score lags lo-1 ..= hi+1 so the peak at either end can still be interpolated. A periodic
-    // click train also correlates at 2x and 1/2x the beat period, so the score is weighted by a
-    // log-Gaussian prior centred on 120 BPM with one octave of spread (librosa's default prior).
-    let scores: Vec<f64> = (lo - 1..=hi + 1)
-        .map(|l| {
-            let bpm = 60.0 * fps / l as f64;
-            let octaves = (bpm / 120.0).log2();
-            norm_autocorr(&x, l) * (-0.5 * octaves * octaves).exp()
-        })
-        .collect();
-    let best = (1..scores.len() - 1).max_by(|&a, &b| scores[a].total_cmp(&scores[b]))?;
-    let (a, b, c) = (scores[best - 1], scores[best], scores[best + 1]);
-    let denom = a - 2.0 * b + c;
-    let offset = if denom.abs() < 1e-12 {
-        0.0
-    } else {
-        0.5 * (a - c) / denom
-    };
-    let lag = (lo - 1 + best) as f64 + offset;
-    Some(60.0 * fps / lag)
 }
 
 #[cfg(test)]
@@ -260,24 +239,25 @@ mod tests {
     #[test]
     fn tempo_of_120_bpm_click_train() {
         let sr = 22050;
-        let env = onset_envelope(&click_train(120.0, sr, 10.0), sr);
-        let bpm = estimate_tempo_bpm(&env, sr, 60.0, 200.0).expect("tempo");
-        assert!((bpm - 120.0).abs() < 0.6, "got {bpm}");
+        let env = beat_onset_envelope(&click_train(120.0, sr, 10.0), sr);
+        let bpm = tempo_bpm(&env, sr);
+        // librosa quantises the tempo to integer envelope lags (117.45 here, the golden value).
+        assert!((bpm - 120.0).abs() / 120.0 < 0.03, "got {bpm}");
     }
 
     #[test]
     fn tempo_of_90_bpm_click_train() {
         let sr = 44100;
-        let env = onset_envelope(&click_train(90.0, sr, 12.0), sr);
-        let bpm = estimate_tempo_bpm(&env, sr, 60.0, 200.0).expect("tempo");
-        assert!((bpm - 90.0).abs() < 0.6, "got {bpm}");
+        let env = beat_onset_envelope(&click_train(90.0, sr, 12.0), sr);
+        let bpm = tempo_bpm(&env, sr);
+        assert!((bpm - 90.0).abs() / 90.0 < 0.03, "got {bpm}");
     }
 
     #[test]
     fn silence_has_no_tempo() {
         let sr = 22050;
         let env = onset_envelope(&vec![0.0f32; sr as usize * 5], sr);
-        assert_eq!(estimate_tempo_bpm(&env, sr, 60.0, 200.0), None);
+        assert_eq!(tempo_bpm(&env, sr), 0.0);
     }
 
     #[test]
