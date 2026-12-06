@@ -1,7 +1,8 @@
 # Parity matrix — Python program → Rust port
 
 Owned by `oracle`. One row per capability of the Python program. Only oracle sets `verified`,
-and only after running the named check itself. Status values: `todo | ported | verified | owner decision pending`.
+and only after running the named check itself. Status values: `todo | ported | verified | owner decision pending | dropped (owner)`.
+`dropped (owner)` rows count as settled by the parity duty; they stay in the table with the decision date.
 
 First pass, built from `main.py` (argparse), `tui/app.py`, `tui/screens.py` (HELP_TEXT),
 `pult/server.py` (routes), `cutter/sample_cut_tool.py`, `capture/mic.py`, `youtube/search.py`,
@@ -13,12 +14,12 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 
 | Capability | Python entry point | CLI flag / TUI screen / key | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
-| Launch GUI (PySide6) | `main.py` `--gui` | `--gui` | none | none (owner decision: egui or drop) | owner decision pending |
+| Launch GUI (PySide6) | `main.py` `--gui` | `--gui` (absent in Rust; GUI dropped) | none | none (owner decision 2026-12-06, dropped; docs/rust-port.md) | dropped (owner) |
 | Launch TUI | `main.py` `run_tui()` | `--tui` | none | `tui/test_app.py` (Python), TUI oracle TBD | todo |
 | Deterministic RNG seed | `main.py` | `--seed N` | none (M1: `rw` seed, oracle `m1_golden.json` seeds 0-2) | `tests/test_bit_identity.py` | todo |
-| Record mic take, measured | `capture/mic.py` | `--record [SECONDS]` (default 10) | none (Seam 8) | `capture/test_mic.py` | todo |
-| Record device pick | `capture/mic.py` | `--record-device DEV` | none (Seam 8) | `capture/test_mic.py` | todo |
-| Record backend pin | `capture/mic.py` | `--record-backend pw-record\|parecord\|ffmpeg\|arecord` | none (Seam 8) | `capture/test_mic.py` | todo |
+| Record mic take, measured | `capture/mic.py` | `--record [SECONDS]` (default 10) | none (Seam 8) | stub recorder: command line and WAV from a stub recorder, not a live mic (owner 2026-12-06, docs/rust-port.md: shell-out to platform recorder) | todo |
+| Record device pick | `capture/mic.py` | `--record-device DEV` | none (Seam 8) | stub recorder: command line and WAV from a stub recorder, not a live mic (owner 2026-12-06, docs/rust-port.md: shell-out to platform recorder) | todo |
+| Record backend pin | `capture/mic.py` | `--record-backend pw-record\|parecord\|ffmpeg\|arecord` | none (Seam 8) | stub recorder: command line and WAV from a stub recorder, not a live mic (owner 2026-12-06, docs/rust-port.md: shell-out to platform recorder) | todo |
 | List capture sources and holders | `capture/mic.py` | `--list-inputs` | none (Seam 8) | `capture/test_mic.py` | todo |
 | Serve LAN pult | `pult/server.py` | `--pult [PORT]` (default 8731) | none (Seam 9) | `pult/test_server.py` | todo |
 | Pult bind address | `pult/server.py` | `--pult-bind ADDR` (default 0.0.0.0) | none (Seam 9) | `pult/test_server.py` | todo |
@@ -165,7 +166,7 @@ Rows are grouped; the Rust port must reproduce the same CLI surface before the s
 
 - `automixer/` mixer internals (`automixer/mixers/`, `automixer/effects/`, `automixer/iterators/`, `automixer/memory.py`): rows to be split per mixer and per effect.
 - `uxn_ctrl/` ROM protocol and the vendored `paramgen.rom`.
-- `ui/` and `main_window.py` PySide6 GUI: all rows owner decision pending (egui or drop).
+- `ui/` and `main_window.py` PySide6 GUI: dropped (owner, 2026-12-06, docs/rust-port.md). Any GUI row found later gets `dropped (owner)`.
 - Config files (`tui/state.py` session, `tests/test_config.py`): config keys to be listed.
 - `cutter` interactive command details beyond the list above.
 

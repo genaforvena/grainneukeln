@@ -2,7 +2,8 @@
 """Detector: how many parity-matrix rows are not yet `verified`.
 
 Reads docs/parity-matrix.md (one row per capability of the Python program) and counts the rows
-whose Status column is not `verified`. Only the oracle sets `verified`, so this duty is the
+whose Status column is not `verified` or `dropped (owner)`. A dropped row is a recorded owner decision
+(docs/rust-port.md), so it counts as settled, like `verified`. Only the oracle sets `verified`, so this duty is the
 honest measure of how much of the Python program the Rust port has not yet been checked against.
 
 Exit status:
@@ -17,7 +18,8 @@ import argparse
 import sys
 from pathlib import Path
 
-ALLOWED = {"todo", "ported", "verified", "owner decision pending"}
+ALLOWED = {"todo", "ported", "verified", "owner decision pending", "dropped (owner)"}
+SETTLED = {"verified", "dropped (owner)"}
 COLUMNS = 6  # capability | entry point | flag/screen/key | rust location | oracle check | status
 
 
@@ -50,7 +52,7 @@ def main() -> int:
             print(f"UNKNOWN: {path.name}:{lineno} status {status!r} is not one of {sorted(ALLOWED)}")
             return 3
         total += 1
-        if status != "verified":
+        if status not in SETTLED:
             unverified.append(f"{path.name}:{lineno} {cells[0]} [{status}]")
 
     if total == 0:
