@@ -16,7 +16,7 @@ pub mod calibrate;
 pub mod cluster;
 pub mod features;
 pub mod poly_plan;
-pub mod pyrandom;
+pub use gk_grains::pyrandom;
 pub mod q_plan;
 pub mod quantize;
 

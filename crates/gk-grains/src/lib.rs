@@ -8,35 +8,31 @@
 //!
 //! Grain starts are always entries of the grid that seam 3 produced. Windows are counted in grid
 //! entries (beats), so integer subdivisions of the grid (milestones M2+) can be added later
-//! without changing this layer. The random stream is this crate's own (splitmix64), so only the
-//! distributions match the Python program, not its exact picks. No runtime dependencies, so the
-//! crate builds for every delivery target.
+//! without changing this layer. The random stream is CPython's MT19937 (`pyrandom`), drawn in the
+//! Python order, so a seed picks the same starts and cuts as the Python program. No runtime
+//! dependencies, so the crate builds for every delivery target.
 
-/// Deterministic 64-bit generator (splitmix64). Seeded from the `--seed` value.
+pub mod pyrandom;
+
+/// The rw plan's random stream: CPython's `random` (MT19937) seeded by `--seed`, drawn in the
+/// order of `default_mixer.py`: `random.choice(window)`, then `random.uniform(0.6, 1.4)` per grain
+/// when snapping.
 #[derive(Debug, Clone)]
-pub struct Rng(u64);
+pub struct Rng(pyrandom::PyRandom);
 
 impl Rng {
     pub fn new(seed: u64) -> Self {
-        Rng(seed)
+        Rng(pyrandom::PyRandom::seed(seed))
     }
 
-    pub fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Uniform in `[0, 1)` with 53 random bits (the snap cut draw; not Python's stream).
+    /// `random.random()` in [0, 1) (`uniform(0.6, 1.4)` is `0.6 + 0.8 * unit()`).
     pub fn unit(&mut self) -> f64 {
-        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+        self.0.random()
     }
 
-    /// Uniform index in `0..n` (`n > 0`). The modulo bias is below 2^-40 for grid sizes here.
+    /// `random.choice` over `n` items: uniform index in `0..n` (CPython `_randbelow`).
     pub fn below(&mut self, n: usize) -> usize {
-        (self.next_u64() % n as u64) as usize
+        self.0.choice_index(n)
     }
 }
 

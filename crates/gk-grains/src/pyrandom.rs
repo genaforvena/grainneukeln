@@ -10,7 +10,7 @@ const N: usize = 624;
 const M: usize = 397;
 
 /// Python-compatible Mersenne Twister.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct PyRandom {
     mt: [u32; N],
     index: usize,
