@@ -161,6 +161,9 @@ dependencies = [
 [[package]]
 name = "gk-onset"
 version = "0.0.1"
+dependencies = [
+ "gk-audio",
+]
 
 [[package]]
 name = "heck"
