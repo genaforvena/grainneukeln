@@ -23,6 +23,19 @@ if [ -f tests/reference/rust-oracle/Cargo.toml ]; then
 fi
 if [ "$mode" = full ]; then
   unk=0
+  # M1 rhythm-hallucination gates H1-H3, H5, H6 (TOLERANCES.md) on the 25 fixtures; dump is produced fresh.
+  hd=${GK_HALLU_DIR:-/mnt/mishe-scratch/grainneukeln/gate-hallu}
+  mkdir -p "$hd"
+  step oracle-hallucination sh -c "GK_HALLU_OUT=$hd/hallu.tsv cargo test -q -p gk-onset --test hallucination_dump -- --ignored && cargo run -q --manifest-path tests/reference/rust-oracle/Cargo.toml --bin oracle-hallucination -- $hd/hallu.tsv"
+  # M1 distributional gate (owner amendment, TOLERANCES.md): KS on tempo and beats, exact frame count, median.
+  # Needs the Python reference venv and the 40-seed Rust renders; either missing is UNKNOWN, never green.
+  gpy=${GK_ORACLE_PY:-/mnt/mishe-scratch/grainneukeln/ci-pinned-venv/bin/python}
+  gren=${GK_M1_RENDER_ROOT:-/mnt/mishe-scratch/grainneukeln/m1-oracle/dist40-rust-r2}
+  if [ -x "$gpy" ] && [ -d "$gren" ]; then
+    for f in F1 F2 F3; do step "m1-dist40:$f" "$gpy" tests/reference/compare_m1_dist40.py "$gren" "$f"; done
+  else
+    echo "UNKNOWN m1-dist40: python ($gpy) or renders ($gren) missing"; unk=3
+  fi
   for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin; do
     if ! rustup target list --installed 2>/dev/null | grep -qx "$t"; then echo "UNKNOWN target $t not installed"; unk=3; continue; fi
     step "check:$t" cargo check --workspace --target "$t"
