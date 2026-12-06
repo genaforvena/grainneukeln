@@ -30,9 +30,8 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   needs a written reason and a cross-target check.
 - `yt-dlp` stays an **optional external tool**, found on PATH at run time; the binary works
   without it. No Python anywhere in the shipped program.
-- The PySide6 GUI (`main_window.py`, `ui/`) is the one open scope question: it is ported last,
-  as `egui`, or dropped, and only the owner decides which. Until then it stays in the parity
-  matrix as `owner decision pending`, not as dropped.
+- The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The TUI and the CLI are the
+  interfaces; the GUI rows stay in the parity matrix as `dropped (owner)` with the date, so the decision is visible.
 
 ## What "same" means (the oracle)
 
@@ -109,7 +108,7 @@ file in, one rendered WAV out, through the default mixer, no filters:**
 
 After M1 the order is: M2 effects (band-pass, tempo, groove, grain shape), M3 the other mixers,
 patterns and series, M4 the full CLI surface (every flag), M5 the TUI, M6 capture, pult, YouTube,
-M7 release CI and retiring the Python. The GUI stays `owner decision pending`.
+M7 release CI and retiring the Python. The GUI is dropped (owner, 2026-12-06).
 
 ## Seams, in port order
 
@@ -200,8 +199,8 @@ Rules that hold for every wave: one seam per commit; the oracle verifies against
 (same grooves, different random picks) with tolerances fixed before the comparison; the hallucination gates H1-H8
 stay hard; pure Rust only, no C or system library dependency in the shipped binary.
 
-Capture needs a decision the owner has not made: a pure-Rust audio-input path does not exist on every platform
-without linking the system audio library (ALSA on Linux). Default until the owner says otherwise: capture is an
+Capture (owner decision 2026-12-06: shell-out is fine): a pure-Rust audio-input path does not exist on every platform
+without linking the system audio library (ALSA on Linux). Decided: capture is an
 optional feature that shells out to the platform recorder (`arecord`, `ffmpeg`, `sox`), like `yt-dlp`, so the
 shipped binary stays dependency-free.
 
