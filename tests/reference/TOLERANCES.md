@@ -94,6 +94,21 @@ Command (oracle, to be added in `tests/reference/rust-oracle`): `cargo run -j2 -
 prints one verdict line per metric. Negative controls: a golden `fc` off by one gives RED; a missing
 rendered WAV gives UNKNOWN.
 
+### M1 reference revision (2026-12-06, after the first comparison)
+
+The first M1 comparison was RED on fc, tempo, beat F and RMS for F1 and F3. The cause was the reference,
+not a tolerance: `make_m1_reference.py` (1) rendered with `speed=1.1` and `sample_speed=1.3`, which are M2
+effects (tempo change and grain shape) that `docs/rust-port.md` puts outside M1; and (2) used hand-set beats
+(F1 the source's known positions, F3 a fixed 500 ms grid) instead of the M1 pipeline's beats (librosa
+`beat_track` on the samples, then `beat_grid_floor`, as in `cutter/sample_cut_tool.py` and gk-cli).
+Both are corrected to the M1 scope and pipeline. **No tolerance and no gate was changed.** The seed nulls
+were recomputed from the corrected reference. The earlier golden is kept in the scratch site only.
+This is recorded because the reference was changed after a RED result; a reviewer should check it.
+The grain-length metric is now measured: the reference records the Python slice lengths
+(`grain_lengths_ms`) and the comparator reads the renderer's `--dump-grains` log.
+Note: under M1 scope every grain is `sample_length` (120 ms) on both sides, so metric 4 is only as strong
+as that design constraint, not an independent grain-shape test.
+
 ## Rhythm hallucination — M1 acceptance (the character to preserve)
 
 Written 2026-12-06 before any Rust beat tracker or `beat_grid_floor` is compared. Not loosened after a

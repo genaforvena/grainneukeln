@@ -56,10 +56,40 @@ def _fixture_f3():
     return path, None
 
 
+def _pipeline_beats(src_seg):
+    """Beats as the M1 pipeline computes them: librosa beat_track on the samples, then beat_grid_floor."""
+    from automixer.utils import beat_grid_floor
+    samples = np.array(src_seg.get_array_of_samples())
+    if src_seg.channels == 2:
+        samples = samples.reshape((-1, 2)).mean(axis=1)
+    y = (samples.astype(np.float32) / 32768.0)
+    _tempo, frames = librosa.beat.beat_track(y=y, sr=src_seg.frame_rate, units="frames")
+    times = librosa.frames_to_time(frames, sr=src_seg.frame_rate)
+    positions = (np.asarray(times) * 1000).astype(int)
+    return beat_grid_floor(positions, len(src_seg))
+
+
+GRAINS = []  # (start_ms, length_ms) of every slice_source call in the current render (grain log)
+
+
+def _install_grain_recorder():
+    import automixer.mixers.default_mixer as dm
+    orig = dm.slice_source
+
+    def rec(config, channel, start_ms, length_ms):
+        GRAINS.append((int(start_ms), int(length_ms)))
+        return orig(config, channel, start_ms, length_ms)
+    dm.slice_source = rec
+
+
 def _render(src_seg, beats, seed):
+    GRAINS.clear()
     channels = [ChannelConfig(0, 15000, bypass=True)]
-    cfg = AutoMixerConfig(src_seg, beats, sample_length=120, mode="rw", sample_speed=1.3,
-                          speed=1.1, window_divider=4, channels_config=channels, seed=seed,
+    # M1 scope (docs/rust-port.md, M1): default mixer rw, band-pass off, no tempo change and no
+    # grain-shape effect. speed=1.0 and sample_speed=1.0 are the M1 values; the earlier golden used
+    # speed=1.1 and sample_speed=1.3 (M2 effects) and was out of scope. See TOLERANCES.md, M1 revision.
+    cfg = AutoMixerConfig(src_seg, beats, sample_length=120, mode="rw", sample_speed=1.0,
+                          speed=1.0, window_divider=4, channels_config=channels, seed=seed,
                           env_pct=0)
     return AutoMixerRunner().run(cfg)
 
@@ -123,10 +153,12 @@ def main():
     fixtures = {"F1": _fixture_f1(), "F2": _fixture_f2(), "F3": _fixture_f3()}
     golden = {"seeds": list(SEEDS), "cases": {}}
     outs = {}
+    _install_grain_recorder()
     for fid, (src_path, beats) in fixtures.items():
         src = AudioSegment.from_file(src_path)
-        if beats is None:
-            beats = np.arange(0, int(src.duration_seconds * 1000), 500).astype(int)
+        # M1 pipeline (as cutter/sample_cut_tool.py and the Rust gk-cli): beats come from the audio,
+        # librosa beat_track on the decoded samples, then beat_grid_floor. Hand-set beats are not used.
+        beats = _pipeline_beats(src)
         for seed in SEEDS:
             mix = _render(src, beats, seed)
             x, sr = _mono_float(mix)
@@ -140,6 +172,7 @@ def main():
                 "tempo": tempo, "beat_times": bt.tolist(),
                 "output_sha256": hashlib.sha256(open(out, "rb").read()).hexdigest(),
                 "rms_db": [round(float(v), 3) for v in _rms_db(x, sr)],
+                "grain_lengths_ms": [l for _, l in GRAINS],
             }
             print(f"{fid} seed{seed}: fc={mix.frame_count()} tempo={tempo:.3f} beats={len(bt)}")
     # Null floors: Python seed0 vs seed1 on the same fixture (what "same grooves, different picks" looks like).
