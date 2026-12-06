@@ -14,7 +14,7 @@
 #
 #   usage: ./ethnic_grind.sh [outdir]
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 CLIPS=downloads/ethnic/clips
 OUT="${1:-output/ethnic}"

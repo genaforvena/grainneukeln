@@ -35,7 +35,7 @@
 #
 #   usage: ./gong_closed_loop.sh [outdir] [ticks-per-source]
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 FULL=downloads/ethnic/gong/full
 OUT="${1:-output/gong-cl}"

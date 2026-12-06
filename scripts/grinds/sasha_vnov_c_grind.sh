@@ -4,7 +4,7 @@
 # Distinct basename prefix (Vnov2_XX) so grind-deliver's basename-keyed ledger ships these as NEW.
 # Slices: 25 windows spread evenly over the 282s master — same shape as batch 1, own dir.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 SRC="$HOME/.mesh/inbox/Саша - Вновь и вновь_Master.wav"
 OUT=output/sasha-vnov-c

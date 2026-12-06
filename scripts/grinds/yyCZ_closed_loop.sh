@@ -35,7 +35,7 @@
 #
 #   usage: ./yyCZ_closed_loop.sh [outdir] [ticks-per-segment]
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 SRC=downloads/yt_yyCZ_src.mp3
 OUT="${1:-output/yyCZ-cl}"

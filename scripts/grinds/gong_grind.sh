@@ -22,7 +22,7 @@
 #
 #   usage: ./gong_grind.sh [outdir]
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 FULL=downloads/ethnic/gong/full
 OUT="${1:-output/gong}"

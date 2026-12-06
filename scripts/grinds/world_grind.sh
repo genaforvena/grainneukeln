@@ -24,7 +24,7 @@
 #
 #   usage: ./world_grind.sh [outdir] [--only <tradition>]
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 MANIFEST=downloads/world/MANIFEST.jsonl
 OUT="${1:-output/world}"

@@ -28,7 +28,7 @@
 #
 #   usage: ./obscura_grind.sh [first_index] [last_index]
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 SRC=downloads/obscura/obscura-dub.wav
 STAGE=staging_obscura

@@ -13,6 +13,14 @@ locked to the source's groove.
 
 ---
 
+> **Status: moving to Rust.** The program you run today is the Python one described below. It is
+> being ported to a single self-contained Rust binary (TUI and CLI both kept, every capability
+> carried over) for Linux, Windows and old Macs, with no Python, ffmpeg or other runtime to install.
+> The plan, the delivery targets and what "the same" means are in [docs/rust-port.md](docs/rust-port.md);
+> progress, row by row, is [docs/parity-matrix.md](docs/parity-matrix.md). The Python stays as the
+> reference until the Rust passes every row, then it is removed.
+
+
 ## Why "rhythm hallucinator"?
 
 Beat detection here never *asks* whether the audio is rhythmic — it fits a pulse to whatever it can
@@ -220,7 +228,7 @@ python main.py song.mp3   out/ amc m q pat clave32 rot 4 acc 0,-9
 python main.py song.mp3   out/ amc m q pat list              # the library, with traditions
 ```
 
-`./ethnic_grind.sh` is a worked batch: thirteen Asian and African percussion recordings, each ground
+`scripts/grinds/ethnic_grind.sh` is a worked batch: thirteen Asian and African percussion recordings, each ground
 on a timeline from its own tradition, plus cross-continental `src2` grafts — every render checked
 against its source before it counts.
 
@@ -296,10 +304,28 @@ Run **without** any `amc` params to drop into an interactive cutter
 
 ---
 
+## Repository layout
+
+| path | what it is |
+|------|------------|
+| `crates/`, `Cargo.toml` | the Rust port (workspace); one crate per seam, see [docs/rust-port.md](docs/rust-port.md) |
+| `main.py`, `automixer/`, `cutter/`, `capture/`, `youtube/`, `pult/`, `tui/`, `ui/`, `uxn_ctrl/` | the Python program (reference until the port reaches parity) |
+| `tests/` | Python tests and `tests/reference/`: golden data and tolerances the Rust output is judged against |
+| `scripts/grinds/` | batch "grind" shell workflows (run from anywhere; they `cd` to the repo root) |
+| `scripts/` | harvest and screenshot helpers |
+| `docs/` | user guides, the Rust port plan and the parity matrix |
+| `tools/`, `checks/`, `duties.json`, `AGENTS.md` | the quality gate (`tools/gate.sh`) and the automation that drives the port |
+| `.github/` | CI: Python tests, Rust gate on Linux/Windows/macOS and every delivery target, release bundles |
+
+Build and test the Rust side with `tools/gate.sh fast` (format, lint with `-D warnings`, tests);
+`tools/gate.sh full` also checks every delivery target.
+
+---
+
 ## Docker
 
 ```bash
-./run_granular_sampler.sh
+./run_docker.sh
 ```
 
 Builds the image and runs the container with settings for your OS. Windows users may need an X server

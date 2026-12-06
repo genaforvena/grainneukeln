@@ -140,7 +140,7 @@ SPEECH_GATE_LANES = ("cc",)
 # slug | region | lane | archive.org subject term | the timeline its grains should land on.
 # The pattern column is the point of the pairing: a source is ground on a grid from its OWN metric
 # universe. A name not yet in NAMED_PATTERNS is listed here as the tradition's real shape and is
-# what scripts/world_grind.sh needs the engine to learn.
+# what scripts/grinds/world_grind.sh needs the engine to learn.
 TRADITIONS = [
     # -- Africa ------------------------------------------------------------------------------
     ("gnawa",        "Morocco",          "cc",   "gnawa",            "gnawa"),

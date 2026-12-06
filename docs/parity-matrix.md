@@ -138,14 +138,14 @@ Rows are grouped; the Rust port must reproduce the same CLI surface before the s
 
 | Capability | Python entry point | CLI / TUI | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
-| Sasha Vnov grind batches (3 scripts) | `sasha_vnov_grind.sh`, `sasha_vnov_c_grind.sh`, `sasha_dontbesad_grind.sh` | `main.py <wav> <out>/ amc ...` | none | TBD (oracle) | todo |
-| Operator batch (ole 25) | `operator_ole_25.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
-| Obscura grinds and redeliver | `obscura_grind.sh`, `sc_obscura_grind.sh`, `sc_obscura_redeliver.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
-| Gong grinds and closed loop | `gong_grind.sh`, `gong_closed_loop.sh` | `main.py ... --uxn-ctrl --uxn-feedback` | none | TBD (oracle) | todo |
-| yyCZ closed loops | `yyCZ_closed_loop.sh`, `yyCZ_full_closed_loop.sh` | `main.py ... --uxn-ctrl` | none | TBD (oracle) | todo |
-| YouTube grind batches (≈12 scripts) | `yt_*_grind.sh`, `yt15_grind.sh` | `main.py <url> <out>/ amc ...` | none | TBD (oracle) | todo |
-| World grind | `world_grind.sh`, `scripts/world_harvest.py` | `main.py ... amc ...` | none | TBD (oracle) | todo |
-| Ethnic grind | `ethnic_grind.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Sasha Vnov grind batches (3 scripts) | `scripts/grinds/sasha_vnov_grind.sh`, `scripts/grinds/sasha_vnov_c_grind.sh`, `scripts/grinds/sasha_dontbesad_grind.sh` | `main.py <wav> <out>/ amc ...` | none | TBD (oracle) | todo |
+| Operator batch (ole 25) | `scripts/grinds/operator_ole_25.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Obscura grinds and redeliver | `scripts/grinds/obscura_grind.sh`, `scripts/grinds/sc_obscura_grind.sh`, `scripts/grinds/sc_obscura_redeliver.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Gong grinds and closed loop | `scripts/grinds/gong_grind.sh`, `scripts/grinds/gong_closed_loop.sh` | `main.py ... --uxn-ctrl --uxn-feedback` | none | TBD (oracle) | todo |
+| yyCZ closed loops | `scripts/grinds/yyCZ_closed_loop.sh`, `scripts/grinds/yyCZ_full_closed_loop.sh` | `main.py ... --uxn-ctrl` | none | TBD (oracle) | todo |
+| YouTube grind batches (≈12 scripts) | `yt_*_grind.sh`, `scripts/grinds/yt15_grind.sh` | `main.py <url> <out>/ amc ...` | none | TBD (oracle) | todo |
+| World grind | `scripts/grinds/world_grind.sh`, `scripts/world_harvest.py` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Ethnic grind | `scripts/grinds/ethnic_grind.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
 | Run wrappers | `run.sh`, `run_tui.sh`, `run_with_params.sh`, `run_docker.sh` | `python main.py assets/test_audio.wav output/`; `main.py --tui` | none | TBD (oracle) | todo |
 | Benchmark | `scripts/bench.py` | none | none | TBD (oracle) | todo |
 | TUI screenshot capture | `scripts/capture_tui_screenshot.py`, `tests/tui-record-e2e.sh` | none | none | TBD (oracle) | todo |

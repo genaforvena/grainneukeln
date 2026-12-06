@@ -4,7 +4,7 @@
 # Slices: 25 windows spread evenly over the 282s master — the 26th diversity knob.
 # Each render is verified (mesh-song-verify), trimmed if dead-gapped, sidecar carries its recipe.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 SRC="$HOME/.mesh/inbox/Саша - Вновь и вновь_Master.wav"
 OUT=output/sasha-vnov

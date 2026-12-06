@@ -29,3 +29,13 @@ with `mishe yield --result changed|verified|blocked`, the updated wall on stdin.
 Before waiting, name the missing evidence, its resolver and one bounded action to get it; do
 independent work meanwhile. Docs are part of the work: keep `docs/rust-port.md` current.
 Do not touch other plants, other checkouts, the host guard or credentials.
+
+## Repository hygiene (the repo is public)
+
+Keep it presentable on every commit. New Rust goes under `crates/`, scripts under `scripts/`, docs under
+`docs/`, reference data under `tests/reference/`; nothing new at the repository root. Never commit logs,
+profiles, backups, audio outputs, downloads or files over 5 MB (they belong in `/mnt/mishe-scratch/grainneukeln`
+or the gitignored site home). Commit messages say what changed and why. When you land a seam, update
+`README.md` (status, layout) and `docs/` in the same commit; delete stale passages instead of appending.
+The `repo-tidy` duty (`checks/repo-tidy.py`) enforces the file rules and lists the legacy Python root
+modules that disappear with the Python; its allowlist only ever shrinks.

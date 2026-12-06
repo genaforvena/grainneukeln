@@ -149,6 +149,32 @@
     "wake_on": "state"
    },
    "covers": "every registered signal has a live producer, a subscriber that exists as a role, and a response: unmeasured, stale, or unattended-RED signals"
+  },
+  {
+   "name": "repo-tidy",
+   "command": [
+    "{python}",
+    "{repo}/checks/repo-tidy.py",
+    "--repo",
+    "{home}/.."
+   ],
+   "every": 1800,
+   "timeout": 120,
+   "max_age": 3700,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "porter",
+   "replaces": [],
+   "signal": {
+    "max_age": 3700,
+    "subscribers": [
+     "porter",
+     "oracle"
+    ],
+    "wake_on": "state"
+   },
+   "covers": "the repository stays presentable: no tracked file at the root off the allowlist, no untracked root file, no log/profile/backup or file over 5 MB (reads the live checkout via {home}/..)"
   }
  ],
  "retired": [],

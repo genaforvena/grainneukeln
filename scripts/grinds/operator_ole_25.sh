@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 SRC="downloads/operator-mWEvjzbTLR4/John Coltrane   Olé.mp3"
 RUN="output/operator-ole-25"

@@ -20,3 +20,7 @@ dist/
 .mishe-*/
 scratch/
 target/
+
+# logs and profiles are never part of the project
+*.log
+*.prof
