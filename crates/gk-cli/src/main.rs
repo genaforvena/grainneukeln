@@ -79,6 +79,8 @@ pub struct AmcRequest {
     pub env_pct: Option<f64>,
     /// `rv <0-1>`: the chance each grain is reversed (Python `reverse_prob`).
     pub reverse_prob: Option<f64>,
+    /// `w <n>`: window divider (Python `window_divider`, TUI range 1-10; default 4). Only with `m rw`.
+    pub window_divider: Option<usize>,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -185,6 +187,12 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                     return Err(format!("amc token env takes a number 0-50, got {arg:?}"));
                 }
                 req.env_pct = Some(v);
+            }
+            "w" => {
+                let v = arg.parse::<usize>().ok().filter(|v| *v >= 1).ok_or_else(|| {
+                    format!("amc token w takes a whole number >= 1, got {arg:?}")
+                })?;
+                req.window_divider = Some(v);
             }
             "rv" => {
                 let v: f64 = arg
@@ -457,6 +465,7 @@ pub fn render_m1(
         false,
         0.0,
         0.0,
+        M1_WINDOW_DIVIDER,
     )
     .0
 }
@@ -472,6 +481,7 @@ pub fn render_m1_traced(
     snap: bool,
     env_pct: f64,
     reverse_prob: f64,
+    window_divider: usize,
 ) -> (Audio, M1Trace) {
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
@@ -490,7 +500,7 @@ pub fn render_m1_traced(
         // Grain shape (env, rv) at unity speed: the caller rejects `ss` with it.
         let plan = gk_grains::plan_rw_shaped(
             &grid,
-            M1_WINDOW_DIVIDER,
+            window_divider,
             sample_length_ms,
             seed,
             None,
@@ -501,14 +511,14 @@ pub fn render_m1_traced(
             .expect("shaped grain render");
         (plan, rendered)
     } else if snap {
-        let plan = gk_grains::plan_rw_snap(&grid, M1_WINDOW_DIVIDER, sample_length_ms, seed, None);
+        let plan = gk_grains::plan_rw_snap(&grid, window_divider, sample_length_ms, seed, None);
         let rendered =
             gk_mix::render_rw_snap(source, &plan, band).expect("snap stretch of an in-range slot");
         (plan, rendered)
     } else {
         let plan = gk_grains::plan_rw_speed(
             &grid,
-            M1_WINDOW_DIVIDER,
+            window_divider,
             sample_length_ms,
             seed,
             None,
@@ -634,6 +644,10 @@ fn render_request(
     label: Option<&str>,
 ) -> ExitCode {
     let seed = request.seed.unwrap_or_else(clock_seed);
+    if request.window_divider.is_some() && (request.lib || request.poly || request.quantized) {
+        eprintln!("UNSUPPORTED: amc w is only ported with m rw (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
     if request.lib {
         if request.band.is_some()
             || request.speed.is_some()
@@ -725,6 +739,7 @@ fn render_request(
         request.snap,
         env_pct,
         reverse_prob,
+        request.window_divider.unwrap_or(M1_WINDOW_DIVIDER),
     );
     let rendered = match apply_whole_track_speed(mix, request.speed) {
         Ok(a) => a,
@@ -888,6 +903,40 @@ mod tests {
             .map(|v| v.as_i64().unwrap())
             .collect();
         assert_eq!(head, want);
+    }
+
+    #[test]
+    fn window_divider_token_parses_and_w4_is_the_default_render() {
+        assert_eq!(
+            parse_amc_line("amc m rw w 2").unwrap().window_divider,
+            Some(2)
+        );
+        assert!(parse_amc_line("amc m rw w 0")
+            .unwrap_err()
+            .contains("w takes"));
+        assert!(parse_amc_line("amc w x").is_err());
+        // `w 4` is the M1 default, so the explicit divider must render the same audio as the bare line.
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let src = gk_audio::read_wav(format!("{root}/tests/reference/m1/m1_F1_canonical.wav"))
+            .expect("fixture decodes");
+        let (bare, _) = render_m1_traced(
+            &src,
+            0,
+            M1_SAMPLE_LENGTH_MS,
+            1.0,
+            None,
+            false,
+            0.0,
+            0.0,
+            M1_WINDOW_DIVIDER,
+        );
+        let (w4, _) = render_m1_traced(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None, false, 0.0, 0.0, 4);
+        let (w1, _) = render_m1_traced(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None, false, 0.0, 0.0, 1);
+        assert_eq!(bare.samples, w4.samples);
+        assert_ne!(
+            bare.samples, w1.samples,
+            "w 1 must change the grain selection"
+        );
     }
 
     #[test]
