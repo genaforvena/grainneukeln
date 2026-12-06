@@ -88,7 +88,9 @@ pub fn render_rw_snap(
     for grain in &plan.grains {
         let slot_frames = ms_to_frames(grain.length_ms, rate);
         let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
-        let src_end = (src_begin + ms_to_frames(grain.cut_ms, rate)).min(src_frames);
+        // pydub slices [start_ms, start_ms + cut_ms): the end is floor((start + cut) ms), not
+        // start frame + floor(cut ms), so the two can differ by one frame.
+        let src_end = ms_to_frames(grain.start_ms + grain.cut_ms, rate).min(src_frames);
         let n = (src_end - src_begin) * ch;
         if n == 0 {
             samples.resize(samples.len() + slot_frames * ch, 0.0);
