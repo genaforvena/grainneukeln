@@ -193,9 +193,11 @@ pub fn encode_wav_i16<W: Write + Seek>(writer: W, audio: &Audio) -> Result<(), A
     };
     let mut w = WavWriter::new(writer, spec)?;
     for &s in &audio.samples {
-        let clamped = s.clamp(-1.0, 1.0);
-        // Scale by 32767 (not 32768) so +1.0 maps to i16::MAX without overflow.
-        let v = (clamped * 32767.0).round() as i16;
+        // Inverse of soundfile's PCM_16 read (value / 32768): floor, then clip to i16.
+        // An int16 -> f32 -> int16 round trip is exact; +1.0 clips to i16::MAX.
+        let v = (s.clamp(-1.0, 1.0) * 32768.0)
+            .floor()
+            .clamp(-32768.0, 32767.0) as i16;
         w.write_sample(v)?;
     }
     w.finalize()?;
@@ -269,7 +271,7 @@ mod tests {
         assert_eq!(b.channels, 2);
         assert_eq!(b.sample_rate, 44100);
         for (x, y) in a.samples.iter().zip(&b.samples) {
-            assert!((x - y).abs() <= 1.0 / 32767.0 + 1e-6, "{x} vs {y}");
+            assert!((x - y).abs() <= 1.0 / 32768.0 + 1e-6, "{x} vs {y}");
         }
     }
 
@@ -352,6 +354,6 @@ mod tests {
         encode_wav_i16(&mut buf, &a).unwrap();
         buf.set_position(0);
         let b = decode_wav(buf).unwrap();
-        assert_eq!(b.samples, vec![32767.0 / 32768.0, -32767.0 / 32768.0]);
+        assert_eq!(b.samples, vec![32767.0 / 32768.0, -1.0]); // -1.0 is i16::MIN, as in soundfile
     }
 }
