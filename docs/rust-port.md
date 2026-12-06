@@ -142,4 +142,9 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   is a `beat_grid_floor_ms` entry on all 25 hallucination fixtures for dividers 1, 2, 4, 8 and seeds
   0 to 2 (`tests/hallucination_grid.rs`); window and grain counts equal the Python structure on the
   same 100 cases (checked with a throwaway script, not committed). Still to port: the grain shape
-  (envelope, reverse, speed), snapping, and the output mix (seam 5).
+  (envelope, reverse, speed), snapping.
+- Seam 5 (output mix, M1 `rw_nobpf`): `crates/gk-mix`, depends on gk-audio and gk-grains only.
+  `render_rw_nobpf` lays each grain as a `length_ms` slot (source slice truncated at the source end,
+  rest silent), concatenates in plan order and cuts to `output_ms`. Unit tests: output length, bit-exact
+  slices, truncation and silence, target cut, stereo interleaving. Still open: ms-to-frame rounding
+  (floor chosen; oracle's M1 golden must confirm pydub's slicing), and the WAV write path in gk-cli.
