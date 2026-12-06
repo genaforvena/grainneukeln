@@ -77,8 +77,8 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Library axes: centroid, rms, hpss_ratio, rhythm_density, rank calibration, k-means (k, seed 0) labels and centroids | `automixer/mixers/library_mixer.py` (librosa features, `cluster`) | `lib sim\|con` inputs | `crates/gk-mix` `features.rs`, `cluster.rs`, `calibrate.rs` | `crates/gk-mix/tests/lib_axes_golden.rs` against `tests/reference/lib_axes_golden.json` (oracle ran 2026-12-06 22:00 UTC on 3e40963: pass. Raw axes rel 1e-4, calibrated abs 1e-12, labels exact, centroids abs 1e-9; golden committed ce857e8 before the Rust) | verified |
 | Library mixer render (grain selection and output for `lib sim\|con`, `lk <n>`) | `tui/amc.py` | `lib sim\|con`, `lk <n>` | none (Seam 5; axes above are ported, render is not) | `tests/test_library_mixer.py` (Python); no Rust golden yet | todo |
 | Snap placement | `tui/amc.py` | `snap`, `nosnap`, `sw <%>` | none (Seam 3) | `tests/test_snap.py`, `tests/test_grid.py` | todo |
-| Grain envelope | `tui/amc.py` | `env <0-50>` | none (Seam 4) | `tests/test_grain_shape.py` | todo |
-| Reverse chance | `tui/amc.py` | `rv <0-1>` | none (Seam 4) | `tests/test_grain_shape.py` | todo |
+| Grain envelope | `tui/amc.py` | `env <0-50>` | `crates/gk-mix/src/shape.rs` `render_rw_shaped` (rw, unity speed; `ss` with env not ported) | `tests/test_grain_shape.py` | todo |
+| Reverse chance | `tui/amc.py` | `rv <0-1>` | `crates/gk-grains` `plan_rw_shaped` + `gk-mix` shape (rw, unity speed; `ss` with rv not ported) | `tests/test_grain_shape.py` | todo |
 | Source B | `tui/amc.py` | `src2 <path>` | none (Seam 1, 6) | `tests/test_slice_source.py` | todo |
 | Reproducible seed | `tui/amc.py` | `seed <n>` | none (Seam 6) | `tests/test_bit_identity.py` | todo |
 | Series bracket: value list | `automixer/series.py` | `l \[/2,/3,/4]` | none (Seam 6) | `automixer/test_series.py` | todo |

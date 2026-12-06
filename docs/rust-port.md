@@ -146,7 +146,11 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   Structure only: grain count and frame count match the plain `rw` (CLI: 28 grains, 74088 frames at seed 0 on
   m1_F1_canonical). `tests/reference/rw_snap_golden.json` is not a pick check (picks differ by design) and was
   made with window divider 2; the CLI uses 4, so the golden is open until oracle regenerates it. `snap` with `ss`
-  is UNSUPPORTED. Still to port: the grain shape (envelope, reverse, speed).
+  is UNSUPPORTED. Grain shape: `env <0-50>` and `rv <0-1>` are ported for unity speed (`crates/gk-mix/src/shape.rs`,
+  `plan_rw_shaped`). The reverse draw follows `_create_chunk`'s order (choice, then uniform when snapping, then
+  `random()` when `rv > 0`). The envelope is pydub's fade_in/fade_out, which drops the last frame of a sub-100 ms
+  fade-out, so a 120 ms grain is 2645 frames. `rw_env8_rv50_d4` head is exact (max 0 LSB, 74060 frames) on the
+  CLI. Still to port: `ss` with env or rv (speed).
 - Seam 5 (output mix, M1 `rw_nobpf`): `crates/gk-mix`, depends on gk-audio and gk-grains only.
   `render_rw_nobpf` lays each grain as a `length_ms` slot (source slice truncated at the source end,
   rest silent), concatenates in plan order and cuts to `output_ms`. Unit tests: output length, bit-exact

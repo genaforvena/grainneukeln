@@ -68,6 +68,10 @@ pub struct AmcRequest {
     pub fill: Option<bool>,
     /// Bare `snap` (Python `snap=True`): each `rw` grain is stretched to its slot (pitch kept).
     pub snap: bool,
+    /// `env <0-50>`: the grain envelope, percent of the grain length on each edge (Python `env_pct`).
+    pub env_pct: Option<f64>,
+    /// `rv <0-1>`: the chance each grain is reversed (Python `reverse_prob`).
+    pub reverse_prob: Option<f64>,
 }
 
 /// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
@@ -162,6 +166,24 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         }
         let [key, arg, after @ ..] = tail else { break };
         match *key {
+            "env" => {
+                let v: f64 = arg
+                    .parse()
+                    .map_err(|_| format!("amc token env takes a number 0-50, got {arg:?}"))?;
+                if !(0.0..=50.0).contains(&v) {
+                    return Err(format!("amc token env takes a number 0-50, got {arg:?}"));
+                }
+                req.env_pct = Some(v);
+            }
+            "rv" => {
+                let v: f64 = arg
+                    .parse()
+                    .map_err(|_| format!("amc token rv takes a number 0-1, got {arg:?}"))?;
+                if !(0.0..=1.0).contains(&v) {
+                    return Err(format!("amc token rv takes a number 0-1, got {arg:?}"));
+                }
+                req.reverse_prob = Some(v);
+            }
             "seed" => {
                 req.seed = Some(arg.parse::<u64>().map_err(|_| {
                     format!("amc token seed takes a whole number, got {arg:?}")
@@ -354,10 +376,21 @@ pub fn render_m1(
     grain_speed: f64,
     band: Option<(f64, f64)>,
 ) -> Audio {
-    render_m1_traced(source, seed, sample_length_ms, grain_speed, band, false).0
+    render_m1_traced(
+        source,
+        seed,
+        sample_length_ms,
+        grain_speed,
+        band,
+        false,
+        0.0,
+        0.0,
+    )
+    .0
 }
 
 /// Run the M1 pipeline and also return its trace (tempo, beats, grid, grain plan).
+#[allow(clippy::too_many_arguments)]
 pub fn render_m1_traced(
     source: &Audio,
     seed: u64,
@@ -365,6 +398,8 @@ pub fn render_m1_traced(
     grain_speed: f64,
     band: Option<(f64, f64)>,
     snap: bool,
+    env_pct: f64,
+    reverse_prob: f64,
 ) -> (Audio, M1Trace) {
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
@@ -379,7 +414,21 @@ pub fn render_m1_traced(
     let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
     let stretched_ms =
         |length_ms: i64| gk_mix::stretched_grain_ms(length_ms, source.sample_rate, grain_speed);
-    let (plan, rendered) = if snap {
+    let (plan, rendered) = if env_pct > 0.0 || reverse_prob > 0.0 {
+        // Grain shape (env, rv) at unity speed: the caller rejects `ss` with it.
+        let plan = gk_grains::plan_rw_shaped(
+            &grid,
+            M1_WINDOW_DIVIDER,
+            sample_length_ms,
+            seed,
+            None,
+            snap,
+            reverse_prob,
+        );
+        let rendered = gk_mix::shape::render_rw_shaped(source, &plan, snap, env_pct, band)
+            .expect("shaped grain render");
+        (plan, rendered)
+    } else if snap {
         let plan = gk_grains::plan_rw_snap(&grid, M1_WINDOW_DIVIDER, sample_length_ms, seed, None);
         let rendered =
             gk_mix::render_rw_snap(source, &plan, band).expect("snap stretch of an in-range slot");
@@ -503,6 +552,12 @@ fn main() -> ExitCode {
         eprintln!("UNSUPPORTED: amc snap with ss is not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
     }
+    let env_pct = request.env_pct.unwrap_or(0.0);
+    let reverse_prob = request.reverse_prob.unwrap_or(0.0);
+    if (env_pct > 0.0 || reverse_prob > 0.0) && grain_speed != 1.0 {
+        eprintln!("UNSUPPORTED: amc env and rv with ss are not ported yet (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
     let (mix, trace) = render_m1_traced(
         &source,
         seed,
@@ -510,6 +565,8 @@ fn main() -> ExitCode {
         grain_speed,
         request.band,
         request.snap,
+        env_pct,
+        reverse_prob,
     );
     let rendered = match apply_whole_track_speed(mix, request.speed) {
         Ok(a) => a,

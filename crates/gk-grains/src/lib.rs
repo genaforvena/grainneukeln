@@ -103,6 +103,9 @@ pub struct Grain {
     /// Source cut length before the snap stretch (Python `cut_len`). Equal to `length_ms` unless
     /// the plan was built with `snap` (`plan_rw_snap`), where the cut is `sample_length * U(0.6, 1.4)`.
     pub cut_ms: i64,
+    /// Whether the grain's source slice is reversed (Python `maybe_reverse` won its draw). Always
+    /// `false` unless the plan was built with a `reverse_prob` (`plan_rw_shaped`).
+    pub reversed: bool,
 }
 
 /// The grain plan of one `rw` render. `output_ms` is the length after the optional `target_ms`
@@ -159,6 +162,7 @@ pub fn plan_rw_speed(
         target_ms,
         stretched_ms,
         false,
+        0.0,
     )
 }
 
@@ -180,9 +184,37 @@ pub fn plan_rw_snap(
         target_ms,
         &|ms| ms,
         true,
+        0.0,
     )
 }
 
+/// `rw` plan with the reverse chance `reverse_prob` (`amc rv`) and optional snap. Per grain, Python
+/// draws `random.choice(window)`, then `random.uniform(0.6, 1.4)` when snapping, then
+/// `maybe_reverse`'s `random.random()` when `reverse_prob > 0` (no draw at 0). The one case the
+/// plan cannot see is an empty source slice, where Python skips the draw; grain starts are grid
+/// entries inside the source, so that does not happen here.
+pub fn plan_rw_shaped(
+    grid: &[i64],
+    divider: usize,
+    sample_length_ms: i64,
+    seed: u64,
+    target_ms: Option<i64>,
+    snap: bool,
+    reverse_prob: f64,
+) -> Plan {
+    plan_rw_core(
+        grid,
+        divider,
+        sample_length_ms,
+        seed,
+        target_ms,
+        &|ms| ms,
+        snap,
+        reverse_prob,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn plan_rw_core(
     grid: &[i64],
     divider: usize,
@@ -191,6 +223,7 @@ fn plan_rw_core(
     target_ms: Option<i64>,
     stretched_ms: &dyn Fn(i64) -> i64,
     snap: bool,
+    reverse_prob: f64,
 ) -> Plan {
     let mut plan = Plan {
         grains: Vec::new(),
@@ -217,11 +250,13 @@ fn plan_rw_core(
             } else {
                 (sample_length_ms, sample_length_ms)
             };
+            let reversed = reverse_prob > 0.0 && rng.unit() < reverse_prob;
             plan.grains.push(Grain {
                 window: w,
                 start_ms,
                 length_ms,
                 cut_ms,
+                reversed,
             });
             let out = stretched_ms(length_ms);
             plan.output_ms += out;

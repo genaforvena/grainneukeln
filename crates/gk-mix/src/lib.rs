@@ -19,6 +19,7 @@ pub mod poly_plan;
 pub use gk_grains::pyrandom;
 pub mod q_plan;
 pub mod quantize;
+pub mod shape;
 
 /// Python `band_pass_filer(low, high, chunk)` on one grain's source slice (`c <low> <high>` on the
 /// amc line). The filter runs on the slice before it is overlaid into its slot (default_mixer.py),
@@ -232,6 +233,7 @@ mod tests {
                     start_ms,
                     length_ms,
                     cut_ms: length_ms,
+                    reversed: false,
                 })
                 .collect(),
             output_ms,
@@ -249,18 +251,21 @@ mod tests {
                 start_ms: 100,
                 length_ms: 120,
                 cut_ms: 80,
+                reversed: false,
             },
             gk_grains::Grain {
                 window: 0,
                 start_ms: 500,
                 length_ms: 120,
                 cut_ms: 150,
+                reversed: false,
             },
             gk_grains::Grain {
                 window: 1,
                 start_ms: 990,
                 length_ms: 120,
                 cut_ms: 120,
+                reversed: false,
             },
         ];
         let plan = Plan {

@@ -1,0 +1,197 @@
+//! Grain shape of the `rw` mixer: reverse (`amc rv`) and the attack/release envelope (`amc env`).
+//!
+//! Port of `automixer/effects/grain_shape.py` (`maybe_reverse`, `apply_envelope`) as used by
+//! `default_mixer._create_chunk`, for one channel. Python's order per grain: slice the source
+//! `[start, start + cut)`, reverse, band-filter, stretch to the slot (snap) or lay it at the start
+//! of a silent slot (no snap), then the envelope on the whole slot. The envelope is pydub's
+//! `fade_in(t).fade_out(t)` with `t = int(len * pct / 100)` clamped to `len // 2`.
+//!
+//! pydub's fade gains: a linear ramp of amplitude from `db_to_float(-120)` (1e-6) to 1 on the fade-in
+//! and back on the fade-out. Tapers over 100 ms step once per millisecond, shorter ones once per
+//! frame, and the frame and millisecond positions are pydub's `ms * (rate / 1000.0)` floored.
+
+use crate::{band_filter, ms_to_frames};
+use gk_audio::Audio;
+use gk_grains::Plan;
+
+/// `db_to_float(-120)`: the fade's silent end.
+const SILENT_GAIN: f64 = 1e-6;
+/// Tapers longer than this use one gain step per millisecond (pydub `fade`).
+const COARSE_FADE_MS: i64 = 100;
+
+/// pydub's `_parse_position` for a millisecond position: `int(ms * (rate / 1000.0))`.
+fn frame_of_ms(ms: i64, rate: u32) -> usize {
+    (ms as f64 * (f64::from(rate) / 1000.0)) as usize
+}
+
+/// Per-frame gains of pydub's `fade_in(duration)` on a segment (from -120 dB to 0 dB).
+fn fade_in_gains(gain: &mut [f64], rate: u32, duration: i64) {
+    if duration > COARSE_FADE_MS {
+        let step = (1.0 - SILENT_GAIN) / duration as f64;
+        for i in 0..duration {
+            let volume = SILENT_GAIN + step * i as f64;
+            gain[frame_of_ms(i, rate)..frame_of_ms(i + 1, rate)].fill(volume);
+        }
+    } else {
+        let fade_frames = duration as f64 * (f64::from(rate) / 1000.0);
+        let step = (1.0 - SILENT_GAIN) / fade_frames;
+        for (i, g) in gain[..fade_frames as usize].iter_mut().enumerate() {
+            *g = SILENT_GAIN + step * i as f64;
+        }
+    }
+}
+
+/// Per-frame gains of pydub's `fade_out(duration)` on a segment of `len_ms` (0 dB to -120 dB). Returns
+/// the frame count pydub's output keeps. A taper of at most 100 ms keeps `int(start_frame) + int(fade_frames)`
+/// frames: pydub's per-frame branch emits only `int(fade_frames)` faded frames and has no tail, so the
+/// last frame of a 120 ms grain is dropped (this is why the rw env golden has 28 frames fewer than 28
+/// grains of 2646). The coarse branch keeps every frame.
+fn fade_out_gains(gain: &mut [f64], rate: u32, len_ms: i64, duration: i64) -> usize {
+    let start = len_ms - duration;
+    if duration > COARSE_FADE_MS {
+        let step = (SILENT_GAIN - 1.0) / duration as f64;
+        for i in 0..duration {
+            let volume = 1.0 + step * i as f64;
+            gain[frame_of_ms(start + i, rate)..frame_of_ms(start + i + 1, rate)].fill(volume);
+        }
+        gain.len()
+    } else {
+        let start_frame = start as f64 * (f64::from(rate) / 1000.0);
+        let end_frame = len_ms as f64 * (f64::from(rate) / 1000.0);
+        let fade_frames = end_frame - start_frame;
+        let step = (SILENT_GAIN - 1.0) / fade_frames;
+        let first = start_frame as usize;
+        let n = fade_frames as usize;
+        for (i, g) in gain[first..first + n].iter_mut().enumerate() {
+            *g = 1.0 + step * i as f64;
+        }
+        first + n
+    }
+}
+
+/// Port of `apply_envelope(seg, pct)` on one slot of `length_ms`. `samples` holds interleaved frames
+/// of `channels`. `pct <= 0` and a zero taper are no-ops; the same frame gain applies to every
+/// channel, as pydub's per-frame `audioop.mul` does. The slot is shortened to the frames pydub keeps.
+pub fn apply_envelope(
+    samples: &mut Vec<f32>,
+    channels: usize,
+    rate: u32,
+    length_ms: i64,
+    pct: f64,
+) {
+    if pct <= 0.0 || length_ms <= 0 || channels == 0 {
+        return;
+    }
+    let taper = ((length_ms as f64 * (pct / 100.0)) as i64).clamp(0, length_ms / 2);
+    if taper <= 0 {
+        return;
+    }
+    let frames = samples.len() / channels;
+    let mut gain = vec![1.0f64; frames];
+    // pydub applies fade_in then fade_out to its output; the two taper regions do not overlap
+    // (taper <= len / 2), so writing each region's gains into one vector is the same.
+    fade_in_gains(&mut gain, rate, taper);
+    let kept = fade_out_gains(&mut gain, rate, length_ms, taper).min(frames);
+    samples.truncate(kept * channels);
+    for (f, g) in gain.iter().take(kept).enumerate() {
+        for c in 0..channels {
+            samples[f * channels + c] *= *g as f32;
+        }
+    }
+}
+
+/// Reverse the frames of an interleaved slice in place.
+fn reverse_frames(samples: &mut [f32], channels: usize) {
+    let frames = samples.len() / channels;
+    for f in 0..frames / 2 {
+        let (a, b) = (f * channels, (frames - 1 - f) * channels);
+        for c in 0..channels {
+            samples.swap(a + c, b + c);
+        }
+    }
+}
+
+/// `rw` render with the grain shape: each grain is the source slice `[start, start + cut)` (pydub's
+/// frame floors), reversed when the plan says so, band-filtered, then laid into its slot: stretched
+/// to exactly the slot by `snap_to_length` when `snap`, else padded or cut to the slot. The envelope
+/// (`env_pct`, percent of the slot) is applied to each slot. Grains are concatenated in plan order
+/// and cut to `output_ms`.
+pub fn render_rw_shaped(
+    source: &Audio,
+    plan: &Plan,
+    snap: bool,
+    env_pct: f64,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, &'static str> {
+    let ch = source.channels as usize;
+    let rate = source.sample_rate;
+    let src_frames = source.frames();
+    let mut samples: Vec<f32> = Vec::new();
+    for grain in &plan.grains {
+        let slot_frames = ms_to_frames(grain.length_ms, rate);
+        let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
+        let src_end = ms_to_frames(grain.start_ms + grain.cut_ms, rate).min(src_frames);
+        let mut piece = Audio {
+            samples: source.samples[src_begin * ch..src_end.max(src_begin) * ch].to_vec(),
+            channels: source.channels,
+            sample_rate: rate,
+        };
+        let mut slot = vec![0.0f32; slot_frames * ch];
+        if !piece.samples.is_empty() {
+            if grain.reversed {
+                reverse_frames(&mut piece.samples, ch);
+            }
+            let filtered = band_filter(piece, band)?;
+            let laid = if snap && filtered.frames() != slot_frames {
+                gk_stretch::snap_to_length(&filtered, grain.length_ms as u32)?
+            } else {
+                filtered
+            };
+            let n = laid.frames().min(slot_frames) * ch;
+            slot[..n].copy_from_slice(&laid.samples[..n]);
+        }
+        apply_envelope(&mut slot, ch, rate, grain.length_ms, env_pct);
+        samples.extend_from_slice(&slot);
+    }
+    samples.truncate(ms_to_frames(plan.output_ms, rate) * ch);
+    Ok(Audio {
+        samples,
+        channels: source.channels,
+        sample_rate: rate,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reverse_flips_frames_per_channel() {
+        let mut s = vec![1.0f32, 10.0, 2.0, 20.0, 3.0, 30.0];
+        reverse_frames(&mut s, 2);
+        assert_eq!(s, vec![3.0, 30.0, 2.0, 20.0, 1.0, 10.0]);
+    }
+
+    #[test]
+    fn envelope_tapers_both_edges_and_keeps_the_middle() {
+        // 120 ms at 22050 Hz = 2646 frames; 8% = int(9.6) = 9 ms taper, 198 frames of ramp.
+        let mut s = vec![1.0f32; 2646];
+        apply_envelope(&mut s, 1, 22050, 120, 8.0);
+        // pydub keeps int(start_frame) + int(fade_frames) = 2447 + 198 frames.
+        assert!(s[0] < 0.001, "first frame near silent: {}", s[0]);
+        assert_eq!(s.len(), 2645);
+        assert_eq!(s[198], 1.0);
+        // The last kept frame is still 1 - 197 / 198.45 ~ 0.0074 of full scale (pydub stops there).
+        assert!(s[2644] < 0.01, "last frame near silent: {}", s[2644]);
+        // The ramp rises: frame 100 is in the middle of the attack.
+        assert!(s[50] < s[100] && s[100] < 1.0);
+    }
+
+    #[test]
+    fn envelope_is_a_noop_at_zero() {
+        let mut s = vec![0.5f32; 100];
+        apply_envelope(&mut s, 1, 22050, 120, 0.0);
+        assert_eq!(s.len(), 100);
+        assert!(s.iter().all(|x| *x == 0.5));
+    }
+}
