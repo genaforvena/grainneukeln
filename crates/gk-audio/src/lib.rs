@@ -232,6 +232,23 @@ mod tests {
     }
 
     #[test]
+    fn three_channel_odd_rate_float_round_trip_keeps_layout() {
+        // No oracle golden yet for >2 channels or odd rates; this only pins that the
+        // decoder keeps channel count, rate and interleaving. Parity row stays `todo`.
+        let a = Audio {
+            samples: vec![0.1, -0.2, 0.3, 0.4, -0.5, 0.6],
+            channels: 3,
+            sample_rate: 22050,
+        };
+        let mut buf = Cursor::new(Vec::new());
+        encode_wav_f32(&mut buf, &a).unwrap();
+        buf.set_position(0);
+        let b = decode_wav(buf).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(b.frames(), 2);
+    }
+
+    #[test]
     fn f32_round_trip_is_exact() {
         let a = sample_audio();
         let mut buf = Cursor::new(Vec::new());
