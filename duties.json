@@ -41,7 +41,7 @@
     "{python}",
     "{repo}/checks/push-lag.py",
     "--repo",
-    "{repo}"
+    "{home}/.."
    ],
    "every": 600,
    "timeout": 120,
@@ -58,13 +58,13 @@
     "wake_on": "state"
    },
    "replaces": [],
-   "covers": "local master ahead of origin/master for more than 15 minutes, or diverged: the post-commit push failed or was skipped"
+   "covers": "local master ahead of origin/master for more than 15 minutes, or diverged: the post-commit push failed or was skipped (reads the live checkout via {home}/.., not the pinned release)"
   },
   {
    "name": "gate",
    "command": [
     "/bin/sh",
-    "{repo}/tools/gate.sh",
+    "{home}/../tools/gate.sh",
     "fast"
    ],
    "every": 1800,
@@ -83,7 +83,7 @@
     "wake_on": "state"
    },
    "replaces": [],
-   "covers": "fmt, clippy -D warnings, workspace tests or the oracle comparison failing on master HEAD, whoever committed it"
+   "covers": "fmt, clippy -D warnings, workspace tests or the oracle comparison failing on master HEAD, whoever committed it (reads the live checkout via {home}/.., not the pinned release)"
   },
   {
    "name": "parity",
@@ -91,7 +91,7 @@
     "{python}",
     "{repo}/checks/parity.py",
     "--matrix",
-    "{repo}/docs/parity-matrix.md"
+    "{home}/../docs/parity-matrix.md"
    ],
    "every": 1800,
    "timeout": 60,
@@ -109,7 +109,46 @@
     "wake_on": "state"
    },
    "replaces": [],
-   "covers": "parity-matrix rows not yet verified (exit 2 with the count and each row); a malformed matrix, a missing file or an unknown status is UNKNOWN, never green"
+   "covers": "parity-matrix rows not yet verified (exit 2 with the count and each row); a malformed matrix, a missing file or an unknown status is UNKNOWN, never green (reads the live checkout via {home}/.., not the pinned release)"
+  },
+  {
+   "name": "ci",
+   "builtin": true,
+   "every": 300,
+   "timeout": 120,
+   "max_age": 900,
+   "resolver": "porter",
+   "replaces": [
+    "ci"
+   ],
+   "covers": "GitHub Actions result (CI and Rust workflows) for the remote commit"
+  },
+  {
+   "name": "signal-coverage",
+   "command": [
+    "{python}",
+    "{repo}/checks/signal-coverage.py",
+    "--home",
+    "{home}"
+   ],
+   "every": 900,
+   "timeout": 120,
+   "max_age": 3600,
+   "red_codes": [
+    2
+   ],
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "porter",
+   "replaces": [],
+   "signal": {
+    "subscribers": [
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "covers": "every registered signal has a live producer, a subscriber that exists as a role, and a response: unmeasured, stale, or unattended-RED signals"
   }
  ],
  "retired": [],
