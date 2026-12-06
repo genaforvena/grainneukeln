@@ -15,6 +15,7 @@ use gk_grains::Plan;
 pub mod calibrate;
 pub mod cluster;
 pub mod features;
+pub mod npgen;
 pub mod poly_plan;
 pub use gk_grains::pyrandom;
 pub mod q_plan;
