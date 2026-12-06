@@ -42,8 +42,20 @@ CASES = {
 }
 
 
+def _install_w1_grain_recorder():
+    # The mixers import slice_source by name (``from automixer.utils import slice_source``), so the
+    # recorder must be installed on each mixer module that calls it, not only on default_mixer.
+    import automixer.mixers.quantized_mixer as qm
+    orig = qm.slice_source
+
+    def rec(config, channel, start_ms, length_ms):
+        m1.GRAINS.append((int(start_ms), int(length_ms)))
+        return orig(config, channel, start_ms, length_ms)
+    qm.slice_source = rec
+
+
 def run_case(name, params, src, beats):
-    m1._install_grain_recorder()
+    _install_w1_grain_recorder()
     m1.GRAINS.clear()
     # channels_config left to the default (one raw bypass channel 0..15000, as the CLI does). An empty
     # list renders SILENCE, which an earlier draft of this golden did by mistake.
