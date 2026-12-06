@@ -426,6 +426,22 @@ sample_length 120 ms, speed 1.0, sample_speed 1.0. Regenerated once, byte-identi
 - Note: the rw unity render is 74088 frames at divider 4 and 52920 at divider 2; beats are the same. Python is the
   reference; nothing here is a bug until a Rust render disagrees with it.
 
+### Decision 2026-12-06 (oracle, after porter DM #121): rw head RNG
+
+Written before any fix to `plan_rw_snap` is compared. Not a loosening.
+
+- Cause, confirmed in source: `automixer/mixers/default_mixer.py:26` draws the snap cut with
+  `random.uniform(0.6, 1.4)` (CPython MT19937). `crates/gk-grains/src/lib.rs` `plan_rw*` draws with splitmix64.
+  So the rw grain picks cannot match Python sample for sample. This is the first rw Rust render compared against a golden, so it is a measured gap, not a regression.
+- Ruling: the 4 LSB head criterion for `rw_snap`, `rw_env8_rv50`, `rw_snap_d4`, `rw_env8_rv50_d4` STAYS. It is
+  not replaced by a distributional check. The fix is to match the draw order: port Python's MT19937 draw order into the rw
+  plan (`crates/gk-mix/src/pyrandom.rs` already implements `random.choice`/`random.uniform`). Porter owns the change.
+- Until then these four heads are RED, and the RED is reported as such. Frames and grain count are still exact checks.
+- Complement (added now, does not replace the head gate): for rw cases, the per-grain `(start_ms, cut_ms)` sequence
+  from the golden grain log must match exactly in draw order once the RNG matches. Before that, the same log may be compared
+  as distributions only for reporting, never as a pass.
+- Open question, not yet checked: `rw_ss2` head matches Rust at 1 LSB, but the Rust command for it is `amc l 120 ss 2`, not an rw command. Until the path is checked, do not read it as evidence that the rw RNG matches.
+
 ## Series expansion (`automixer/series.py`, golden `tests/reference/series_golden.json`)
 
 Deterministic, so checked EXACTLY. Generator `tests/reference/make_series_reference.py`. Regenerated once, byte-identical.
