@@ -61,8 +61,11 @@ pub struct AmcRequest {
     pub band: Option<(f64, f64)>,
     /// `m q` (quantized euclid mixer): `true` selects it; the rest of the `q` fields default to k=3, n=8, fill.
     pub quantized: bool,
-    /// `m poly` (polyrhythm mixer): `true` selects it; only the default streams (3 against 4) are ported.
+    /// `m poly` (polyrhythm mixer): `true` selects it.
     pub poly: bool,
+    /// `pr <spec>`: the poly streams (Python `streams`, `ratio[@length]` segments joined by `;`). `None`
+    /// is the default 4 against 3. Banded segments (`:low-high`) are not ported yet.
+    pub streams: Option<Vec<gk_mix::poly_plan::PolyStream>>,
     /// `m lib` (library mixer): `true` selects it. `lib sim|con` sets `lib_contrast` (default similarity),
     /// `lk <n>` sets `lib_clusters` (default 6).
     pub lib: bool,
@@ -214,6 +217,7 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                 }
                 req.reverse_prob = Some(v);
             }
+            "pr" => req.streams = Some(parse_streams(arg)?),
             "seed" => {
                 req.seed = Some(arg.parse::<u64>().map_err(|_| {
                     format!("amc token seed takes a whole number, got {arg:?}")
@@ -259,6 +263,9 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     if let [key] = tail {
         return Err(format!("amc token {key:?} is missing its argument"));
     }
+    if req.streams.is_some() && !req.poly {
+        return Err("amc token pr is only for \"amc m poly\"".to_string());
+    }
     if req.poly && (req.euclid_k.is_some() || req.euclid_n.is_some() || req.fill.is_some()) {
         return Err("amc tokens ek, en, fill and nofill are not for \"amc m poly\"".to_string());
     }
@@ -269,6 +276,37 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         return Err("amc tokens ek, en, fill and nofill are only for \"amc m q\"".to_string());
     }
     Ok(req)
+}
+
+/// Python `parse_stream_spec` for the `pr` token: `ratio[@length]` segments joined by `;`, e.g. `4;3`
+/// or `3@120;2@80`. A banded segment (`:low-high`) is refused until the band filter is ported in poly.
+fn parse_streams(spec: &str) -> Result<Vec<gk_mix::poly_plan::PolyStream>, String> {
+    let bad = || format!("amc token pr takes ratio[@length] segments joined by ';', got {spec:?}");
+    let mut streams = Vec::new();
+    for seg in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let (head, band) = seg.split_once(':').unwrap_or((seg, ""));
+        if !band.is_empty() {
+            return Err(format!(
+                "UNSUPPORTED: amc pr segment {seg:?} has a band; banded poly streams are not ported yet (docs/parity-matrix.md)"
+            ));
+        }
+        let (ratio, length) = head.split_once('@').unwrap_or((head, ""));
+        let ratio = ratio.trim().parse::<i64>().map_err(|_| bad())?;
+        let length_ms = if length.is_empty() {
+            None
+        } else {
+            let l = length.trim().parse::<f64>().map_err(|_| bad())?;
+            if !l.is_finite() {
+                return Err(bad());
+            }
+            Some(l)
+        };
+        streams.push(gk_mix::poly_plan::PolyStream { ratio, length_ms });
+    }
+    if streams.is_empty() {
+        return Err(bad());
+    }
+    Ok(streams)
 }
 
 /// A band edge in Hz for the `c` token: a positive finite number.
@@ -347,10 +385,14 @@ fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
     (beat_period, total_ms)
 }
 
-/// Python `PolyphonicAutoMixer` with its default streams (3 against 4) on decoded mono audio (`m poly`).
-/// Streams are ratios [4, 3] of the beat; onsets are snapped to the finest shared grid (beat / 12).
+/// Python `PolyphonicAutoMixer.mix` on decoded mono audio (`m poly`, with `pr` streams or the default
+/// 4 against 3). Onsets are snapped to the finest grid the streams share (beat / lcm of the ratios).
 /// The render is 16-bit exact (Python works on int16 too); stereo is refused.
-pub fn render_poly(source: &Audio, seed: u64) -> Result<Audio, String> {
+pub fn render_poly(
+    source: &Audio,
+    seed: u64,
+    streams: &[gk_mix::poly_plan::PolyStream],
+) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
             "UNSUPPORTED: amc m poly renders mono sources only so far (docs/parity-matrix.md)"
@@ -359,18 +401,19 @@ pub fn render_poly(source: &Audio, seed: u64) -> Result<Audio, String> {
     }
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
-    let ratios = [4i64, 3];
-    let sub_ms = beat_period / 12.0;
+    let cycle = gk_mix::poly_plan::cycle_of(streams)
+        .ok_or_else(|| "amc pr: the ratios' least common multiple is too large".to_string())?;
+    let sub_ms = beat_period / cycle as f64;
     let onsets = gk_onset::detect::onset_positions_ms(&source.samples, rate, sub_ms);
     let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
-    let plan = gk_mix::poly_plan::plan_poly(beat_period, &ratios, total_ms, &onsets, &mut rng);
+    let plan = gk_mix::poly_plan::plan_poly(beat_period, streams, total_ms, &onsets, &mut rng);
     let mono_i16: Vec<i16> = source
         .samples
         .iter()
         .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
         .collect();
     let out =
-        gk_mix::poly_plan::render_poly_mono_i16(&mono_i16, rate, &plan, ratios.len(), total_ms);
+        gk_mix::poly_plan::render_poly_mono_i16(&mono_i16, rate, &plan, streams.len(), total_ms);
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
         channels: 1,
@@ -725,7 +768,9 @@ fn render_request(
             eprintln!("{msg}");
             return ExitCode::from(2);
         }
-        let rendered = match render_poly(source, seed) {
+        let default = gk_mix::poly_plan::default_streams();
+        let streams = request.streams.as_deref().unwrap_or(&default);
+        let rendered = match render_poly(source, seed, streams) {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
@@ -922,6 +967,22 @@ mod tests {
     }
 
     #[test]
+    fn pr_token_parses_full_band_streams_and_refuses_bands_and_other_modes() {
+        let p = parse_amc_line("amc m poly pr 3;2@120").unwrap();
+        let st = p.streams.clone().unwrap();
+        assert_eq!(st.len(), 2);
+        assert_eq!((st[0].ratio, st[0].length_ms), (3, None));
+        assert_eq!((st[1].ratio, st[1].length_ms), (2, Some(120.0)));
+        assert!(parse_amc_line("amc m poly pr 4:1-2000;3")
+            .unwrap_err()
+            .contains("UNSUPPORTED"));
+        assert!(parse_amc_line("amc m poly pr ;").is_err());
+        assert!(parse_amc_line("amc m poly pr x").is_err());
+        assert!(parse_amc_line("amc m rw pr 3;2").is_err());
+        assert!(parse_amc_line("amc m poly").unwrap().streams.is_none());
+    }
+
+    #[test]
     fn polyrhythm_token_parses_and_rejects_euclid_and_fill() {
         let p = parse_amc_line("amc m poly").unwrap();
         assert!(p.poly && !p.quantized);
@@ -1012,7 +1073,8 @@ mod tests {
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
         let nofill = render_q(&src, 0, 3, 8, false, 0.0).expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
-        let poly = render_poly(&src, 0).expect("mono fixture renders");
+        let poly = render_poly(&src, 0, &gk_mix::poly_plan::default_streams())
+            .expect("mono fixture renders");
         assert_eq!(f1_head(&poly), golden_head("poly_golden.json"));
     }
 

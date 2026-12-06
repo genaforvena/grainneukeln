@@ -20,11 +20,49 @@ pub struct PolyGrain {
     pub len_ms: i64,
 }
 
-/// Plan every stream of a polyrhythm mix, streams in order. `ratios[i]` is stream i's grains per beat;
-/// `beat_period` is the beat in ms; `onsets` are the shared source onsets (snapped by the caller).
+/// One stream of a polyrhythm mix: `ratio` grains per beat and an optional grain length (Python `pr`
+/// `ratio[@length]`). `length_ms` of `None` (or 0, as Python's `or` treats it) means the stream's own step.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PolyStream {
+    pub ratio: i64,
+    pub length_ms: Option<f64>,
+}
+
+/// Python's default streams (`PolyphonicAutoMixer.mix` with `streams=None`): 4 against 3, full band.
+pub fn default_streams() -> Vec<PolyStream> {
+    vec![
+        PolyStream {
+            ratio: 4,
+            length_ms: None,
+        },
+        PolyStream {
+            ratio: 3,
+            length_ms: None,
+        },
+    ]
+}
+
+/// The subdivisions per beat where every stream realigns: the least common multiple of the ratios
+/// (Python `reduce(_lcm, ratios)`). `None` when it overflows i64.
+pub fn cycle_of(streams: &[PolyStream]) -> Option<i64> {
+    fn gcd(a: i64, b: i64) -> i64 {
+        if b == 0 {
+            a
+        } else {
+            gcd(b, a % b)
+        }
+    }
+    streams.iter().try_fold(1i64, |acc, s| {
+        let r = s.ratio.max(1);
+        (acc / gcd(acc, r)).checked_mul(r)
+    })
+}
+
+/// Plan every stream of a polyrhythm mix, streams in order. `beat_period` is the beat in ms; `onsets`
+/// are the shared source onsets (snapped by the caller to `beat / cycle_of(streams)`).
 pub fn plan_poly(
     beat_period: f64,
-    ratios: &[i64],
+    streams: &[PolyStream],
     total_ms: i64,
     onsets: &[i64],
     rng: &mut PyRandom,
@@ -33,10 +71,14 @@ pub fn plan_poly(
     if total_ms <= 0 {
         return out;
     }
-    for (stream, &ratio) in ratios.iter().enumerate() {
-        let ratio = ratio.max(1) as f64;
+    for (stream, s) in streams.iter().enumerate() {
+        let ratio = s.ratio.max(1) as f64;
         let step_ms = beat_period / ratio;
-        let grain_len = (step_ms.round_ties_even() as i64).max(1);
+        let len_src = match s.length_ms {
+            Some(l) if l != 0.0 => l,
+            _ => step_ms,
+        };
+        let grain_len = (len_src.round_ties_even() as i64).max(1);
         let max_start = total_ms - grain_len;
         let cand: Vec<i64> = onsets
             .iter()
@@ -110,7 +152,7 @@ mod tests {
     #[test]
     fn three_against_four_counts_and_lengths_match_python() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &[4, 3], 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, &mut rng);
         let s0: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 0).collect();
         let s1: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 1).collect();
         assert_eq!(s0.len(), 33);
@@ -123,7 +165,7 @@ mod tests {
     #[test]
     fn three_against_four_starts_match_python_draw_order() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &[4, 3], 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, &mut rng);
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
         assert_eq!(starts, PY_STARTS.to_vec());
     }
@@ -131,7 +173,7 @@ mod tests {
     #[test]
     fn placement_is_stream_grid_with_python_rounding() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &[4, 3], 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, &mut rng);
         let s0: Vec<i64> = plan
             .iter()
             .filter(|g| g.stream == 0)
@@ -146,5 +188,48 @@ mod tests {
             .collect();
         assert_eq!(&s1[..3], &[0, 132, 263]);
         assert_eq!(*s1.last().unwrap(), 3160);
+    }
+
+    #[test]
+    fn cycle_is_lcm_of_ratios() {
+        assert_eq!(cycle_of(&default_streams()), Some(12));
+        let s = |r| PolyStream {
+            ratio: r,
+            length_ms: None,
+        };
+        assert_eq!(cycle_of(&[s(4), s(6)]), Some(12));
+        assert_eq!(cycle_of(&[s(3), s(2)]), Some(6));
+        assert_eq!(cycle_of(&[s(5)]), Some(5));
+        assert_eq!(cycle_of(&[s(i64::MAX), s(i64::MAX - 1)]), None);
+    }
+
+    #[test]
+    fn stream_length_overrides_the_step_and_zero_means_step() {
+        let mut rng = PyRandom::seed(0);
+        let streams = [
+            PolyStream {
+                ratio: 4,
+                length_ms: Some(50.4),
+            },
+            PolyStream {
+                ratio: 3,
+                length_ms: Some(0.0),
+            },
+        ];
+        let plan = plan_poly(395.0, &streams, 3200, &ONSETS, &mut rng);
+        assert!(plan
+            .iter()
+            .filter(|g| g.stream == 0)
+            .all(|g| g.len_ms == 50));
+        assert!(plan
+            .iter()
+            .filter(|g| g.stream == 1)
+            .all(|g| g.len_ms == 132));
+        let s0: Vec<i64> = plan
+            .iter()
+            .filter(|g| g.stream == 0)
+            .map(|g| g.place_ms)
+            .collect();
+        assert_eq!(&s0[..3], &[0, 99, 198]);
     }
 }
