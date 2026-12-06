@@ -58,3 +58,10 @@ and snapping 4. grains and shapes 5. mixers (default, poly, quantized, library, 
 retiring the Python.
 
 Each seam is a crate (or module) with its golden test, landed as its own commit.
+
+## Current state
+
+- Seam 1 (audio I/O) started: `crates/gk-audio` (workspace `Cargo.toml`). WAV decode and encode
+  via `hound`, f32 scaling as `soundfile` (value / 2^(bits-1)). Deterministic unit tests only;
+  the oracle's soundfile reference for seam 1 is still to be supplied. Decoding of mp3, ogg,
+  flac and m4a (symphonia) and resampling (rubato) are not yet ported.

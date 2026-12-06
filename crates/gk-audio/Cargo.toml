@@ -1,0 +1,11 @@
+[package]
+name = "gk-audio"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "Seam 1 of the grainneukeln Rust port: audio I/O (WAV decode and encode)."
+
+[dependencies]
+hound = "3.5"
+
+[dev-dependencies]
