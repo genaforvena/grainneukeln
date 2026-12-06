@@ -43,7 +43,7 @@ def main(argv):
             x, sr = sf.read(out, dtype="float64")
             tempo, bt = _beats(x, sr)
             rows.append({"seed": seed, "fc": int(len(x)), "frame_rate": int(sr),
-                         "tempo": round(tempo, 6), "beats": int(len(bt))})
+                         "tempo": float(tempo), "beats": int(len(bt))})
         golden["fixtures"][fid] = {"rows": rows}
         print(fid, "done", len(rows), "seeds")
     with open(GOLDEN, "w") as f:
