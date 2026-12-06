@@ -115,9 +115,58 @@ pub fn onset_detect_times_s(mono: &[f32], sr: u32) -> Vec<f64> {
         .collect()
 }
 
+/// Python `automixer/iterators/onsets.py::onset_positions(audio, snap_ms)` on a mono signal: onset
+/// positions in whole ms, sorted and unique. The signal is peak-normalised first (`samples / max|x|`,
+/// as Python does) and onsets are snapped to the nearest multiple of `snap_ms` when `snap_ms > 0`.
+/// Python's `round` is round-half-even, so `round_ties_even` is used. Empty when nothing latches.
+pub fn onset_positions_ms(mono: &[f32], sr: u32, snap_ms: f64) -> Vec<i64> {
+    let peak = mono.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let scaled: Vec<f32> = if peak > 0.0 {
+        mono.iter().map(|v| v / peak).collect()
+    } else {
+        mono.to_vec()
+    };
+    let mut out: Vec<i64> = onset_detect_times_s(&scaled, sr)
+        .into_iter()
+        .map(|t| t * 1000.0)
+        .filter(|&m| m >= 0.0)
+        .map(|m| {
+            if snap_ms > 0.0 {
+                ((m / snap_ms).round_ties_even() * snap_ms).round_ties_even() as i64
+            } else {
+                m.round_ties_even() as i64
+            }
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn positions_snap_with_half_even_rounding() {
+        // round_ties_even: 2.5 -> 2 and 3.5 -> 4, as Python's round() does.
+        assert_eq!((2.5f64).round_ties_even(), 2.0);
+        assert_eq!((3.5f64).round_ties_even(), 4.0);
+        let sr = 22050u32;
+        let mut y = vec![0.0f32; sr as usize * 3];
+        for k in 0..6 {
+            let at = (k as usize) * sr as usize / 2 + 100;
+            for j in 0..40 {
+                y[at + j] = if j % 2 == 0 { 0.9 } else { -0.9 };
+            }
+        }
+        // Expected from librosa 0.11 in the project venv: round(t*1000) sorted-unique, and with snap 125.
+        let raw = onset_positions_ms(&y, sr, 0.0);
+        assert_eq!(raw, vec![511, 1022, 1509, 2020, 2508]);
+        let snapped = onset_positions_ms(&y, sr, 125.0);
+        assert_eq!(snapped, vec![500, 1000, 1500, 2000, 2500]);
+        assert!(onset_positions_ms(&vec![0.0; 100], sr, 0.0).is_empty());
+    }
 
     #[test]
     fn default_params_at_22050_match_librosa() {
