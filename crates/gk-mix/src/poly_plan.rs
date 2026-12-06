@@ -58,12 +58,46 @@ pub fn plan_poly(
     out
 }
 
+/// Render the poly plan on mono int16 source samples. Python overlays each grain onto its stream's canvas
+/// at `frames_of(place)` with saturating int16 add (`overlay_bit_identical`), then folds the stream canvases
+/// onto the master canvas at 0 with the same add. The canvas is `frames_of(total_ms)` long.
+pub fn render_poly_mono_i16(
+    source: &[i16],
+    rate: u32,
+    plan: &[PolyGrain],
+    n_streams: usize,
+    total_ms: i64,
+) -> Vec<i16> {
+    let frames = crate::ms_to_frames(total_ms, rate);
+    let mut streams = vec![vec![0i16; frames]; n_streams];
+    for g in plan {
+        let slot = crate::ms_to_frames(g.len_ms, rate);
+        let src_begin = crate::ms_to_frames(g.start_ms, rate).min(source.len());
+        let src_end = (src_begin + slot).min(source.len());
+        let at = crate::ms_to_frames(g.place_ms, rate);
+        let canvas = &mut streams[g.stream];
+        for (k, &v) in source[src_begin..src_end].iter().enumerate() {
+            if at + k < canvas.len() {
+                canvas[at + k] = canvas[at + k].saturating_add(v);
+            }
+        }
+    }
+    let mut out = vec![0i16; frames];
+    for canvas in &streams {
+        for (o, &v) in out.iter_mut().zip(canvas) {
+            *o = o.saturating_add(v);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     // Python probe (scratch, not the golden): F1, seed 0, sample_length 120, default 3-against-4 poly.
-    // beat 396 ms (grain 99 = 396/4, grain 132 = 396/3), total 3200 ms, 7 onsets shared by both streams.
+    // beat 395 ms (grain 99 = 395/4 rounded, grain 132 = 395/3 rounded), total 3200 ms, 7 onsets shared by
+    // both streams. The head of the render matches tests/reference/poly_golden.json exactly at beat 395.
     const ONSETS: [i64; 7] = [428, 823, 1218, 1613, 2008, 2403, 2798];
     // The 58 start draws in Python order (stream 4 first, then stream 3), from random.choice.
     const PY_STARTS: [i64; 58] = [
@@ -76,7 +110,7 @@ mod tests {
     #[test]
     fn three_against_four_counts_and_lengths_match_python() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(396.0, &[4, 3], 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &[4, 3], 3200, &ONSETS, &mut rng);
         let s0: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 0).collect();
         let s1: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 1).collect();
         assert_eq!(s0.len(), 33);
@@ -89,7 +123,7 @@ mod tests {
     #[test]
     fn three_against_four_starts_match_python_draw_order() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(396.0, &[4, 3], 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &[4, 3], 3200, &ONSETS, &mut rng);
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
         assert_eq!(starts, PY_STARTS.to_vec());
     }
@@ -97,20 +131,20 @@ mod tests {
     #[test]
     fn placement_is_stream_grid_with_python_rounding() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(396.0, &[4, 3], 3200, &ONSETS, &mut rng);
+        let plan = plan_poly(395.0, &[4, 3], 3200, &ONSETS, &mut rng);
         let s0: Vec<i64> = plan
             .iter()
             .filter(|g| g.stream == 0)
             .map(|g| g.place_ms)
             .collect();
-        assert_eq!(&s0[..4], &[0, 99, 198, 297]);
-        assert_eq!(*s0.last().unwrap(), 3168);
+        assert_eq!(&s0[..4], &[0, 99, 198, 296]);
+        assert_eq!(*s0.last().unwrap(), 3160);
         let s1: Vec<i64> = plan
             .iter()
             .filter(|g| g.stream == 1)
             .map(|g| g.place_ms)
             .collect();
-        assert_eq!(&s1[..3], &[0, 132, 264]);
-        assert_eq!(*s1.last().unwrap(), 3168);
+        assert_eq!(&s1[..3], &[0, 132, 263]);
+        assert_eq!(*s1.last().unwrap(), 3160);
     }
 }
