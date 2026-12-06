@@ -267,6 +267,27 @@ mod tests {
     }
 
     #[test]
+    fn pcm_u8_is_unsigned_and_scales_like_soundfile() {
+        // Hand-built RIFF/WAVE with unsigned 8-bit PCM: bytes 0, 128, 255 mean -1.0, 0.0, +127/128.
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36u32 + 3).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&8u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&3u32.to_le_bytes());
+        wav.extend_from_slice(&[0u8, 128, 255]);
+        let a = decode_wav(Cursor::new(wav)).unwrap();
+        assert_eq!(a.samples, vec![-1.0, 0.0, 127.0 / 128.0]);
+    }
+
+    #[test]
     fn mp3_garbage_is_a_decode_error_not_a_panic() {
         let junk = Cursor::new(vec![0u8; 256]);
         let r = decode_symphonia(Box::new(junk), Some("mp3"));
