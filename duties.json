@@ -89,7 +89,7 @@
    "name": "parity",
    "command": [
     "{python}",
-    "{repo}/checks/parity.py",
+    "{home}/../checks/parity.py",
     "--matrix",
     "{home}/../docs/parity-matrix.md"
    ],
