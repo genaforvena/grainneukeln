@@ -81,6 +81,21 @@ fn apply_length(arg: &str, current: i64) -> Result<i64, String> {
     }
 }
 
+/// Parse an `s`/`ss` argument: a float in 0.1-10 inclusive, as Python `_num(float, ..., 0.1, 10.0)`.
+/// NaN fails the range test, so it is rejected too.
+fn parse_speed(key: &str, arg: &str) -> Result<f64, String> {
+    let v: f64 = arg
+        .parse()
+        .map_err(|_| format!("amc token {key} takes a number 0.1-10, got {arg:?}"))?;
+    if (0.1..=10.0).contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!(
+            "amc token {key} takes a number 0.1-10, got {arg:?}"
+        ))
+    }
+}
+
 /// Parse the amc command line for M1. Accepted: `amc` alone, `amc m rw` (the M1 mixer, stated
 /// explicitly), then any run of the `seed <n>` and `l <ms>|*N|/N` tokens. Every other amc token
 /// (`s`, `m q`, `c`, ...) is outside M1 and is rejected by name, so the parity-matrix row that is
@@ -111,6 +126,14 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             "l" => {
                 let current = req.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
                 req.sample_length_ms = Some(apply_length(arg, current)?);
+            }
+            "s" | "ss" => {
+                // Parsed and range-checked as Python does; only 1.0 is a no-op in M1.
+                if parse_speed(key, arg)? != 1.0 {
+                    return Err(format!(
+                        "amc token {key} {arg} changes speed: the phase-vocoder time-stretch is not ported yet (Seam 4; parity-matrix rows \"Whole-track speed\" and \"Per-grain speed\")"
+                    ));
+                }
             }
             other => {
                 return Err(format!(
@@ -349,6 +372,28 @@ mod tests {
         assert!(q.contains("\"m\""), "{q}");
         assert!(parse_amc_line("amc s 4").is_err());
         assert!(parse_amc_line("xyz").is_err());
+    }
+
+    #[test]
+    fn speed_tokens_are_range_checked_and_only_unity_renders_in_m1() {
+        // Python `_num`: a float in 0.1-10 inclusive. Unity is the M1 no-op.
+        assert_eq!(parse_amc_line("amc s 1"), Ok(AmcRequest::default()));
+        assert_eq!(
+            parse_amc_line("amc ss 1.0 seed 2").map(|r| r.seed),
+            Ok(Some(2))
+        );
+        // Any other in-range speed needs the time-stretch (Seam 4), so it is named, not dropped.
+        let s4 = parse_amc_line("amc s 4").unwrap_err();
+        assert!(s4.contains("not ported"), "{s4}");
+        assert!(parse_amc_line("amc ss 0.5")
+            .unwrap_err()
+            .contains("not ported"));
+        // Out of range, not a number, and NaN are errors (Python raises AmcError).
+        assert!(parse_amc_line("amc s 0.05").unwrap_err().contains("0.1-10"));
+        assert!(parse_amc_line("amc ss 11").unwrap_err().contains("0.1-10"));
+        assert!(parse_amc_line("amc s x").is_err());
+        assert!(parse_amc_line("amc ss nan").is_err());
+        assert!(parse_amc_line("amc s").is_err());
     }
 
     #[test]
