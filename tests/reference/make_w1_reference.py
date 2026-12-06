@@ -6,7 +6,7 @@ frame count (exact), first 4096 int16 samples (|rust - python| <= 4 LSB), sha256
 the slice_source grain log in draw order (start_ms, length_ms; exact list equality when the mixer uses it).
 
 Run from the repo root:  .venv/bin/python tests/reference/make_w1_reference.py [case ...]
-Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6, rw_snap, rw_env8_rv50, rw_ss2, rw_snap_d4, rw_env8_rv50_d4
+Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6, lib_contrast_6, rw_snap, rw_env8_rv50, rw_ss2, rw_snap_d4, rw_env8_rv50_d4, rw_bare_d4
 Tolerances: tests/reference/TOLERANCES.md ("W1 goldens"). Never regenerate to match a Rust render.
 """
 import hashlib
@@ -37,12 +37,16 @@ CASES = {
     "q_e3_8_fill": dict(mode="q", euclid_k=3, euclid_n=8, fill=True),
     "q_e3_8_nofill": dict(mode="q", euclid_k=3, euclid_n=8, fill=False),
     "lib_similarity_6": dict(mode="lib", lib_policy="similarity", lib_clusters=6),
+    "lib_contrast_6": dict(mode="lib", lib_policy="contrast", lib_clusters=6),
     "rw_snap": dict(mode="rw", snap=True),
     "rw_env8_rv50": dict(mode="rw", env_pct=8.0, reverse_prob=0.5),
     "rw_ss2": dict(mode="rw", sample_speed=2.0, window_divider=4),
     # The CLI's rw setting is window_divider 4 (amc m rw ...). These are the same cases at 4.
     "rw_snap_d4": dict(mode="rw", snap=True, window_divider=4),
     "rw_env8_rv50_d4": dict(mode="rw", env_pct=8.0, reverse_prob=0.5, window_divider=4),
+    # A bare `amc m rw seed 0` line: no env or rv token. These are AutoMixerConfig's own defaults
+    # (env_pct=8.0, reverse_prob=0.0), passed explicitly so the case does not depend on kwargs order.
+    "rw_bare_d4": dict(mode="rw", env_pct=8.0, reverse_prob=0.0, window_divider=4),
 }
 
 
@@ -98,6 +102,8 @@ def run_case(name, params, src, beats):
         "frames": frames,
         "head_samples": HEAD,
         "head_sha256_i16le": hashlib.sha256(samples.tobytes()).hexdigest(),
+        # Full-length sha over every sample (all frames), for end-to-end identity checks.
+        "full_sha256_i16le": hashlib.sha256(all_samples.tobytes()).hexdigest(),
         "head_i16le": samples.tolist(),
         "slice_source_calls_start_ms_len_ms": grains,
     }
