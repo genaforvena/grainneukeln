@@ -37,6 +37,9 @@ pub struct Cli {
     /// Seed for the random generator (default: taken from the clock).
     #[arg(long)]
     pub seed: Option<u64>,
+    /// Debug: write the grain log (`window start_ms length_ms`, one line per grain) to PATH.
+    #[arg(long)]
+    pub dump_grains: Option<PathBuf>,
 }
 
 /// Reject arguments outside the M1 scope.
@@ -50,11 +53,29 @@ pub fn check_m1_scope(cli: &Cli) -> Result<(), String> {
     Ok(())
 }
 
+/// What the M1 pipeline decided on the way to the render, for evidence and debugging.
+#[derive(Debug, Clone, PartialEq)]
+pub struct M1Trace {
+    /// Tempo estimate from `beat_track` (BPM).
+    pub tempo_bpm: f64,
+    /// Beat times in ms, as used for the grid.
+    pub beats_ms: Vec<i64>,
+    /// Grid boundaries in ms after the 500 ms floor.
+    pub grid_ms: Vec<i64>,
+    /// Grain plan (window index, start, length).
+    pub plan: gk_grains::Plan,
+}
+
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
 pub fn render_m1(source: &Audio, seed: u64) -> Audio {
+    render_m1_traced(source, seed).0
+}
+
+/// Run the M1 pipeline and also return its trace (tempo, beats, grid, grain plan).
+pub fn render_m1_traced(source: &Audio, seed: u64) -> (Audio, M1Trace) {
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
-    let (_tempo, frames) = gk_onset::beat_track(&env, source.sample_rate, M1_TIGHTNESS, true);
+    let (tempo, frames) = gk_onset::beat_track(&env, source.sample_rate, M1_TIGHTNESS, true);
     let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, source.sample_rate)
         .iter()
         .map(|t| (t * 1000.0) as i64)
@@ -64,7 +85,22 @@ pub fn render_m1(source: &Audio, seed: u64) -> Audio {
         (mono.len() as f64 * 1000.0 / f64::from(source.sample_rate)).round_ties_even();
     let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
     let plan = gk_grains::plan_rw(&grid, M1_WINDOW_DIVIDER, M1_SAMPLE_LENGTH_MS, seed, None);
-    gk_mix::render_rw_nobpf(source, &plan)
+    let rendered = gk_mix::render_rw_nobpf(source, &plan);
+    let trace = M1Trace {
+        tempo_bpm: tempo,
+        beats_ms,
+        grid_ms: grid,
+        plan,
+    };
+    (rendered, trace)
+}
+
+/// Grain log text: one line per grain, `window start_ms length_ms`.
+pub fn grain_log(plan: &gk_grains::Plan) -> String {
+    plan.grains
+        .iter()
+        .map(|g| format!("{} {} {}\n", g.window, g.start_ms, g.length_ms))
+        .collect()
 }
 
 /// Output path for a source: `DEST_DIR/<source stem>_rw.wav`.
@@ -97,7 +133,20 @@ fn main() -> ExitCode {
         }
     };
     let seed = cli.seed.unwrap_or_else(clock_seed);
-    let rendered = render_m1(&source, seed);
+    let (rendered, trace) = render_m1_traced(&source, seed);
+    if let Some(path) = &cli.dump_grains {
+        if let Err(e) = fs::write(path, grain_log(&trace.plan)) {
+            eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
+            return ExitCode::from(3);
+        }
+    }
+    println!(
+        "beats {} tempo_bpm {:.2} grains {} grid_segments {}",
+        trace.beats_ms.len(),
+        trace.tempo_bpm,
+        trace.plan.grains.len(),
+        trace.grid_ms.len().saturating_sub(1)
+    );
     let out = output_path(&cli.dest_dir, &cli.source);
     let result = fs::create_dir_all(&cli.dest_dir)
         .and_then(|_| File::create(&out))
