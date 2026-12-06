@@ -7,6 +7,8 @@ description: Use when porting a grainneukeln module from Python to Rust, adding 
 
 Read `docs/rust-port.md` first; it is the contract. Then, per seam:
 
+0. **Find the rows** of this seam in `docs/parity-matrix.md` (CLI flags, TUI screens, features). The seam
+   is done when every row is verified by `oracle`; both TUI and CLI must keep full functionality.
 1. **Read the Python module and its tests** (`tests/`, module-level `test_*.py`). List the
    behaviors that are deterministic (grid, slice boundaries, config) and the ones that are
    random (grain picks). Deterministic parts get exact tests; random parts get distribution tests.
