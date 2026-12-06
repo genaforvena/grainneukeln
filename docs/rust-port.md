@@ -50,6 +50,41 @@ samples. The Python code stays in the repo as the reference until parity and is 
    have bit-level tests ported from `tests/test_bit_identity.py` and friends.
 4. **Cross-target check.** Every slice must build for the delivery targets above.
 
+## The character to preserve: rhythm hallucination (non-negotiable)
+
+grainneukeln is a *rhythm hallucinator* (README, `docs/HOW_IT_WORKS.md`). Beat detection never asks whether
+the audio is rhythmic: it fits a pulse to whatever it finds and pulls toward a ~120 BPM prior, so white noise
+"has" 23 beats at 112 BPM, and a real 400 ms click track reads 400.1 ms. Every grain then starts on that grid,
+real or imagined. **The port must not fix this.** A tracker that answers "no beat here" on noise, errors
+out, or snaps to the true tempo more cleverly than the original is a regression, not an improvement.
+
+What the Python does, and so what the Rust must do, in order:
+
+1. **Mono, source rate, no resampling.** Stereo is averaged to mono; samples are int16/32768 float32 at the
+   file's own rate (`cutter/sample_cut_tool.py`, `beat_track(y=y, sr=sr, units="frames")`).
+2. **`librosa.beat.beat_track` with its defaults:** mel-spectrogram onset strength (hop 512), tempo estimate
+   from the onset autocorrelation weighted by the **log-normal prior centred on 120 BPM (`start_bpm=120`)**,
+   dynamic-programming beat tracking with `tightness=100`, then `trim=True`. Port this faithfully, including
+   the prior and the DP; do not substitute another beat tracker or tune constants.
+3. **`beat_grid_floor` (`automixer/utils.py`):** fewer than 4 beats (including 0) on a source of at least 1 s
+   is replaced by an even **500 ms grid across the whole source**, so beatless material still grinds. 4 or
+   more beats are returned untouched. This floor is deterministic: it is tested **exactly**.
+4. **The grid is the skeleton:** every grain starts on a beat and windows are measured in beats; integer
+   ratios (`l /2 /3 *2 *3`) subdivide the same grid (milestones M2+, but the M1 grid and grain code must be
+   built so this stays true).
+
+Both regimes must survive: *locking* to a real pulse, and *hallucinating* one where there is none, with the
+same regime on the same input (a drone or digital silence gives 0 detected beats, then the floor grid).
+
+**Oracle fixtures and checks (tolerances fixed before the Rust is compared):** seeded white noise; synthetic
+beatless ambient (filtered noise, hum with flutter); a steady drone; digital silence; the 400 ms click track
+(Rust reads 400 ms +- 1 ms); a real-rhythm clip. For each, the Rust beat count and tempo are compared with
+`librosa` run on the *same samples*: regime (0 vs more than 0 detected beats) must match exactly, beat count
+and tempo within the tolerance written in `tests/reference/TOLERANCES.md`; over a set of at least 20 seeded
+noise clips the **median detected tempo must sit near the prior** like librosa's, and no clip may error or
+report "no rhythm". `beat_grid_floor` has exact tests (0, 1, 3, 4 beats; source under 1 s). The end-to-end
+check also requires that the Rust render of every hallucination fixture is non-empty and grid-aligned.
+
 ## Milestone M1: "single line" end to end (target: tonight, 2026-12-06)
 
 The first thing that must work is one vertical slice, not a wide horizontal layer. **One source
@@ -64,7 +99,8 @@ file in, one rendered WAV out, through the default mixer, no filters:**
   `quantized` and `library` mixers; patterns and series; `--low-memory`; TUI, capture, pult, YouTube.
   None of these is dropped: they stay `todo` in `docs/parity-matrix.md`.
 - **Reference:** the Python `rw_nobpf` mode, which `tests/test_bit_identity.py` already pins on fixtures.
-- **Acceptance (all by the oracle, tolerances fixed before the Rust is compared):** on at least three
+- **Acceptance (all by the oracle, tolerances fixed before the Rust is compared):** the rhythm-hallucination
+  fixtures above pass, and on at least three
   fixtures and a fixed seed set, the Rust output matches the Python one on tempo ratio and beat
   F-measure, output frame count (`fc`), grain-length histogram and RMS-envelope correlation;
   `cargo build --release` produces one self-contained binary that `tools/gate.sh full` accepts for all

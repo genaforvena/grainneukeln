@@ -39,3 +39,9 @@ or the gitignored site home). Commit messages say what changed and why. When you
 `README.md` (status, layout) and `docs/` in the same commit; delete stale passages instead of appending.
 The `repo-tidy` duty (`checks/repo-tidy.py`) enforces the file rules and lists the legacy Python root
 modules that disappear with the Python; its allowlist only ever shrinks.
+
+## Do not lose the instrument
+
+grainneukeln hallucinates rhythm on purpose: noise gets a confident beat grid (librosa defaults with the 120 BPM
+prior, then a 500 ms floor grid below 4 beats). The Rust must reproduce that, not "fix" it. The contract and
+its checks are in `docs/rust-port.md` ("The character to preserve").
