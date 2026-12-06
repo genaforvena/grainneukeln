@@ -3,7 +3,7 @@
 make_m1_dist40_reference.py).
 
 Usage: compare_m1_dist40.py <rust_root> <fixture F1|F2|F3>
-<rust_root>/<fixture>/s<N>/*.wav is one render per seed (grainneukeln-cli ... amc --seed N).
+<rust_root>/<fixture>/s<N>/*.wav is one render per seed for N in 0..39 (grainneukeln-cli ... amc --seed N).
 Prints one verdict line per criterion. Exit: 0 PASS, 2 RED (any criterion fails), 3 UNKNOWN (missing golden,
 missing or unreadable render, or a seed with no render).
 """
@@ -18,6 +18,8 @@ import numpy as np
 import soundfile as sf
 
 GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "m1_dist40_golden.json")
+# Rust renders: seeds 0..39 (TOLERANCES.md, revision 2026-12-06 16:3x). Python reference: all rows in the golden (200).
+RUST_SEEDS = range(40)
 
 
 def _measure(path):
@@ -43,8 +45,7 @@ def main(argv):
     py_tempo = [r["tempo"] for r in py_rows]
     py_beats = [r["beats"] for r in py_rows]
     rs = []
-    for row in py_rows:
-        s = row["seed"]
+    for s in RUST_SEEDS:
         wavs = glob.glob(os.path.join(root, fid, f"s{s}", "*.wav"))
         if len(wavs) != 1:
             print(f"UNKNOWN render missing for {fid} seed {s} under {root}")

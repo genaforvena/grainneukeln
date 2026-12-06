@@ -23,7 +23,7 @@ FIXTURES = {
     "F2": os.path.join(REF, "seam2_click_120bpm_22050.wav"),
     "F3": os.path.join(M1, "m1_F3_click90_44k.wav"),
 }
-SEEDS = range(40)
+SEEDS = range(200)
 
 
 def main(argv):

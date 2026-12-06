@@ -200,6 +200,37 @@ command. Tolerances are not changed after a result is seen. Missing golden or WA
 
 Hallucination gates (H1 to H8, above) stay in the M1 gate alongside this section.
 
+### Revision 2026-12-06 16:3x UTC: Python reference grows from 40 to 200 seeds (owner DM #66)
+
+Recorded BEFORE the 200-seed golden is generated or any Rust output is re-scored against it.
+Owner decision (DM #66, 16:00Z run): the 40-vs-40 min..max range test has about a 5 % false-RED rate by
+construction (the Rust sample and the Python sample come from the same distribution, so one Rust seed
+falls outside a 40-seed Python range about 1 time in 20). Only F2 `beats_range` failed on that run
+(Rust 15..34 against Python 16..33).
+
+- Python reference: seeds **0 to 199** (200 per fixture) instead of 0 to 39. The generator
+  (`make_m1_dist40_reference.py`) is unchanged apart from `SEEDS = range(200)`. Golden: `m1_dist40_golden.json`.
+- Rust: still seeds **0 to 39** (40 per fixture). Not changed.
+- Criteria 1 to 4 are unchanged in wording and tolerance. Criteria 2 and 4 test each Rust value against the
+  min..max of the 200 Python values. Criterion 3 uses the median of the 200 Python tempos. Criterion 1 uses the
+  set of Python frame counts over 200 seeds (it is seed-independent, so the set is one value).
+- The earlier 40-seed golden is superseded. It is not kept in the repository.
+- Owner's extra diagnostic (not a gate): two-sample KS on beat counts, Python seeds 0..199 against Rust 0..39.
+  Reported beside the verdict, never used to decide it.
+
+**Result (2026-12-06, after the 200-seed golden, on the release binary built from 4e52cd2):** M1 is **RED**.
+Command: `compare_m1_dist40.py <rust_root> F1|F2|F3` with Rust renders for seeds 0..39 (release binary, 120 renders).
+
+- F1: GREEN on all four (fc 74088 = 74088; tempo 41.68 everywhere; beats 2..2 inside 2..2).
+- F2: **RED `beats_range`**: Rust 15..34, Python 200-seed range 14..33; the one value outside is Rust seed 4 (34).
+  Other F2 criteria GREEN (fc 251370; tempo median 123.05 against 123.05; tempo range inside).
+- F3: GREEN on all four (fc 222264; beats 8..15 inside 6..15).
+- Diagnostic (not a gate): KS on F2 beat counts, Python 200 against Rust 40, D = 0.075, p = 0.99.
+- Reading: the distributions agree. The RED comes from the min..max rule alone. For a Rust draw from the same
+  distribution, the chance that one of 40 draws lands above the 200-sample maximum is about 1 - (200/201)^40
+  = 18 % if the tail is continuous, so this criterion still gives a false RED of that order on a healthy port.
+  It is reported, not fixed: no tolerance or criterion is changed after this result. Owner to decide.
+
 ## Seam 5 — time stretch (phase vocoder, `librosa.effects.time_stretch`)
 
 Golden: `tests/reference/timestretch/` (generator `tests/reference/make_timestretch_reference.py`,
