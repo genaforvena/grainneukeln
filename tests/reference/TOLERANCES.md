@@ -170,3 +170,31 @@ failing result.
 - Command: `cd tests/reference/rust-oracle && cargo run -j2 --bin oracle-structure -- ../seam4_golden.json`
   (exit 0 GREEN, 2 RED, 3 UNKNOWN for a missing or malformed golden).
 - Negative control: a golden with one `window_count` changed produces RED (exit 2).
+
+## Milestone M1 — distributional gate over 40 seeds (owner decision, option b)
+
+Written 2026-12-06 14:4x UTC, after the owner chose option (b) (DM #39), and **before any 40-seed golden is
+generated or any Rust output is re-scored**. This section replaces the per-seed matching gate above for M1
+acceptance. Reason: Python's and Rust's RNGs produce different random picks, so matching seed N to seed N
+cannot pass even when the Rust is healthy (the RED on F2 and F3 was the gate's design, not a porter error).
+The per-seed metrics above stay as diagnostics; they are not part of the M1 verdict.
+
+- Fixtures: F1 (`m1_F1_canonical.wav`), F2 (`seam2_click_120bpm_22050.wav`), F3 (`m1_F3_click90_44k.wav`).
+- Seeds: 0 to 39, on both sides (Python and Rust), 40 cases per fixture, 120 in all.
+- Python reference: `make_m1_reference.py` render path (`rw_nobpf`, M1 scope), with librosa 0.11.0
+  `beat_track` defaults on each output. Golden: `m1_dist40_golden.json` (committed, written by
+  `make_m1_dist40_reference.py`).
+- Rust: `grainneukeln-cli <fixture> DIR amc --seed N` for N in 0..39, measured the same way.
+
+Pass criteria, per fixture:
+
+1. **Frame count:** every Rust output has exactly the Python frame count (0 frames of tolerance).
+2. **Tempo range:** every Rust tempo lies inside `[min, max]` of the 40 Python tempos for that fixture.
+3. **Tempo median:** `|median_rust / median_python - 1| <= 0.10`.
+4. **Beat count range:** every Rust beat count (librosa `beat_track` on the Rust output) lies inside
+   `[min, max]` of the 40 Python beat counts for that fixture.
+
+M1 PASS = all four criteria hold on F1, F2 and F3. Any failure is RED with the metric, the fixture and the
+command. Tolerances are not changed after a result is seen. Missing golden or WAV is UNKNOWN, never GREEN.
+
+Hallucination gates (H1 to H8, above) stay in the M1 gate alongside this section.
