@@ -19,6 +19,7 @@ pub const HOP: usize = 512;
 pub const N_MELS: usize = 128;
 
 pub mod beat;
+pub mod detect;
 pub use beat::{beat_onset_envelope, beat_times_s, beat_track, tempo_bpm, TIGHTNESS};
 
 /// Mono mixdown of interleaved samples (mean over channels).
