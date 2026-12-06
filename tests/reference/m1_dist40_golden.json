@@ -1,0 +1,898 @@
+{
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39
+  ],
+  "fixtures": {
+    "F2": {
+      "rows": [
+        {
+          "seed": 0,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 83.354335,
+          "beats": 16
+        },
+        {
+          "seed": 1,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 19
+        },
+        {
+          "seed": 2,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 129.199219,
+          "beats": 24
+        },
+        {
+          "seed": 3,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 103.359375,
+          "beats": 17
+        },
+        {
+          "seed": 4,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 19
+        },
+        {
+          "seed": 5,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 23
+        },
+        {
+          "seed": 6,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 95.703125,
+          "beats": 18
+        },
+        {
+          "seed": 7,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 129.199219,
+          "beats": 26
+        },
+        {
+          "seed": 8,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 129.199219,
+          "beats": 24
+        },
+        {
+          "seed": 9,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 23
+        },
+        {
+          "seed": 10,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 112.347147,
+          "beats": 20
+        },
+        {
+          "seed": 11,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 20
+        },
+        {
+          "seed": 12,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 25
+        },
+        {
+          "seed": 13,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 25
+        },
+        {
+          "seed": 14,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 172.265625,
+          "beats": 33
+        },
+        {
+          "seed": 15,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 143.554688,
+          "beats": 27
+        },
+        {
+          "seed": 16,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 23
+        },
+        {
+          "seed": 17,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 129.199219,
+          "beats": 25
+        },
+        {
+          "seed": 18,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 129.199219,
+          "beats": 25
+        },
+        {
+          "seed": 19,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 86.132812,
+          "beats": 16
+        },
+        {
+          "seed": 20,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 20
+        },
+        {
+          "seed": 21,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 112.347147,
+          "beats": 20
+        },
+        {
+          "seed": 22,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 172.265625,
+          "beats": 32
+        },
+        {
+          "seed": 23,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 129.199219,
+          "beats": 26
+        },
+        {
+          "seed": 24,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 18
+        },
+        {
+          "seed": 25,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 143.554688,
+          "beats": 28
+        },
+        {
+          "seed": 26,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 129.199219,
+          "beats": 24
+        },
+        {
+          "seed": 27,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 20
+        },
+        {
+          "seed": 28,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 19
+        },
+        {
+          "seed": 29,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 83.354335,
+          "beats": 16
+        },
+        {
+          "seed": 30,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 23
+        },
+        {
+          "seed": 31,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 172.265625,
+          "beats": 33
+        },
+        {
+          "seed": 32,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 117.453835,
+          "beats": 22
+        },
+        {
+          "seed": 33,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 24
+        },
+        {
+          "seed": 34,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 24
+        },
+        {
+          "seed": 35,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 19
+        },
+        {
+          "seed": 36,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 19
+        },
+        {
+          "seed": 37,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 99.384014,
+          "beats": 16
+        },
+        {
+          "seed": 38,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 143.554688,
+          "beats": 26
+        },
+        {
+          "seed": 39,
+          "fc": 251370,
+          "frame_rate": 22050,
+          "tempo": 123.046875,
+          "beats": 23
+        }
+      ]
+    },
+    "F1": {
+      "rows": [
+        {
+          "seed": 0,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 1,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 2,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 3,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 4,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 5,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 6,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 7,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 8,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 9,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 10,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 11,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 12,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 13,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 14,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 15,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 16,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 17,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 18,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 19,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 20,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 21,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 22,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 23,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 24,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 25,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 26,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 27,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 28,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 29,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 30,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 31,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 32,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 33,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 34,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 35,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 36,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 37,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 38,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        },
+        {
+          "seed": 39,
+          "fc": 74088,
+          "frame_rate": 22050,
+          "tempo": 41.677167,
+          "beats": 2
+        }
+      ]
+    },
+    "F3": {
+      "rows": [
+        {
+          "seed": 0,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 13
+        },
+        {
+          "seed": 1,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 2,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 126.048018,
+          "beats": 11
+        },
+        {
+          "seed": 3,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 15
+        },
+        {
+          "seed": 4,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 5,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 15
+        },
+        {
+          "seed": 6,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 7,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 114.84375,
+          "beats": 10
+        },
+        {
+          "seed": 8,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 126.048018,
+          "beats": 11
+        },
+        {
+          "seed": 9,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 13
+        },
+        {
+          "seed": 10,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 11,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 114.84375,
+          "beats": 10
+        },
+        {
+          "seed": 12,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 13,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 15
+        },
+        {
+          "seed": 14,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 15
+        },
+        {
+          "seed": 15,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 13
+        },
+        {
+          "seed": 16,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 17,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 114.84375,
+          "beats": 10
+        },
+        {
+          "seed": 18,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 9
+        },
+        {
+          "seed": 19,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 20,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 99.384014,
+          "beats": 6
+        },
+        {
+          "seed": 21,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 22,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 23,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 24,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 114.84375,
+          "beats": 11
+        },
+        {
+          "seed": 25,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 13
+        },
+        {
+          "seed": 26,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 114.84375,
+          "beats": 10
+        },
+        {
+          "seed": 27,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 13
+        },
+        {
+          "seed": 28,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 9
+        },
+        {
+          "seed": 29,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 126.048018,
+          "beats": 10
+        },
+        {
+          "seed": 30,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 9
+        },
+        {
+          "seed": 31,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 32,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 33,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 34,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 13
+        },
+        {
+          "seed": 35,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 36,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 13
+        },
+        {
+          "seed": 37,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        },
+        {
+          "seed": 38,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 15
+        },
+        {
+          "seed": 39,
+          "fc": 222264,
+          "frame_rate": 44100,
+          "tempo": 166.708669,
+          "beats": 14
+        }
+      ]
+    }
+  }
+}
