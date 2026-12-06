@@ -155,7 +155,7 @@ Rows are grouped; the Rust port must reproduce the same CLI surface before the s
 | Capability | Python entry point | CLI flag / TUI screen / key | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
 | [M1] Beat tracking incl. hallucination on beatless input (120 BPM prior) | `cutter/sample_cut_tool.py` `_detect_beats` (librosa `beat_track`, defaults) | none (every mixer, through `rw`) | gk-onset (beat track), gk-cli `amc` | H1, H2, H3, H4 (394.74 ms = librosa, 0.000 ms), H5, H6 on 26 fixtures, seed 0 (oracle run 2026-12-06; H8 read through H1/H2 counts) | verified |
-| [M1] beat_grid_floor (500 ms floor grid below 4 beats) | `automixer/utils.py` `beat_grid_floor` | none (applied inside `rw`) | gk-onset (grid floor, used in gk-cli) | H6, exact (`hallucination_golden.json`, `beat_grid_floor_ms`) | ported |
+| [M1] beat_grid_floor (500 ms floor grid below 4 beats) | `automixer/utils.py` `beat_grid_floor` | none (applied inside `rw`) | gk-onset (grid floor, used in gk-cli) | H6, exact (`hallucination_golden.json`, `beat_grid_floor_ms`); plus 8 unit cases run by oracle 2026-12-06 (0, 1, 3 beats; 4 and 5 beats untouched; short source 999 ms and 1000 ms): Python `beat_grid_floor` and Rust `gk-grid` `cargo test floor` (4 tests) agree on every case | verified |
 | [M1] Hallucination render non-empty and grid-aligned | `automixer/` `rw` on beatless fixtures | `amc` grammar, `rw` | gk-cli `amc`, `rw` | H7 grain starts on the floored grid, 25 fixtures, seed 0 (`tests/reference/check_h7.py`, 2026-12-06) | verified |
 
 ## I. Not yet surveyed (open rows)
