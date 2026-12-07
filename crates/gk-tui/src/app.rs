@@ -158,6 +158,57 @@ fn no_loader(_: &str) -> Result<String, String> {
     Err("no source loader is wired into this TUI".to_string())
 }
 
+/// A RECORD take on a worker thread: the stop flag the second press sets, and the worker's answer (the file and its
+/// measurement, or the reason it failed).
+pub struct LiveTake {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    done: std::sync::mpsc::Receiver<Result<(std::path::PathBuf, gk_capture::Measurement), String>>,
+}
+
+/// Python `stop_record` has no length: the take ends on the second press. The recorder wants a cap, so it is an hour.
+const OPEN_TAKE_SECONDS: f64 = 3600.0;
+
+/// The worker's body: plan the take on the same 44.1 kHz mono the CLI records, then record until the flag is set.
+fn run_take(
+    dir: &std::path::Path,
+    path: std::path::PathBuf,
+    stop: &std::sync::atomic::AtomicBool,
+    which: fn(&str) -> Option<String>,
+) -> Result<(std::path::PathBuf, gk_capture::Measurement), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let (rate, channels) = (44100, 1);
+    let plan = gk_capture::plan_take(
+        None,
+        None,
+        rate,
+        channels,
+        &path.to_string_lossy(),
+        which,
+        gk_capture::run_stdout,
+    )
+    .map_err(|e| e.0)?;
+    let m = gk_capture::record_take(
+        plan.rung.name,
+        &plan.argv,
+        path.clone(),
+        OPEN_TAKE_SECONDS,
+        rate,
+        channels,
+        stop,
+    )
+    .map_err(|e| e.0)?;
+    Ok((path, m))
+}
+
+/// `gk_pult::record::which_on_path`, copied: gk-pult depends on this crate, so it cannot be imported here.
+fn which_on_path(binary: &str) -> Option<String> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(binary))
+        .find(|candidate| candidate.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 pub struct App {
     pub screens: Vec<Screen>,
     pub focus: Focus,
@@ -250,6 +301,10 @@ pub struct App {
     pub source_stop: SourceStop,
     /// What Enter on Source B last said (Python `_set_status` for the B input). `None` until Enter.
     pub source2_status: Option<String>,
+    /// A RECORD take running on a worker thread (Python `MicRecorder`), `None` when idle.
+    pub take: Option<LiveTake>,
+    /// How a take finds its recorder on PATH (`which_on_path`). Tests put a `None` here so no mic is touched.
+    pub take_which: fn(&str) -> Option<String>,
 }
 
 /// The ROM the Uxn panel runs when the ROM field is blank (Python `DEFAULT_ROM`, relative to the checkout).
@@ -403,6 +458,8 @@ impl App {
             outputs: OutputsPanel::new(),
             player: crate::player::detect(crate::player::on_path),
             output_dir: std::path::PathBuf::from("output"),
+            take: None,
+            take_which: which_on_path,
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
             source2_text: String::new(),
@@ -492,6 +549,7 @@ impl App {
     /// Textual's Input takes them.
     /// Control chords run from any focus, including the amc bar (see `ctrl+e` in the test below).
     pub fn handle_key(&mut self, key: KeyEvent) {
+        self.poll_take();
         self.crash_notice = None;
         if self.top() == Screen::Help {
             if matches!(
@@ -567,6 +625,13 @@ impl App {
             }
             return;
         }
+        if self.focus == Focus::Panel('1')
+            && self.source_stop == SourceStop::RecordButton
+            && key.code == KeyCode::Enter
+        {
+            self.toggle_record();
+            return;
+        }
         if self.focus == Focus::Panel('1') && self.source_stop != SourceStop::Input {
             return;
         }
@@ -609,6 +674,60 @@ impl App {
     /// Enter in the source panel: classify the typed source. A local file is loaded through the injected loader
     /// (Python `load()`: "Loading…", then the result or "Load failed"). URLs and searches need yt-dlp and are not
     /// loaded yet; they keep their classification line.
+    /// RECORD (Enter on the record button, ctrl+g): the first press starts a take on a worker thread, the second
+    /// sets its stop flag (Python `toggle_record`). The take lands in `poll_take`.
+    pub fn toggle_record(&mut self) {
+        if let Some(take) = &self.take {
+            take.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            self.source_status = Some("■ Stopping the take…".to_string());
+            return;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let dir = self.output_dir.join("recordings");
+        let path = dir.join(format!("rec-{stamp}.wav"));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, done) = std::sync::mpsc::channel();
+        let flag = stop.clone();
+        let which = self.take_which;
+        std::thread::spawn(move || {
+            let _ = tx.send(run_take(&dir, path, &flag, which));
+        });
+        self.take = Some(LiveTake { stop, done });
+        self.source_status = Some("● Recording… — press Enter on RECORD again to stop".to_string());
+    }
+
+    /// Collect a finished take (called on every key). A silent or too-short take is kept and named, not loaded;
+    /// otherwise the file becomes the source, as Python `stop_record` does.
+    pub fn poll_take(&mut self) {
+        let Some(take) = &self.take else { return };
+        let result = match take.done.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err("the recorder thread ended".to_string())
+            }
+        };
+        self.take = None;
+        match result {
+            Err(reason) => self.source_status = Some(format!("Record failed: {reason}")),
+            Ok((path, m)) => {
+                let line = gk_capture::describe(&m, &[]);
+                if m.silent || m.too_short {
+                    self.source_status = Some(format!(
+                        "{line} · kept at {} — type that path + Enter to grind it anyway",
+                        path.display()
+                    ));
+                } else {
+                    self.source_text = path.to_string_lossy().into_owned();
+                    self.submit_source();
+                }
+            }
+        }
+    }
+
     pub fn submit_source(&mut self) {
         let text = self.source_text.trim().to_string();
         if !matches!(classify_source(&text), SourceKind::Search) || text.is_empty() {
@@ -1163,7 +1282,8 @@ impl App {
             Action::Quit => self.quit = true,
             Action::Run => self.run_grind(),
             Action::OpenCrashLog => self.open_crash_log(),
-            Action::Record | Action::Info => {}
+            Action::Record => self.toggle_record(),
+            Action::Info => {}
         }
     }
 }
@@ -1180,6 +1300,38 @@ mod tests {
     }
     fn ctrl(c: char) -> KeyEvent {
         press(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    /// Enter on the RECORD button starts a take, the second Enter sets its stop flag, and the worker's answer lands
+    /// in the status. No recorder is on PATH here (`take_which` is `None`), so no mic is touched: the take fails
+    /// with a named reason, which is the wiring this test is for.
+    #[test]
+    fn enter_on_the_record_button_starts_a_take_and_reports_its_outcome() {
+        let mut app = App::new();
+        app.take_which = |_| None;
+        app.output_dir = std::env::temp_dir().join(format!("gk-tui-record-{}", std::process::id()));
+        app.source_stop = SourceStop::RecordButton;
+        app.focus = Focus::Panel('1');
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(app.take.is_some(), "Enter on RECORD must start a take");
+        assert!(app
+            .source_status
+            .as_deref()
+            .is_some_and(|s| s.starts_with("● Recording")));
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        let started = std::time::Instant::now();
+        while app.take.is_some() && started.elapsed() < std::time::Duration::from_secs(10) {
+            app.poll_take();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(app.take.is_none(), "the worker must hand its answer back");
+        assert!(
+            app.source_status
+                .as_deref()
+                .is_some_and(|s| s.starts_with("Record failed:")),
+            "a take with no recorder must name the failure, not stay silent: {:?}",
+            app.source_status
+        );
     }
 
     #[test]

@@ -666,6 +666,7 @@ dependencies = [
 name = "gk-tui"
 version = "0.0.1"
 dependencies = [
+ "gk-capture",
  "gk-mix",
  "gk-series",
  "gk-uxn",

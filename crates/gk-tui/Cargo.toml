@@ -16,6 +16,8 @@ gk-mix = { path = "../gk-mix" }
 gk-series = { path = "../gk-series" }
 # The Uxn ROM runs in the pure-Rust VM; the preview (Python `UxnPanel.preview`) ticks it without rendering.
 gk-uxn = { path = "../gk-uxn" }
+# RECORD runs gk-capture's take on a worker thread (Python MicRecorder). Pure Rust, no dependencies.
+gk-capture = { path = "../gk-capture" }
 # The persisted session is JSON (Python `json.dump`); pure Rust, already in the workspace.
 serde_json = "1"
 
