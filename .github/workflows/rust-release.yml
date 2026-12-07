@@ -1,15 +1,16 @@
-name: rust-release-draft
+name: rust-release
 
-# DRAFT (W4, porter): builds the Rust binaries for the five shipped delivery artifacts, one self-contained binary per
-# target. Trigger is workflow_dispatch only; it does not run on tags and does not attach to a Release until it is
-# promoted to replace release.yml (the Python bundle) in the M7 change. Targets mirror docs/rust-port.md "Delivery
-# targets": static Linux (musl) x86_64 and aarch64, Windows x86_64 (MSVC), macOS x86_64 (old Macs, deployment target
-# 10.13) and macOS aarch64 (deployment target 11.0: Apple's arm64 floor, below it rustc refuses the target).
-# Windows GNU is checked by rust.yml cross-check but is not shipped.
+# Builds the Rust binaries for the five delivery artifacts, one self-contained binary per target (docs/rust-port.md
+# "Delivery targets"): static Linux (musl) x86_64 and aarch64, Windows x86_64 (MSVC), macOS x86_64 (old Macs,
+# deployment target 10.13) and macOS aarch64 (11.0: Apple's arm64 floor, below it rustc refuses the target).
+# Windows GNU is checked by rust.yml cross-check but is not shipped. No C libraries are linked.
 #
-# No C libraries are linked: the Rust side is pure Rust (docs/rust-port.md), so no ffmpeg step exists here.
+# A `v*` tag attaches the five archives and SHA256SUMS to a GitHub Release marked prerelease; workflow_dispatch
+# builds the same archives as workflow artifacts only.
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -89,6 +90,8 @@ jobs:
           mkdir -p "$out"
           cp target/${{ matrix.target }}/release/grainneukeln-cli "$out/"
           cp target/${{ matrix.target }}/release/grainneukeln-cutter "$out/"
+          ln -s grainneukeln-cli "$out/gk"
+          cp README.md LICENSE "$out/"
           tar -C dist -czf "dist/${{ matrix.asset }}.tar.gz" "${{ matrix.asset }}"
 
       - name: Package (Windows)
@@ -99,7 +102,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cli.exe" $out
           Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cutter.exe" $out
+          Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cli.exe" "$out/gk.exe"
+          Copy-Item README.md, LICENSE $out
           Compress-Archive -Path $out -DestinationPath "dist/${{ matrix.asset }}.zip"
+
+      - name: Verify the macOS floor
+        if: runner.os == 'macOS'
+        run: python3 .github/verify_macos_min.py dist/${{ matrix.asset }} ${{ matrix.deployment }}
 
       - name: Smoke test (native targets)
         if: matrix.builder == 'cargo' && runner.os != 'Windows'
@@ -123,5 +132,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}*
+          path: |
+            dist/${{ matrix.asset }}.tar.gz
+            dist/${{ matrix.asset }}.zip
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd assets
+          test "$(ls | wc -l)" -eq 5
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: |
+            assets/*.tar.gz
+            assets/*.zip
+            assets/SHA256SUMS
