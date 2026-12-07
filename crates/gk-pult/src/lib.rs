@@ -88,6 +88,96 @@ pub fn sort_for_phone(mut addrs: Vec<String>) -> Vec<String> {
     addrs
 }
 
+/// Python `_connect_trick`: the source address the routing table picks for the outside world. No packet is sent.
+/// A fallback only: on a node with a VPN or overlay it answers with the overlay's address.
+pub fn connect_trick() -> Vec<String> {
+    let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") else {
+        return Vec::new();
+    };
+    if sock.connect("10.255.255.255:1").is_err() {
+        return Vec::new();
+    }
+    match sock.local_addr().map(|a| a.ip()) {
+        Ok(std::net::IpAddr::V4(v4)) => vec![v4.to_string()],
+        _ => Vec::new(),
+    }
+}
+
+/// Python `lan_addresses` parsing: the IPv4 addresses in `ip -4 -o addr show scope global` output, in order,
+/// without repeats. The `inet` token is found and the address before its `/prefix` is taken.
+pub fn parse_ip_addr(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        let Some(i) = parts.iter().position(|p| *p == "inet") else {
+            continue;
+        };
+        let Some(next) = parts.get(i + 1) else {
+            continue;
+        };
+        let addr = next.split('/').next().unwrap_or("").to_string();
+        if !addr.is_empty() && !found.contains(&addr) {
+            found.push(addr);
+        }
+    }
+    found
+}
+
+/// Python `lan_addresses()`: every IPv4 address this host answers on, best-for-a-phone first. Empty rather than a
+/// guess: the caller then prints the bind address, never a URL that cannot work. `ip` is absent on Windows, which
+/// is not an error here: the routing answer still counts.
+pub fn lan_addresses() -> Vec<String> {
+    let mut found = match std::process::Command::new("ip")
+        .args(["-4", "-o", "addr", "show", "scope", "global"])
+        .output()
+    {
+        Ok(out) if out.status.success() => parse_ip_addr(&String::from_utf8_lossy(&out.stdout)),
+        _ => Vec::new(),
+    };
+    for addr in connect_trick() {
+        if !found.contains(&addr) {
+            found.push(addr);
+        }
+    }
+    sort_for_phone(found)
+}
+
+/// Python `serve()`'s banner: where a phone opens the pult. `addrs` is the host's addresses (or the bind host when
+/// it is a fixed address); empty means the URL uses the bind address and says so.
+pub fn banner(
+    output_dir: &str,
+    host: &str,
+    port: u16,
+    token: &str,
+    addrs: &[String],
+) -> Vec<String> {
+    let mut lines = vec![
+        "grainneukeln pult".to_string(),
+        format!("  output   {output_dir}"),
+    ];
+    match addrs.first() {
+        Some(first) => {
+            lines.push(format!("  open     http://{first}:{port}/?t={token}"));
+            for extra in &addrs[1..] {
+                lines.push(format!("  or       http://{extra}:{port}/?t={token}"));
+            }
+        }
+        None => {
+            lines.push(format!("  open     http://{host}:{port}/?t={token}"));
+            lines.push(
+                "  (could not read this host's addresses — the URL above uses the bind address)"
+                    .to_string(),
+            );
+        }
+    }
+    lines.push(
+        "  LAN only. The token is in the URL; anyone who can reach this port and has it can \
+         record and grind on this machine."
+            .to_string(),
+    );
+    lines
+}
+
 /// The pult's own state and read models. Holds no HTTP.
 pub struct Pult {
     pub output_dir: PathBuf,

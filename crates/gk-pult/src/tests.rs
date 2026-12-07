@@ -260,3 +260,65 @@ fn amc_post_applies_the_line_saves_the_checkpoint_and_reports_errors() {
     let saved = SessionState::load(&dir.join("no-session.json")).expect("checkpoint written");
     assert_eq!(saved.window_divider, 3);
 }
+
+#[test]
+fn ip_addr_output_yields_each_inet_address_once_in_order() {
+    let text = "2: eth0    inet 192.168.8.5/24 brd 192.168.8.255 scope global eth0\n\
+                3: tailscale0    inet 100.81.222.19/32 scope global tailscale0\n\
+                4: dup    inet 192.168.8.5/24 scope global dup\n\
+                5: bad    inet\n";
+    assert_eq!(parse_ip_addr(text), vec!["192.168.8.5", "100.81.222.19"]);
+    assert!(parse_ip_addr("").is_empty());
+}
+
+#[test]
+fn phone_addresses_put_the_lan_first_and_the_overlay_last() {
+    let ordered = sort_for_phone(vec![
+        "100.81.222.19".into(),
+        "169.254.3.3".into(),
+        "10.0.0.7".into(),
+        "192.168.8.5".into(),
+        "172.20.1.1".into(),
+    ]);
+    assert_eq!(
+        ordered,
+        vec![
+            "192.168.8.5",
+            "10.0.0.7",
+            "172.20.1.1",
+            "100.81.222.19",
+            "169.254.3.3"
+        ]
+    );
+}
+
+#[test]
+fn banner_names_every_address_and_says_when_it_could_not_read_them() {
+    let token = "T0K";
+    let lines = banner(
+        "/out",
+        "0.0.0.0",
+        8731,
+        token,
+        &["192.168.8.5".to_string(), "100.81.222.19".to_string()],
+    );
+    assert_eq!(lines[0], "grainneukeln pult");
+    assert_eq!(lines[1], "  output   /out");
+    assert_eq!(lines[2], "  open     http://192.168.8.5:8731/?t=T0K");
+    assert_eq!(lines[3], "  or       http://100.81.222.19:8731/?t=T0K");
+    assert!(lines
+        .last()
+        .unwrap()
+        .starts_with("  LAN only. The token is in the URL;"));
+    let none = banner("/out", "0.0.0.0", 9000, token, &[]);
+    assert_eq!(none[2], "  open     http://0.0.0.0:9000/?t=T0K");
+    assert!(none[3].contains("could not read this host's addresses"));
+}
+
+#[test]
+fn this_host_gets_a_usable_or_no_address_never_a_fabricated_one() {
+    // Every address the discovery returns is a real IPv4 literal (the connect trick answers the routing table).
+    for ip in lan_addresses() {
+        assert!(ip.parse::<std::net::Ipv4Addr>().is_ok(), "{ip}");
+    }
+}
