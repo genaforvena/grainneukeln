@@ -7,6 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::keys::{self, Action};
 use crate::mixer::{self, MixerFields, MixerValues};
 use crate::params::{self, ParamsFields, ParamsValues};
+use crate::tracks::TracksPanel;
 
 /// The params panel's inputs in the Python Grid order (`tui/widgets/params_panel.py` compose).
 pub const PARAMS_FIELDS: [&str; 7] = [
@@ -95,6 +96,8 @@ pub struct App {
     pub mixer_text: [String; 10],
     /// Which mixer input receives typed text.
     pub mixer_cursor: usize,
+    /// The bands panel (Ctrl+4): the tracks and the selected row. Its keys are a, d, t and b.
+    pub tracks: TracksPanel,
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -189,6 +192,7 @@ impl App {
             mixer: default_mixer(),
             mixer_text: mixer::text_from_values(&default_mixer()),
             mixer_cursor: 0,
+            tracks: TracksPanel::new(crate::session::SessionState::default().tracks),
         }
     }
 
@@ -243,6 +247,18 @@ impl App {
                 self.dispatch(action);
                 return;
             }
+        }
+        if self.focus == Focus::Panel('4') && plain {
+            if let KeyCode::Char(c) = key.code {
+                match c {
+                    'a' => self.tracks.add_track(),
+                    'd' => self.tracks.remove_selected(),
+                    't' => self.tracks.toggle_selected_source(),
+                    'b' => self.tracks.toggle_selected_bypass(),
+                    _ => {}
+                }
+            }
+            return;
         }
         if text_focus && plain {
             if self.focus == Focus::Panel('2') {
@@ -567,6 +583,27 @@ mod tests {
             app.params_status.as_deref(),
             Some("Euclid: k (9) must be <= n (8)")
         );
+    }
+
+    #[test]
+    fn bands_panel_keys_a_d_t_b_edit_the_selected_track() {
+        let mut app = App::new();
+        app.handle_key(ctrl('4'));
+        app.handle_key(ch('a'));
+        assert_eq!(app.tracks.tracks().len(), 2);
+        assert!(!app.tracks.tracks()[1].bypass, "a later track is a band");
+        app.handle_key(ch('t'));
+        assert_eq!(
+            app.tracks.row(0)[3],
+            "B",
+            "t flips the selected (first) row"
+        );
+        app.handle_key(ch('b'));
+        assert_eq!(app.tracks.row(0)[4], "band", "b flips raw to filtered");
+        app.handle_key(ch('d'));
+        assert_eq!(app.tracks.tracks().len(), 1);
+        app.handle_key(ch('q'));
+        assert!(app.quit, "q still quits from the bands panel");
     }
 
     #[test]

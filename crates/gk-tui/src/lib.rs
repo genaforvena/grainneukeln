@@ -11,6 +11,7 @@ pub mod recipe;
 pub mod render;
 pub mod run;
 pub mod session;
+pub mod tracks;
 
 pub use app::{App, Focus, Screen};
 pub use keys::Action;

@@ -56,6 +56,18 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     "Ctrl+{id}  {name}: {field} = {}  {status}",
                     app.params_text[app.params_cursor]
                 )
+            } else if *id == '4' {
+                let cursor = app.tracks.cursor();
+                match app.tracks.tracks().get(cursor) {
+                    Some(_) => {
+                        let row = app.tracks.row(cursor);
+                        format!(
+                            "Ctrl+{id}  {name}: track {} {}-{} {} {}  {}",
+                            row[0], row[1], row[2], row[3], row[4], app.tracks.status
+                        )
+                    }
+                    None => format!("Ctrl+{id}  {name}"),
+                }
             } else if *id == '3' {
                 let field = crate::app::MIXER_FIELDS[app.mixer_cursor];
                 format!(
