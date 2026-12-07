@@ -1256,6 +1256,33 @@ mod tests {
     }
 
     #[test]
+    fn lib_similarity_lk3_matches_oracle_golden() {
+        // `amc m lib lib sim lk 3 seed 0 env 0` on F1: oracle's lib_similarity_3_golden.json (lk other than 6).
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let src = gk_audio::read_wav(format!("{root}/tests/reference/m1/m1_F1_canonical.wav"))
+            .expect("fixture decodes");
+        let text = std::fs::read_to_string(format!(
+            "{root}/tests/reference/lib_similarity_3_golden.json"
+        ))
+        .expect("lk 3 golden is committed");
+        let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+        let out = render_lib(&src, 0, 3, false, 120, 0.0).expect("mono fixture renders");
+        assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
+        let head: Vec<i64> = out.samples[..4096]
+            .iter()
+            .map(|&v| (v * 32768.0).round_ties_even() as i64)
+            .collect();
+        let want: Vec<i64> = g["head_i16le"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(head, want);
+        assert_full_length_spots(&out.samples, &g);
+    }
+
+    #[test]
     fn lib_contrast_head_matches_oracle_golden() {
         // `amc m lib lib con lk 6 seed 0 env 0` on F1: oracle's lib_contrast_6_golden.json. The head
         // (first 4096 samples) is identical to the similarity head in that golden, so this checks the
