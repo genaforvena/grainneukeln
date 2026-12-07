@@ -1207,20 +1207,13 @@ impl App {
         }
         self.checkpoint();
         let session = self.session_view();
-        let combinations = match self.run.start(&session, rom_is_file) {
-            Start::Refused => return,
-            Start::Go { combinations } => combinations,
-        };
+        if let Start::Refused = self.run.start(&session, rom_is_file) {
+            return;
+        }
         if session.uxn_enabled {
             self.run
                 .log
                 .push("Uxn control is not rendered by the TUI yet: nothing written.".to_string());
-            return;
-        }
-        if combinations > 1 {
-            self.run
-                .log
-                .push("Series runs are not rendered by the TUI yet: nothing written.".to_string());
             return;
         }
         let tokens = match run_panel::amc_tokens(&session) {
@@ -1230,9 +1223,42 @@ impl App {
                 return;
             }
         };
+        if !session.series_spec.trim().is_empty() {
+            self.run_series(&session, &tokens);
+            return;
+        }
         match (self.renderer)(&self.source_path, &tokens, &session.output_dir) {
             Ok(path) => self.run.log.push(format!("Done: {path}")),
             Err(reason) => self.run.log.push(format!("Run failed: {reason}")),
+        }
+    }
+
+    /// Python `_run_series`: expand the series spec and render one grind per combination. Each render takes the
+    /// session's base tokens and then the combination's tokens, so the combination wins where they overlap, as
+    /// Python's clone-and-apply does. The live session is not changed. A failed render stops the series.
+    fn run_series(&mut self, session: &SessionState, base: &[String]) {
+        let mut tokens = vec!["amc".to_string()];
+        tokens.extend(session.series_spec.split_whitespace().map(str::to_string));
+        let combos = match gk_series::expand_amc_series(&tokens) {
+            Ok(combos) => combos,
+            Err(e) => {
+                self.run.log.push(format!("Series error: {e}"));
+                return;
+            }
+        };
+        let n = combos.len();
+        for (i, combo) in combos.iter().enumerate() {
+            let label = gk_series::describe_combination(&combo[1..]);
+            let mut full = base.to_vec();
+            full.extend(combo[1..].iter().cloned());
+            self.run.log.push(format!("[{}/{n}] {label}", i + 1));
+            match (self.renderer)(&self.source_path, &full, &session.output_dir) {
+                Ok(path) => self.run.log.push(format!("[{}/{n}] done → {path}", i + 1)),
+                Err(reason) => {
+                    self.run.log.push(format!("Run failed: {reason}"));
+                    return;
+                }
+            }
         }
     }
 
@@ -2386,13 +2412,21 @@ mod run_panel_tests {
         type_text(&mut app, "l [120,250]");
         assert_eq!(app.series_text, "l [120,250]");
         app.handle_key(ctrl('r'));
+        // Python `_run_series`: one render per combination, the combination's tokens after the session's base.
         assert_eq!(
             app.run.log,
             vec![
-                "Series armed: 2 combinations queued.",
-                "Running...",
-                "Series runs are not rendered by the TUI yet: nothing written."
+                "Series armed: 2 combinations queued.".to_string(),
+                "Running...".to_string(),
+                "[1/2] l120".to_string(),
+                "[1/2] done → amc m rw l 300 w 2 env 8 rv 0 l 120".to_string(),
+                "[2/2] l250".to_string(),
+                "[2/2] done → amc m rw l 300 w 2 env 8 rv 0 l 250".to_string(),
             ]
+        );
+        assert_eq!(
+            app.params.sample_length_ms, 300,
+            "the live session is not changed by the sweep"
         );
     }
 
