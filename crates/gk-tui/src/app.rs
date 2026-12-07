@@ -2786,8 +2786,12 @@ mod run_panel_tests {
     #[test]
     fn self_feed_reloads_the_last_series_render_as_the_source() {
         // Python _run_series returns its last path; _on_finished then self-feeds it when Self-feed is on.
+        // Each render returns a distinct path, so the assertion tells the last render from the first.
+        static RENDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        RENDERS.store(0, std::sync::atomic::Ordering::SeqCst);
         let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _| {
-            Ok("out/grind.wav".to_string())
+            let n = RENDERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            Ok(format!("out/series-{n}.wav"))
         });
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
@@ -2803,12 +2807,13 @@ mod run_panel_tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(app.series.is_none());
-        assert_eq!(app.source_path, "out/grind.wav");
+        assert_eq!(RENDERS.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(app.source_path, "out/series-2.wav");
         assert!(app
             .run
             .log
             .iter()
-            .any(|l| l == "Self-feed → reloading grind.wav as source…"));
+            .any(|l| l == "Self-feed → reloading series-2.wav as source…"));
     }
 
     #[test]
