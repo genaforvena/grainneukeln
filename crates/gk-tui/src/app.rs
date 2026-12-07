@@ -2391,6 +2391,36 @@ mod tests {
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.amc_status, None);
     }
+
+    /// Python `test_bands_reach_the_tracks_table`: a `c` line lands in the bands panel, `c raw` bypasses.
+    #[test]
+    fn bands_reach_the_tracks_table() {
+        let mut app = App::new();
+        app.apply_amc_line("c 0,250;2:900,7000");
+        let got: Vec<(i64, i64, bool)> = app
+            .tracks
+            .tracks()
+            .iter()
+            .map(|t| (t.low, t.high, t.source2))
+            .collect();
+        assert_eq!(got, vec![(0, 250, false), (900, 7000, true)]);
+        assert!(app.tracks.tracks().iter().all(|t| !t.bypass));
+        app.apply_amc_line("c raw");
+        assert!(
+            app.tracks.tracks()[0].bypass,
+            "c raw sends the first track to bypass"
+        );
+    }
+
+    /// Python `test_flags_move_the_checkboxes`: `snap nofill` sets the snap and fill state.
+    #[test]
+    fn flags_move_the_checkboxes() {
+        let mut app = App::new();
+        app.apply_amc_line("snap nofill");
+        let s = app.full_session();
+        assert!(s.snap, "snap is on");
+        assert!(!s.fill, "nofill turns fill off");
+    }
 }
 
 #[cfg(test)]
