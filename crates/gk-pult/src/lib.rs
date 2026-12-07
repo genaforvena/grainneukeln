@@ -529,5 +529,29 @@ pub fn serve_listener(listener: TcpListener, pult: Pult, token: String) {
     }
 }
 
+/// Python `secrets.token_urlsafe(9)`: 9 bytes from the OS generator, base64url without padding (12 characters).
+pub fn random_token() -> Result<String, getrandom::Error> {
+    let mut bytes = [0u8; 9];
+    getrandom::fill(&mut bytes)?;
+    Ok(base64url(&bytes))
+}
+
+fn base64url(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..=chunk.len() {
+            out.push(ALPHABET[((n >> (18 - 6 * i)) & 0x3f) as usize] as char);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests;

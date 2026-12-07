@@ -6,11 +6,24 @@
 //! sha256 of the saved bytes (Python `json.dump(indent=2, sort_keys=True)`, no trailing newline).
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 /// The mixers the TUI accepts (`MODES` in `tui/state.py`).
+/// Python `tui/state.py` `SESSION_PATH`: `$GRAINNEUKELN_SESSION` when set (even empty, as Python's `environ.get`
+/// returns it), else `~/.mesh/grainneukeln-session.json`. `~` is `$HOME`, or `%USERPROFILE%` where HOME is unset.
+pub fn default_session_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("GRAINNEUKELN_SESSION") {
+        return PathBuf::from(p);
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    home.join(".mesh").join("grainneukeln-session.json")
+}
+
 pub const MODES: [&str; 4] = ["rw", "q", "poly", "lib"];
 
 /// One track: a frequency band, or `raw` when `bypass` is set (Python `TrackSpec`).

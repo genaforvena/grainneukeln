@@ -322,3 +322,17 @@ fn this_host_gets_a_usable_or_no_address_never_a_fabricated_one() {
         assert!(ip.parse::<std::net::Ipv4Addr>().is_ok(), "{ip}");
     }
 }
+
+#[test]
+fn token_is_python_token_urlsafe_nine() {
+    // 0xfb 0xff 0xbf is the 24-bit group that encodes to "-_-_" in base64url (sextets 62, 63, 62, 63).
+    assert_eq!(base64url(&[0xfb, 0xff, 0xbf]), "-_-_");
+    // Python token_urlsafe(9) is 12 characters with no padding; every token is fresh and in the alphabet.
+    let a = random_token().expect("OS randomness");
+    let b = random_token().expect("OS randomness");
+    assert_eq!(a.len(), 12);
+    assert!(a
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+    assert_ne!(a, b);
+}

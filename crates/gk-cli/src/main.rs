@@ -71,10 +71,10 @@ pub struct Cli {
     /// List capture backends and sources, then exit. Not ported yet (Seam 8).
     #[arg(long)]
     pub list_inputs: bool,
-    /// Serve the LAN pult on PORT (default 8731). Not ported yet (Seam 9).
+    /// Serve the LAN pult on PORT (default 8731). Python `main.py --pult`.
     #[arg(long, value_name = "PORT", num_args = 0..=1, default_missing_value = "8731")]
     pub pult: Option<u16>,
-    /// Interface for --pult (default 0.0.0.0). Not ported yet (Seam 9).
+    /// Interface for --pult (default 0.0.0.0).
     #[arg(long, value_name = "ADDR")]
     pub pult_bind: Option<String>,
     /// When the source is a search query, pick result N (1-based; default 1).
@@ -109,10 +109,6 @@ pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
         Some("--record-backend (Record backend pin, parity-matrix.md, todo)")
     } else if cli.list_inputs {
         Some("--list-inputs (List capture sources, parity-matrix.md, todo)")
-    } else if cli.pult.is_some() {
-        Some("--pult (Serve LAN pult, parity-matrix.md, todo)")
-    } else if cli.pult_bind.is_some() {
-        Some("--pult-bind (Pult bind address, parity-matrix.md, todo)")
     } else if cli.uxn_ctrl.is_some() {
         Some("--uxn-ctrl (Uxn ROM control, parity-matrix.md, todo)")
     } else if cli.uxn_ticks.is_some() {
@@ -665,6 +661,64 @@ fn render_for_tui(source: &str, tokens: &[String], dest_dir: &str) -> Result<Str
     gk_cli::tui_render::render_with_cli(&cli, source, tokens, dest_dir)
 }
 
+/// Python `pult.server.serve`: bind, print the banner (where the phone opens the pult), then serve until killed.
+/// The token is `$GRAINNEUKELN_PULT_TOKEN` when set and non-empty, else a fresh random one for this launch.
+fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
+    let out = match std::path::absolute(out) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!(
+                "pult: cannot resolve output directory {}: {e}",
+                out.display()
+            );
+            return ExitCode::from(1);
+        }
+    };
+    if let Err(e) = fs::create_dir_all(&out) {
+        eprintln!(
+            "pult: cannot create output directory {}: {e}",
+            out.display()
+        );
+        return ExitCode::from(1);
+    }
+    let token = match std::env::var("GRAINNEUKELN_PULT_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty())
+    {
+        Some(t) => t,
+        None => match gk_pult::random_token() {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("pult: no OS randomness for the access token: {e}");
+                return ExitCode::from(1);
+            }
+        },
+    };
+    let listener = match std::net::TcpListener::bind((bind, port)) {
+        Ok(l) => l,
+        Err(e) => {
+            // The busy port is the common failure (a pult already up in another pane): one line that says so.
+            eprintln!(
+                "pult: cannot bind {bind}:{port} — {e}. Another pult may already be running; try --pult <other port>."
+            );
+            return ExitCode::from(1);
+        }
+    };
+    let bound = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+    let addrs = if bind == "0.0.0.0" || bind.is_empty() {
+        gk_pult::lan_addresses()
+    } else {
+        vec![bind.to_string()]
+    };
+    for line in gk_pult::banner(&out.to_string_lossy(), bind, bound, &token, &addrs) {
+        println!("{line}");
+    }
+    let session = gk_tui::session::default_session_path();
+    let pult = gk_pult::Pult::new(&out, &session);
+    gk_pult::serve_listener(listener, pult, token);
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     if cli.tui {
@@ -675,6 +729,16 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         };
+    }
+    // Python `main.py --pult`: a pult has no source (the phone chooses one), so a lone positional is the output
+    // directory. Checked before the render positionals, which the pult does not need.
+    if let Some(port) = cli.pult {
+        let out = cli
+            .dest_dir
+            .as_deref()
+            .or(cli.source.as_deref())
+            .unwrap_or(Path::new("output"));
+        return run_pult(port, cli.pult_bind.as_deref().unwrap_or("0.0.0.0"), out);
     }
     // The positionals are optional at the clap level so that `--tui` alone parses; the amc run needs them here.
     if cli.source.is_none() || cli.dest_dir.is_none() || cli.commands.is_empty() {

@@ -566,6 +566,7 @@ dependencies = [
  "gk-mix",
  "gk-names",
  "gk-onset",
+ "gk-pult",
  "gk-query",
  "gk-stretch",
  "gk-tui",
@@ -627,6 +628,7 @@ dependencies = [
 name = "gk-pult"
 version = "0.0.1"
 dependencies = [
+ "getrandom 0.3.4",
  "gk-tui",
  "serde_json",
 ]
