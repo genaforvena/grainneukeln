@@ -359,3 +359,351 @@ mod variant_tests {
         }
     }
 }
+
+/// One yt_dlp flat search entry, the fields Python `_entry_score` and `rank_entries` read.
+/// A missing key or JSON null is `None`; Python's `or` fallbacks are applied by the functions.
+#[derive(Debug, Clone, Default)]
+pub struct Entry {
+    pub url: Option<String>,
+    pub id: Option<String>,
+    pub title: Option<String>,
+    pub channel: Option<String>,
+    pub uploader: Option<String>,
+    pub duration: Option<f64>,
+    pub view_count: Option<u64>,
+}
+
+/// One ranked result, Python `rank_entries` output (`_rank` is the original index).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ranked {
+    pub url: String,
+    pub title: String,
+    pub channel: String,
+    pub duration: Option<f64>,
+    pub view_count: Option<u64>,
+    pub score: f64,
+    pub rank: usize,
+}
+
+/// Python `_entry_score`. `orig_rank` is the entry's index in the yt_dlp result list. Same term
+/// order as Python, so the sum is bit-identical.
+pub fn entry_score(entry: &Entry, artist: &str, title: &str, query: &str, orig_rank: usize) -> f64 {
+    let et = entry.title.as_deref().unwrap_or("");
+    let query_lc = norm(query);
+
+    let title_s = title_score(et, artist, title);
+    let chan_s = channel_score(
+        entry.channel.as_deref().unwrap_or(""),
+        entry.uploader.as_deref().unwrap_or(""),
+        artist,
+    );
+    let dur_s = duration_score(entry.duration);
+    let var_s = variant_adjustment(et, &query_lc);
+
+    let vc = entry.view_count.unwrap_or(0);
+    let view_s = ((vc + 1) as f64).log10() / 10.0;
+
+    let rank_s = 1.0 / (1.0 + orig_rank as f64 * 0.1);
+
+    2.5 * title_s + 2.0 * chan_s + 0.5 * dur_s + var_s + 0.3 * view_s + 0.2 * rank_s
+}
+
+/// Python `_normalize_url`: a bare id becomes the canonical watch URL; empty is `None`.
+pub fn normalize_url(url: &str) -> Option<String> {
+    if url.is_empty() {
+        return None;
+    }
+    if url.starts_with("http") {
+        return Some(url.to_string());
+    }
+    Some(format!("https://www.youtube.com/watch?v={url}"))
+}
+
+/// Python `_video_id_of` for the URL shapes that reach it (`urlparse` netloc, `parse_qs` first
+/// `v` with blank values dropped, `youtu.be` path). Any other URL is `None`.
+pub fn video_id_of(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map(|(_, r)| r)?;
+    let netloc_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let netloc = &rest[..netloc_end];
+    let after = &rest[netloc_end..];
+    let path_end = after.find(['?', '#']).unwrap_or(after.len());
+    let path = &after[..path_end];
+    let query = after[path_end..]
+        .strip_prefix('?')
+        .map(|q| q.split('#').next().unwrap_or(""))
+        .unwrap_or("");
+    if netloc.ends_with("youtube.com") {
+        return query_first_value(query, "v");
+    }
+    if netloc == "youtu.be" {
+        return Some(path.trim_start_matches('/').to_string());
+    }
+    None
+}
+
+/// Python `parse_qs(q).get(key, [None])[0]`: first non-empty value for `key`, percent-decoded,
+/// `+` as space.
+fn query_first_value(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        if decode_component(k) == key && !v.is_empty() {
+            let decoded = decode_component(v);
+            if !decoded.is_empty() {
+                return Some(decoded);
+            }
+        }
+    }
+    None
+}
+
+fn decode_component(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+                match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    Some(b) => {
+                        out.push(b);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Python `rank_entries`: normalize, dedupe by video id (first wins), score, stable sort by
+/// score descending. `entries` are in yt_dlp's relevance order.
+pub fn rank_entries(entries: &[Option<Entry>], query: &str) -> Vec<Ranked> {
+    let (artist, title) = crate::parse_query(query);
+    let artist = artist.unwrap_or_default();
+    let title = title.unwrap_or_default();
+    let mut out: Vec<Ranked> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (rank, e) in entries.iter().enumerate() {
+        let Some(e) = e else { continue };
+        let raw = e
+            .url
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .or(e.id.as_deref());
+        let Some(url) = raw.and_then(normalize_url) else {
+            continue;
+        };
+        let vid = video_id_of(&url).unwrap_or_else(|| url.clone());
+        if !seen.insert(vid) {
+            continue;
+        }
+        out.push(Ranked {
+            title: e
+                .title
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("(no title)")
+                .to_string(),
+            channel: e
+                .channel
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or(e.uploader.as_deref().filter(|s| !s.is_empty()))
+                .unwrap_or("")
+                .to_string(),
+            duration: e.duration,
+            view_count: e.view_count,
+            score: entry_score(e, &artist, &title, query, rank),
+            rank,
+            url,
+        });
+    }
+    out.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
+}
+
+#[cfg(test)]
+mod rank_tests {
+    use super::*;
+
+    fn entry(
+        url: Option<&str>,
+        id: Option<&str>,
+        title: Option<&str>,
+        channel: Option<&str>,
+        uploader: Option<&str>,
+        duration: Option<f64>,
+        view_count: Option<u64>,
+    ) -> Option<Entry> {
+        Some(Entry {
+            url: url.map(String::from),
+            id: id.map(String::from),
+            title: title.map(String::from),
+            channel: channel.map(String::from),
+            uploader: uploader.map(String::from),
+            duration,
+            view_count,
+        })
+    }
+
+    fn entries() -> Vec<Option<Entry>> {
+        vec![
+            entry(
+                Some("https://www.youtube.com/watch?v=a1"),
+                Some("a1"),
+                Some("Karma Police"),
+                Some("Radiohead - Topic"),
+                None,
+                Some(262.0),
+                Some(1_000_000),
+            ),
+            entry(
+                Some("https://www.youtube.com/watch?v=a2"),
+                Some("a2"),
+                Some("Karma Police (Cover)"),
+                Some("Some Fan"),
+                None,
+                Some(200.0),
+                Some(500),
+            ),
+            entry(
+                Some("https://youtu.be/a1"),
+                Some("a1"),
+                Some("Karma Police dup"),
+                Some("dup"),
+                None,
+                Some(262.0),
+                None,
+            ),
+            entry(
+                Some("b7"),
+                None,
+                Some("Karma Police Live"),
+                None,
+                Some("RadioheadVEVO"),
+                Some(25.0),
+                Some(0),
+            ),
+            entry(None, Some("c3"), None, None, Some("Radiohead"), None, None),
+            entry(
+                Some(""),
+                Some("c4"),
+                Some("Karma Police"),
+                None,
+                None,
+                Some(700.0),
+                Some(12345),
+            ),
+            entry(None, None, Some("nourl"), None, None, None, None),
+            Some(Entry::default()),
+            None,
+            entry(
+                Some("http://example.com/watch?x=1&v=zz9"),
+                None,
+                Some("Karma Police lyrics"),
+                Some("Radiohead"),
+                None,
+                Some(240.0),
+                None,
+            ),
+        ]
+    }
+
+    /// Golden from Python `youtube.search.rank_entries` (yt_dlp stubbed): (url, score, _rank).
+    fn check(query: &str, want: &[(&str, f64, usize)]) {
+        let got = rank_entries(&entries(), query);
+        assert_eq!(got.len(), want.len(), "{query:?}: {got:?}");
+        for (r, (url, score, rank)) in got.iter().zip(want) {
+            assert_eq!(r.url, *url, "{query:?}");
+            assert_eq!(r.rank, *rank, "{query:?} {url}");
+            assert!(
+                (r.score - score).abs() < 1e-12,
+                "{query:?} {url}: {} vs {score}",
+                r.score
+            );
+        }
+    }
+
+    #[test]
+    fn rank_entries_matches_python() {
+        check(
+            "Radiohead - Karma Police",
+            &[
+                ("https://www.youtube.com/watch?v=a1", 4.755000013028828, 0),
+                ("http://example.com/watch?x=1&v=zz9", 3.4686777920410785, 9),
+                ("https://www.youtube.com/watch?v=b7", 3.205570291777188, 3),
+                ("https://www.youtube.com/watch?v=c4", 2.3310791215122664, 5),
+                ("https://www.youtube.com/watch?v=c3", 2.092857142857143, 4),
+                ("https://www.youtube.com/watch?v=a2", 1.7628133135941992, 1),
+            ],
+        );
+        check(
+            "karma police",
+            &[
+                ("https://www.youtube.com/watch?v=a1", 3.380000013028828, 0),
+                ("https://www.youtube.com/watch?v=c4", 2.9560791215122664, 5),
+                ("https://www.youtube.com/watch?v=a2", 2.262813313594199, 1),
+                ("http://example.com/watch?x=1&v=zz9", 2.140747028862479, 9),
+                ("https://www.youtube.com/watch?v=b7", 1.8228116710875333, 3),
+                ("https://www.youtube.com/watch?v=c3", 0.29285714285714287, 4),
+            ],
+        );
+        check(
+            "Creep",
+            &[
+                ("https://www.youtube.com/watch?v=a1", 1.468235307146475, 0),
+                ("https://www.youtube.com/watch?v=c4", 1.0443144156299131, 5),
+                ("https://www.youtube.com/watch?v=a2", 0.6975959222898513, 1),
+                ("http://example.com/watch?x=1&v=zz9", 0.6219298245614034, 9),
+                ("https://www.youtube.com/watch?v=c3", 0.29285714285714287, 4),
+                ("https://www.youtube.com/watch?v=b7", 0.20839160839160842, 3),
+            ],
+        );
+    }
+
+    #[test]
+    fn rank_entries_titles_channels_and_dedupe() {
+        let got = rank_entries(&entries(), "karma police");
+        let c3 = got.iter().find(|r| r.rank == 4).unwrap();
+        assert_eq!(c3.title, "(no title)");
+        assert_eq!(c3.channel, "Radiohead");
+        assert_eq!(c3.duration, None);
+        assert_eq!(c3.view_count, None);
+        let c4 = got.iter().find(|r| r.rank == 5).unwrap();
+        assert_eq!(c4.channel, "");
+        // a1 appears once: the second a1 (youtu.be) was deduped.
+        assert_eq!(got.iter().filter(|r| r.url.ends_with("v=a1")).count(), 1);
+    }
+
+    #[test]
+    fn video_id_and_normalize_match_python() {
+        assert_eq!(
+            video_id_of("https://youtu.be/xyz?t=3").as_deref(),
+            Some("xyz")
+        );
+        assert_eq!(
+            video_id_of("https://www.youtube.com/watch?feature=x&v=ab%20c+d").as_deref(),
+            Some("ab c d")
+        );
+        assert_eq!(video_id_of("https://www.youtube.com/watch?x=1"), None);
+        assert_eq!(video_id_of("https://example.com/watch?v=q"), None);
+        assert_eq!(video_id_of(""), None);
+        assert_eq!(normalize_url(""), None);
+        assert_eq!(
+            normalize_url("abc").as_deref(),
+            Some("https://www.youtube.com/watch?v=abc")
+        );
+        assert_eq!(normalize_url("http://x").as_deref(), Some("http://x"));
+    }
+}
