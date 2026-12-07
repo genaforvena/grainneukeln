@@ -123,7 +123,7 @@ async def python_key_probe():
 
 
 async def python_run_probe():
-    """Probe, printed only (not gated): the Rust mixer test's full key sequence, then Run (apply_to_state)."""
+    """The Rust mixer test's full key sequence, then Run (apply_to_state). Gated: Run's state must equal Rust apply_params."""
     app = _Host(SessionState())
     out = {}
     async with app.run_test() as pilot:
@@ -131,20 +131,31 @@ async def python_run_probe():
         panel = app.query_one(ModePanel)
         app.set_focus(panel.query_one("#mode"))
         await pilot.pause()
-        for k in ["down", "down", "enter", "down", "down", "down", "down", "enter"]:
+        keys = ["down", "down", "enter", "down", "down", "down", "enter", "down", "down", "enter"]
+        for k in keys:
             await pilot.press(k)
             await pilot.pause()
         out["mode_pick"] = panel.query_one("#mode").value
         await pilot.press("tab")
         await pilot.pause()
         out["focus_after_tab"] = app.focused.id if app.focused is not None else None
-        await pilot.press("down")
-        await pilot.pause()
+        for k in ["down", "down", "enter", "down", "down", "enter", "down", "down", "enter"]:
+            await pilot.press(k)
+            await pilot.pause()
         out["lib_policy_after_down"] = panel.query_one("#lib_policy").value
-        out["lib_policy_expanded"] = panel.query_one("#lib_policy").expanded
-        errors = panel.apply_to_state()
-        out["apply_errors"] = errors
-        out["state_mode"] = panel.state.mode; out["state_lib_policy"] = panel.state.lib_policy
+        for _ in range(11):
+            await pilot.press("tab")
+            await pilot.pause()
+        out["focus_at_snap"] = app.focused.id if app.focused is not None else None
+        await pilot.press("space")
+        await pilot.pause()
+        await pilot.press("tab")
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        out["apply_errors"] = panel.apply_to_state()
+        out["state"] = {"mode": panel.state.mode, "lib_policy": panel.state.lib_policy,
+                        "snap": panel.state.snap, "fill": panel.state.fill}
     return out
 
 
@@ -171,8 +182,13 @@ def main():
     print("python:", py)
     print("rust:  ", rust)
     print(f"python wrap after last stop: {wrap}")
-    if py == rust and wrap == rust[0]:
-        print(f"GREEN mixer focus order: {len(rust)} stops equal, wraps to first")
+    run = asyncio.run(python_run_probe())
+    # Rust apply_params assertions in mixer_selects_and_checkboxes_take_keys_and_run_applies_them
+    want = {"mode": "rw", "lib_policy": "contrast", "snap": True, "fill": False}
+    ok_run = run.get("state") == want and run.get("apply_errors") == [] and run.get("focus_at_snap") == "snap"
+    print("run state:", run)
+    if py == rust and wrap == rust[0] and ok_run:
+        print(f"GREEN mixer focus order: {len(rust)} stops equal, wraps to first; run state {want}")
         return 0
     diverge = [i for i, (a, b) in enumerate(zip(py, rust)) if a != b]
     print(f"RED mixer focus order differs at stops {diverge or 'length/wrap'}")
