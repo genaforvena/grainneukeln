@@ -181,7 +181,7 @@ Rows are grouped; the Rust port must reproduce the same CLI surface before the s
 | yyCZ closed loops | `scripts/grinds/yyCZ_closed_loop.sh`, `scripts/grinds/yyCZ_full_closed_loop.sh` | `main.py ... --uxn-ctrl` | none | TBD (oracle) | todo |
 | YouTube grind batches (≈12 scripts) | `yt_*_grind.sh`, `scripts/grinds/yt15_grind.sh` | `main.py <url> <out>/ amc ...` | none | TBD (oracle) | todo |
 | World grind | `scripts/grinds/world_grind.sh`, `scripts/world_harvest.py` | `main.py ... amc ...` | none | TBD (oracle) | todo |
-| Ethnic grind | `scripts/grinds/ethnic_grind.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
+| Ethnic grind | `scripts/grinds/ethnic_grind.sh` | `main.py ... amc ...` | none | golden `tests/reference/ethnic_grind_presets_golden.json`: the 21 RECIPES (slug, source clip, amc tokens, `$CLIPS` resolved), written by `tests/reference/make_ethnic_grind_presets_reference.py` from the script text (oracle 2026-12-07 09:55Z). A Rust series preset must reproduce these entries; no preset exists yet | todo |
 | Run wrappers | `run.sh`, `run_tui.sh`, `run_with_params.sh`, `run_docker.sh` | `python main.py assets/test_audio.wav output/`; `main.py --tui` | none | TBD (oracle) | todo |
 | Benchmark | `scripts/bench.py` | none | none | TBD (oracle) | todo |
 | TUI screenshot capture | `scripts/capture_tui_screenshot.py`, `tests/tui-record-e2e.sh` | none | none | TBD (oracle) | todo |

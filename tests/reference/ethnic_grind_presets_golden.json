@@ -1,0 +1,366 @@
+{
+  "script": "scripts/grinds/ethnic_grind.sh",
+  "count": 21,
+  "recipes": [
+    {
+      "slug": "djembe-bembe",
+      "source": "djembe",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "bembe",
+        "snap",
+        "rv",
+        "0.15",
+        "s",
+        "0.95",
+        "env",
+        "10",
+        "seed",
+        "101"
+      ]
+    },
+    {
+      "slug": "sabar-tresillo",
+      "source": "sabar",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "tresillo",
+        "cyc",
+        "2",
+        "sw",
+        "58",
+        "acc",
+        "0,-7,-4",
+        "snap",
+        "seed",
+        "102"
+      ]
+    },
+    {
+      "slug": "balafon-bell6",
+      "source": "balafon",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "bell6",
+        "c",
+        "300,12000",
+        "ss",
+        "1.15",
+        "seed",
+        "103"
+      ]
+    },
+    {
+      "slug": "mbira-bembe-rot4",
+      "source": "mbira",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "bembe",
+        "rot",
+        "4",
+        "ss",
+        "0.9",
+        "s",
+        "0.92",
+        "env",
+        "14",
+        "seed",
+        "104"
+      ]
+    },
+    {
+      "slug": "qraqeb-gnawa",
+      "source": "qraqeb",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "gnawa",
+        "snap",
+        "rv",
+        "0.1",
+        "seed",
+        "105"
+      ]
+    },
+    {
+      "slug": "kebero-bell6",
+      "source": "kebero",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "bell6",
+        "sw",
+        "66",
+        "snap",
+        "s",
+        "0.9",
+        "seed",
+        "106"
+      ]
+    },
+    {
+      "slug": "tabla-teental",
+      "source": "tabla",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "teental",
+        "snap",
+        "env",
+        "12",
+        "seed",
+        "107"
+      ]
+    },
+    {
+      "slug": "taiko-tresillo",
+      "source": "taiko",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "tresillo",
+        "cyc",
+        "2",
+        "rv",
+        "0.3",
+        "s",
+        "0.88",
+        "ss",
+        "0.85",
+        "seed",
+        "108"
+      ]
+    },
+    {
+      "slug": "janggu-jajinmori",
+      "source": "janggu",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "jajinmori",
+        "snap",
+        "seed",
+        "109"
+      ]
+    },
+    {
+      "slug": "kendang-colotomic",
+      "source": "kendang",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "c",
+        "400,13000",
+        "ss",
+        "1.1",
+        "env",
+        "12",
+        "seed",
+        "110"
+      ]
+    },
+    {
+      "slug": "gamelan-colo-rot8",
+      "source": "gamelan",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "rot",
+        "8",
+        "env",
+        "16",
+        "s",
+        "0.95",
+        "seed",
+        "111"
+      ]
+    },
+    {
+      "slug": "doira-aksak9",
+      "source": "doira",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "aksak9",
+        "snap",
+        "sw",
+        "0",
+        "seed",
+        "112"
+      ]
+    },
+    {
+      "slug": "paigu-aksak7",
+      "source": "paigu",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "aksak7",
+        "snap",
+        "ss",
+        "1.2",
+        "seed",
+        "113"
+      ]
+    },
+    {
+      "slug": "djembe-bell-r6-slow",
+      "source": "djembe",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "bembe",
+        "rot",
+        "6",
+        "s",
+        "0.75",
+        "ss",
+        "0.7",
+        "rv",
+        "0.35",
+        "env",
+        "20",
+        "seed",
+        "201"
+      ]
+    },
+    {
+      "slug": "tabla-clave32",
+      "source": "tabla",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "clave32",
+        "snap",
+        "acc",
+        "0,-10,-6,-10",
+        "s",
+        "0.9",
+        "seed",
+        "202"
+      ]
+    },
+    {
+      "slug": "qraqeb-aksak5",
+      "source": "qraqeb",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "aksak5",
+        "sw",
+        "62",
+        "ss",
+        "1.3",
+        "seed",
+        "203"
+      ]
+    },
+    {
+      "slug": "mbira-khandachapu",
+      "source": "mbira",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "khandachapu",
+        "snap",
+        "s",
+        "0.85",
+        "env",
+        "18",
+        "seed",
+        "204"
+      ]
+    },
+    {
+      "slug": "graft-tabla-x-djembe",
+      "source": "tabla",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "teental",
+        "src2",
+        "downloads/ethnic/clips/djembe.wav",
+        "c",
+        "1,600;2:600,13000",
+        "snap",
+        "seed",
+        "301"
+      ]
+    },
+    {
+      "slug": "graft-gamelan-x-qraqeb",
+      "source": "gamelan",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "src2",
+        "downloads/ethnic/clips/qraqeb.wav",
+        "c",
+        "1,900;2:900,14000",
+        "seed",
+        "302"
+      ]
+    },
+    {
+      "slug": "graft-mbira-x-taiko",
+      "source": "mbira",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "bembe",
+        "src2",
+        "downloads/ethnic/clips/taiko.wav",
+        "c",
+        "2:1,700;700,12000",
+        "s",
+        "0.9",
+        "seed",
+        "303"
+      ]
+    },
+    {
+      "slug": "graft-doira-x-balafon",
+      "source": "doira",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "aksak9",
+        "src2",
+        "downloads/ethnic/clips/balafon.wav",
+        "c",
+        "1,800;2:800,13000",
+        "snap",
+        "seed",
+        "304"
+      ]
+    }
+  ]
+}
