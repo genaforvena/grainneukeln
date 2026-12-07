@@ -122,12 +122,42 @@ async def python_key_probe():
     return out
 
 
+async def python_run_probe():
+    """Probe, printed only (not gated): the Rust mixer test's full key sequence, then Run (apply_to_state)."""
+    app = _Host(SessionState())
+    out = {}
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        panel = app.query_one(ModePanel)
+        app.set_focus(panel.query_one("#mode"))
+        await pilot.pause()
+        for k in ["down", "down", "enter", "down", "down", "down", "down", "enter"]:
+            await pilot.press(k)
+            await pilot.pause()
+        out["mode_pick"] = panel.query_one("#mode").value
+        await pilot.press("tab")
+        await pilot.pause()
+        out["focus_after_tab"] = app.focused.id if app.focused is not None else None
+        await pilot.press("down")
+        await pilot.pause()
+        out["lib_policy_after_down"] = panel.query_one("#lib_policy").value
+        out["lib_policy_expanded"] = panel.query_one("#lib_policy").expanded
+        errors = panel.apply_to_state()
+        out["apply_errors"] = errors
+        out["state_mode"] = panel.state.mode; out["state_lib_policy"] = panel.state.lib_policy
+    return out
+
+
 def main():
     try:
         probe = asyncio.run(python_key_probe())
         print("key probe (not gated):", probe)
     except Exception as e:
         print(f"key probe failed: {e}")
+    try:
+        print("run probe (not gated):", asyncio.run(python_run_probe()))
+    except Exception as e:
+        print(f"run probe failed: {e}")
     try:
         rust = rust_focus_sequence()
     except Exception as e:
