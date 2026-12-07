@@ -56,8 +56,8 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Help screen | `tui/screens.py` | `F1` or `?`; `Esc` or `q` close | none (Seam 7) | `tui/test_app.py` | todo |
 | Crash log, recipe line (Python `engine._config_to_recipe`) | `tui/` | `Ctrl+T` | `crates/gk-tui/src/recipe.rs` (Seam 7) | `tests/reference/crash_record_golden.json`; Rust `crates/gk-tui/tests/crash_record_golden.rs`. Oracle 2026-12-07 06:33Z ran `cargo test -p gk-tui --test crash_record_golden`: 1 passed, all 9 recipe cases exact | verified |
 | Crash log, record lines (stamp and traceback) | `tui/` | `Ctrl+T` | none (Seam 7) | `tui/test_engine_crash.py`; record golden `tests/reference/crash_record_golden.json` (record lines with stamp and traceback reduced). Not ported yet | todo |
-| Jump to source | `tui/app.py` | `Ctrl+L` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |
-| Quit | `tui/app.py` | `q` or `ctrl+q` | none (Seam 7) | `tui/test_app.py` | todo |
+| Jump to source | `tui/app.py` | `Ctrl+L` | `crates/gk-tui/src/keys.rs` (`ctrl+l` → `FocusSource`) | `tui/test_keyboard_and_restore.py` | todo |
+| Quit | `tui/app.py` | `q` or `ctrl+q` | `crates/gk-tui/src/keys.rs` (`q` and `ctrl+q` → `Quit`; `keys::tests::q_and_ctrl_q_both_quit`) | `tui/test_app.py` | todo |
 | Tab cycles panels | `tui/app.py` | `Tab` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |
 | Session save and load (`SessionState` model) | `tui/state.py` | session file | `crates/gk-tui/src/session.rs` (Seam 6) | `tests/reference/session_state_golden.json`; Rust `crates/gk-tui/tests/session_state_golden.rs`. Oracle 2026-12-07 06:33Z ran it: 6 of 6 pass (default dict, forward-compat load, is_runnable messages, amc_seed, TrackSpec, save bytes sha256 equal golden, load round trip). Corrupt and missing-file load not checked | verified |
 | Session automatic checkpoint before grind, and restore on start | `tui/state.py` | automatic before each grind | none (Seam 6) | `tui/test_state.py`, `tui/test_keyboard_and_restore.py`; corrupt and missing-file load in golden `session_state_golden.json`. No Rust grind hook yet | todo |

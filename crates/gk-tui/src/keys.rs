@@ -118,6 +118,13 @@ pub const BINDINGS: &[Binding] = &[
         label: "Quit",
         show: true,
     },
+    // Textual's App default (not in tui/app.py's BINDINGS): ctrl+q quits too.
+    Binding {
+        key: "ctrl+q",
+        action: Action::Quit,
+        label: "Quit",
+        show: false,
+    },
 ];
 
 /// The action for a key event, if a binding matches. Only Control chords and the plain bindings are
@@ -140,4 +147,17 @@ pub fn chord_name(key: &KeyEvent) -> Option<String> {
         _ => return None,
     };
     Some(if ctrl { format!("ctrl+{base}") } else { base })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn q_and_ctrl_q_both_quit() {
+        let plain = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
+        let ctrl = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL);
+        assert_eq!(lookup(&plain), Some(Action::Quit));
+        assert_eq!(lookup(&ctrl), Some(Action::Quit));
+    }
 }
