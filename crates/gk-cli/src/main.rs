@@ -278,7 +278,7 @@ pub fn render_q(
     swing_pct: f64,
     env_pct: f64,
     reverse_prob: f64,
-    band: Option<(f64, f64)>,
+    bands: &[Option<(f64, f64)>],
     grain_speed: f64,
     accent_map: Option<&str>,
 ) -> Result<Audio, String> {
@@ -305,7 +305,7 @@ pub fn render_q(
         swing_pct,
         env_pct,
         reverse_prob,
-        band,
+        bands,
         grain_speed,
         accents.as_deref(),
     )
@@ -324,7 +324,7 @@ pub fn render_q_pattern(
     swing_pct: f64,
     env_pct: f64,
     reverse_prob: f64,
-    band: Option<(f64, f64)>,
+    bands: &[Option<(f64, f64)>],
     grain_speed: f64,
     accents: Option<&[f64]>,
 ) -> Result<Audio, String> {
@@ -366,7 +366,7 @@ pub fn render_q_pattern(
         grain_len,
         fill_db,
         env_pct,
-        band,
+        bands,
         grain_speed,
         accents,
     )
@@ -1207,7 +1207,7 @@ fn render_request(
     if request.swing.is_some() && !request.quantized && !request.lib && !request.poly {
         eprintln!("note: sw has no effect with m rw (as in the Python)");
     }
-    if request.channels.is_some() || request.src2.is_some() {
+    if request.src2.is_some() || (request.channels.is_some() && !request.quantized) {
         return render_channels_request(cli, source, request, label);
     }
     if request.lib {
@@ -1288,6 +1288,26 @@ fn render_request(
             eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
             return ExitCode::from(2);
         }
+        // A `c` band list on `m q` (Python `quantized_mixer` `_create_grain` per channel) sums the channels into
+        // one grain before the envelope, as `m poly` does. `2:` (src2) and per-grain `ss` with `c` are refused.
+        let bands: Vec<Option<(f64, f64)>> = match request.channels.as_ref() {
+            Some(channels) => {
+                if channels.iter().any(|c| c.source2) {
+                    eprintln!(
+                        "UNSUPPORTED: amc m q with a 2: band is not ported yet (docs/parity-matrix.md)"
+                    );
+                    return ExitCode::from(2);
+                }
+                if request.grain_speed.is_some() {
+                    eprintln!(
+                        "UNSUPPORTED: amc m q with c and ss is not ported yet (docs/parity-matrix.md)"
+                    );
+                    return ExitCode::from(2);
+                }
+                channels.iter().map(|c| c.band).collect()
+            }
+            None => vec![request.band],
+        };
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
         let rendered = if let Some(spec) = request.pattern.as_deref() {
@@ -1313,7 +1333,7 @@ fn render_request(
                 swing,
                 env_pct,
                 reverse_prob,
-                request.band,
+                &bands,
                 request.grain_speed.unwrap_or(1.0),
                 accents.as_deref(),
             )
@@ -1331,7 +1351,7 @@ fn render_request(
                 swing,
                 env_pct,
                 reverse_prob,
-                request.band,
+                &bands,
                 request.grain_speed.unwrap_or(1.0),
                 request.accents.as_deref(),
             )
@@ -2206,12 +2226,36 @@ mod tests {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
         let fill = render_q(
-            &src, 0, 3, 8, 1.0, true, -6.0, 0.0, 0.0, 0.0, None, 1.0, None,
+            &src,
+            0,
+            3,
+            8,
+            1.0,
+            true,
+            -6.0,
+            0.0,
+            0.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
         let nofill = render_q(
-            &src, 0, 3, 8, 1.0, false, -6.0, 0.0, 0.0, 0.0, None, 1.0, None,
+            &src,
+            0,
+            3,
+            8,
+            1.0,
+            false,
+            -6.0,
+            0.0,
+            0.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
@@ -2702,7 +2746,19 @@ mod mq_ss_golden {
         )
         .expect("golden parses");
         let rendered = render_q(
-            &src, 24204, 3, 8, 1.0, true, -6.0, 0.0, env_pct, 0.0, None, 2.0, None,
+            &src,
+            24204,
+            3,
+            8,
+            1.0,
+            true,
+            -6.0,
+            0.0,
+            env_pct,
+            0.0,
+            &[None],
+            2.0,
+            None,
         )
         .expect("m q ss renders");
         let raw: Vec<i16> = rendered

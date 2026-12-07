@@ -10,7 +10,7 @@
 
 use crate::pyrandom::PyRandom;
 use crate::quantize::{euclidean, grid_slots};
-use crate::shape::{apply_envelope_i16, cut_grain_i16};
+use crate::shape::{apply_envelope_i16, cut_grain_channels_i16};
 
 /// One grain of the plan: placed at `place_ms` on the output, cut from the source at `start_ms`, `len_ms` long.
 /// `reverse` is the reverse draw; `shaped` is false when the source is no longer than one grain (Python
@@ -244,7 +244,7 @@ pub fn render_q_mono_i16(
         grain_len,
         fill_gain_db,
         env_pct,
-        band,
+        &[band],
         1.0,
         accents,
     )
@@ -264,7 +264,7 @@ pub fn render_q_mono_i16_speed(
     grain_len: i64,
     fill_gain_db: f64,
     env_pct: f64,
-    band: Option<(f64, f64)>,
+    bands: &[Option<(f64, f64)>],
     grain_speed: f64,
     accents: Option<&[f64]>,
 ) -> Result<Vec<i16>, &'static str> {
@@ -274,7 +274,7 @@ pub fn render_q_mono_i16_speed(
     for g in plan {
         // Python order per grain: cut, reverse, band (`c`), tempo change (`ss`), envelope (in `_create_grain`),
         // then the fill gain. A grain that is not shaped is returned uncut-by-stretch (Python `audio[:grain_len]`).
-        let piece = cut_grain_i16(
+        let piece = cut_grain_channels_i16(
             source,
             rate,
             g.start_ms,
@@ -282,7 +282,7 @@ pub fn render_q_mono_i16_speed(
             g.reverse,
             g.shaped && !stretch,
             env_pct,
-            band,
+            bands,
         )?;
         let piece = if stretch && g.shaped {
             stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
@@ -443,6 +443,36 @@ mod render_tests {
         assert_eq!(out[2], 30000);
         // canvas: round(4 + 2 + 2) = 8 ms -> 8 frames
         assert_eq!(out.len(), 8);
+    }
+
+    #[test]
+    fn channel_list_sums_each_band_into_one_grain_on_q() {
+        // `c` on `m q`: the grain keeps one start and reverse, each channel is cut and overlaid before the
+        // envelope. With unshaped grains, [None, band] renders the saturating sum of the two single-band renders.
+        let src: Vec<i16> = (0..64).map(|i| ((i * 97) % 6000) as i16 - 3000).collect();
+        let plan = [QGrain {
+            place_ms: 0,
+            start_ms: 3,
+            len_ms: 20,
+            fill: false,
+            reverse: true,
+            shaped: false,
+            slot: 0,
+        }];
+        let band = (200.0, 3000.0);
+        let render = |bands: &[Option<(f64, f64)>]| {
+            render_q_mono_i16_speed(&src, 1000, &plan, 20, 20.0, 20, -6.0, 0.0, bands, 1.0, None)
+                .unwrap()
+        };
+        let a = render(&[None]);
+        let b = render(&[Some(band)]);
+        let both = render(&[None, Some(band)]);
+        let expected: Vec<i16> = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| x.saturating_add(*y))
+            .collect();
+        assert_eq!(both, expected);
     }
 
     #[test]
