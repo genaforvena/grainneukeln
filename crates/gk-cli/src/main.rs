@@ -721,7 +721,8 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
         println!("{line}");
     }
     let session = gk_tui::session::default_session_path();
-    let pult = gk_pult::Pult::new(&out, &session);
+    let mut pult = gk_pult::Pult::new(&out, &session);
+    pult.runner = Some(render_for_tui);
     // Python `serve()` catches KeyboardInterrupt, prints "[pult] stopped" and returns (exit 0). Here SIGINT
     // ends the process from a watcher thread, after the same line; no recorder runs yet to stop.
     match signal_hook::iterator::Signals::new([signal_hook::consts::SIGINT]) {

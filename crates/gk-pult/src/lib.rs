@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::UNIX_EPOCH;
 
+use gk_tui::app::RenderRunner;
+use gk_tui::run_panel;
 use gk_tui::session::SessionState;
 use serde_json::{json, Value};
 
@@ -188,6 +190,16 @@ pub struct Pult {
     pub error: Option<String>,
     /// Python `self.busy`: `"loading"` while a source decodes, else `None`. A second load or a grind is refused while set.
     pub busy: Option<String>,
+    /// Renders one WAV for `POST /api/run` (the grainneukeln-cli binary beside this one, as the TUI's Ctrl+R uses).
+    /// `None` leaves the route at 501 (or the 409 refusals), so a pult without an engine says so.
+    pub runner: Option<RenderRunner>,
+}
+
+/// What `POST /api/run` hands the worker thread: the render's inputs, taken from the state under the lock.
+pub struct GrindJob {
+    pub source: String,
+    pub tokens: Vec<String>,
+    pub dest: String,
 }
 
 impl Pult {
@@ -205,6 +217,7 @@ impl Pult {
             message: "ready".into(),
             error: None,
             busy: None,
+            runner: None,
         }
     }
 
@@ -335,6 +348,55 @@ impl Pult {
             self.error = Some(joined);
         }
         json!({"amc": gk_tui::amc::format_amc(&self.state, false), "errors": errors})
+    }
+
+    /// Python `Pult.run()`, the state half: refuse while busy or when the Run gate refuses (`is_runnable`), else mark the
+    /// grind busy and return the render's inputs. Series spec, Uxn and the amc lines the TUI does not map are refused
+    /// with their reason, so the caller answers 501 for them rather than rendering something else.
+    pub fn begin_grind(&mut self) -> Result<GrindJob, (u16, String)> {
+        if let Some(busy) = &self.busy {
+            return Err((409, format!("busy: {busy}")));
+        }
+        let rom_exists = |p: &str| Path::new(p).is_file();
+        if let Err(reason) = self.state.is_runnable(rom_exists) {
+            return Err((409, reason));
+        }
+        if self.state.uxn_enabled || !self.state.series_spec.trim().is_empty() {
+            return Err((
+                501,
+                "Uxn and series grinds are not wired in the Rust pult yet; use the Python pult until they are".into(),
+            ));
+        }
+        let tokens = run_panel::amc_tokens(&self.state)
+            .map_err(|e| (501, format!("{e}; the Rust pult cannot grind it yet")))?;
+        self.busy = Some("grinding".into());
+        self.error = None;
+        self.message = "grinding…".into();
+        Ok(GrindJob {
+            source: self.state.source_path.clone(),
+            tokens,
+            dest: self.output_dir.to_string_lossy().into_owned(),
+        })
+    }
+
+    /// Python `Pult._run_worker`, the state half: the rendered path, or the error the phone shows; busy clears.
+    pub fn finish_grind(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(path) => {
+                let name = Path::new(&path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.clone());
+                self.message = format!("✓ {name}");
+                self.error = None;
+            }
+            Err(e) => {
+                let error = format!("grind failed: {e}");
+                self.message = error.clone();
+                self.error = Some(error);
+            }
+        }
+        self.busy = None;
     }
 
     /// Python `Pult.snapshot()`, key for key. Recording is not in this port, so its fields carry the idle values; a POST
@@ -658,17 +720,47 @@ fn source_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<R
     }
 }
 
+/// `POST /api/run` with an engine wired: the render runs on a background thread, as the Python worker does, and the
+/// answer is the state at start. `None` when there is no engine or the request is not this route or not authed.
+fn run_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<Response> {
+    if req.method != "POST" || req.path != "/api/run" || !authed(req, token) {
+        return None;
+    }
+    let mut guard = pult.lock().ok()?;
+    let runner = guard.runner?;
+    Some(match guard.begin_grind() {
+        Err((status, error)) => Response::json(
+            status,
+            &json!({"ok": false, "error": error, "state": guard.snapshot()}),
+        ),
+        Ok(job) => {
+            let shared = Arc::clone(pult);
+            thread::spawn(move || {
+                let result = runner(&job.source, &job.tokens, &job.dest);
+                if let Ok(mut p) = shared.lock() {
+                    p.finish_grind(result);
+                }
+            });
+            Response::json(
+                200,
+                &json!({"ok": true, "result": {"running": true}, "state": guard.snapshot()}),
+            )
+        }
+    })
+}
+
 fn handle(pult: &Arc<Mutex<Pult>>, token: &str, mut stream: TcpStream) {
     let resp = match read_request(&stream) {
         Ok(Some(req)) => {
             // The log names the path, never the token (Python strips the query for the same reason).
-            let resp = match source_route(pult, token, &req) {
-                Some(resp) => resp,
-                None => match pult.lock() {
-                    Ok(mut pult) => route(&mut pult, token, &req),
-                    Err(_) => Response::json(500, &json!({"error": "pult state is poisoned"})),
-                },
-            };
+            let resp =
+                match source_route(pult, token, &req).or_else(|| run_route(pult, token, &req)) {
+                    Some(resp) => resp,
+                    None => match pult.lock() {
+                        Ok(mut pult) => route(&mut pult, token, &req),
+                        Err(_) => Response::json(500, &json!({"error": "pult state is poisoned"})),
+                    },
+                };
             eprintln!("[pult] {} {} {}", req.method, req.path, resp.status);
             resp
         }
