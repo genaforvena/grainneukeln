@@ -1,0 +1,154 @@
+{
+ "generator": "tests/reference/make_capture_measure_reference.py",
+ "command": ".venv/bin/python -I tests/reference/make_capture_measure_reference.py",
+ "constants": {
+  "SILENCE_RMS": 8,
+  "MIN_USEFUL_SECONDS": 0.5
+ },
+ "cases": [
+  {
+   "name": "loud_mono_44100_1s",
+   "recipe": {
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "loud": true,
+    "declared": "true"
+   },
+   "holders": [],
+   "measure": {
+    "duration_s": 1.0,
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "rms": 12000,
+    "peak": 12000,
+    "silent": false,
+    "too_short": false
+   },
+   "describe": "✓ 1.0s · 44100Hz · 1ch · rms 12000 · peak 12000"
+  },
+  {
+   "name": "silent_mono_44100_1s",
+   "recipe": {
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "loud": false,
+    "declared": "true"
+   },
+   "holders": [],
+   "measure": {
+    "duration_s": 1.0,
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "rms": 0,
+    "peak": 0,
+    "silent": true,
+    "too_short": false
+   },
+   "describe": "SILENT capture — 1.0s · 44100Hz · 1ch · rms 0 · peak 0 (below rms 8: nothing was on the input)"
+  },
+  {
+   "name": "silent_with_a_holder_mono_44100_1s",
+   "recipe": {
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "loud": false,
+    "declared": "true"
+   },
+   "holders": [
+    {
+     "device": "pcm0D0c",
+     "pid": 4242,
+     "command": "arecord -D hw:0,0 -f S16_LE /tmp/x.wav"
+    },
+    {
+     "device": "pcm0D0c",
+     "pid": 9,
+     "command": "/usr/bin/grainneukeln-cli --record 3"
+    }
+   ],
+   "measure": {
+    "duration_s": 1.0,
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "rms": 0,
+    "peak": 0,
+    "silent": true,
+    "too_short": false
+   },
+   "describe": "SILENT capture — 1.0s · 44100Hz · 1ch · rms 0 · peak 0 (below rms 8: nothing was on the input) · pcm0D0c is held by pid 4242: arecord -D hw:0,0 -f S16_LE /tmp/x.wav"
+  },
+  {
+   "name": "short_loud_stereo_16000_0.4s",
+   "recipe": {
+    "rate": 16000,
+    "channels": 2,
+    "frames": 6400,
+    "loud": true,
+    "declared": "true"
+   },
+   "holders": [],
+   "measure": {
+    "duration_s": 0.4,
+    "rate": 16000,
+    "channels": 2,
+    "frames": 6400,
+    "rms": 12000,
+    "peak": 12000,
+    "silent": false,
+    "too_short": true
+   },
+   "describe": "TOO SHORT — 0.4s · 16000Hz · 2ch · rms 12000 · peak 12000 (under 0.5s: no pulse to latch)"
+  },
+  {
+   "name": "empty_data_mono_44100",
+   "recipe": {
+    "rate": 44100,
+    "channels": 1,
+    "frames": 0,
+    "loud": true,
+    "declared": "true"
+   },
+   "holders": [],
+   "measure": {
+    "duration_s": 0.0,
+    "rate": 44100,
+    "channels": 1,
+    "frames": 0,
+    "rms": 0,
+    "peak": 0,
+    "silent": true,
+    "too_short": true
+   },
+   "describe": "TOO SHORT — 0.0s · 44100Hz · 1ch · rms 0 · peak 0 (under 0.5s: no pulse to latch)"
+  },
+  {
+   "name": "streamed_header_loud_mono_44100_1s",
+   "recipe": {
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "loud": true,
+    "declared": "streamed"
+   },
+   "holders": [],
+   "measure": {
+    "duration_s": 1.0,
+    "rate": 44100,
+    "channels": 1,
+    "frames": 44100,
+    "rms": 12000,
+    "peak": 12000,
+    "silent": false,
+    "too_short": false
+   },
+   "describe": "✓ 1.0s · 44100Hz · 1ch · rms 12000 · peak 12000"
+  }
+ ],
+ "tolerance": "exact equality of every field and of the describe line"
+}
