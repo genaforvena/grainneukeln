@@ -862,21 +862,54 @@ fn render_request(
             eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
             return ExitCode::from(2);
         }
-        let k = request.euclid_k.unwrap_or(3);
-        let n = request.euclid_n.unwrap_or(8);
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
-        let rendered = match render_q(
-            source,
-            seed,
-            k,
-            n,
-            fill,
-            swing,
-            env_pct,
-            reverse_prob,
-            request.band,
-        ) {
+        let rendered = if let Some(spec) = request.pattern.as_deref() {
+            if request.accents.is_some() {
+                eprintln!(
+                    "UNSUPPORTED: amc m q with acc is not ported yet (docs/parity-matrix.md)"
+                );
+                return ExitCode::from(2);
+            }
+            let (pattern, cycle_beats, _accents) = match gk_mix::pattern::resolve_pattern(
+                spec,
+                request.cycle_beats,
+                request.rotation,
+                None,
+            ) {
+                Ok(r) => r,
+                Err(msg) => {
+                    eprintln!("{msg}");
+                    return ExitCode::from(2);
+                }
+            };
+            render_q_pattern(
+                source,
+                seed,
+                &pattern,
+                cycle_beats,
+                fill,
+                swing,
+                env_pct,
+                reverse_prob,
+                request.band,
+            )
+        } else {
+            let k = request.euclid_k.unwrap_or(3);
+            let n = request.euclid_n.unwrap_or(8);
+            render_q(
+                source,
+                seed,
+                k,
+                n,
+                fill,
+                swing,
+                env_pct,
+                reverse_prob,
+                request.band,
+            )
+        };
+        let rendered = match rendered {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");

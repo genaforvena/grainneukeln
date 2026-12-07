@@ -36,6 +36,13 @@ pub struct AmcRequest {
     /// `ek <n>` (euclid hits, default 3) and `en <n>` (euclid steps, default 8); only with `m q`.
     pub euclid_k: Option<i64>,
     pub euclid_n: Option<i64>,
+    /// `pat <name|spec>`, `cyc <beats>`, `rot <n>`, `acc <spec>` (Python `pattern`, `cycle_beats`, `rotation`,
+    /// `accents`): a hit/rest pattern for `m q` in place of the euclid. `acc` is parsed but refused at render
+    /// until the accent gain is ported. Only with `m q`.
+    pub pattern: Option<String>,
+    pub cycle_beats: Option<f64>,
+    pub rotation: i64,
+    pub accents: Option<String>,
     /// `fill` / `nofill` (gap-fill of the rest slots, default on); only with `m q`.
     pub fill: Option<bool>,
     /// Bare `snap` (Python `snap=True`): each `rw` grain is stretched to its slot (pitch kept).
@@ -275,6 +282,19 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                     req.euclid_n = Some(v);
                 }
             }
+            "pat" => req.pattern = Some(arg.to_string()),
+            "cyc" => {
+                let v = arg.parse::<f64>().ok().filter(|v| *v > 0.0 && v.is_finite()).ok_or_else(|| {
+                    format!("amc token cyc takes a number of beats > 0, got {arg:?}")
+                })?;
+                req.cycle_beats = Some(v);
+            }
+            "rot" => {
+                req.rotation = arg.parse::<i64>().map_err(|_| {
+                    format!("amc token rot takes a whole number, got {arg:?}")
+                })?;
+            }
+            "acc" => req.accents = Some(arg.to_string()),
             other => {
                 return Err(format!(
                     "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\", \"l <ms>|*N|/N\", \"c <low> <high>\" and \"ss\"; see docs/parity-matrix.md)"
@@ -297,6 +317,21 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     }
     if !req.quantized && (req.euclid_k.is_some() || req.euclid_n.is_some() || req.fill.is_some()) {
         return Err("amc tokens ek, en, fill and nofill are only for \"amc m q\"".to_string());
+    }
+    let has_pattern_tokens = req.pattern.is_some()
+        || req.cycle_beats.is_some()
+        || req.rotation != 0
+        || req.accents.is_some();
+    if !req.quantized && has_pattern_tokens {
+        return Err("amc tokens pat, cyc, rot and acc are only for \"amc m q\"".to_string());
+    }
+    if req.pattern.is_none()
+        && (req.cycle_beats.is_some() || req.rotation != 0 || req.accents.is_some())
+    {
+        return Err("amc tokens cyc, rot and acc need pat".to_string());
+    }
+    if req.pattern.is_some() && (req.euclid_k.is_some() || req.euclid_n.is_some()) {
+        return Err("amc tokens ek and en cannot be combined with pat".to_string());
     }
     Ok(req)
 }
@@ -365,5 +400,32 @@ fn parse_hz(key: &str, arg: &str) -> Result<f64, String> {
         _ => Err(format!(
             "amc token {key} takes a frequency in Hz, got {arg:?}"
         )),
+    }
+}
+
+#[cfg(test)]
+mod pattern_token_tests {
+    use super::parse_amc_line;
+
+    #[test]
+    fn pat_cyc_rot_parse_with_m_q() {
+        let r = parse_amc_line("amc m q pat clave32 rot 4 cyc 2 seed 7").expect("parses");
+        assert_eq!(r.pattern.as_deref(), Some("clave32"));
+        assert_eq!(r.cycle_beats, Some(2.0));
+        assert_eq!(r.rotation, 4);
+    }
+
+    #[test]
+    fn pattern_tokens_need_m_q_and_pat() {
+        assert!(parse_amc_line("amc pat clave32").is_err());
+        assert!(parse_amc_line("amc m q cyc 2").is_err());
+        assert!(parse_amc_line("amc m q pat clave32 ek 3").is_err());
+        assert!(parse_amc_line("amc m q pat clave32 cyc 0").is_err());
+    }
+
+    #[test]
+    fn d_token_is_still_refused() {
+        // Open decision with oracle: Python config_automix ignores `d`; the Rust grammar refuses it until decided.
+        assert!(parse_amc_line("amc m q pat clave32 d 49").is_err());
     }
 }
