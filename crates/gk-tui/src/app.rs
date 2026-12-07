@@ -1326,7 +1326,22 @@ impl App {
             return;
         }
         match (self.renderer)(&self.source_path, &tokens, &session.output_dir, None) {
-            Ok(path) => self.run.log.push(format!("Done: {path}")),
+            Ok(path) => {
+                self.run.log.push(format!("Done: {path}"));
+                // Python `on_run_panel_finished` + `_self_feed_from`: with Self-feed on, the finished grind
+                // becomes the next source, loaded through the same path as typing it into Source.
+                if self.run_options[2] {
+                    let name = std::path::Path::new(&path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.clone());
+                    self.run
+                        .log
+                        .push(format!("Self-feed → reloading {name} as source…"));
+                    self.source_text = path;
+                    self.submit_source();
+                }
+            }
             Err(reason) => self.run.log.push(format!("Run failed: {reason}")),
         }
     }
@@ -2723,6 +2738,39 @@ mod run_panel_tests {
             app.run.log,
             vec!["Cannot run: No source loaded — enter a file/URL in Source and press Enter"]
         );
+    }
+
+    #[test]
+    fn self_feed_reloads_the_finished_grind_as_the_source() {
+        // Python test_self_feed_reloads_exported_mix_as_source: with Self-feed on, a finished grind is the next source.
+        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _| {
+            Ok("out/grind.wav".to_string())
+        });
+        app.focus = Focus::Panel('1');
+        app.source_text = "clip.wav".to_string();
+        app.submit_source();
+        app.params_text[3] = "300".to_string();
+        app.run_options[2] = true;
+        app.handle_key(ctrl('r'));
+        assert_eq!(app.source_path, "out/grind.wav");
+        assert!(app
+            .run
+            .log
+            .iter()
+            .any(|l| l == "Self-feed → reloading grind.wav as source…"));
+    }
+
+    #[test]
+    fn self_feed_off_keeps_the_source_after_a_grind() {
+        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _| {
+            Ok("out/grind.wav".to_string())
+        });
+        app.focus = Focus::Panel('1');
+        app.source_text = "clip.wav".to_string();
+        app.submit_source();
+        app.params_text[3] = "300".to_string();
+        app.handle_key(ctrl('r'));
+        assert_eq!(app.source_path, "clip.wav");
     }
 
     #[test]
