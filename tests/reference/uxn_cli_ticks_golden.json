@@ -1,0 +1,31 @@
+{
+  "clip": "tests/reference/seam2_click_120bpm_22050.wav",
+  "flags": [
+    "--uxn-ctrl",
+    "--uxn-ticks",
+    "4",
+    "--uxn-stride",
+    "3",
+    "--uxn-start",
+    "2"
+  ],
+  "tolerance": "exact string equality of each line and tick index",
+  "ticks": [
+    {
+      "tick": 0,
+      "line": "l 1100 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q"
+    },
+    {
+      "tick": 1,
+      "line": "l 450 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly"
+    },
+    {
+      "tick": 2,
+      "line": "l 120 w 7 s 0.55 c 0,0;1000,15000 ss 0.6 m lib"
+    },
+    {
+      "tick": 3,
+      "line": "l 2000 w 7 s 0.55 c 0,0;1000,15000 ss 0.6 m lib"
+    }
+  ]
+}
