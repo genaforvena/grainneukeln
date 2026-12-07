@@ -1,6 +1,8 @@
 //! Classify a source string and split a free-text query, as Python `youtube/search.py`
 //! (`is_url`, `is_local_path`, `parse_query`). No network: these are the deterministic parts.
 
+pub mod similarity;
+
 /// Audio extensions that make a bare string a local path (Python `AUDIO_EXTS`).
 pub const AUDIO_EXTS: [&str; 10] = [
     "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "wma", "aiff", "aif",
