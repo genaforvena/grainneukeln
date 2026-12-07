@@ -143,6 +143,7 @@ dependencies = [
 name = "gk-cutter"
 version = "0.0.1"
 dependencies = [
+ "gk-audio",
  "serde_json",
 ]
 

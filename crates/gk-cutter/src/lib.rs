@@ -7,8 +7,13 @@
 //!
 //! `r` (rewind), `help`, `info` and the WAV toggles are ported from the Python source but have no oracle
 //! golden yet (the golden covers `b`, `l`, `s`, `f` and the verbose toggles). Not yet here: `p`, `load`,
-//! `plot`, `autocut`, `cut`, `am`, `amc`, `aminf`, `q`. A line whose first word is not one of the handled
+//! `plot`, `autocut`, `am`, `amc`, `aminf`, `q`. `cut` without `-a` is `cut_track` (slice and WAV export),
+//! checked against `tests/reference/cutter_cut_golden.json` by `tests/cut_golden.rs` and `tests/cut_samples_golden.rs`. A line whose first word is not one of the handled
 //! commands is ignored, as Python ignores an unknown word.
+
+use gk_audio::{encode_wav_i16, Audio, AudioError};
+use std::fs::File;
+use std::path::Path;
 
 /// The cutter's `help` output (Python `print_help`), exact bytes.
 pub const HELP_TEXT: &str = include_str!("help.txt");
@@ -279,6 +284,58 @@ pub fn sample_stem(audio_file_path: &str) -> &str {
 /// so a float length stays `240.0`.
 pub fn sample_file_name(stem: &str, start: Num, length: Num) -> String {
     format!("{stem}_{}_{}.wav", start.py_str(), length.py_str())
+}
+
+/// pydub `len(AudioSegment)` in milliseconds: `round(1000 * (frames / frame_rate))`, banker's rounding.
+pub fn audio_ms(audio: &Audio) -> i64 {
+    (1000.0_f64 * (audio.frames() as f64 / audio.sample_rate as f64)).round_ties_even() as i64
+}
+
+/// pydub `_parse_position` for one millisecond bound: a negative value counts back from the end, then
+/// `frame_count(ms) = ms * (frame_rate / 1000.0)` truncated by `int()`.
+fn frame_of(ms: f64, total_ms: i64, sample_rate: u32) -> i64 {
+    let ms = if ms < 0.0 {
+        total_ms as f64 - ms.abs()
+    } else {
+        ms
+    };
+    (ms * (sample_rate as f64 / 1000.0)) as i64
+}
+
+/// Python `SampleCutter._cut_track` slice `self.audio[start_cut:start_cut + length]` (milliseconds).
+/// Both bounds are clamped to the audio length first, as pydub's `__getitem__` does; an empty or
+/// reversed range gives zero frames.
+pub fn cut_audio(audio: &Audio, start_cut: Num, length: Num) -> Audio {
+    let total_ms = audio_ms(audio);
+    let start = start_cut.value().min(total_ms as f64);
+    let end = start_cut.plus(length).value().min(total_ms as f64);
+    let frames = audio.frames() as i64;
+    let s = frame_of(start, total_ms, audio.sample_rate).min(frames);
+    let e = frame_of(end, total_ms, audio.sample_rate)
+        .min(frames)
+        .max(s);
+    let ch = audio.channels as usize;
+    Audio {
+        samples: audio.samples[s as usize * ch..e as usize * ch].to_vec(),
+        channels: audio.channels,
+        sample_rate: audio.sample_rate,
+    }
+}
+
+/// Python `SampleCutter._cut_track` (no `-a` adjust): cut the slice, write it as 16-bit WAV into
+/// `destination` under `sample_file_name`, and return the line Python prints (`Saved <name> to <dest>\n`).
+pub fn cut_track(
+    audio: &Audio,
+    audio_file_path: &str,
+    start_cut: Num,
+    length: Num,
+    destination: &Path,
+) -> Result<String, AudioError> {
+    let cut = cut_audio(audio, start_cut, length);
+    let name = sample_file_name(sample_stem(audio_file_path), start_cut, length);
+    let file = File::create(destination.join(&name))?;
+    encode_wav_i16(file, &cut)?;
+    Ok(format!("Saved {name} to {}\n", destination.display()))
 }
 
 #[cfg(test)]
