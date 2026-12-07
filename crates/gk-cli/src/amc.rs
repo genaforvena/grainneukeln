@@ -167,13 +167,22 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         .windows(2)
         .position(|w| w[0] == "m" && matches!(w[1], "rw" | "q" | "poly" | "lib"))
     {
+        let mut take = 2;
         match rest[at + 1] {
             "q" => req.quantized = true,
             "poly" => req.poly = true,
-            "lib" => req.lib = true,
+            "lib" => {
+                req.lib = true;
+                // `m lib con` / `m lib sim` (Python `lib con|sim` after the mode): its argument is taken with
+                // the mode, so it is not read as a stray token. Other tokens after `m lib` stay in order.
+                if let Some(&sub @ ("sim" | "similarity" | "con" | "contrast")) = rest.get(at + 2) {
+                    req.lib_contrast = Some(matches!(sub, "con" | "contrast"));
+                    take = 3;
+                }
+            }
             _ => {}
         }
-        rest.drain(at..at + 2);
+        rest.drain(at..at + take);
     }
     let mut tail: &[&str] = &rest;
     loop {

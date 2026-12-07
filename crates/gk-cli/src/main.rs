@@ -1051,9 +1051,10 @@ fn render_request(
     // `rv` (default 0): both are ported for `m q` and `m poly` (mono sources).
     let env_pct = request.env_pct.unwrap_or(8.0);
     let reverse_prob = request.reverse_prob.unwrap_or(0.0);
+    // Python's `w` sets `window_divider`, which only the `m rw` mixer reads (automixer/config.py); `m q`,
+    // `m poly` and `m lib` accept it and ignore it, so it is accepted with one note line, as `sw` is for `m rw`.
     if request.window_divider.is_some() && (request.lib || request.poly || request.quantized) {
-        eprintln!("UNSUPPORTED: amc w is only ported with m rw (docs/parity-matrix.md)");
-        return ExitCode::from(2);
+        eprintln!("note: w has no effect with m q, m poly or m lib (as in the Python)");
     }
     // Python's default mixer (`m rw`) accepts `sw` and never reads it: accepted, no effect, one note line.
     if request.swing.is_some() && !request.quantized && !request.lib && !request.poly {
@@ -1817,6 +1818,20 @@ mod tests {
         assert!(parse_amc_line("amc m q fg -61").is_err());
         assert!(parse_amc_line("amc m q fg 1").is_err());
         assert!(parse_amc_line("amc m q fg nan").is_err());
+    }
+
+    #[test]
+    fn lib_sub_argument_after_the_mode_is_taken_with_it() {
+        let con = parse_amc_line("amc m lib con lk 6").unwrap();
+        assert!(con.lib);
+        assert_eq!(con.lib_contrast, Some(true));
+        assert_eq!(con.lib_clusters, Some(6));
+        let sim = parse_amc_line("amc m lib sim l 3").unwrap();
+        assert_eq!(sim.lib_contrast, Some(false));
+        assert!(parse_amc_line("amc m lib lk 5")
+            .unwrap()
+            .lib_contrast
+            .is_none());
     }
 
     #[test]
