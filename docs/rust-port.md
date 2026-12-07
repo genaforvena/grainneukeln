@@ -24,6 +24,11 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   deployment target as old as the toolchain allows (`MACOSX_DEPLOYMENT_TARGET`, 10.12 or
   older if rustc still supports it) and macOS aarch64.
 - **Pure Rust, no C or system library dependencies** (no ffmpeg, no libsndfile, no OpenSSL).
+  **Single C exception: LAME** via `mp3lame-encoder` (owner decision 2026-12-07, through oracle DM
+  #580: "MP3 must work; if there is a rust crate, nice, if not there should be a way"). LAME is C
+  compiled into the binary by the `cc` crate and statically linked; no system library and no
+  runtime dependency. It is chosen over `shine-rs` (pure Rust, LGPL-2.0) on measured quality. No
+  other C dependency is added without a new owner decision.
   Decode with `symphonia`, resample with `rubato`, FFT with `realfft`, WAV with `hound`, mic
   and playback through the platform player (not `cpal`: `cpal` 0.15 on Linux pulls `alsa-sys`,
   which links libasound; probe 2026-12-07 in scratch, `cargo tree -e normal`. Playback shells out

@@ -561,3 +561,93 @@ mod tests {
         assert_eq!(b.samples, vec![32767.0 / 32768.0, -1.0]); // -1.0 is i16::MIN, as in soundfile
     }
 }
+
+/// Full-bandwidth mp3 bitrate, the Python default (`automixer/utils.py` `MP3_BITRATE_DEFAULT`, "320k").
+pub const MP3_BITRATE_KBPS: u16 = 320;
+
+/// Encode audio as an mp3 (LAME, CBR at `MP3_BITRATE_KBPS`), same 16-bit quantisation as
+/// `encode_wav_i16`. Interleaved input with 1 or 2 channels.
+pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
+    use mp3lame_encoder::{Bitrate, Builder, FlushNoGap, InterleavedPcm, MonoPcm, Quality};
+    let bad = |what: &str| AudioError::Unsupported(format!("mp3 encode: {what}"));
+    let bitrate = match MP3_BITRATE_KBPS {
+        320 => Bitrate::Kbps320,
+        _ => return Err(bad("unsupported bitrate")),
+    };
+    let mut b = Builder::new().ok_or_else(|| bad("LAME builder"))?;
+    b.set_num_channels(audio.channels as u8)
+        .map_err(|e| bad(&format!("channels: {e:?}")))?;
+    b.set_sample_rate(audio.sample_rate)
+        .map_err(|e| bad(&format!("sample rate: {e:?}")))?;
+    b.set_brate(bitrate)
+        .map_err(|e| bad(&format!("bitrate: {e:?}")))?;
+    b.set_quality(Quality::Best)
+        .map_err(|e| bad(&format!("quality: {e:?}")))?;
+    let mut enc = b.build().map_err(|e| bad(&format!("build: {e:?}")))?;
+    let pcm: Vec<i16> = audio
+        .samples
+        .iter()
+        .map(|&s| {
+            (s.clamp(-1.0, 1.0) * 32768.0)
+                .floor()
+                .clamp(-32768.0, 32767.0) as i16
+        })
+        .collect();
+    // encode_to_vec writes into spare capacity, so reserve LAME's worst case first (the crate's
+    // own example does the same); an empty Vec there hands LAME a zero-length output buffer.
+    let frames = pcm.len() / audio.channels as usize;
+    let mut out = Vec::with_capacity(mp3lame_encoder::max_required_buffer_size(frames));
+    match audio.channels {
+        1 => {
+            enc.encode_to_vec(MonoPcm(&pcm), &mut out)
+                .map_err(|e| bad(&format!("encode: {e:?}")))?;
+        }
+        2 => {
+            enc.encode_to_vec(InterleavedPcm(&pcm), &mut out)
+                .map_err(|e| bad(&format!("encode: {e:?}")))?;
+        }
+        n => return Err(bad(&format!("{n} channels"))),
+    }
+    out.reserve(mp3lame_encoder::max_required_buffer_size(0).max(7200));
+    enc.flush_to_vec::<FlushNoGap>(&mut out)
+        .map_err(|e| bad(&format!("flush: {e:?}")))?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod mp3_encode_tests {
+    use super::*;
+
+    fn tone(channels: u16, rate: u32, frames: usize) -> Audio {
+        let mut samples = Vec::with_capacity(frames * channels as usize);
+        for i in 0..frames {
+            let v = (i as f32 * 0.05).sin() * 0.5;
+            for _ in 0..channels {
+                samples.push(v);
+            }
+        }
+        Audio {
+            samples,
+            channels,
+            sample_rate: rate,
+        }
+    }
+
+    #[test]
+    fn mono_and_stereo_encode_to_an_mp3_frame_stream() {
+        for ch in [1u16, 2] {
+            let bytes = encode_mp3(&tone(ch, 44100, 44100)).expect("encode");
+            // An ID3v2 tag or an MPEG frame sync (0xFFEx) must start the stream.
+            assert!(bytes.len() > 4000, "ch {ch}: {} bytes", bytes.len());
+            let sync = bytes
+                .windows(2)
+                .any(|w| w[0] == 0xFF && (w[1] & 0xE0) == 0xE0);
+            assert!(sync, "ch {ch}: no mpeg frame sync");
+        }
+    }
+
+    #[test]
+    fn three_channels_are_refused() {
+        assert!(encode_mp3(&tone(3, 44100, 100)).is_err());
+    }
+}
