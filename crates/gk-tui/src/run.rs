@@ -42,6 +42,9 @@ pub fn run(
         app.params_text = crate::params::mount_text_from_values(&app.params);
     }
     app.session_path = Some(session_path);
+    // yt-dlp is optional: found on PATH when a search or a URL asks for it, and named in the status line if absent.
+    app.searcher = gk_youtube::ytdlp::search;
+    app.downloader = Some(gk_youtube::ytdlp::download);
     app.apply_launch(&launch);
     let result = event_loop(&mut terminal, app);
     ratatui::restore();
@@ -52,6 +55,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> io::Resu
     loop {
         // A RECORD take ends on its own thread: collect it here, not only on a key press (Python's timer does).
         app.poll_take();
+        app.poll_source();
         app.poll_series();
         terminal.draw(|f| draw(f, &app))?;
         if app.quit {

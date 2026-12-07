@@ -258,6 +258,35 @@ fn no_loader(_: &str) -> Result<(String, i64), String> {
     Err("no source loader is wired into this TUI".to_string())
 }
 
+/// A search or download running on its worker thread (Python `SourcePanel` workers).
+pub struct LiveSource {
+    events: std::sync::mpsc::Receiver<SourceEvent>,
+}
+
+/// The injected download (Python `youtube.downloader.download_video`): the URL, the output directory and a percent
+/// callback; it returns the downloaded file.
+pub type SourceDownloader =
+    fn(&str, &std::path::Path, &mut dyn FnMut(u32)) -> Result<std::path::PathBuf, String>;
+
+/// What a source worker reports back.
+enum SourceEvent {
+    Progress(String),
+    Downloaded(Result<std::path::PathBuf, String>),
+    Searched(String, Result<Vec<gk_youtube::Ranked>, String>),
+}
+
+/// The host a URL names, without `www.` (Python `urlparse(value).netloc`), for the download status line.
+fn url_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.replace("www.", "");
+    if host.is_empty() {
+        "source".to_string()
+    } else {
+        host
+    }
+}
+
 /// A RECORD take on a worker thread: the stop flag the second press sets, and the worker's answer (the file and its
 /// measurement, or the reason it failed).
 pub struct LiveTake {
@@ -443,6 +472,10 @@ pub struct App {
     pub source_picker: SourcePicker,
     /// The injected YouTube search (Python `_searcher`). Unwired, a search says so.
     pub searcher: SourceSearcher,
+    /// The injected yt-dlp download. Unwired, a URL only keeps its classification line.
+    pub downloader: Option<SourceDownloader>,
+    /// The search or download in flight; one at a time.
+    pub source_job: Option<LiveSource>,
     /// Source B (optional) as typed, and whether Tab has put the focus on it (Python `source2_path` input).
     pub source2_text: String,
     pub source2_focus: bool,
@@ -626,6 +659,8 @@ impl App {
             take_which: which_on_path,
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
+            downloader: None,
+            source_job: None,
             source2_text: String::new(),
             source2_focus: false,
             source_stop: SourceStop::Input,
@@ -743,6 +778,7 @@ impl App {
     /// Control chords run from any focus, including the amc bar (see `ctrl+e` in the test below).
     pub fn handle_key(&mut self, key: KeyEvent) {
         self.poll_take();
+        self.poll_source();
         self.poll_series();
         self.crash_notice = None;
         if self.top() == Screen::Help {
@@ -865,9 +901,6 @@ impl App {
         }
     }
 
-    /// Enter in the source panel: classify the typed source. A local file is loaded through the injected loader
-    /// (Python `load()`: "Loading…", then the result or "Load failed"). URLs and searches need yt-dlp and are not
-    /// loaded yet; they keep their classification line.
     /// RECORD (Enter on the record button, ctrl+g): the first press starts a take on a worker thread, the second
     /// sets its stop flag (Python `toggle_record`). The take lands in `poll_take`.
     pub fn toggle_record(&mut self) {
@@ -922,14 +955,25 @@ impl App {
         }
     }
 
+    /// Enter in the source panel: classify the typed source. A local file is loaded through the injected loader
+    /// (Python `load()`: "Loading…", then the result or "Load failed"). A URL is downloaded and a free-text line
+    /// searched on a worker thread, collected by `poll_source`.
     pub fn submit_source(&mut self) {
+        if self.source_job.is_some() {
+            self.source_status =
+                Some("Still loading the previous source — one moment…".to_string());
+            return;
+        }
         let text = self.source_text.trim().to_string();
         if !matches!(classify_source(&text), SourceKind::Search) || text.is_empty() {
             self.source_picker.hide();
         }
         self.source_status = Some(match classify_source(&text) {
             _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
-            SourceKind::Url => format!("URL: {text}"),
+            SourceKind::Url => match self.downloader {
+                Some(download) => self.start_download(download, &text),
+                None => format!("URL: {text}"),
+            },
             SourceKind::Path => match (self.loader)(&text) {
                 Ok((summary, base_ms)) => {
                     // Python `on_source_panel_loaded`: the grain length starts at the source's beat.
@@ -949,21 +993,93 @@ impl App {
         });
     }
 
-    /// A free-text source is a YouTube search (Python `_search`): the results fill the picker, and the status says how
-    /// many, or why there are none.
+    /// A URL source: download it into `output_dir/downloads` on a worker thread, with the percent in the status line.
+    fn start_download(&mut self, download: SourceDownloader, url: &str) -> String {
+        let (tx, events) = std::sync::mpsc::channel();
+        let (url, dir) = (url.to_string(), self.output_dir.clone());
+        let host = url_host(&url);
+        let line = format!("Downloading from {host}… 0%");
+        std::thread::spawn(move || {
+            let mut progress = |pct: u32| {
+                let _ = tx.send(SourceEvent::Progress(format!(
+                    "Downloading from {host}… {pct}%"
+                )));
+            };
+            let result = download(&url, &dir, &mut progress);
+            let _ = tx.send(SourceEvent::Downloaded(result));
+        });
+        self.source_job = Some(LiveSource { events });
+        line
+    }
+
+    /// A free-text source is a YouTube search (Python `_search`), run on a worker thread.
     fn search_source(&mut self, query: &str) -> String {
-        match (self.searcher)(query, source_picker::PICK_N) {
-            Ok(results) if results.is_empty() => {
-                self.source_picker.hide();
-                source_picker::no_results_status(query)
+        let (tx, events) = std::sync::mpsc::channel();
+        let (searcher, query) = (self.searcher, query.to_string());
+        let line = format!("Searching YouTube for “{query}”…");
+        std::thread::spawn(move || {
+            let result = searcher(&query, source_picker::PICK_N);
+            let _ = tx.send(SourceEvent::Searched(query, result));
+        });
+        self.source_job = Some(LiveSource { events });
+        line
+    }
+
+    /// Collect what the search or download worker has reported (called on every key and every loop pass). Search
+    /// results fill the picker; a finished download becomes the source and is loaded like a typed path.
+    pub fn poll_source(&mut self) {
+        while let Some(job) = &self.source_job {
+            let event = match job.events.try_recv() {
+                Ok(event) => event,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.source_job = None;
+                    self.source_status = Some("Load failed: the source worker ended".to_string());
+                    return;
+                }
+            };
+            self.apply_source_event(event);
+        }
+    }
+
+    /// Block until the search or download in flight has been applied (headless drivers and tests).
+    pub fn wait_source(&mut self) {
+        while let Some(job) = &self.source_job {
+            match job.events.recv() {
+                Ok(event) => self.apply_source_event(event),
+                Err(_) => self.poll_source(),
             }
-            Ok(results) => {
-                self.source_picker.show(query, results);
-                self.source_picker.results_status()
+        }
+    }
+
+    fn apply_source_event(&mut self, event: SourceEvent) {
+        match event {
+            SourceEvent::Progress(line) => self.source_status = Some(line),
+            SourceEvent::Downloaded(Ok(path)) => {
+                self.source_job = None;
+                self.source_text = path.to_string_lossy().into_owned();
+                self.submit_source();
             }
-            Err(reason) => {
-                self.source_picker.hide();
-                source_picker::failed_status(&reason)
+            SourceEvent::Downloaded(Err(reason)) => {
+                self.source_job = None;
+                self.source_status = Some(format!("Load failed: {reason}"));
+            }
+            SourceEvent::Searched(query, result) => {
+                self.source_job = None;
+                self.source_status = Some(match result {
+                    Ok(results) if results.is_empty() => {
+                        self.source_picker.hide();
+                        source_picker::no_results_status(&query)
+                    }
+                    Ok(results) => {
+                        self.source_picker.show(&query, results);
+                        self.source_picker.results_status()
+                    }
+                    Err(reason) => {
+                        self.source_picker.hide();
+                        source_picker::failed_status(&reason)
+                    }
+                });
             }
         }
     }
@@ -1934,6 +2050,7 @@ mod tests {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.wait_source();
         assert_eq!(
             app.source_status.as_deref(),
             Some("Search failed: no YouTube search is wired into this TUI")
@@ -2072,6 +2189,7 @@ mod tests {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.wait_source();
         assert!(app.source_picker.visible());
         assert_eq!(
             app.source_status.as_deref(),
@@ -2095,12 +2213,67 @@ mod tests {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.wait_source();
         app.handle_key(ch('x'));
         assert!(!app.source_picker.focused);
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.wait_source();
         assert_eq!(
             app.source_status.as_deref(),
             Some("2 results for “milesx” — Enter loads #1 · ↑↓ to pick · retype to refine")
+        );
+    }
+
+    fn fake_download(
+        url: &str,
+        dir: &std::path::Path,
+        progress: &mut dyn FnMut(u32),
+    ) -> Result<std::path::PathBuf, String> {
+        progress(40);
+        if url.ends_with("/gone") {
+            return Err("download from example.org failed: gone".to_string());
+        }
+        Ok(dir.join("downloads").join("take.mp3"))
+    }
+
+    #[test]
+    fn a_url_is_downloaded_and_the_file_becomes_the_source() {
+        let mut app = App::with_wiring(accept_only_amc, |path| Ok((path.to_string(), 500)));
+        app.downloader = Some(fake_download);
+        app.output_dir = std::path::PathBuf::from("/nowhere");
+        app.source_text = "https://www.example.org/v".to_string();
+        app.submit_source();
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("Downloading from example.org… 0%")
+        );
+        app.submit_source();
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("Still loading the previous source — one moment…")
+        );
+        app.wait_source();
+        let file = std::path::Path::new("/nowhere")
+            .join("downloads")
+            .join("take.mp3")
+            .to_string_lossy()
+            .into_owned();
+        assert!(app.source_loaded);
+        assert_eq!(app.source_path, file);
+        assert_eq!(app.source_status, Some(format!("✓ Loaded: {file}")));
+    }
+
+    #[test]
+    fn a_failed_download_says_why_and_loads_nothing() {
+        let mut app = App::new();
+        app.downloader = Some(fake_download);
+        app.source_text = "https://example.org/gone".to_string();
+        app.submit_source();
+        app.wait_source();
+        assert!(!app.source_loaded);
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("Load failed: download from example.org failed: gone")
         );
     }
 
