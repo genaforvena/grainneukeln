@@ -5,14 +5,14 @@ use std::io;
 
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
-use crate::app::{AmcParser, App};
+use crate::app::{AmcParser, App, SourceLoader};
 use crate::render::draw;
 
-/// Run the TUI until `q`. `parse_amc` checks the amc line on Enter. Returns the first terminal error; the
-/// terminal is restored either way.
-pub fn run(parse_amc: AmcParser) -> io::Result<()> {
+/// Run the TUI until `q`. `parse_amc` checks the amc line on Enter; `load_source` loads a local file typed in the
+/// source panel. Returns the first terminal error; the terminal is restored either way.
+pub fn run(parse_amc: AmcParser, load_source: SourceLoader) -> io::Result<()> {
     let mut terminal = ratatui::try_init()?;
-    let result = event_loop(&mut terminal, App::with_amc_parser(parse_amc));
+    let result = event_loop(&mut terminal, App::with_wiring(parse_amc, load_source));
     ratatui::restore();
     result
 }

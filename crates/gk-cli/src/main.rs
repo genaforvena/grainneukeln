@@ -651,10 +651,17 @@ fn parse_amc_for_tui(line: &str) -> Result<String, String> {
     parse_amc_line(line).map(|_| format!("accepted {line}"))
 }
 
+/// Enter on a local file in the TUI source panel: decode it with the same reader the CLI uses.
+fn load_source_for_tui(path: &str) -> Result<String, String> {
+    gk_audio::read_source(path)
+        .map(|audio| format!("{} frames · {} Hz", audio.frames(), audio.sample_rate))
+        .map_err(|e| e.to_string())
+}
+
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     if cli.tui {
-        return match gk_tui::run(parse_amc_for_tui) {
+        return match gk_tui::run(parse_amc_for_tui, load_source_for_tui) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("TUI: {e}");
@@ -1069,6 +1076,18 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, label: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tui_source_loader_decodes_a_wav_and_reports_a_missing_file() {
+        let wav = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/reference/m1/m1_F1_canonical.wav"
+        );
+        let summary = load_source_for_tui(wav).expect("the reference wav loads");
+        assert!(summary.ends_with(" Hz"), "summary: {summary}");
+        let err = load_source_for_tui("/nonexistent/grainneukeln-no-such.wav").unwrap_err();
+        assert!(!err.is_empty());
+    }
 
     /// A fake `yt-dlp` that answers a `ytsearchN:` call with one result line and any other call
     /// (a download) by writing and printing `file`. Unix only, like the gk-youtube fake tests.

@@ -28,6 +28,14 @@ fn no_parser(_: &str) -> Result<String, String> {
     Err("no amc parser is wired into this TUI".to_string())
 }
 
+/// Loads a local source file on Enter in the source panel (the caller's decoder, injected because gk-tui does not
+/// depend on gk-audio). `Ok` carries a short summary for the status line; `Err` carries why the file did not load.
+pub type SourceLoader = fn(&str) -> Result<String, String>;
+
+fn no_loader(_: &str) -> Result<String, String> {
+    Err("no source loader is wired into this TUI".to_string())
+}
+
 pub struct App {
     pub screens: Vec<Screen>,
     pub focus: Focus,
@@ -43,6 +51,7 @@ pub struct App {
     /// What the source panel last made of an Enter: the kind of the typed source, or nothing yet.
     pub source_status: Option<String>,
     parser: AmcParser,
+    loader: SourceLoader,
 }
 
 /// The three kinds of source the Python source panel tells apart on submit (`tui/widgets/source_panel.py`).
@@ -83,6 +92,7 @@ impl App {
             source_text: String::new(),
             source_status: None,
             parser: no_parser,
+            loader: no_loader,
         }
     }
 
@@ -90,6 +100,15 @@ impl App {
     pub fn with_amc_parser(parser: AmcParser) -> Self {
         Self {
             parser,
+            ..Self::new()
+        }
+    }
+
+    /// A model wired with both the amc parser and the local source loader.
+    pub fn with_wiring(parser: AmcParser, loader: SourceLoader) -> Self {
+        Self {
+            parser,
+            loader,
             ..Self::new()
         }
     }
@@ -143,13 +162,18 @@ impl App {
         }
     }
 
-    /// Enter in the source panel: classify the typed source. Loading it is the next slice of the panel.
+    /// Enter in the source panel: classify the typed source. A local file is loaded through the injected loader
+    /// (Python `load()`: "Loading…", then the result or "Load failed"). URLs and searches need yt-dlp and are not
+    /// loaded yet; they keep their classification line.
     pub fn submit_source(&mut self) {
-        let text = self.source_text.trim();
-        self.source_status = Some(match classify_source(text) {
+        let text = self.source_text.trim().to_string();
+        self.source_status = Some(match classify_source(&text) {
             _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
             SourceKind::Url => format!("URL: {text}"),
-            SourceKind::Path => format!("file: {text}"),
+            SourceKind::Path => match (self.loader)(&text) {
+                Ok(summary) => format!("✓ Loaded: {summary}"),
+                Err(reason) => format!("Load failed: {reason}"),
+            },
             SourceKind::Search => format!("YouTube search: {text}"),
         });
     }
@@ -212,15 +236,27 @@ mod tests {
         assert!(app.quit);
     }
 
+    /// A stand-in loader: a path containing "missing" fails the way a missing file does, any other path loads.
+    fn fake_loader(path: &str) -> Result<String, String> {
+        if path.contains("missing") {
+            Err(format!("{path}: No such file or directory"))
+        } else {
+            Ok("44100 frames · 44100 Hz".to_string())
+        }
+    }
+
     #[test]
     fn typed_source_is_classified_on_enter() {
-        let mut app = App::new();
+        let mut app = App::with_wiring(accept_only_amc, fake_loader);
         assert_eq!(app.focus, Focus::Panel('1'));
         for c in "./take.wav".chars() {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
-        assert_eq!(app.source_status.as_deref(), Some("file: ./take.wav"));
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("✓ Loaded: 44100 frames · 44100 Hz")
+        );
         assert!(!app.quit);
 
         for _ in 0.."./take.wav".len() {
@@ -245,6 +281,31 @@ mod tests {
         assert_eq!(
             app.source_status.as_deref(),
             Some("YouTube search: miles - so what")
+        );
+    }
+
+    #[test]
+    fn a_failed_local_load_is_reported_and_the_url_path_is_not_loaded() {
+        let mut app = App::with_wiring(accept_only_amc, fake_loader);
+        for c in "./missing.wav".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("Load failed: ./missing.wav: No such file or directory")
+        );
+        // A URL needs yt-dlp: it keeps the classification line and never reaches the loader.
+        for _ in 0.."./missing.wav".len() {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        for c in "https://example.org/v".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("URL: https://example.org/v")
         );
     }
 
