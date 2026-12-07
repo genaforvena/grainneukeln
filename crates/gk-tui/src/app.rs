@@ -308,12 +308,16 @@ impl App {
         *self.screens.last().unwrap_or(&Screen::Main)
     }
 
-    /// One key press. On the help screen only Esc, F1 and `?` act (they close it). Otherwise a binding runs,
-    /// except that plain text keys belong to the amc bar while it has focus, as Textual's Input takes them.
+    /// One key press. On the help screen only Esc, F1, `?` and `q` act (they close it, as Python's `_Modal`).
+    /// Otherwise a binding runs, except that plain text keys belong to the amc bar while it has focus, as
+    /// Textual's Input takes them.
     /// Control chords run from any focus, including the amc bar (see `ctrl+e` in the test below).
     pub fn handle_key(&mut self, key: KeyEvent) {
         if self.top() == Screen::Help {
-            if matches!(key.code, KeyCode::Esc | KeyCode::F(1) | KeyCode::Char('?')) {
+            if matches!(
+                key.code,
+                KeyCode::Esc | KeyCode::F(1) | KeyCode::Char('?' | 'q')
+            ) {
                 self.screens.pop();
             }
             return;
@@ -1162,6 +1166,10 @@ mod tests {
         app.handle_key(press(KeyCode::F(1), KeyModifiers::NONE));
         assert_eq!(app.top(), Screen::Help);
         app.handle_key(press(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(app.top(), Screen::Main);
+        // Python's `_Modal` also binds `q` to close, so `q` closes help and does not quit.
+        app.handle_key(press(KeyCode::F(1), KeyModifiers::NONE));
+        app.handle_key(ch('q'));
         assert_eq!(app.top(), Screen::Main);
         // `?` is a bare-letter binding: it opens help only where no text input has focus (panels 1, 2 and 3 are).
         app.handle_key(ctrl('4'));
