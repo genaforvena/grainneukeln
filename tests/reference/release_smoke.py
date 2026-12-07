@@ -1,8 +1,8 @@
 """Release smoke check (oracle). Run on each built grainneukeln-cli before a release is accepted.
 
 Checks, one verdict line each:
-  render F1 `amc m rw l 120 seed 0`  frame count and rate exact vs m1_golden.json (F1_seed0)
-  render F3 `amc m rw l 120 seed 0`  frame count and rate exact vs m1_golden.json (F3_seed0)
+  render F1 `amc m rw l 120 seed 0 env 0`  frame count and rate exact vs m1_golden.json (F1_seed0)
+  render F3 `amc m rw l 120 seed 0 env 0`  frame count and rate exact vs m1_golden.json (F3_seed0)
   render F1 / F3 `amc m q seed 0`    UNKNOWN: m1_golden.json has no `amc m q` case; not compared
   --help                        exit 0 and the usage text names --seed
   --tui under a pty             draws the start screen, then ctrl+q quits it within 5 s
@@ -41,9 +41,10 @@ FIXTURES = {
 SEED = "0"
 SEED_ARG = ["--seed", SEED]
 # The M1 golden (m1_golden.json, TOLERANCES.md "Milestone M1") is the Python rw render at sample_length 120,
-# band-pass off, no tempo change, env off. Its Rust counterpart is `amc m rw l 120 seed 0` (frames 74088 on F1,
-# checked by oracle 2026-12-07). Plain `amc` and `amc m rw snap` are different renders and are not compared here.
-M1_LINES = {"amc m rw l 120 seed 0"}
+# band-pass off, no tempo change, env off. Its Rust counterpart is `amc m rw l 120 seed 0 env 0` (frames 74088 on F1,
+# checked by oracle 2026-12-07). `env 0` is part of the line: the default env 8 shortens each grain by a frame (F1: 74060).
+# Plain `amc` and `amc m rw snap` are different renders and are not compared here.
+M1_LINES = {"amc m rw l 120 seed 0 env 0"}
 
 
 def label_golden_key(label):
@@ -194,7 +195,7 @@ def main(argv):
 
     verdicts = []
     for label in ("F1", "F3"):
-        verdicts.append(check_render(binary, label, "amc m rw l 120 seed 0", cases, work))
+        verdicts.append(check_render(binary, label, "amc m rw l 120 seed 0 env 0", cases, work))
     for label in ("F1", "F3"):
         verdicts.append(check_render(binary, label, "amc m q seed 0", cases, work))
     verdicts.append(check_help(binary))
