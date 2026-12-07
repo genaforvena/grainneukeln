@@ -38,7 +38,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
         rows[0],
     );
 
-    let body: Vec<Line> = PANELS
+    // Each panel's summary line, the focused one reversed. The Params panel keeps its seven inputs on separate
+    // lines (Python `ParamsPanel` Grid: a label and an Input per field), so its line is only the heading.
+    let mut body: Vec<Line> = PANELS
         .iter()
         .map(|(id, name)| {
             let focused = app.focus == Focus::Panel(*id);
@@ -58,13 +60,6 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 format!(
                     "Ctrl+{id}  {name}: {}{picks}  {status}  B {}  {b_status}",
                     app.source_text, app.source2_text
-                )
-            } else if *id == '2' {
-                let field = crate::app::PARAMS_FIELDS[app.params_cursor];
-                let status = app.params_status.as_deref().unwrap_or("");
-                format!(
-                    "Ctrl+{id}  {name}: {field} = {}  {status}",
-                    app.params_text[app.params_cursor]
                 )
             } else if *id == '4' {
                 let cursor = app.tracks.cursor();
@@ -144,6 +139,29 @@ pub fn draw(frame: &mut Frame, app: &App) {
             Line::from(Span::styled(line, style))
         })
         .collect();
+    // The Params panel's seven inputs under its heading, one line each in the Python Grid order: the label, the
+    // typed value, and the cursor `>` on the focused input (Tab moves it). `params_status` (a refusal, or
+    // `applied`) is on the sample-length line, whose Enter resolves `/N` and `*N`.
+    if let Some(params_row) = PANELS.iter().position(|(id, _)| *id == '2') {
+        let lines: Vec<Line> = crate::app::PARAMS_FIELDS
+            .iter()
+            .enumerate()
+            .map(|(i, field)| {
+                let mark = if i == app.params_cursor { ">" } else { " " };
+                let status = if i == crate::app::SAMPLE_LENGTH {
+                    app.params_status.as_deref().unwrap_or("")
+                } else {
+                    ""
+                };
+                Line::from(format!(
+                    "    {mark} {field} = {}  {status}",
+                    app.params_text[i]
+                ))
+            })
+            .collect();
+        let at = params_row + 1;
+        body.splice(at..at, lines);
+    }
     // The Run panel's four render options (Python's checkboxes), on a line under the Run summary. Each mark is
     // `x` when on; they toggle on Space or Enter with Tab moving between them (`app.run_key`).
     let run_options = {
@@ -169,7 +187,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
             .unwrap_or("auto (default input)");
         Line::from(format!("      Record device {mark} [{value}]"))
     };
-    let mut body = body;
+
     if let Some(run_row) = PANELS.iter().position(|(id, _)| *id == '5') {
         body.insert(run_row + 1, run_options);
     }
@@ -405,6 +423,37 @@ mod tests {
         let cursor_row = app.tracks.row(1);
         let drawn = format!("> {:>3}", cursor_row[0]);
         assert!(screen.contains(&drawn), "row 2 is the marked one: {drawn}");
+    }
+
+    #[test]
+    fn the_params_panel_draws_its_seven_inputs_with_the_cursor_and_status() {
+        // Python `ParamsPanel` Grid: a label and an Input per field; the focused Input shows the cursor and the
+        // sample-length line carries the resolved value or the refusal.
+        let mut app = App::new();
+        let screen = screen_text(&app);
+        for field in crate::app::PARAMS_FIELDS {
+            assert!(screen.contains(&format!("{field} = ")), "{field} drawn");
+        }
+        assert!(screen.contains("> speed = 1.0"), "the focused input marked");
+        assert!(screen.contains("  window_divider = 2"), "others unmarked");
+        app.handle_key(key(KeyCode::Char('2'), KeyModifiers::CONTROL));
+        assert!(
+            screen_text(&app).contains("> speed = 1.0"),
+            "Ctrl+2 reaches the panel"
+        );
+        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        assert!(
+            screen_text(&app).contains("> sample_speed = 1.0"),
+            "Tab moves the cursor"
+        );
+        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        app.params_status = Some("applied".into());
+        let screen = screen_text(&app);
+        assert!(
+            screen.contains("> sample_length = 0  applied"),
+            "status on the sample-length line"
+        );
     }
 
     #[test]

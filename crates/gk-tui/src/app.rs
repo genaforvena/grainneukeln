@@ -102,7 +102,7 @@ fn select_key(
 }
 
 /// Index of `sample_length` in `PARAMS_FIELDS`: the one field that resolves `/N` and `*N` on Enter.
-const SAMPLE_LENGTH: usize = 3;
+pub const SAMPLE_LENGTH: usize = 3;
 
 /// The screen on top of the stack. `Main` is the base screen; `Help` is the modal `?` / F1 overlay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
