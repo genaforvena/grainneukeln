@@ -454,7 +454,7 @@ Deterministic, so checked EXACTLY. Generator `tests/reference/make_series_refere
 - `expand_amc_series`: exact list-of-token-lists equality, including cartesian order (last param fastest).
 - Not loosened after a failing result.
 
-## Decode mp3, ogg, flac (oracle, parity row "mp3, ogg, flac, m4a, webm decode", golden `tests/reference/decode_golden.json`)
+## Decode mp3, ogg, flac, m4a, webm (oracle, parity row "mp3, ogg, flac, m4a, webm decode", golden `tests/reference/decode_golden.json`)
 
 Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a failing result.
 
@@ -469,4 +469,7 @@ Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a fail
   Full-file sha256 is recorded for the human reader only.
 - Deliberately NOT chosen: a "decoded at 1e-4 relative" float tolerance or a spectral check. Those would hide a
   one-frame shift, which is the failure this row exists to catch.
-- m4a and webm: no Rust decoder yet (porter notes). Golden not written for them this wake; the row stays todo.
+- m4a (aac, `F1.m4a`, 70656 frames at 22050) and webm (libopus, `F1.webm`, 153600 frames at 48000; opus always
+  decodes at 48 kHz in pydub/ffmpeg, so the native rate is part of the reference): the same rules, written 2026-12-07
+  before any Rust decoder exists for them. Frame count exact, head 4 LSB. The Rust dump carries no sample rate, so
+  `compare_decode.py` checks frame count, not rate; a rate mismatch shows up as a frame-count FAIL.

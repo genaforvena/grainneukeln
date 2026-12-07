@@ -5,7 +5,7 @@ any Rust decode is compared. Never regenerate this golden to match a Rust result
 
 Steps:
   1. Encode the F1 fixture (tests/reference/m1/m1_F1_canonical.wav) once with ffmpeg into
-     tests/reference/decode/F1.mp3 (libmp3lame), F1.ogg (libvorbis), F1.flac. Encoding is deterministic for
+     tests/reference/decode/F1.mp3 (libmp3lame), F1.ogg (libvorbis), F1.flac, F1.m4a (aac), F1.webm (libopus). Encoding is deterministic for
      a given ffmpeg build; the files are committed so the golden does not depend on re-encoding.
   2. Decode each file with the Python product path (pydub `AudioSegment.from_file`, ffmpeg underneath) at its
      native rate, int16.
@@ -37,8 +37,10 @@ ENCODES = {
     "F1.mp3": ["-codec:a", "libmp3lame", "-b:a", "128k"],
     "F1.ogg": ["-codec:a", "libvorbis", "-q:a", "4"],
     "F1.flac": ["-codec:a", "flac"],
+    "F1.m4a": ["-codec:a", "aac", "-b:a", "128k"],
+    "F1.webm": ["-codec:a", "libopus", "-b:a", "96k"],
 }
-FORMAT = {"F1.mp3": "mp3", "F1.ogg": "ogg", "F1.flac": "flac"}
+FORMAT = {"F1.mp3": "mp3", "F1.ogg": "ogg", "F1.flac": "flac", "F1.m4a": "m4a", "F1.webm": "webm"}
 
 
 def encode_inputs():
