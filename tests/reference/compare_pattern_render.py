@@ -23,10 +23,11 @@ GOLDEN = os.path.join(HERE, "pattern_render_golden.json")
 
 
 def main(argv):
-    if len(argv) != 2:
-        print("usage: compare_pattern_render.py <rust_render.wav>")
+    if len(argv) not in (2, 3):
+        print("usage: compare_pattern_render.py <rust_render.wav> [golden.json]")
         return 3
-    with open(GOLDEN, encoding="utf-8") as fh:
+    golden_path = argv[2] if len(argv) == 3 else GOLDEN
+    with open(golden_path, encoding="utf-8") as fh:
         g = json.load(fh)
     try:
         w = wave.open(argv[1], "rb")

@@ -43,12 +43,12 @@ OUT_DIR = "/mnt/mishe-scratch/grainneukeln/pattern_render_ref"
 OUT_JSON = os.path.join(ROOT, "tests", "reference", "pattern_render_golden.json")
 
 
-def main():
+def build_golden(line):
     path, _ = m1._fixture_f1()
     os.makedirs(OUT_DIR, exist_ok=True)
     cutter = SampleCutter(path, os.path.join(OUT_DIR, "unused"))
-    if not cutter.config_automix(LINE):
-        raise SystemExit(f"config_automix rejected {LINE!r}; the golden would be meaningless")
+    if not cutter.config_automix(line):
+        raise SystemExit(f"config_automix rejected {line!r}; the golden would be meaningless")
     cfg = cutter.auto_mixer_config
 
     w1._install_w1_grain_recorder()
@@ -76,7 +76,7 @@ def main():
     golden = {
         "generator": "tests/reference/make_pattern_render_reference.py",
         "command": f".venv/bin/python -I tests/reference/make_pattern_render_reference.py",
-        "line": LINE,
+        "line": line,
         "fixture": "tests/reference/m1/m1_F1_canonical.wav",
         "beats_source": "SampleCutter._detect_beats() (the CLI's own beats)",
         "beats_ms": [float(b) for b in cfg.beats],
@@ -101,11 +101,19 @@ def main():
             "speed": cfg.speed,
         },
     }
-    with open(OUT_JSON, "w", encoding="utf-8", newline="\n") as fh:
+    return golden
+
+
+def write(golden, out_json):
+    with open(out_json, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(golden, fh, indent=1)
         fh.write("\n")
-    print(f"wrote {OUT_JSON}: frames={golden['frames']} sha={golden['full_sha256_i16le'][:16]} "
-          f"grains={len(golden['slice_source_calls_start_ms_len_ms'])} choices={len(choice_log)}")
+    print(f"wrote {out_json}: frames={golden['frames']} sha={golden['full_sha256_i16le'][:16]} "
+          f"grains={len(golden['slice_source_calls_start_ms_len_ms'])} choices={len(golden['random_choice_log_candidates_chosen'])}")
+
+
+def main():
+    write(build_golden(LINE), OUT_JSON)
 
 
 if __name__ == "__main__":
