@@ -423,6 +423,23 @@ mod tests {
     }
 
     #[test]
+    fn reverse_probability_above_one_is_reported_and_not_written() {
+        // Python test_params_panel test_reverse_prob_out_of_range_reported_not_written: 1.5 is refused, the default 0.0 stays.
+        let mut s = state();
+        let mut f = fields("500");
+        f.reverse_prob = "1.5";
+        let errors = apply(&mut s, &f);
+        assert!(
+            errors.iter().any(|e| e.contains("Reverse probability")),
+            "got {errors:?}"
+        );
+        assert_eq!(s.reverse_prob, 0.0);
+        f.reverse_prob = "1";
+        assert!(apply(&mut s, &f).is_empty());
+        assert_eq!(s.reverse_prob, 1.0);
+    }
+
+    #[test]
     fn a_blank_seed_is_unseeded_and_a_non_integer_seed_is_refused() {
         let mut s = state();
         s.seed = Some(7);
