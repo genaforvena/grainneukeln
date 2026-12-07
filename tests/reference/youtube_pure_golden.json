@@ -1,0 +1,404 @@
+{
+  "parse_query": [
+    {
+      "input": "",
+      "output": [
+        null,
+        null
+      ]
+    },
+    {
+      "input": "   ",
+      "output": [
+        null,
+        null
+      ]
+    },
+    {
+      "input": null,
+      "output": [
+        null,
+        null
+      ]
+    },
+    {
+      "input": "\t\n",
+      "output": [
+        null,
+        null
+      ]
+    },
+    {
+      "input": "Radiohead - Karma Police",
+      "output": [
+        "Radiohead",
+        "Karma Police"
+      ]
+    },
+    {
+      "input": "Radiohead -  Karma Police ",
+      "output": [
+        "Radiohead",
+        "Karma Police"
+      ]
+    },
+    {
+      "input": " - ",
+      "output": [
+        null,
+        "-"
+      ]
+    },
+    {
+      "input": "Artist - ",
+      "output": [
+        null,
+        "Artist -"
+      ]
+    },
+    {
+      "input": "Artist \u2013 Track",
+      "output": [
+        "Artist",
+        "Track"
+      ]
+    },
+    {
+      "input": "Artist \u2014 Track",
+      "output": [
+        "Artist",
+        "Track"
+      ]
+    },
+    {
+      "input": "Artist \u2212 Track",
+      "output": [
+        "Artist",
+        "Track"
+      ]
+    },
+    {
+      "input": "radiohead+karma police",
+      "output": [
+        "radiohead",
+        "karma police"
+      ]
+    },
+    {
+      "input": "radiohead + karma police",
+      "output": [
+        "radiohead",
+        "karma police"
+      ]
+    },
+    {
+      "input": "a+b",
+      "output": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "input": "a+b c",
+      "output": [
+        "a",
+        "b c"
+      ]
+    },
+    {
+      "input": "+x",
+      "output": [
+        "",
+        "x"
+      ]
+    },
+    {
+      "input": "x+",
+      "output": [
+        "x",
+        null
+      ]
+    },
+    {
+      "input": "karma police by radiohead",
+      "output": [
+        "radiohead",
+        "karma police"
+      ]
+    },
+    {
+      "input": "Karma  Police   by   Radiohead",
+      "output": [
+        "Radiohead",
+        "Karma Police"
+      ]
+    },
+    {
+      "input": "Karma Police",
+      "output": [
+        null,
+        "Karma Police"
+      ]
+    },
+    {
+      "input": "  Karma   Police  ",
+      "output": [
+        null,
+        "Karma Police"
+      ]
+    },
+    {
+      "input": "a - b - c",
+      "output": [
+        "a",
+        "b - c"
+      ]
+    },
+    {
+      "input": "by radiohead",
+      "output": [
+        null,
+        "by radiohead"
+      ]
+    },
+    {
+      "input": "x by ",
+      "output": [
+        null,
+        "x by"
+      ]
+    }
+  ],
+  "is_url": [
+    {
+      "input": "https://www.youtube.com/watch?v=abc",
+      "output": true
+    },
+    {
+      "input": "http://example.com/a.mp3",
+      "output": true
+    },
+    {
+      "input": "  https://x.y/z  ",
+      "output": true
+    },
+    {
+      "input": "ftp://x",
+      "output": false
+    },
+    {
+      "input": "youtube.com/x",
+      "output": false
+    },
+    {
+      "input": "",
+      "output": false
+    },
+    {
+      "input": null,
+      "output": false
+    },
+    {
+      "input": "https:/x",
+      "output": false
+    },
+    {
+      "input": "HTTPS://x.y",
+      "output": false
+    }
+  ],
+  "is_local_path": [
+    {
+      "input": "/home/u/a.mp3",
+      "output": true
+    },
+    {
+      "input": "./x.wav",
+      "output": true
+    },
+    {
+      "input": "../x.wav",
+      "output": true
+    },
+    {
+      "input": "~/x.mp3",
+      "output": true
+    },
+    {
+      "input": "C:/x.mp3",
+      "output": true
+    },
+    {
+      "input": "FOO.WAV",
+      "output": true
+    },
+    {
+      "input": "Radiohead Karma Police",
+      "output": false
+    },
+    {
+      "input": "karma.txt",
+      "output": false
+    },
+    {
+      "input": "file.mp3.zip",
+      "output": false
+    },
+    {
+      "input": "",
+      "output": false
+    },
+    {
+      "input": null,
+      "output": false
+    },
+    {
+      "input": "   ",
+      "output": false
+    },
+    {
+      "input": "  /tmp/a  ",
+      "output": true
+    },
+    {
+      "input": "x.M4A",
+      "output": true
+    },
+    {
+      "input": "https://youtube.com/x",
+      "output": false
+    },
+    {
+      "input": "music.opus",
+      "output": true
+    },
+    {
+      "input": "aif",
+      "output": false
+    },
+    {
+      "input": ".flac",
+      "output": true
+    }
+  ],
+  "video_id_of": [
+    {
+      "input": "https://www.youtube.com/watch?v=abc123",
+      "output": "abc123"
+    },
+    {
+      "input": "https://youtube.com/watch?v=abc123&t=5",
+      "output": "abc123"
+    },
+    {
+      "input": "https://youtu.be/abc123",
+      "output": "abc123"
+    },
+    {
+      "input": "https://www.youtube.com/watch?v=",
+      "output": null
+    },
+    {
+      "input": "https://www.youtube.com/watch",
+      "output": null
+    },
+    {
+      "input": "https://soundcloud.com/a/b",
+      "output": null
+    },
+    {
+      "input": "not a url",
+      "output": null
+    },
+    {
+      "input": "",
+      "output": null
+    }
+  ],
+  "normalize_url": [
+    {
+      "input": "https://www.youtube.com/watch?v=abc",
+      "output": "https://www.youtube.com/watch?v=abc"
+    },
+    {
+      "input": "http://x.y/z",
+      "output": "http://x.y/z"
+    },
+    {
+      "input": "abc123",
+      "output": "https://www.youtube.com/watch?v=abc123"
+    },
+    {
+      "input": "",
+      "output": null
+    },
+    {
+      "input": null,
+      "output": null
+    }
+  ],
+  "format_duration": [
+    {
+      "input": null,
+      "output": "?"
+    },
+    {
+      "input": 0,
+      "output": "0:00"
+    },
+    {
+      "input": 253.9,
+      "output": "4:13"
+    },
+    {
+      "input": 59.99,
+      "output": "0:59"
+    },
+    {
+      "input": 60,
+      "output": "1:00"
+    },
+    {
+      "input": 3600.5,
+      "output": "60:00"
+    },
+    {
+      "input": 0.4,
+      "output": "0:00"
+    }
+  ],
+  "format_views": [
+    {
+      "input": null,
+      "output": "\u2014"
+    },
+    {
+      "input": 0,
+      "output": "\u2014"
+    },
+    {
+      "input": 999,
+      "output": "999"
+    },
+    {
+      "input": 1000,
+      "output": "1K"
+    },
+    {
+      "input": 12345,
+      "output": "12K"
+    },
+    {
+      "input": 1250000,
+      "output": "1.2M"
+    },
+    {
+      "input": 999999,
+      "output": "1000K"
+    },
+    {
+      "input": 1000000,
+      "output": "1.0M"
+    }
+  ]
+}
