@@ -122,30 +122,89 @@ pub fn render_poly_mono_i16(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
 ) -> Result<Vec<i16>, &'static str> {
-    let frames = crate::ms_to_frames(total_ms, rate);
+    render_poly_channels_i16(
+        &[source],
+        rate,
+        plan,
+        n_streams,
+        total_ms,
+        env_pct,
+        bands,
+        grain_speed,
+    )
+}
+
+/// [`render_poly_mono_i16`] for interleaved multi-channel sources, one int16 slice per channel of equal length.
+/// Python `_create_grain` draws the start and the reverse once and cuts every channel from them; a reversed
+/// grain is `audioop.reverse` on the interleaved bytes, so output channel `c` takes the reversed cut of source
+/// channel `N-1-c` (as in `q_plan::render_q_channels_i16_speed`). Each stream canvas and the master canvas is one
+/// flat interleaved buffer; a grain lands at flat index `floor(place * N * rate / 1000)` (Python
+/// `overlay_bit_identical`). Stretching (`ss`) is mono only and refuses with more than one channel.
+#[allow(clippy::too_many_arguments)]
+pub fn render_poly_channels_i16(
+    sources: &[&[i16]],
+    rate: u32,
+    plan: &[PolyGrain],
+    n_streams: usize,
+    total_ms: i64,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
+) -> Result<Vec<i16>, &'static str> {
+    let ch = sources.len();
+    if ch == 0 {
+        return Err("no source channel");
+    }
+    let stretch_allowed = grain_speed != 1.0;
+    if stretch_allowed && ch > 1 {
+        return Err("ss with more than one channel is not ported");
+    }
+    let frames = crate::ms_to_frames(total_ms, rate) * ch;
     let mut streams = vec![vec![0i16; frames]; n_streams];
     for g in plan {
-        // Python `_create_grain` order: channel sum, tempo change (`ss`), envelope. A source no longer than
+        // Python `_create_grain` order: channel cut, tempo change (`ss`), envelope. A source no longer than
         // one grain (`shaped` false) skips both.
-        let stretch = grain_speed != 1.0 && g.shaped;
-        let piece = cut_grain_channels_i16(
-            source,
-            rate,
-            g.start_ms,
-            g.len_ms,
-            g.reverse,
-            g.shaped && !stretch,
-            env_pct,
-            bands,
-        )?;
-        let piece = if stretch {
-            stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
+        let stretch = stretch_allowed && g.shaped;
+        let mut flat: Vec<i16> = Vec::new();
+        if ch == 1 {
+            let piece = cut_grain_channels_i16(
+                sources[0],
+                rate,
+                g.start_ms,
+                g.len_ms,
+                g.reverse,
+                g.shaped && !stretch,
+                env_pct,
+                bands,
+            )?;
+            flat = if stretch {
+                stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
+            } else {
+                piece
+            };
         } else {
-            piece
-        };
-        let at = crate::ms_to_frames(g.place_ms, rate);
+            let mut cuts = Vec::with_capacity(ch);
+            for c in 0..ch {
+                let src = if g.reverse {
+                    sources[ch - 1 - c]
+                } else {
+                    sources[c]
+                };
+                cuts.push(cut_grain_channels_i16(
+                    src, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, bands,
+                )?);
+            }
+            let len = cuts.iter().map(Vec::len).min().unwrap_or(0);
+            flat.reserve(len * ch);
+            for k in 0..len {
+                for cut in &cuts {
+                    flat.push(cut[k]);
+                }
+            }
+        }
+        let at = (g.place_ms.max(0) as u128 * ch as u128 * rate as u128 / 1000) as usize;
         let canvas = &mut streams[g.stream];
-        for (k, &v) in piece.iter().enumerate() {
+        for (k, &v) in flat.iter().enumerate() {
             if at + k < canvas.len() {
                 canvas[at + k] = canvas[at + k].saturating_add(v);
             }
@@ -258,5 +317,78 @@ mod tests {
             .map(|g| g.place_ms)
             .collect();
         assert_eq!(&s0[..3], &[0, 99, 198]);
+    }
+}
+
+#[cfg(test)]
+mod stereo_tests {
+    use super::*;
+
+    fn grain(stream: usize, place_ms: i64, start_ms: i64, reverse: bool) -> PolyGrain {
+        PolyGrain {
+            stream,
+            place_ms,
+            start_ms,
+            len_ms: 2,
+            reverse,
+            shaped: false,
+        }
+    }
+
+    /// Rate 1000: one frame per ms. Left is 1..=8, right is 10, 20, ... 80.
+    fn stereo_1khz() -> (Vec<i16>, Vec<i16>) {
+        ((1..=8).collect(), (1..=8).map(|v| v * 10).collect())
+    }
+
+    #[test]
+    fn forward_grain_interleaves_left_then_right() {
+        let (l, r) = stereo_1khz();
+        let out = render_poly_channels_i16(
+            &[&l, &r],
+            1000,
+            &[grain(0, 0, 0, false)],
+            1,
+            4,
+            0.0,
+            &[None],
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(&out[..4], &[1, 10, 2, 20]);
+    }
+
+    /// Python `reverse()` is `audioop.reverse` on the interleaved bytes: time reverses and the channels swap.
+    #[test]
+    fn reversed_grain_swaps_channels_and_reverses_time() {
+        let (l, r) = stereo_1khz();
+        let out = render_poly_channels_i16(
+            &[&l, &r],
+            1000,
+            &[grain(0, 0, 0, true)],
+            1,
+            4,
+            0.0,
+            &[None],
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(&out[..4], &[20, 2, 10, 1]);
+    }
+
+    /// Two streams sum on the master canvas with saturation, as in the mono path.
+    #[test]
+    fn streams_fold_onto_the_master_canvas() {
+        let (l, r) = stereo_1khz();
+        let plan = [grain(0, 0, 0, false), grain(1, 0, 0, false)];
+        let out =
+            render_poly_channels_i16(&[&l, &r], 1000, &plan, 2, 4, 0.0, &[None], 1.0).unwrap();
+        assert_eq!(&out[..4], &[2, 20, 4, 40]);
+    }
+
+    #[test]
+    fn stretch_with_two_channels_is_refused() {
+        let (l, r) = stereo_1khz();
+        let plan = [grain(0, 0, 0, false)];
+        assert!(render_poly_channels_i16(&[&l, &r], 1000, &plan, 1, 4, 0.0, &[None], 1.5).is_err());
     }
 }

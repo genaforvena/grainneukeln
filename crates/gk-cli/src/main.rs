@@ -218,7 +218,7 @@ fn grain_base_ms(source: &Audio) -> i64 {
 
 /// Python `PolyphonicAutoMixer.mix` on decoded mono audio (`m poly`, with `pr` streams or the default
 /// 4 against 3). Onsets are snapped to the finest grid the streams share (beat / lcm of the ratios).
-/// The render is 16-bit exact (Python works on int16 too); stereo is refused.
+/// The render is 16-bit exact (Python works on int16 too); stereo renders per channel, `ss` on stereo is refused.
 #[allow(clippy::too_many_arguments)]
 pub fn render_poly(
     source: &Audio,
@@ -229,11 +229,8 @@ pub fn render_poly(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
 ) -> Result<Audio, String> {
-    if source.channels != 1 {
-        return Err(
-            "UNSUPPORTED: amc m poly renders mono sources only so far (docs/parity-matrix.md)"
-                .into(),
-        );
+    if source.channels > 1 && grain_speed != 1.0 {
+        return Err("UNSUPPORTED: amc m poly with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
     }
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
@@ -251,13 +248,11 @@ pub fn render_poly(
         reverse_prob,
         &mut rng,
     );
-    let mono_i16: Vec<i16> = source
-        .samples
-        .iter()
-        .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
-        .collect();
-    let out = gk_mix::poly_plan::render_poly_mono_i16(
-        &mono_i16,
+    // Python cuts every channel from the same grain starts (`_create_grain`), so one plan renders all channels.
+    let chans = per_channel_i16(source);
+    let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
+    let out = gk_mix::poly_plan::render_poly_channels_i16(
+        &refs,
         rate,
         &plan,
         streams.len(),
@@ -269,7 +264,7 @@ pub fn render_poly(
     .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
-        channels: 1,
+        channels: chans.len() as u16,
         sample_rate: rate,
     })
 }
