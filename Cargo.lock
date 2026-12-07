@@ -557,6 +557,9 @@ dependencies = [
 [[package]]
 name = "gk-capture"
 version = "0.0.1"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "gk-cli"

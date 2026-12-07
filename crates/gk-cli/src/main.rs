@@ -833,7 +833,7 @@ fn main() -> ExitCode {
     }
     // Python `main.py --list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
     if cli.list_inputs {
-        let holders = gk_capture::who_holds_capture(gk_pult::record::which_on_path);
+        let holders = gk_capture::who_holds_capture();
         let (lines, code) = gk_capture::list_inputs_report(
             gk_pult::record::which_on_path,
             gk_capture::run_stdout,
@@ -898,7 +898,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(1);
             }
         };
-        let holders = gk_capture::who_holds_capture(gk_pult::record::which_on_path);
+        let holders = gk_capture::who_holds_capture();
         println!("{}", gk_capture::describe(&m, &holders));
         if m.silent || m.too_short {
             println!(

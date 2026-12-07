@@ -3,6 +3,10 @@ name = "gk-capture"
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
-description = "Live capture of grainneukeln (Python capture/mic.py, seam 8): the backend ladder and its argv, the device-free WAV measurement and the one-line description. Pure Rust, no dependencies; the process spawn and the header repair on disk land on top of these."
+description = "Live capture of grainneukeln (Python capture/mic.py, seam 8): the backend ladder and its argv, the device-free WAV measurement and the one-line description. Pure Rust; the one dependency is libc (Unix SIGINT), already in Cargo.lock through other crates."
 
 [dependencies]
+
+[target.'cfg(unix)'.dependencies]
+# Bindings only: kill(2) for the SIGINT that stops a recorder. No C code is compiled here.
+libc = "0.2"

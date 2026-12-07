@@ -2,7 +2,7 @@
 //! itself is `gk_capture`: the backend ladder picks a recorder found on PATH, the take is the process it leaves,
 //! and stop measures what the file holds. A silent or too-short take is kept and named, never promoted to the
 //! source (the Python rule). Stop loads a good take synchronously here; the Python pult does it on a worker.
-//! The holders list is `gk_capture::who_holds_capture` (fuser on /dev/snd). The default device and the device
+//! The holders list is `gk_capture::who_holds_capture` (open fds of /dev/snd under /proc). The default device and the device
 //! check come from `pactl list short sources` (`gk_capture::list_devices`), as Python's `start` does.
 
 use std::path::{Path, PathBuf};
@@ -205,7 +205,7 @@ fn finish_stop(pult: &mut Pult, take: Take) -> (u16, Value) {
             );
         }
     };
-    let holders = capture::who_holds_capture(pult.which);
+    let holders = capture::who_holds_capture();
     let line = capture::describe(&m, &holders);
     let measurement = measurement_json(&file, &m, backend, device.as_deref(), &holders);
     pult.last_take = Some(measurement.clone());

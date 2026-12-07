@@ -365,13 +365,11 @@ pub struct Holder {
     pub command: String,
 }
 
-/// Python `who_holds_capture`: `fuser` on each capture PCM node under `/dev/snd` (`pcm<card>D<dev>c`), the pid's
-/// command line from `/proc`. Empty when there is no `fuser` on PATH, no `/dev/snd`, or no holder. Found and run
-/// like a recorder: an external tool, never a linked library.
-pub fn who_holds_capture(which: fn(&str) -> Option<String>) -> Vec<Holder> {
-    let Some(fuser) = which("fuser") else {
-        return Vec::new();
-    };
+/// Python `who_holds_capture`: the processes with each capture PCM node under `/dev/snd` (`pcm<card>D<dev>c`) open,
+/// found by reading `/proc/<pid>/fd` (what `fuser` does on Linux, with no external tool), and each pid's command line
+/// from `/proc`. Empty when there is no `/dev/snd` or no holder; a process whose fds `/proc` will not show (another
+/// user's, without privilege) is not listed, as `fuser` would not list it either. Linux only; elsewhere it is empty.
+pub fn who_holds_capture() -> Vec<Holder> {
     let Ok(entries) = std::fs::read_dir("/dev/snd") else {
         return Vec::new();
     };
@@ -380,30 +378,29 @@ pub fn who_holds_capture(which: fn(&str) -> Option<String>) -> Vec<Holder> {
         .filter(|n| n.starts_with("pcm") && n.ends_with('c'))
         .collect();
     nodes.sort();
+    if nodes.is_empty() {
+        return Vec::new();
+    }
+    let mut pids: Vec<u32> = std::fs::read_dir("/proc")
+        .map(|dir| {
+            dir.filter_map(|e| e.ok()?.file_name().to_string_lossy().parse::<u32>().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    pids.sort_unstable();
     let mut holders = Vec::new();
     for node in nodes {
-        let path = format!("/dev/snd/{node}");
-        let Ok(out) = std::process::Command::new(&fuser)
-            .arg(&path)
-            .stdin(std::process::Stdio::null())
-            .output()
-        else {
-            continue;
-        };
-        if !out.status.success() {
-            continue;
-        }
-        let text = format!(
-            "{} {}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        for token in text.split_whitespace() {
-            // fuser suffixes a pid with an access letter (c, F, e, ...); Python strips them the same way.
-            let pid = token.trim_end_matches(['F', 'f', 'c', 'e', 'm', 'r', 'w']);
-            let Ok(pid) = pid.parse::<u32>() else {
+        let target = std::path::PathBuf::from(format!("/dev/snd/{node}"));
+        for &pid in &pids {
+            let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
                 continue;
             };
+            let held = fds
+                .flatten()
+                .any(|fd| std::fs::read_link(fd.path()).is_ok_and(|link| link == target));
+            if !held {
+                continue;
+            }
             let command = std::fs::read(format!("/proc/{pid}/cmdline"))
                 .map(|raw| {
                     String::from_utf8_lossy(&raw)
@@ -840,6 +837,19 @@ pub fn spawn(
     })
 }
 
+/// Send SIGINT to `pid` (Python `os.kill(pid, SIGINT)`). A no-op off Unix, where the recorder is not interrupted
+/// this way and the escalation to a kill after the timeout still ends it.
+#[cfg(unix)]
+fn send_sigint(pid: u32) {
+    // SAFETY: kill(2) takes a pid and a signal number and touches no memory; a stale pid fails with ESRCH.
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGINT);
+    }
+}
+
+#[cfg(not(unix))]
+fn send_sigint(_pid: u32) {}
+
 impl Take {
     /// Finish the take: SIGINT (every rung finalises and exits on it), escalate to a kill after `timeout`,
     /// then repair the header on disk and measure what is there. A file with no audio is an error that
@@ -852,11 +862,8 @@ impl Take {
                 Ok(Some(_)) => break,
                 Ok(None) => {
                     if !interrupted {
-                        // Shell out to kill(1) for SIGINT: the std API only sends SIGKILL.
-                        let _ = std::process::Command::new("kill")
-                            .arg("-INT")
-                            .arg(self.child.id().to_string())
-                            .status();
+                        // SIGINT (the std API only sends SIGKILL): every rung finalises and exits on it.
+                        send_sigint(self.child.id());
                         interrupted = true;
                     }
                     if std::time::Instant::now() >= deadline {

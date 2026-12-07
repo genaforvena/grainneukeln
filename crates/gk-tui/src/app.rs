@@ -337,7 +337,7 @@ fn run_take(
         channels,
     ) {
         if p.dead {
-            let holders = gk_capture::who_holds_capture(which);
+            let holders = gk_capture::who_holds_capture();
             let held = if holders.is_empty() {
                 String::new()
             } else {
