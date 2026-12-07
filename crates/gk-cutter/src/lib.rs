@@ -6,8 +6,8 @@
 //! `tests/reference/cutter_state_golden.json` (oracle, from Python `SampleCutter.run()`).
 //!
 //! `r` (rewind), `help`, `info` and the WAV toggles are ported from the Python source but have no oracle
-//! golden yet (the golden covers `b`, `l`, `s`, `f` and the verbose toggles). Not yet here: `p`, `load`,
-//! `plot`, `autocut`, `am`, `amc`, `aminf`, `q`. `cut` without `-a` is `cut_track` (slice and WAV export),
+//! golden yet (the golden covers `b`, `l`, `s`, `f` and the verbose toggles). Not yet here: `p`, `plot`,
+//! `am`, `amc`. `cut` without `-a` is `cut_track` (slice and WAV export),
 //! checked against `tests/reference/cutter_cut_golden.json` by `tests/cut_golden.rs` and `tests/cut_samples_golden.rs`. A line whose first word is not one of the handled
 //! commands is ignored, as Python ignores an unknown word.
 
@@ -106,6 +106,8 @@ pub struct CutterState {
     pub step: Num,
     /// `self.is_verbose_mode_enabled`.
     pub verbose: bool,
+    /// `self._self_feed`: `aminf` toggles it; `load` keeps it (Python sets it only in `__init__`).
+    pub self_feed: bool,
     /// `self.is_wav_export_enabled` (`set_wav_enabled` / `set_wav_disabled`).
     pub wav: bool,
     /// `self.audio_file_path`, shown by `info` (empty until a caller sets it).
@@ -122,6 +124,7 @@ impl CutterState {
             config_length: length,
             step: Num::Int(step),
             verbose: false,
+            self_feed: false,
             wav: false,
             file_path: String::new(),
         }
@@ -181,18 +184,18 @@ impl CutterState {
         }
     }
 
-    /// Python `show_info`: the state lines. Bools print as Python `str(bool)`; self-feed is always off
-    /// here because `aminf` is not ported yet.
+    /// Python `show_info`: the state lines. Bools print as Python `str(bool)`.
     fn show_info(&self) -> String {
         let py_bool = |b: bool| if b { "True" } else { "False" };
         format!(
-            "File path: {}\nCurrent position: {} ms\nSample length: {}\nStep: {}\nWav export enabled: {}\nVerbose mode enabled: {}\nSelf feed enabled: False\n",
+            "File path: {}\nCurrent position: {} ms\nSample length: {}\nStep: {}\nWav export enabled: {}\nVerbose mode enabled: {}\nSelf feed enabled: {}\n",
             self.file_path,
             self.begin.py_str(),
             self.length.py_str(),
             self.step.py_str(),
             py_bool(self.wav),
             py_bool(self.verbose),
+            py_bool(self.self_feed),
         )
     }
 

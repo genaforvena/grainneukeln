@@ -90,8 +90,6 @@ fn main() -> ExitCode {
     };
     let dest = Path::new(dest);
     let mut rng = Rng::from_clock();
-    // Python `self._self_feed`: `aminf` toggles it; `am` (not ported) reads it.
-    let mut self_feed = false;
     // Python `__init__` ends with `show_help("")`.
     print!("{}", loaded.state.handle_line("help"));
 
@@ -122,8 +120,16 @@ fn main() -> ExitCode {
             continue;
         }
         if key == "aminf" {
-            self_feed = !self_feed;
-            println!("Self feed: {}", if self_feed { "True" } else { "False" });
+            // Python `flip_self_feed`: toggle `_self_feed` and print the new value.
+            loaded.state.self_feed = !loaded.state.self_feed;
+            println!(
+                "Self feed: {}",
+                if loaded.state.self_feed {
+                    "True"
+                } else {
+                    "False"
+                }
+            );
             continue;
         }
         if key == "load" {
@@ -134,7 +140,10 @@ fn main() -> ExitCode {
                 let verbose = loaded.state.verbose;
                 match load_source(path, verbose) {
                     Ok(next) => {
+                        // `load` keeps `_self_feed`: Python sets it only in `__init__`.
+                        let self_feed = loaded.state.self_feed;
                         loaded = next;
+                        loaded.state.self_feed = self_feed;
                         println!("Loaded file: {path}");
                         print!("{}", loaded.state.handle_line("help"));
                         println!("File loaded from {path}");

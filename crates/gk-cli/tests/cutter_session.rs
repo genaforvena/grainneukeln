@@ -107,3 +107,28 @@ fn info_after_load_matches_python_golden_bytes() {
     let got: Vec<&str> = block.lines().skip(1).take(want.len()).collect();
     assert_eq!(got, want, "info after load differs from the Python golden");
 }
+
+/// `aminf` toggles the self-feed flag and prints it, as Python `flip_self_feed` does (oracle golden
+/// `tests/reference/cutter_aminf_golden.txt`), and `info` then reports the same flag.
+#[test]
+fn aminf_toggles_match_python_golden_and_info_reports_it() {
+    let dir = std::env::temp_dir().join(format!("gk-cutter-aminf-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (stdout, stderr, ok) = run_session("aminf\naminf\naminf\nq\n", &dir);
+    assert!(ok, "stderr: {stderr}");
+    let golden = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cutter_aminf_golden.txt"
+    ))
+    .unwrap();
+    let got: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.starts_with("Self feed: "))
+        .collect();
+    let want: Vec<&str> = golden.lines().collect();
+    assert_eq!(got, want);
+    let (stdout, stderr, ok) = run_session("aminf\ninfo\nq\n", &dir);
+    assert!(ok, "stderr: {stderr}");
+    assert!(stdout.ends_with("Self feed enabled: True\n"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
