@@ -181,3 +181,25 @@ fn yycz_segments_and_recipes_match_the_oracle_golden() {
         assert_eq!(got.1, want["line"].as_str().unwrap(), "recipe {i} line");
     }
 }
+
+#[test]
+fn world_pattern_table_matches_the_oracle_golden() {
+    use gk_cli::grind_presets::WORLD_PATTERN_TABLE;
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let text = std::fs::read_to_string(format!(
+        "{root}/tests/reference/world_pattern_table_golden.tsv"
+    ))
+    .expect("golden is committed");
+    let want: Vec<(&str, &str)> = text
+        .lines()
+        .map(|line| {
+            let mut cols = line.split('\t');
+            (
+                cols.next().expect("tradition"),
+                cols.next().expect("pattern"),
+            )
+        })
+        .collect();
+    assert_eq!(WORLD_PATTERN_TABLE.len(), 41, "41 tradition rows");
+    assert_eq!(WORLD_PATTERN_TABLE, want.as_slice());
+}

@@ -743,6 +743,52 @@ pub const YYCZ_FULL_RECIPES: &[(i64, &str)] = &[
     ),
 ];
 
+/// Parity row 183 (World grind): the tradition-to-pattern pairing that `world_grind.sh` reads from
+/// `world_harvest.py --patterns`, in the oracle's order (golden: `tests/reference/world_pattern_table_golden.tsv`).
+pub const WORLD_PATTERN_TABLE: &[(&str, &str)] = &[
+    ("gnawa", "gnawa"),
+    ("kora", "bembe"),
+    ("mbira", "bembe"),
+    ("highlife", "shiko"),
+    ("soukous", "soukous"),
+    ("ethiopian", "bell6"),
+    ("taarab", "maqsum"),
+    ("qawwali", "keherwa"),
+    ("oud", "maqsum"),
+    ("persian", "sheshohasht"),
+    ("throatsinging", "aksak5"),
+    ("shashmaqam", "aksak9"),
+    ("gamelan", "colotomic"),
+    ("hindustani", "teental"),
+    ("carnatic", "adi"),
+    ("koto", "jajinmori"),
+    ("gagaku", "colotomic"),
+    ("pansori", "jajinmori"),
+    ("flamenco", "buleria"),
+    ("fado", "habanera"),
+    ("rebetiko", "aksak9"),
+    ("balkan", "aksak7"),
+    ("klezmer", "freylekhs"),
+    ("balalaika", "polka2"),
+    ("bagpipe", "reel"),
+    ("irish", "jig"),
+    ("polska", "polska"),
+    ("joik", "euclid"),
+    ("georgian", "aksak5"),
+    ("tarantella", "tarantella"),
+    ("csardas", "polka2"),
+    ("tango", "habanera"),
+    ("samba", "surdo"),
+    ("maracatu", "surdo"),
+    ("son", "clave23"),
+    ("calypso", "cinquillo"),
+    ("mariachi", "sesquialtera"),
+    ("andean", "huayno"),
+    ("cajun", "reel"),
+    ("hula", "euclid"),
+    ("yodel", "waltz3"),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
