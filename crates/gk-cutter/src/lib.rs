@@ -444,6 +444,46 @@ pub fn autocut(
     Ok(stdout)
 }
 
+/// The session lines that need the audio: `cut` (with or without ` -a`) and `autocut` with no count.
+/// Python `run()` takes the first word; `cut` cuts at the current begin with the current length, `autocut`
+/// steps through the track. Returns `None` for every other line, so the caller falls back to
+/// `CutterState::handle_line`. `autocut N` (random starts from the beats) is not ported yet and is an
+/// explicit error here, never a silent skip.
+pub fn handle_audio_line(
+    state: &CutterState,
+    audio: &Audio,
+    dest: &Path,
+    line: &str,
+) -> Option<Result<String, AudioError>> {
+    let first = line.split(' ').next().unwrap_or("");
+    // Python `sample_length` is a float once `l` has set it; the state keeps the same f64 value.
+    let length = Num::Float(state.length);
+    match first {
+        "cut" => {
+            let adjust = line.contains(" -a");
+            Some(cut_track(
+                audio,
+                &state.file_path,
+                state.begin,
+                length,
+                adjust,
+                dest,
+            ))
+        }
+        "autocut" => {
+            let word = line.split(' ').nth(1).unwrap_or("");
+            if is_digits(word) {
+                Some(Err(AudioError::Unsupported(
+                    "autocut N (random starts from the beats) is not ported yet".to_string(),
+                )))
+            } else {
+                Some(autocut(audio, &state.file_path, state.step, length, dest))
+            }
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CutterState, Num, HELP_TEXT};
