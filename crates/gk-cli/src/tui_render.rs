@@ -5,15 +5,21 @@
 use std::path::Path;
 use std::process::Command;
 
-/// Run `cli <source> <dest_dir> <tokens...>` and return the path it wrote. A failed run gives the last line it
-/// printed to stderr as the reason.
+/// Run `cli [--series-label LABEL] <source> <dest_dir> <tokens...>` and return the path it wrote. `label` names
+/// one combination of a series (Python `name_suffix`), so each combination's file is distinct. A failed run gives
+/// the last line it printed to stderr as the reason.
 pub fn render_with_cli(
     cli: &Path,
     source: &str,
     tokens: &[String],
     dest_dir: &str,
+    label: Option<&str>,
 ) -> Result<String, String> {
-    let out = Command::new(cli)
+    let mut command = Command::new(cli);
+    if let Some(label) = label {
+        command.arg("--series-label").arg(label);
+    }
+    let out = command
         .arg(source)
         .arg(dest_dir)
         .args(tokens)

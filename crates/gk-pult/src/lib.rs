@@ -754,7 +754,7 @@ fn run_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<Resp
         Ok(job) => {
             let shared = Arc::clone(pult);
             thread::spawn(move || {
-                let result = runner(&job.source, &job.tokens, &job.dest);
+                let result = runner(&job.source, &job.tokens, &job.dest, None);
                 if let Ok(mut p) = shared.lock() {
                     p.finish_grind(result);
                 }

@@ -31,6 +31,7 @@ fn a_run_from_the_tui_writes_the_wav_the_cli_writes() {
         src.to_str().unwrap(),
         &tokens,
         tui_dir.to_str().unwrap(),
+        None,
     )
     .expect("the TUI render writes a file");
     assert!(Path::new(&path).is_file(), "{path} is written");
@@ -68,8 +69,49 @@ fn a_bad_amc_word_is_reported_with_the_cli_reason() {
         reference_wav().to_str().unwrap(),
         &tokens,
         dir.to_str().unwrap(),
+        None,
     )
     .unwrap_err();
     assert!(!err.is_empty(), "a refusal carries the CLI's reason");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two series renders into one directory, each named by its combination label, write two files: a plain render
+/// would write the same `<stem>_rw.wav` twice and keep only the last one.
+#[test]
+fn series_renders_with_different_labels_write_distinct_files() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let dir = scratch("series_labels");
+    let src = reference_wav();
+    let mut written = Vec::new();
+    for label in ["l120", "l250"] {
+        let tokens = words("amc m rw l 120 w 2 env 8 rv 0 seed 0");
+        let path = render_with_cli(
+            cli,
+            src.to_str().unwrap(),
+            &tokens,
+            dir.to_str().unwrap(),
+            Some(label),
+        )
+        .expect("a labelled series render writes a file");
+        written.push(path);
+    }
+    assert_eq!(written.len(), 2);
+    assert_ne!(
+        written[0], written[1],
+        "the two renders must not share a file name"
+    );
+    for path in &written {
+        assert!(Path::new(path).is_file(), "{path} was not written");
+        let name = Path::new(path)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert!(name.starts_with("grain_cut"), "{name}");
+    }
+    assert!(
+        written[0].contains("_l120_") && written[1].contains("_l250_"),
+        "{written:?}"
+    );
 }

@@ -138,15 +138,17 @@ fn no_parser(_: &str) -> Result<String, String> {
 }
 
 /// Renders one grind through the CLI's engine (the caller's, injected because gk-cli depends on gk-tui): the
-/// source path, the amc words, the output directory. `Ok` carries the written file, `Err` the reason.
-pub type RenderRunner = fn(&str, &[String], &str) -> Result<String, String>;
+/// source path, the amc words, the output directory, and the series label of one combination (`None` for a
+/// plain grind), which names the output file as Python's `name_suffix` does. `Ok` carries the written file,
+/// `Err` the reason.
+pub type RenderRunner = fn(&str, &[String], &str, Option<&str>) -> Result<String, String>;
 
 /// The ROM check the Run gate asks for a non-blank path: a plain file test.
 fn rom_is_file(path: &str) -> bool {
     std::path::Path::new(path).is_file()
 }
 
-fn no_renderer(_: &str, _: &[String], _: &str) -> Result<String, String> {
+fn no_renderer(_: &str, _: &[String], _: &str, _: Option<&str>) -> Result<String, String> {
     Err("no render engine is wired into this TUI".to_string())
 }
 
@@ -1227,7 +1229,7 @@ impl App {
             self.run_series(&session, &tokens);
             return;
         }
-        match (self.renderer)(&self.source_path, &tokens, &session.output_dir) {
+        match (self.renderer)(&self.source_path, &tokens, &session.output_dir, None) {
             Ok(path) => self.run.log.push(format!("Done: {path}")),
             Err(reason) => self.run.log.push(format!("Run failed: {reason}")),
         }
@@ -1252,7 +1254,7 @@ impl App {
             let mut full = base.to_vec();
             full.extend(combo[1..].iter().cloned());
             self.run.log.push(format!("[{}/{n}] {label}", i + 1));
-            match (self.renderer)(&self.source_path, &full, &session.output_dir) {
+            match (self.renderer)(&self.source_path, &full, &session.output_dir, Some(&label)) {
                 Ok(path) => self.run.log.push(format!("[{}/{n}] done → {path}", i + 1)),
                 Err(reason) => {
                     self.run.log.push(format!("Run failed: {reason}"));
@@ -2349,12 +2351,31 @@ mod run_panel_tests {
     }
 
     /// The engine stand-in: reports the amc words it was asked to render, as the path it "wrote".
-    fn echo_renderer(_: &str, tokens: &[String], _: &str) -> Result<String, String> {
+    fn echo_renderer(
+        _: &str,
+        tokens: &[String],
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<String, String> {
         Ok(tokens.join(" "))
     }
 
-    fn failing_renderer(_: &str, _: &[String], _: &str) -> Result<String, String> {
+    fn failing_renderer(_: &str, _: &[String], _: &str, _: Option<&str>) -> Result<String, String> {
         Err("the render failed: bad source".to_string())
+    }
+
+    /// The engine stand-in for a series: the path it "wrote" carries the label it was asked to name the file with.
+    fn labelled_renderer(
+        _: &str,
+        tokens: &[String],
+        _: &str,
+        label: Option<&str>,
+    ) -> Result<String, String> {
+        Ok(format!(
+            "{} named {}",
+            tokens.join(" "),
+            label.unwrap_or("-")
+        ))
     }
 
     /// A model with a loaded source and a sample length, as a user gets by typing a file and Run's params.
@@ -2402,6 +2423,33 @@ mod run_panel_tests {
         assert_eq!(
             app.run.log.last().map(String::as_str),
             Some("Run failed: the render failed: bad source")
+        );
+    }
+
+    #[test]
+    fn each_series_render_is_named_by_its_combination_label() {
+        // Python `_run_series` passes `name_suffix=label`, so two renders never write the same file.
+        let mut app = App::with_engine(no_parser, fake_loader, labelled_renderer);
+        app.focus = Focus::Panel('1');
+        app.source_text = "clip.wav".to_string();
+        app.submit_source();
+        app.params_text[3] = "300".to_string();
+        app.handle_key(ctrl('5'));
+        type_text(&mut app, "l [120,250]");
+        app.handle_key(ctrl('r'));
+        assert!(
+            app.run.log.contains(
+                &"[1/2] done → amc m rw l 300 w 2 env 8 rv 0 l 120 named l120".to_string()
+            ),
+            "log: {:?}",
+            app.run.log
+        );
+        assert!(
+            app.run.log.contains(
+                &"[2/2] done → amc m rw l 300 w 2 env 8 rv 0 l 250 named l250".to_string()
+            ),
+            "log: {:?}",
+            app.run.log
         );
     }
 
@@ -2547,7 +2595,7 @@ mod uxn_panel_tests {
 
     #[test]
     fn a_uxn_run_is_refused_not_rendered_as_a_plain_grind() {
-        let mut app = App::with_engine(no_parser, no_loader, |_, _, _| {
+        let mut app = App::with_engine(no_parser, no_loader, |_, _, _, _| {
             Err("must not be called for a Uxn run".to_string())
         });
         app.source_loaded = true;

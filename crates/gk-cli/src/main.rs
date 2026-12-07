@@ -52,6 +52,10 @@ pub struct Cli {
     /// Debug: write the grain log (`window start_ms length_ms`, one line per grain) to PATH.
     #[arg(long)]
     pub dump_grains: Option<PathBuf>,
+    /// Name this render as one combination of a series (the label `describe_combination` gives it), as the TUI's
+    /// Run panel does for each render of a series. Written as Python's `name_suffix`: `grain_cut<ms>_<label>_<stamp>.wav`.
+    #[arg(long, value_name = "LABEL", hide = true)]
+    pub series_label: Option<String>,
     /// Low-memory mode, as in main.py. Accepted for parity; the output bytes are the same with or
     /// without it (Python's contract, `tests/test_low_memory_bit_identity.py`), so it changes nothing here.
     #[arg(long)]
@@ -656,10 +660,15 @@ fn load_source_for_tui(path: &str) -> Result<String, String> {
 }
 
 /// Run on the TUI's Run panel: the same `grainneukeln-cli` binary, next to this one, renders the WAV.
-fn render_for_tui(source: &str, tokens: &[String], dest_dir: &str) -> Result<String, String> {
+fn render_for_tui(
+    source: &str,
+    tokens: &[String],
+    dest_dir: &str,
+    label: Option<&str>,
+) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let cli = exe.with_file_name(format!("grainneukeln-cli{}", std::env::consts::EXE_SUFFIX));
-    gk_cli::tui_render::render_with_cli(&cli, source, tokens, dest_dir)
+    gk_cli::tui_render::render_with_cli(&cli, source, tokens, dest_dir, label)
 }
 
 /// Python `pult.server.serve`: bind, print the banner (where the phone opens the pult), then serve until killed.
@@ -875,8 +884,9 @@ fn main() -> ExitCode {
     };
     let mut requests = Vec::with_capacity(combos.len());
     for combo in combos {
+        let label = cli.series_label.clone().or(combo.label);
         match check_m1_scope_line(&combo.line, cli.seed) {
-            Ok(r) => requests.push((combo.label, r)),
+            Ok(r) => requests.push((label, r)),
             Err(msg) => {
                 eprintln!("UNSUPPORTED: {msg}");
                 return ExitCode::from(2);
