@@ -114,6 +114,17 @@ pub fn argv_arecord(
     argv
 }
 
+/// ffmpeg's input format and source name. macOS has no Pulse server, so it records through AVFoundation
+/// (`:default` is the audio-only form); everywhere else it is Pulse, as Python.
+fn ffmpeg_input(macos: bool, device: Option<&str>) -> (&'static str, String) {
+    let source = device.filter(|d| !d.is_empty()).unwrap_or("default");
+    if macos {
+        ("avfoundation", format!(":{source}"))
+    } else {
+        ("pulse", source.to_string())
+    }
+}
+
 /// Python `_argv_ffmpeg`: no device means the pulse `default` source.
 pub fn argv_ffmpeg(
     binary: &str,
@@ -122,18 +133,12 @@ pub fn argv_ffmpeg(
     rate: u32,
     channels: u32,
 ) -> Vec<String> {
-    let source = device.filter(|d| !d.is_empty()).unwrap_or("default");
+    let input = ffmpeg_input(cfg!(target_os = "macos"), device);
     let mut argv = vec![binary.to_string()];
-    argv.extend(s(&[
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-y",
-        "-f",
-        "pulse",
-        "-i",
-    ]));
-    argv.push(source.into());
+    argv.extend(s(&["-hide_banner", "-loglevel", "error", "-y", "-f"]));
+    argv.push(input.0.into());
+    argv.push("-i".into());
+    argv.push(input.1);
     argv.extend(s(&["-ar"]));
     argv.push(rate.to_string());
     argv.extend(s(&["-ac"]));
@@ -570,6 +575,15 @@ mod tests {
                 "/tmp/a.wav"
             ]
         );
+        assert_eq!(
+            ffmpeg_input(true, None),
+            ("avfoundation", ":default".into())
+        );
+        assert_eq!(ffmpeg_input(true, Some("1")), ("avfoundation", ":1".into()));
+        assert_eq!(ffmpeg_input(false, None), ("pulse", "default".into()));
+        if cfg!(target_os = "macos") {
+            return;
+        }
         assert_eq!(
             argv_ffmpeg("ffmpeg", "/tmp/a.wav", None, 44100, 1),
             [

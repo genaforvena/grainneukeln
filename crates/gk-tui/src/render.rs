@@ -261,6 +261,24 @@ mod tests {
         KeyEvent::new(code, mods)
     }
 
+    /// Old Terminal.app: 80x24 must show the whole frame, and a window shrunk to almost nothing must not panic.
+    #[test]
+    fn every_panel_draws_at_80x24_and_survives_a_tiny_window() {
+        let mut app = App::new();
+        for (id, _) in PANELS {
+            app.focus = Focus::Panel(*id);
+            for (w, h) in [(80, 24), (20, 5), (1, 1)] {
+                let mut term = Terminal::new(TestBackend::new(w, h)).expect("test terminal");
+                term.draw(|f| draw(f, &app)).expect("draw");
+                if w == 80 {
+                    let buf = term.backend().buffer().clone();
+                    let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+                    assert!(text.contains("amc (Ctrl+E)"), "panel {id}: no amc bar");
+                }
+            }
+        }
+    }
+
     #[test]
     fn main_screen_lists_the_panels_and_the_amc_bar() {
         let app = App::new();
