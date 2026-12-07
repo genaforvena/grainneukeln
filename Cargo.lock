@@ -131,6 +131,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "gk-audio",
+ "gk-cutter",
  "gk-grains",
  "gk-grid",
  "gk-mix",

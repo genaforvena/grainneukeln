@@ -1,3 +1,4 @@
 //! Library target of gk-cli: the pure amc grammar, shared with the bin and the oracle golden tests.
 
 pub mod amc;
+pub mod beats;
