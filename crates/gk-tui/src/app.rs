@@ -195,6 +195,8 @@ pub struct App {
     pub uxn_ticks_text: String,
     /// Which Uxn control has focus: 0 the ROM path, 1 the ticks, 2 Drive from ROM, 3 Closed-loop (Tab cycles).
     pub uxn_cursor: usize,
+    /// The Uxn panel log (Python `UxnPanel` RichLog): preview plans, appended one line at a time.
+    pub uxn_plan: Vec<String>,
     /// The Outputs panel (Ctrl+O): the renders in `output_dir`, newest first. Its keys are g, Up, Down, space, s.
     pub outputs: OutputsPanel,
     /// The platform player found on PATH when the app started (`None`: no player, playback says so).
@@ -213,6 +215,18 @@ pub struct App {
     pub source_stop: SourceStop,
     /// What Enter on Source B last said (Python `_set_status` for the B input). `None` until Enter.
     pub source2_status: Option<String>,
+}
+
+/// The ROM the Uxn panel runs when the ROM field is blank (Python `DEFAULT_ROM`, relative to the checkout).
+pub const UXN_DEFAULT_ROM: &str = "uxn_ctrl/paramgen.rom";
+
+/// The value after the `m` key of one ROM param line (Python `describe_line(line).get("m")`): the line is read as
+/// key-value pairs, and a key with no value is dropped.
+fn mode_token(line: &str) -> Option<String> {
+    let toks: Vec<&str> = line.split_whitespace().collect();
+    toks.chunks_exact(2)
+        .find(|pair| pair[0] == "m")
+        .map(|pair| pair[1].to_string())
 }
 
 /// The mixer panel's selects and checkboxes as the widgets hold them (Python `ModePanel`).
@@ -347,6 +361,7 @@ impl App {
             uxn_ticks: 8,
             uxn_ticks_text: "8".to_string(),
             uxn_cursor: 0,
+            uxn_plan: Vec::new(),
             outputs: OutputsPanel::new(),
             player: crate::player::detect(crate::player::on_path),
             output_dir: std::path::PathBuf::from("output"),
@@ -661,7 +676,8 @@ impl App {
     /// ticks, typed text and Backspace edit the field (the ticks keep their last valid value, as Python does).
     fn uxn_key(&mut self, code: KeyCode) {
         match (self.uxn_cursor, code) {
-            (_, KeyCode::Tab) => self.uxn_cursor = (self.uxn_cursor + 1) % 4,
+            (_, KeyCode::Tab) => self.uxn_cursor = (self.uxn_cursor + 1) % 5,
+            (4, KeyCode::Enter | KeyCode::Char(' ')) => self.uxn_preview(),
             (2, KeyCode::Char(' ')) => self.uxn_enabled = !self.uxn_enabled,
             (3, KeyCode::Char(' ')) => self.uxn_feedback = !self.uxn_feedback,
             (0, KeyCode::Char(c)) => self.uxn_rom_text.push(c),
@@ -678,6 +694,61 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// The Preview plan button (Python `UxnPanel.preview` and `_preview_worker`): ticks the ROM with no render and
+    /// appends the plan to the panel log. Open-loop only: closed-loop needs a measured source, which the Rust
+    /// preview does not have yet, so the feedback byte is 0 as the open-loop Python preview uses.
+    fn uxn_preview(&mut self) {
+        let rom = uxn::resolved_rom(&self.uxn_rom_text, UXN_DEFAULT_ROM);
+        let is_file = std::path::Path::new(&rom).is_file();
+        if let Err(msg) = uxn::readiness(&rom, is_file) {
+            self.uxn_plan.push(format!("Cannot preview: {msg}"));
+            return;
+        }
+        let ticks = self.uxn_ticks.clamp(1, 64);
+        let name = std::path::Path::new(&rom)
+            .file_name()
+            .map_or_else(|| rom.clone(), |n| n.to_string_lossy().into_owned());
+        self.uxn_plan
+            .push(format!("— preview: {ticks} tick(s) from {name} —"));
+        let bytes = match std::fs::read(&rom) {
+            Ok(b) => b,
+            Err(e) => {
+                self.uxn_plan.push(format!("Preview failed: {e}"));
+                return;
+            }
+        };
+        let numbers = gk_uxn::tick_numbers(ticks, 1, 0);
+        let lines = match gk_uxn::param_lines(&bytes, &numbers) {
+            Ok(lines) => lines,
+            Err(e) => {
+                self.uxn_plan.push(format!("Preview failed: {e:?}"));
+                return;
+            }
+        };
+        // Python marks the tick where the algorithm (the `m` token) changes, and lists the modes of the plan.
+        let mut prev: Option<String> = None;
+        let mut modes: Vec<String> = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let mode = mode_token(line);
+            let mark = if mode.is_some() && mode != prev {
+                "  ← mode"
+            } else {
+                ""
+            };
+            self.uxn_plan.push(format!("[{i:2}] {line}{mark}"));
+            let shown = mode.clone().unwrap_or_else(|| "?".to_string());
+            if !modes.contains(&shown) {
+                modes.push(shown);
+            }
+            prev = mode;
+        }
+        self.uxn_plan.push(format!(
+            "— plan: {} render(s), modes: {} —",
+            lines.len(),
+            modes.join(" → ")
+        ));
     }
 
     /// Ctrl+T (Python `action_open_crash_log`): the last crash block in a modal, or a notice that there is none.
@@ -1764,6 +1835,49 @@ mod uxn_panel_tests {
         assert_eq!((app.uxn_ticks_text.as_str(), app.uxn_ticks), ("12", 12));
         app.handle_key(key(KeyCode::Char('x')));
         assert_eq!((app.uxn_ticks_text.as_str(), app.uxn_ticks), ("12x", 12));
+    }
+
+    #[test]
+    fn preview_plan_ticks_the_rom_and_logs_one_line_per_tick() {
+        let mut app = App::new();
+        app.handle_key(ctrl('6'));
+        // The repo's ROM, by absolute path: the test runs from the crate directory.
+        app.uxn_rom_text =
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../uxn_ctrl/paramgen.rom").to_string();
+        app.uxn_ticks = 8;
+        for _ in 0..4 {
+            app.handle_key(key(KeyCode::Tab));
+        }
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.uxn_plan[0].starts_with("— preview: 8 tick(s) from paramgen.rom"));
+        let ticks = app.uxn_plan.iter().filter(|l| l.starts_with('[')).count();
+        assert_eq!(ticks, 8, "{:?}", app.uxn_plan);
+        assert!(app
+            .uxn_plan
+            .last()
+            .unwrap()
+            .starts_with("— plan: 8 render(s), modes: "));
+        // The eight param lines Python's `preview_uxn_sequence(8)` prints for this ROM (read from
+        // automixer/uxn_stream.py on the same ROM).
+        let want = [
+            "l 120 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q",
+            "l 450 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q",
+            "l 1100 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q",
+            "l 2000 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q",
+            "l 120 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly",
+            "l 450 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly",
+            "l 1100 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly",
+            "l 2000 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly",
+        ];
+        for (i, line) in want.iter().enumerate() {
+            let got = &app.uxn_plan[i + 1];
+            assert!(got.contains(&format!("] {line}")), "{got:?}");
+        }
+        assert_eq!(
+            mode_token("l 450 w 12 s 0.55 m poly ss 0.9"),
+            Some("poly".to_string())
+        );
+        assert_eq!(mode_token("l 450 w 12"), None);
     }
 
     #[test]

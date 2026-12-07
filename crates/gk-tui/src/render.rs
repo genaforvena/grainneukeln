@@ -158,6 +158,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Some(notice) => format!("focus: {} · {notice}", describe_focus(app.focus)),
         None => format!("focus: {}", describe_focus(app.focus)),
     };
+    // The Uxn panel log is kept in full (`app.uxn_plan`); the status line shows its latest line for now.
+    let status = match app.uxn_plan.last() {
+        Some(last) if app.focus == Focus::Panel('6') => format!("{status} · uxn: {last}"),
+        _ => status,
+    };
     frame.render_widget(Paragraph::new(status), rows[3]);
 
     if app.top() == Screen::Crash {

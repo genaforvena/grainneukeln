@@ -667,6 +667,7 @@ version = "0.0.1"
 dependencies = [
  "gk-mix",
  "gk-series",
+ "gk-uxn",
  "gk-youtube",
  "ratatui",
  "serde_json",
