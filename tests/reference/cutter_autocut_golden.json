@@ -1,0 +1,143 @@
+{
+ "fixture": "tests/reference/cut_fixture_stereo_22050.wav",
+ "cases": [
+  {
+   "input": {
+    "step": 100,
+    "length": 240,
+    "audio_ms": 1000
+   },
+   "output": {
+    "starts": [
+     "0",
+     "100",
+     "200",
+     "300",
+     "400",
+     "500",
+     "600",
+     "700"
+    ],
+    "files": [
+     "fixture_0_240.wav",
+     "fixture_100_240.wav",
+     "fixture_200_240.wav",
+     "fixture_300_240.wav",
+     "fixture_400_240.wav",
+     "fixture_500_240.wav",
+     "fixture_600_240.wav",
+     "fixture_700_240.wav"
+    ],
+    "stdout": "Saved fixture_0_240.wav to {dest}\nSaved fixture_100_240.wav to {dest}\nSaved fixture_200_240.wav to {dest}\nSaved fixture_300_240.wav to {dest}\nSaved fixture_400_240.wav to {dest}\nSaved fixture_500_240.wav to {dest}\nSaved fixture_600_240.wav to {dest}\nSaved fixture_700_240.wav to {dest}\n"
+   }
+  },
+  {
+   "input": {
+    "step": 250,
+    "length": 240.0,
+    "audio_ms": 1000
+   },
+   "output": {
+    "starts": [
+     "0",
+     "250",
+     "500",
+     "750"
+    ],
+    "files": [
+     "fixture_0_240.0.wav",
+     "fixture_250_240.0.wav",
+     "fixture_500_240.0.wav",
+     "fixture_750_240.0.wav"
+    ],
+    "stdout": "Saved fixture_0_240.0.wav to {dest}\nSaved fixture_250_240.0.wav to {dest}\nSaved fixture_500_240.0.wav to {dest}\nSaved fixture_750_240.0.wav to {dest}\n"
+   }
+  },
+  {
+   "input": {
+    "step": 300,
+    "length": 500,
+    "audio_ms": 1000
+   },
+   "output": {
+    "starts": [
+     "0",
+     "300"
+    ],
+    "files": [
+     "fixture_0_500.wav",
+     "fixture_300_500.wav"
+    ],
+    "stdout": "Saved fixture_0_500.wav to {dest}\nSaved fixture_300_500.wav to {dest}\n"
+   }
+  },
+  {
+   "input": {
+    "step": 1000,
+    "length": 240,
+    "audio_ms": 1000
+   },
+   "output": {
+    "starts": [
+     "0"
+    ],
+    "files": [
+     "fixture_0_240.wav"
+    ],
+    "stdout": "Saved fixture_0_240.wav to {dest}\n"
+   }
+  },
+  {
+   "input": {
+    "step": 240,
+    "length": 1000,
+    "audio_ms": 1000
+   },
+   "output": {
+    "starts": [],
+    "files": [],
+    "stdout": ""
+   }
+  },
+  {
+   "input": {
+    "step": 333.5,
+    "length": 240,
+    "audio_ms": 1000
+   },
+   "output": {
+    "starts": [
+     "0",
+     "333.5",
+     "667.0"
+    ],
+    "files": [
+     "fixture_0_240.wav",
+     "fixture_333.5_240.wav",
+     "fixture_667.0_240.wav"
+    ],
+    "stdout": "Saved fixture_0_240.wav to {dest}\nSaved fixture_333.5_240.wav to {dest}\nSaved fixture_667.0_240.wav to {dest}\n"
+   }
+  },
+  {
+   "input": {
+    "step": 400,
+    "length": 100.5,
+    "audio_ms": 1000
+   },
+   "output": {
+    "starts": [
+     "0",
+     "400",
+     "800"
+    ],
+    "files": [
+     "fixture_0_100.5.wav",
+     "fixture_400_100.5.wav",
+     "fixture_800_100.5.wav"
+    ],
+    "stdout": "Saved fixture_0_100.5.wav to {dest}\nSaved fixture_400_100.5.wav to {dest}\nSaved fixture_800_100.5.wav to {dest}\n"
+   }
+  }
+ ]
+}
