@@ -40,22 +40,49 @@ jobs:
       - name: Oracle comparison (Rust output vs Python golden data)
         run: cargo run -q --manifest-path tests/reference/rust-oracle/Cargo.toml
 
+  # Each target is checked on a runner whose system toolchain can build LAME (mp3lame-sys, the single
+  # owner-approved C dependency). Linux musl and Windows GNU use a cross C compiler on ubuntu; the Apple
+  # and MSVC targets run natively on macOS and Windows, where clang and cl.exe accept their flags.
   cross-check:
-    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - x86_64-unknown-linux-musl
-          - aarch64-unknown-linux-musl
-          - x86_64-pc-windows-gnu
-          - x86_64-pc-windows-msvc
-          - x86_64-apple-darwin
-          - aarch64-apple-darwin
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            cc_var: CC_x86_64_unknown_linux_musl
+            cc: musl-gcc
+            apt: musl-tools
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            cc_var: CC_aarch64_unknown_linux_musl
+            cc: aarch64-linux-gnu-gcc
+            apt: gcc-aarch64-linux-gnu
+          - target: x86_64-pc-windows-gnu
+            os: ubuntu-latest
+            cc_var: CC_x86_64_pc_windows_gnu
+            cc: x86_64-w64-mingw32-gcc
+            apt: gcc-mingw-w64-x86-64
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
           targets: ${{ matrix.target }}
+      - name: Cross C compiler for LAME
+        if: matrix.apt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.apt }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --workspace --target ${{ matrix.target }}
+      - name: cargo check
+        run: |
+          if [ -n "${{ matrix.cc_var }}" ]; then export "${{ matrix.cc_var }}=${{ matrix.cc }}"; fi
+          cargo check --workspace --target ${{ matrix.target }}
+        shell: bash
