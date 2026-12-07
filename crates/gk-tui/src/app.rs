@@ -25,8 +25,36 @@ pub const PARAMS_FIELDS: [&str; 7] = [
     "reverse_prob",
     "seed",
 ];
-/// The mixer panel's text inputs, in the Python Grid order (`tui/widgets/mode_panel.py`); the two selects and the
-/// two checkboxes have no key path yet and keep the value the session holds.
+/// One focus stop on the mixer panel, in the Python Grid order (`tui/widgets/mode_panel.py`): the mode and lib
+/// policy selects, the ten text inputs (`Text(i)` is `MIXER_FIELDS[i]`), then the snap and gap-fill checkboxes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MixerStop {
+    Mode,
+    LibPolicy,
+    Text(usize),
+    Snap,
+    Fill,
+}
+
+/// Tab order of the mixer panel: Textual's DOM order for `ModePanel`.
+pub const MIXER_STOPS: [MixerStop; 14] = [
+    MixerStop::Mode,
+    MixerStop::LibPolicy,
+    MixerStop::Text(0),
+    MixerStop::Text(1),
+    MixerStop::Text(2),
+    MixerStop::Text(3),
+    MixerStop::Text(4),
+    MixerStop::Text(5),
+    MixerStop::Text(6),
+    MixerStop::Text(7),
+    MixerStop::Text(8),
+    MixerStop::Text(9),
+    MixerStop::Snap,
+    MixerStop::Fill,
+];
+
+/// The mixer panel's text inputs, in the Python Grid order (`tui/widgets/mode_panel.py`).
 pub const MIXER_FIELDS: [&str; 10] = [
     "euclid_k",
     "euclid_n",
@@ -39,6 +67,13 @@ pub const MIXER_FIELDS: [&str; 10] = [
     "pattern_rot",
     "accents_spec",
 ];
+/// The option one step from `current` in `options`, held at either end (a Textual Select does not wrap).
+fn step_option(options: &[&str], current: &str, step: isize) -> String {
+    let i = options.iter().position(|o| *o == current).unwrap_or(0) as isize;
+    let j = (i + step).clamp(0, options.len() as isize - 1) as usize;
+    options[j].to_string()
+}
+
 /// Index of `sample_length` in `PARAMS_FIELDS`: the one field that resolves `/N` and `*N` on Enter.
 const SAMPLE_LENGTH: usize = 3;
 
@@ -133,9 +168,12 @@ pub struct App {
     pub params_status: Option<String>,
     /// The mixer knobs the session runs with (Python `SessionState` defaults until Run applies typed values).
     pub mixer: MixerValues,
+    /// The mixer widgets as the user left them (selects and checkboxes); Run applies them, as Python's
+    /// `apply_to_state` reads the widgets, so a change does not reach the session before Run.
+    pub mixer_pick: MixerPick,
     /// The ten mixer text inputs as typed, in `MIXER_FIELDS` order.
     pub mixer_text: [String; 10],
-    /// Which mixer input receives typed text.
+    /// Which mixer focus stop has the focus: an index into `MIXER_STOPS`.
     pub mixer_cursor: usize,
     /// The bands panel (Ctrl+4): the tracks and the selected row. Its keys are a, d, t and b.
     pub tracks: TracksPanel,
@@ -175,6 +213,26 @@ pub struct App {
     pub source_stop: SourceStop,
     /// What Enter on Source B last said (Python `_set_status` for the B input). `None` until Enter.
     pub source2_status: Option<String>,
+}
+
+/// The mixer panel's selects and checkboxes as the widgets hold them (Python `ModePanel`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MixerPick {
+    pub mode: String,
+    pub lib_policy: String,
+    pub snap: bool,
+    pub fill: bool,
+}
+
+impl MixerPick {
+    pub fn from_values(v: &MixerValues) -> Self {
+        Self {
+            mode: v.mode.clone(),
+            lib_policy: v.lib_policy.clone(),
+            snap: v.snap,
+            fill: v.fill,
+        }
+    }
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -274,6 +332,7 @@ impl App {
             params_cursor: 0,
             params_status: None,
             mixer: default_mixer(),
+            mixer_pick: MixerPick::from_values(&default_mixer()),
             mixer_text: mixer::text_from_values(&default_mixer()),
             mixer_cursor: 0,
             tracks: TracksPanel::new(crate::session::SessionState::default().tracks),
@@ -560,8 +619,44 @@ impl App {
         }
     }
 
-    /// A key on the mixer panel: typed text and Backspace edit the input under the cursor, Tab moves to the next one.
-    /// Enter does nothing here, as in Python's mode panel, which has no submit handler.
+    /// A key on the mixer panel, in Python's Grid order (`MIXER_STOPS`). Tab moves the focus. On the mode and lib
+    /// policy selects the arrows step through the options (Textual opens an overlay; the step is the same choice).
+    /// On the checkboxes Space or Enter toggles. Typed text and Backspace edit the text input under the focus.
+    fn mixer_key(&mut self, code: KeyCode) {
+        if code == KeyCode::Tab {
+            self.mixer_cursor = (self.mixer_cursor + 1) % MIXER_STOPS.len();
+            return;
+        }
+        let step: isize = match code {
+            KeyCode::Up | KeyCode::Left => -1,
+            KeyCode::Down | KeyCode::Right => 1,
+            _ => 0,
+        };
+        let toggle = matches!(code, KeyCode::Char(' ') | KeyCode::Enter);
+        match MIXER_STOPS[self.mixer_cursor] {
+            MixerStop::Mode if step != 0 => {
+                self.mixer_pick.mode = step_option(&mixer::MODES, &self.mixer_pick.mode, step);
+            }
+            MixerStop::LibPolicy if step != 0 => {
+                self.mixer_pick.lib_policy =
+                    step_option(&mixer::LIB_POLICIES, &self.mixer_pick.lib_policy, step);
+            }
+            MixerStop::Snap if toggle => self.mixer_pick.snap = !self.mixer_pick.snap,
+            MixerStop::Fill if toggle => self.mixer_pick.fill = !self.mixer_pick.fill,
+            MixerStop::Text(i) => {
+                let text = &mut self.mixer_text[i];
+                match code {
+                    KeyCode::Char(c) => text.push(c),
+                    KeyCode::Backspace => {
+                        text.pop();
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// A key on the Uxn panel: Tab cycles the four controls; on a toggle, Space flips it; on the ROM path and the
     /// ticks, typed text and Backspace edit the field (the ticks keep their last valid value, as Python does).
     fn uxn_key(&mut self, code: KeyCode) {
@@ -698,18 +793,6 @@ impl App {
         }
     }
 
-    fn mixer_key(&mut self, code: KeyCode) {
-        let text = &mut self.mixer_text[self.mixer_cursor];
-        match code {
-            KeyCode::Char(c) => text.push(c),
-            KeyCode::Backspace => {
-                text.pop();
-            }
-            KeyCode::Tab => self.mixer_cursor = (self.mixer_cursor + 1) % MIXER_FIELDS.len(),
-            _ => {}
-        }
-    }
-
     /// A key on the bands panel. On the table: a, d, t and b edit the rows, Up and Down move the selection (the
     /// low and high inputs follow it), and Tab moves to the low input. On a band input: typed text edits it, Tab
     /// cycles, and Enter sets the band on the selected row (Python `_apply_edit`).
@@ -765,9 +848,9 @@ impl App {
         };
         let mut errors = params::apply(&mut self.params, &fields);
         let t = &self.mixer_text;
-        let mode = self.mixer.mode.clone();
-        let lib_policy = self.mixer.lib_policy.clone();
-        let (snap, fill) = (self.mixer.snap, self.mixer.fill);
+        let mode = self.mixer_pick.mode.clone();
+        let lib_policy = self.mixer_pick.lib_policy.clone();
+        let (snap, fill) = (self.mixer_pick.snap, self.mixer_pick.fill);
         errors.extend(mixer::apply(
             &mut self.mixer,
             &MixerFields {
@@ -1213,7 +1296,9 @@ mod tests {
         let mut app = App::new();
         app.handle_key(ctrl('3'));
         assert_eq!(app.focus, Focus::Panel('3'));
-        // Euclid k: "3" -> "5". Typing 'q' here must type, not quit.
+        // Focus starts on the mode select; two Tabs reach Euclid k: "3" -> "5". Typing 'q' here must type, not quit.
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
         app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
         app.handle_key(ch('5'));
         app.handle_key(ch('q'));
@@ -1224,6 +1309,48 @@ mod tests {
         app.mixer_text[1] = "13".to_string();
         app.apply_params();
         assert_eq!((app.mixer.euclid_k, app.mixer.euclid_n), (5, 13));
+        assert_eq!(app.params_status.as_deref(), Some("applied"));
+    }
+
+    #[test]
+    fn mixer_selects_and_checkboxes_take_keys_and_run_applies_them() {
+        let mut app = App::new();
+        app.handle_key(ctrl('3'));
+        // Tab order: mode, lib policy, euclid k, ... , snap, gap-fill.
+        assert_eq!(MIXER_STOPS[app.mixer_cursor], MixerStop::Mode);
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.mode, "q");
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(
+            app.mixer_pick.mode, "lib",
+            "the select stops at its last option"
+        );
+        // Picks stay on the widget until Run, as Python's apply_to_state reads them.
+        assert_eq!(app.mixer.mode, "rw");
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.lib_policy, "contrast");
+        for _ in 0..11 {
+            app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        }
+        assert_eq!(MIXER_STOPS[app.mixer_cursor], MixerStop::Snap);
+        app.handle_key(ch(' '));
+        assert!(app.mixer_pick.snap);
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(MIXER_STOPS[app.mixer_cursor], MixerStop::Fill);
+        assert!(
+            app.mixer_pick.fill,
+            "gap-fill starts on, as the state default"
+        );
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(!app.mixer_pick.fill);
+        app.apply_params();
+        assert_eq!(app.mixer.mode, "lib");
+        assert_eq!(app.mixer.lib_policy, "contrast");
+        assert!(app.mixer.snap);
+        assert!(!app.mixer.fill);
         assert_eq!(app.params_status.as_deref(), Some("applied"));
     }
 

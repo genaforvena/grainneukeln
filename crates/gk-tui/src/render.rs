@@ -115,11 +115,24 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     app.outputs.note
                 )
             } else if *id == '3' {
-                let field = crate::app::MIXER_FIELDS[app.mixer_cursor];
-                format!(
-                    "Ctrl+{id}  {name}: {field} = {}",
-                    app.mixer_text[app.mixer_cursor]
-                )
+                use crate::app::{MixerStop, MIXER_FIELDS, MIXER_STOPS};
+                match MIXER_STOPS[app.mixer_cursor] {
+                    MixerStop::Mode => {
+                        format!("Ctrl+{id}  {name}: mode = {}", app.mixer_pick.mode)
+                    }
+                    MixerStop::LibPolicy => {
+                        format!(
+                            "Ctrl+{id}  {name}: lib_policy = {}",
+                            app.mixer_pick.lib_policy
+                        )
+                    }
+                    MixerStop::Text(i) => format!(
+                        "Ctrl+{id}  {name}: {} = {}",
+                        MIXER_FIELDS[i], app.mixer_text[i]
+                    ),
+                    MixerStop::Snap => format!("Ctrl+{id}  {name}: snap = {}", app.mixer_pick.snap),
+                    MixerStop::Fill => format!("Ctrl+{id}  {name}: fill = {}", app.mixer_pick.fill),
+                }
             } else {
                 format!("Ctrl+{id}  {name}")
             };
