@@ -629,6 +629,29 @@ fn main() -> ExitCode {
         eprintln!("UNSUPPORTED: {flag} is not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
     }
+    // `amc pat list` prints the named-pattern table and stops, as Python's config_automix does before any
+    // source is read (parity-matrix.md, pattern grammar row).
+    let words: Vec<&str> = cli
+        .commands
+        .iter()
+        .flat_map(|c| c.split_whitespace())
+        .collect();
+    if let Some(at) = words.iter().position(|w| *w == "pat") {
+        if words.get(at + 1) == Some(&"list") {
+            match gk_mix::pattern::pattern_list() {
+                Ok(rows) => {
+                    for row in rows {
+                        println!("{row}");
+                    }
+                    return ExitCode::SUCCESS;
+                }
+                Err(msg) => {
+                    eprintln!("UNSUPPORTED: {msg}");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+    }
     // A bracketed amc line expands to one plain amc line per combination (series.rs). Every
     // combination is checked before the source is decoded, so a bad token fails as it did before.
     let combos = match series::expand_command_line(&cli.command_line()) {
