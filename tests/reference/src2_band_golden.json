@@ -1,7 +1,7 @@
 {
  "generator": "tests/reference/make_src2_reference.py",
  "command": ".venv/bin/python tests/reference/make_src2_reference.py",
- "cli_equivalent": "amc src2 tests/reference/src2/src2_sine440_22050.wav c 0,250;2:250,15000 seed 0 env 0",
+ "cli_equivalent": "amc src2 tests/reference/src2/src2_sine440_22050.wav c 0,250;2:250,15000 seed 0 env 0 w 2",
  "librosa_version": "0.11.0",
  "fixture": "tests/reference/m1/m1_F1_canonical.wav",
  "src2": "tests/reference/src2/src2_sine440_22050.wav",
