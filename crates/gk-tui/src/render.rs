@@ -9,7 +9,7 @@ use ratatui::{
     Frame,
 };
 
-use crate::app::{App, Focus, Screen};
+use crate::app::{App, Focus, Screen, SourceStop};
 use crate::help::HELP_TEXT;
 
 /// The numbered panels, in the Python order (`Ctrl+1`..`Ctrl+6`, then `Ctrl+O` for outputs).
@@ -157,9 +157,24 @@ pub fn draw(frame: &mut Frame, app: &App) {
             mark(low_mem, "Low-mem")
         ))
     };
+    // The Source panel's capture Select (Python `SourcePanel` `_device_options`), drawn under the Source line: the
+    // value shown is the chosen device (`auto (default input)` until one is picked), marked `▾` while the picker has
+    // focus. The option list is not drawn here: listing devices runs `pactl`, and a draw must not do that.
+    let device_select = {
+        let focused = app.focus == Focus::Panel('1') && app.source_stop == SourceStop::RecordDevice;
+        let mark = if focused { "▾" } else { " " };
+        let value = app
+            .record_device
+            .as_deref()
+            .unwrap_or("auto (default input)");
+        Line::from(format!("      Record device {mark} [{value}]"))
+    };
     let mut body = body;
     if let Some(run_row) = PANELS.iter().position(|(id, _)| *id == '5') {
         body.insert(run_row + 1, run_options);
+    }
+    if let Some(source_row) = PANELS.iter().position(|(id, _)| *id == '1') {
+        body.insert(source_row + 1, device_select);
     }
     // The Bands panel's table (Python `DataTable`, row cursor): one line per track under the panel's summary, the
     // cursor row marked `>`. The cells are `app.tracks.row(i)`, the same five Python shows.
@@ -315,6 +330,25 @@ mod tests {
         assert!(screen.contains("Ctrl+1  source"));
         assert!(screen.contains("B x"));
         assert!(screen.contains("Source B: file not found — x"));
+    }
+
+    #[test]
+    fn the_source_panel_draws_the_record_device_select_with_its_value() {
+        // Python `SourcePanel` shows the capture Select under the source line; its value follows the picker.
+        let mut app = App::new();
+        assert!(
+            screen_text(&app).contains("Record device   [auto (default input)]"),
+            "the Select is drawn on the default auto"
+        );
+        app.record_devices = || vec!["mic-a".to_string()];
+        app.focus = Focus::Panel('1');
+        app.source_stop = SourceStop::RecordDevice;
+        app.handle_key(key(KeyCode::Down, KeyModifiers::NONE));
+        let screen = screen_text(&app);
+        assert!(
+            screen.contains("Record device ▾ [mic-a]"),
+            "value and focus mark drawn"
+        );
     }
 
     #[test]
