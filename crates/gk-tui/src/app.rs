@@ -1270,7 +1270,8 @@ impl App {
                 .push("A series is already running: wait for it to finish.".to_string());
             return;
         }
-        let session = self.session_view();
+        // The whole session, mixer fields included: Python action_run renders from the full state.
+        let session = self.full_session();
         if let Start::Refused = self.run.start(&session, rom_is_file) {
             return;
         }

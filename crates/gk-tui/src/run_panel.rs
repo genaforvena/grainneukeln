@@ -30,9 +30,44 @@ pub fn amc_tokens(s: &SessionState) -> Result<Vec<String>, String> {
     }
     t.extend(["env".to_string(), s.env_pct.to_string()]);
     t.extend(["rv".to_string(), s.reverse_prob.to_string()]);
+    // The same token rules as amc::format_amc (full = false), so Run renders what the recipe row shows. A `pat`
+    // replaces the euclidean generator, so ek/en beside it would name a generator that did not render.
+    let pattern = s.pattern_spec.trim();
     if s.mode == "q" {
-        t.extend(["ek".to_string(), s.euclid_k.to_string()]);
-        t.extend(["en".to_string(), s.euclid_n.to_string()]);
+        if pattern.is_empty() {
+            t.extend(["ek".to_string(), s.euclid_k.to_string()]);
+            t.extend(["en".to_string(), s.euclid_n.to_string()]);
+        }
+        if !s.fill {
+            t.push("nofill".to_string());
+        }
+        if s.fill_gain_db != -6.0 {
+            t.extend(["fg".to_string(), s.fill_gain_db.to_string()]);
+        }
+    }
+    if !pattern.is_empty() {
+        t.extend(["pat".to_string(), pattern.to_string()]);
+    }
+    if let Some(c) = s.cycle_beats {
+        t.extend(["cyc".to_string(), c.to_string()]);
+    }
+    if s.pattern_rot != 0 {
+        t.extend(["rot".to_string(), s.pattern_rot.to_string()]);
+    }
+    if !s.accents_spec.trim().is_empty() {
+        t.extend(["acc".to_string(), s.accents_spec.trim().to_string()]);
+    }
+    if s.mode == "poly" && !s.streams_spec.is_empty() {
+        t.extend(["pr".to_string(), s.streams_spec.clone()]);
+    }
+    if s.snap {
+        t.push("snap".to_string());
+    }
+    if s.swing != 0.0 {
+        t.extend(["sw".to_string(), s.swing.to_string()]);
+    }
+    if !s.source2_path.is_empty() {
+        t.extend(["src2".to_string(), s.source2_path.clone()]);
     }
     if let Some(n) = s.seed.as_i64() {
         t.extend(["seed".to_string(), n.to_string()]);
@@ -276,6 +311,41 @@ mod tests {
         assert_eq!(
             t.join(" "),
             "amc m q l 120 w 2 s 0.5 env 8 rv 0 ek 3 en 8 c 200 3000"
+        );
+    }
+
+    #[test]
+    fn the_mixer_fields_reach_the_tokens_as_the_recipe_writes_them() {
+        // Python action_run renders from the whole state, so a pattern, accents, streams and the snap/fill flags
+        // must reach the line Run sends, not only the panel fields the old mapping covered.
+        let q = SessionState {
+            mode: "q".to_string(),
+            sample_length_ms: 300,
+            pattern_spec: "x.x.".to_string(),
+            pattern_rot: 1,
+            accents_spec: "1,0".to_string(),
+            cycle_beats: Some(2.0),
+            fill: false,
+            snap: true,
+            source2_path: "/x.wav".to_string(),
+            seed: serde_json::Value::Null,
+            ..SessionState::default()
+        };
+        assert_eq!(
+            amc_tokens(&q).unwrap().join(" "),
+            "amc m q l 300 w 2 env 8 rv 0 nofill pat x.x. cyc 2 rot 1 acc 1,0 snap src2 /x.wav"
+        );
+        let poly = SessionState {
+            mode: "poly".to_string(),
+            sample_length_ms: 300,
+            streams_spec: "4;3".to_string(),
+            swing: 66.0,
+            seed: serde_json::Value::Null,
+            ..SessionState::default()
+        };
+        assert_eq!(
+            amc_tokens(&poly).unwrap().join(" "),
+            "amc m poly l 300 w 2 env 8 rv 0 pr 4;3 sw 66"
         );
     }
 
