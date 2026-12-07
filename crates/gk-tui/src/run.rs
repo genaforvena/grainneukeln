@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
@@ -33,15 +34,20 @@ pub fn run(
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> io::Result<()> {
     loop {
+        // A RECORD take ends on its own thread: collect it here, not only on a key press (Python's timer does).
+        app.poll_take();
         terminal.draw(|f| draw(f, &app))?;
         if app.quit {
             app.checkpoint();
             return Ok(());
         }
-        if let Event::Key(key) = event::read()? {
-            // Press only: Windows also reports releases, and a release must not run a binding twice.
-            if key.kind == KeyEventKind::Press {
-                app.handle_key(key);
+        // Wait at most 100 ms for a key, so a finished take shows without one.
+        if event::poll(Duration::from_millis(100))? {
+            if let Event::Key(key) = event::read()? {
+                // Press only: Windows also reports releases, and a release must not run a binding twice.
+                if key.kind == KeyEventKind::Press {
+                    app.handle_key(key);
+                }
             }
         }
     }
