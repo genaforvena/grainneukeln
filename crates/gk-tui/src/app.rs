@@ -133,6 +133,16 @@ pub enum SourceStop {
 /// `Ok` carries a short status for the amc bar; `Err` carries the reason the line was refused.
 pub type AmcParser = fn(&str) -> Result<String, String>;
 
+/// Python `tui/amc.py` `is_series`: true when any token is bracketed, or is a malformed bracket (which the bar
+/// also sends to the series field, as Python does, rather than applying it).
+pub fn is_series(text: &str) -> bool {
+    text.split_whitespace()
+        .any(|tok| match gk_series::parse_series_token(tok) {
+            Ok(Some(_)) | Err(_) => true,
+            Ok(None) => false,
+        })
+}
+
 fn no_parser(_: &str) -> Result<String, String> {
     Err("no amc parser is wired into this TUI".to_string())
 }
@@ -587,6 +597,17 @@ impl App {
         self.amc_history.push(text.clone());
         self.amc_history_pos = None;
         self.amc_line.clear();
+        if is_series(&text) {
+            // A bracketed line is a sweep, not a value: it goes to the series field verbatim, minus a leading `amc`
+            // (the series runner adds it back). Python `CommandBar.on_input_submitted`.
+            self.series_text = text
+                .strip_prefix("amc ")
+                .unwrap_or(&text)
+                .trim()
+                .to_string();
+            self.amc_status = None;
+            return;
+        }
         let verdict = (self.parser)(&text);
         let errors = self.apply_amc_line(&text);
         self.amc_status = Some(match (verdict, errors.is_empty()) {
@@ -1241,6 +1262,14 @@ impl App {
             return;
         }
         self.checkpoint();
+        // A second Ctrl+R during a series is refused before the Run panel logs its start, so the refusal is the only
+        // line it adds (a start logged first put a second "Running..." between the worker's lines).
+        if self.series.is_some() {
+            self.run
+                .log
+                .push("A series is already running: wait for it to finish.".to_string());
+            return;
+        }
         let session = self.session_view();
         if let Start::Refused = self.run.start(&session, rom_is_file) {
             return;
@@ -1273,12 +1302,6 @@ impl App {
     /// Python's clone-and-apply does. The live session is not changed. A failed render stops the series. The renders
     /// run on a worker thread; their log lines land in `poll_series`, so the event loop keeps drawing meanwhile.
     fn run_series(&mut self, session: &SessionState, base: &[String]) {
-        if self.series.is_some() {
-            self.run
-                .log
-                .push("A series is already running: wait for it to finish.".to_string());
-            return;
-        }
         let mut tokens = vec!["amc".to_string()];
         tokens.extend(session.series_spec.split_whitespace().map(str::to_string));
         let combos = match gk_series::expand_amc_series(&tokens) {
@@ -2352,6 +2375,23 @@ mod tests {
         assert_eq!(app.amc_line, "", "past the newest, the bar clears");
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.amc_history.len(), 2, "a blank line is not history");
+    }
+
+    #[test]
+    fn a_bracketed_amc_line_arms_a_series_instead_of_erroring() {
+        // Python `test_bracketed_line_arms_a_series_instead_of_erroring`.
+        let mut app = App::with_amc_parser(accept_only_amc);
+        app.focus = Focus::Amc;
+        for c in "amc l [/2,/3,/4]".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.series_text, "l [/2,/3,/4]");
+        assert_eq!(
+            app.amc_status, None,
+            "a series is not applied, so no verdict"
+        );
+        assert_eq!(app.amc_line, "", "the bar is cleared");
     }
 
     #[test]
