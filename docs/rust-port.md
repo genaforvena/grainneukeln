@@ -132,6 +132,9 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
 - Enter on the amc bar checks the line with the CLI's `parse_amc_line`, passed into `gk_tui::run` as a function
   (gk-tui cannot depend on gk-cli). The bar shows `ok: …` or `error: …`. Applying the line to panels comes with
   the panels seam.
+- Source panel (panel 1): typed text lands in its input, as in Python, and Enter classifies it as URL, file or YouTube
+  search with `gk-youtube`'s helpers (the CLI's own). Loading (download, beat detection, Run gating) is not ported yet.
+- `?`, `q` and `i` type into the source input and the amc bar while they have focus, as Textual's Input takes them.
 - Tab order: Python is Textual's default, which is DOM order: source, params (left column), mode, tracks (middle),
   run, uxn, outputs (right), then the amc bar. Rust keeps that order when the panels land; no reordering.
 - Bare `--tui` parses with no positionals (`source`, `dest_dir` and `commands` are optional to clap; the amc run
