@@ -1,0 +1,3 @@
+# Text the Rust crates include with include_str! must keep LF on every checkout (Windows autocrlf would
+# otherwise turn help.txt into CRLF and break the byte-for-byte help comparison).
+crates/**/*.txt text eol=lf
