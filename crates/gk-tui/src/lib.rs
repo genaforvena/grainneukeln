@@ -6,6 +6,8 @@ pub mod app;
 pub mod help;
 pub mod keys;
 pub mod render;
+pub mod run;
 
 pub use app::{App, Focus, Screen};
 pub use keys::Action;
+pub use run::run;

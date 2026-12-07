@@ -57,7 +57,7 @@ pub struct Cli {
     pub low_memory: bool,
     // Python flags whose Rust seam has not landed (docs/parity-matrix.md). They are listed in
     // `--help` so the flag surface matches main.py; `unported_flag` refuses any that is set.
-    /// Launch the terminal UI (not ported yet: parity-matrix "Launch TUI", W3).
+    /// Launch the terminal UI (gk-tui: main screen, amc bar, F1 help; the panels are next).
     #[arg(long)]
     pub tui: bool,
     /// Record SECONDS of live mic audio as the source (default 10). Not ported yet (Seam 8).
@@ -102,9 +102,7 @@ pub struct Cli {
 /// The first Python flag the user set that this binary does not implement yet, with the
 /// parity-matrix row that owns it. `None` when every set flag is ported.
 pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
-    if cli.tui {
-        Some("--tui (Launch TUI, parity-matrix.md, todo)")
-    } else if cli.record.is_some() {
+    if cli.record.is_some() {
         Some("--record (Record mic take, parity-matrix.md, todo)")
     } else if cli.record_device.is_some() {
         Some("--record-device (Record device pick, parity-matrix.md, todo)")
@@ -640,6 +638,15 @@ fn url_host(url: &str) -> &str {
 
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
+    if cli.tui {
+        return match gk_tui::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("TUI: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
     if let Some(flag) = unported_flag(&cli) {
         eprintln!("UNSUPPORTED: {flag} is not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
@@ -1772,7 +1779,11 @@ mod tests {
         let parse = |args: &[&str]| Cli::try_parse_from(args);
         // A set-but-unported flag is named; ported and unset flags pass through.
         let c = parse(&["g", "in.wav", "out", "amc", "--tui"]).unwrap();
-        assert!(unported_flag(&c).unwrap().starts_with("--tui"));
+        assert!(c.tui);
+        assert!(
+            unported_flag(&c).is_none(),
+            "--tui launches the gk-tui loop, it is not refused"
+        );
         let c = parse(&["g", "in.wav", "out", "amc", "--record"]).unwrap();
         assert_eq!(c.record, Some(10.0));
         assert!(unported_flag(&c).unwrap().starts_with("--record "));

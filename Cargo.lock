@@ -568,6 +568,7 @@ dependencies = [
  "gk-onset",
  "gk-query",
  "gk-stretch",
+ "gk-tui",
  "gk-youtube",
  "serde_json",
 ]
