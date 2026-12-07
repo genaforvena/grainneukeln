@@ -107,6 +107,214 @@ pub const SASHA_VNOV_B: &[(&str, &str)] = &[
     ),
 ];
 
+/// `(label, tokens)` for `scripts/grinds/sasha_vnov_c_grind.sh` (25 rows), from the oracle golden `sasha_grind_presets_golden.json`.
+pub const SASHA_VNOV_C: &[(&str, &str)] = &[
+    (
+        "lib",
+        "m lib lib sim lk 6 l 472 ss 1.59 s 1.12 w 2 d 42 seed 96492",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 10 l 278 ss 0.7 s 0.81 w 4 sw 66 d 41 seed 10164",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 4 l 528 ss 1.27 s 0.94 w 2 rv 0.15 d 45 seed 23469",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 6 l 149 ss 1.13 s 1.19 w 8 d 46 seed 86870",
+    ),
+    (
+        "poly",
+        "m poly pr 5 l 158 ss 1.46 s 1.22 w 4 sw 50 d 40 seed 24714",
+    ),
+    (
+        "poly",
+        "m poly pr 2;3 l 303 ss 0.88 s 1.25 w 4 sw 66 rv 0.3 d 57 seed 66947",
+    ),
+    (
+        "poly",
+        "m poly pr 4;2 l 206 ss 0.89 s 0.8 w 2 rv 0.15 d 54 seed 61520",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 10 l 396 ss 1.02 s 1.34 w 8 sw 33 rv 0.15 d 55 seed 56771",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 10 l 491 ss 1.09 s 0.88 w 8 sw 66 d 49 seed 98230",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 8 l 438 ss 1.01 s 0.93 w 8 sw 66 d 41 seed 25690",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 4 l 303 ss 0.8 s 1.12 w 4 d 51 seed 96298",
+    ),
+    (
+        "q",
+        "m q pat aksak9 rot 6 l 491 ss 1.01 s 1.24 w 8 rv 0.3 d 55 seed 66831",
+    ),
+    (
+        "q",
+        "m q pat bell6 rot 10 l 379 ss 1.27 s 1.26 w 2 sw 33 d 45 seed 86509",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 10 l 439 ss 1.55 s 0.85 w 8 rv 0.3 d 48 seed 88324",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 10 l 214 ss 1.02 s 0.87 w 2 sw 50 rv 0.15 d 46 seed 87416",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 8 l 267 ss 1.5 s 1.2 w 4 sw 50 d 57 seed 35560",
+    ),
+    (
+        "q",
+        "m q pat rumba32 rot 10 l 329 ss 1.17 s 1.09 w 2 sw 33 d 42 seed 65662",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 10 l 164 ss 0.78 s 1.2 w 2 d 46 seed 93429",
+    ),
+    (
+        "q",
+        "m q pat gnawa rot 3 l 416 ss 1.5 s 0.83 w 2 sw 66 rv 0.15 d 46 seed 57908",
+    ),
+    (
+        "poly",
+        "m poly pr 5;4 l 379 ss 1.0 s 1.25 w 2 sw 66 rv 0.3 d 42 seed 52538",
+    ),
+    (
+        "poly",
+        "m poly pr 4 l 274 ss 1.34 s 1.3 w 2 sw 33 rv 0.3 d 41 seed 55968",
+    ),
+    (
+        "q",
+        "m q pat khandachapu rot 2 l 145 ss 0.66 s 0.82 w 8 rv 0.3 d 43 seed 961",
+    ),
+    (
+        "poly",
+        "m poly pr 3 l 117 ss 1.06 s 0.83 w 8 d 53 seed 20931",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 6 l 260 ss 0.59 s 1.25 w 4 sw 33 d 48 seed 62204",
+    ),
+    (
+        "q",
+        "m q pat teental rot 3 l 298 ss 1.05 s 1.26 w 4 sw 50 d 44 seed 74161",
+    ),
+];
+
+/// `(label, tokens)` for `scripts/grinds/sasha_dontbesad_grind.sh` (25 rows), from the oracle golden `sasha_grind_presets_golden.json`.
+pub const SASHA_DONTBESAD: &[(&str, &str)] = &[
+    (
+        "q",
+        "m q pat khandachapu rot 11 l 232 ss 0.73 s 0.78 w 4 sw 66 d 59 seed 39281",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 10 l 370 ss 1.73 s 1.26 w 4 sw 33 rv 0.15 d 41 seed 79225",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 6 l 225 ss 1.32 s 0.8 w 2 sw 66 d 59 seed 143",
+    ),
+    (
+        "q",
+        "m q pat jajinmori rot 10 l 325 ss 0.68 s 0.85 w 8 d 43 seed 60861",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 4 l 101 ss 1.04 s 1.1 w 4 rv 0.3 d 46 seed 2216",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 8 l 342 ss 0.77 s 1.1 w 8 rv 0.15 d 44 seed 12670",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 10 l 390 ss 1.32 s 0.8 w 4 sw 66 rv 0.15 d 53 seed 89279",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 8 l 265 ss 0.61 s 1.12 w 4 sw 66 d 52 seed 30416",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 4 l 416 ss 0.79 s 0.82 w 2 d 50 seed 4204",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 4 l 498 ss 0.93 s 0.94 w 8 d 57 seed 72008",
+    ),
+    (
+        "q",
+        "m q ek 7 en 12 l 412 ss 1.2 s 0.99 w 8 sw 66 d 51 seed 87025",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 10 l 91 ss 1.02 s 1.25 w 4 sw 33 rv 0.15 d 52 seed 62795",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 6 l 96 ss 0.89 s 0.84 w 4 d 56 seed 71040",
+    ),
+    (
+        "q",
+        "m q pat jajinmori rot 10 l 483 ss 1.23 s 1.14 w 2 sw 50 d 56 seed 29570",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 6 l 359 ss 1.31 s 0.87 w 2 sw 50 d 56 seed 53924",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 10 l 358 ss 0.75 s 1.11 w 8 sw 33 rv 0.3 d 52 seed 49829",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 8 l 346 ss 1.38 s 1.07 w 8 d 44 seed 87638",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 8 l 179 ss 1.62 s 0.92 w 2 rv 0.3 d 57 seed 49198",
+    ),
+    (
+        "q",
+        "m q pat bell6 rot 8 l 432 ss 1.45 s 0.82 w 4 sw 33 d 41 seed 36327",
+    ),
+    (
+        "q",
+        "m q pat rumba32 rot 1 l 408 ss 0.95 s 1.27 w 4 sw 66 d 54 seed 56560",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 4 l 291 ss 1.28 s 0.97 w 2 sw 66 rv 0.15 d 56 seed 23300",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 6 l 221 ss 1.46 s 0.9 w 8 rv 0.3 d 56 seed 69544",
+    ),
+    (
+        "poly",
+        "m poly pr 3;2 l 544 ss 1.26 s 1.28 w 8 rv 0.15 d 57 seed 35603",
+    ),
+    (
+        "lib",
+        "m lib lib sim lk 6 l 242 ss 1.02 s 1.32 w 8 sw 33 d 57 seed 50027",
+    ),
+    (
+        "lib",
+        "m lib lib con lk 6 l 153 ss 0.93 s 0.92 w 8 d 53 seed 49757",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
