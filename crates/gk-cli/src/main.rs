@@ -493,8 +493,9 @@ pub fn render_m1_traced(
     let (tempo, beats_ms, grid) = m1_grid(source);
     let stretched_ms =
         |length_ms: i64| gk_mix::stretched_grain_ms(length_ms, source.sample_rate, grain_speed);
-    let (plan, rendered) = if env_pct > 0.0 || reverse_prob > 0.0 {
-        // Grain shape (env, rv) at unity speed: the caller rejects `ss` with it.
+    let shaped = env_pct > 0.0 || reverse_prob > 0.0 || (snap && grain_speed != 1.0);
+    let (plan, rendered) = if shaped {
+        // Grain shape (env, rv), and snap together with `ss`.
         let plan = gk_grains::plan_rw_shaped(
             &grid,
             window_divider,
@@ -503,9 +504,11 @@ pub fn render_m1_traced(
             target_ms,
             snap,
             reverse_prob,
+            &stretched_ms,
         );
-        let rendered = gk_mix::shape::render_rw_shaped(source, &plan, snap, env_pct, band)
-            .expect("shaped grain render");
+        let rendered =
+            gk_mix::shape::render_rw_shaped(source, &plan, snap, env_pct, band, grain_speed)
+                .expect("shaped grain render");
         (plan, rendered)
     } else if snap {
         let plan =
@@ -1450,21 +1453,9 @@ fn render_request(
         }
     };
     let grain_speed = request.grain_speed.unwrap_or(1.0);
-    if request.snap && grain_speed != 1.0 {
-        eprintln!("UNSUPPORTED: amc snap with ss is not ported yet (docs/parity-matrix.md)");
-        return ExitCode::from(2);
-    }
     // Python AutoMixerConfig default is env_pct=8.0; an unset env means 8.
     let env_pct = request.env_pct.unwrap_or(8.0);
     let reverse_prob = request.reverse_prob.unwrap_or(0.0);
-    if request.env_pct.is_none() && grain_speed != 1.0 && env_pct > 0.0 {
-        eprintln!("UNSUPPORTED: amc ss with the default env 8 is not ported yet; pass `env 0` explicitly (docs/parity-matrix.md)");
-        return ExitCode::from(2);
-    }
-    if (env_pct > 0.0 || reverse_prob > 0.0) && grain_speed != 1.0 {
-        eprintln!("UNSUPPORTED: amc env and rv with ss are not ported yet (docs/parity-matrix.md)");
-        return ExitCode::from(2);
-    }
     let (mix, trace) = render_m1_traced(
         source,
         seed,
@@ -2355,6 +2346,56 @@ mod tests {
             .max()
             .unwrap_or(0);
         assert!(worst <= 4, "snap head max diff {worst} LSB exceeds 4");
+    }
+
+    #[test]
+    fn default_envelope_matches_the_python_length_and_head() {
+        // A short pydub fade drops the last frame of each 120 ms grain, so 28 grains make 74060 frames,
+        // not 74088, and every later grain starts one frame earlier.
+        let src = f1_source();
+        for (golden, rv) in [
+            ("rw_bare_d4_golden.json", 0.0),
+            ("rw_env8_rv50_d4_golden.json", 0.5),
+        ] {
+            let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+            let text = std::fs::read_to_string(format!("{root}/tests/reference/{golden}"))
+                .expect("golden is committed");
+            let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+            let (out, _) = render_m1_traced(&src, 0, 120.0, 1.0, None, false, 8.0, rv, 4, None);
+            assert_eq!(
+                out.frames() as i64,
+                g["frames"].as_i64().unwrap(),
+                "{golden}"
+            );
+            // The head runs past the first grain boundary (frame 2645).
+            let worst = f1_head(&out)
+                .iter()
+                .zip(&golden_head(golden))
+                .map(|(a, b)| (a - b).abs())
+                .max()
+                .unwrap();
+            assert!(worst <= 4, "{golden}: head max diff {worst} LSB");
+        }
+    }
+
+    #[test]
+    fn grain_speed_with_the_envelope_has_the_python_lengths() {
+        // Frame counts of Python `_create_chunk` + concat on F1 (`l 120 seed 0 w 4`, porter 2026-12-07).
+        let src = f1_source();
+        for (speed, snap, env, rv, frames) in [
+            (2.0, false, 8.0, 0.0, 64778),
+            (0.6, false, 8.0, 0.0, 61726),
+            (1.3, false, 30.0, 0.5, 70980),
+            (0.7, false, 0.0, 0.5, 79380),
+            (0.8, true, 8.0, 0.0, 69426),
+        ] {
+            let (out, _) = render_m1_traced(&src, 0, 120.0, speed, None, snap, env, rv, 4, None);
+            assert_eq!(
+                out.frames(),
+                frames,
+                "ss {speed} snap {snap} env {env} rv {rv}"
+            );
+        }
     }
 
     #[test]

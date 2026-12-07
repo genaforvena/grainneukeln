@@ -231,12 +231,17 @@ fn reverse_frames(samples: &mut [f32], channels: usize) {
 /// to exactly the slot by `snap_to_length` when `snap`, else padded or cut to the slot. The envelope
 /// (`env_pct`, percent of the slot) is applied to each slot. Grains are concatenated in plan order
 /// and cut to `output_ms`.
+///
+/// With `grain_speed != 1` (`amc ss`) each finished slot is tempo-changed first and the envelope is a
+/// percentage of the STRETCHED length (Python `_create_chunk` order: reverse, band, snap, tempo,
+/// envelope). The stretched slots are concatenated and cut to the plan's target only.
 pub fn render_rw_shaped(
     source: &Audio,
     plan: &Plan,
     snap: bool,
     env_pct: f64,
     band: Option<(f64, f64)>,
+    grain_speed: f64,
 ) -> Result<Audio, &'static str> {
     let ch = source.channels as usize;
     let rate = source.sample_rate;
@@ -266,14 +271,35 @@ pub fn render_rw_shaped(
             let n = laid.frames().min(slot_frames) * ch;
             slot[..n].copy_from_slice(&laid.samples[..n]);
         }
+        if grain_speed != 1.0 {
+            let chunk = Audio {
+                samples: slot,
+                channels: source.channels,
+                sample_rate: rate,
+            };
+            let mut slot = gk_stretch::change_tempo(&chunk, grain_speed)?.samples;
+            let len_ms = crate::stretched_grain_ms(grain.length_ms, rate, grain_speed);
+            if env_pct > 0.0 {
+                // pydub's `len` is rounded, so its fade slices pad or drop a few frames.
+                slot.resize(ms_to_frames(len_ms, rate) * ch, 0.0);
+                apply_envelope(&mut slot, ch, rate, len_ms, env_pct);
+            }
+            samples.extend_from_slice(&slot);
+            continue;
+        }
         apply_envelope(&mut slot, ch, rate, grain.length_ms, env_pct);
-        // Python applies the envelope to the whole slot-long chunk and keeps its length; the fade
-        // here can keep one frame fewer. That frame is at the fade's silent end (gain 1e-6), so the
-        // zero pad is the same sample.
-        slot.resize(slot_frames * ch, 0.0);
+        // A short fade keeps one frame fewer than the slot (see `fade_out_gains`), and Python
+        // concatenates the shortened grain, so no padding here.
         samples.extend_from_slice(&slot);
     }
-    samples.truncate(ms_to_frames(plan.output_ms, rate) * ch);
+    let cut_ms = if grain_speed == 1.0 {
+        Some(plan.output_ms)
+    } else {
+        plan.target_ms
+    };
+    if let Some(t) = cut_ms {
+        samples.truncate(ms_to_frames(t, rate) * ch);
+    }
     Ok(Audio {
         samples,
         channels: source.channels,

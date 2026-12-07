@@ -285,8 +285,9 @@ pub fn change_tempo(audio: &Audio, speed: f64) -> Result<Audio, &'static str> {
 pub fn snap_to_length(audio: &Audio, target_ms: u32) -> Result<Audio, &'static str> {
     let cur = audio.frames();
     let sr = audio.sample_rate as f64;
-    let cur_ms = cur as f64 * 1000.0 / sr;
-    if cur == 0 || target_ms == 0 || cur_ms.round() == target_ms as f64 {
+    // pydub `len` is a whole number of ms, and Python derives the rate from it.
+    let cur_ms = (cur as f64 * 1000.0 / sr).round_ties_even();
+    if cur == 0 || target_ms == 0 || cur_ms == target_ms as f64 {
         return Ok(audio.clone());
     }
     let target = (target_ms as f64 * sr / 1000.0).round_ties_even() as usize;

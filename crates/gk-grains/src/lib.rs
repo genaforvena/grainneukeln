@@ -196,7 +196,9 @@ pub fn plan_rw_snap(
 /// draws `random.choice(window)`, then `random.uniform(0.6, 1.4)` when snapping, then
 /// `maybe_reverse`'s `random.random()` when `reverse_prob > 0` (no draw at 0). The one case the
 /// plan cannot see is an empty source slice, where Python skips the draw; grain starts are grid
-/// entries inside the source, so that does not happen here.
+/// entries inside the source, so that does not happen here. `stretched_ms` is the per-grain `ss` of
+/// `plan_rw_speed` (the identity at speed 1).
+#[allow(clippy::too_many_arguments)]
 pub fn plan_rw_shaped(
     grid: &[i64],
     divider: usize,
@@ -205,6 +207,7 @@ pub fn plan_rw_shaped(
     target_ms: Option<i64>,
     snap: bool,
     reverse_prob: f64,
+    stretched_ms: &dyn Fn(i64) -> i64,
 ) -> Plan {
     plan_rw_core(
         grid,
@@ -212,7 +215,7 @@ pub fn plan_rw_shaped(
         sample_length_ms,
         seed,
         target_ms,
-        &|ms| ms,
+        stretched_ms,
         snap,
         reverse_prob,
     )
