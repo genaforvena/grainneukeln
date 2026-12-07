@@ -1986,6 +1986,13 @@ mod tests {
         assert!(unported_flag(&c).unwrap().starts_with("--record "));
         let c = parse(&["g", "in.wav", "out", "amc", "--pult", "9000"]).unwrap();
         assert_eq!(c.pult, Some(9000));
+        // --pult-bind is ported (run_pult binds the given address): it is parsed, not refused, and it
+        // defaults to unset so run_pult falls back to 0.0.0.0 (Python serve's default host).
+        let c = parse(&["g", "in.wav", "out", "--pult", "--pult-bind", "127.0.0.1"]).unwrap();
+        assert_eq!(c.pult_bind.as_deref(), Some("127.0.0.1"));
+        assert_eq!(unported_flag(&c), None);
+        let c = parse(&["g", "in.wav", "out", "--pult"]).unwrap();
+        assert_eq!(c.pult_bind, None);
         let c = parse(&[
             "g",
             "in.wav",
