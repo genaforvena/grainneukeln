@@ -6,6 +6,8 @@
 /// The tick numbers a run of `ticks` renders uses: `start, start+stride, ...`.
 ///
 /// Python clamps each input first: `ticks` and `start` at 0 or more, `stride` at 1 or more.
+pub mod vm;
+
 pub fn tick_numbers(ticks: i64, stride: i64, start: i64) -> Vec<i64> {
     let n = ticks.max(0);
     let s = stride.max(1);
