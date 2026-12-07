@@ -1,0 +1,115 @@
+name: rust-release-draft
+
+# DRAFT (W4, porter): builds the Rust binaries for the five shipped delivery artifacts, one self-contained binary per
+# target. Trigger is workflow_dispatch only; it does not run on tags and does not attach to a Release until it is
+# promoted to replace release.yml (the Python bundle) in the M7 change. Targets mirror docs/rust-port.md "Delivery
+# targets": static Linux (musl) x86_64 and aarch64, Windows x86_64 (MSVC), macOS x86_64 (old Macs, deployment target
+# 10.13) and macOS aarch64 (deployment target 11.0: Apple's arm64 floor, below it rustc refuses the target).
+# Windows GNU is checked by rust.yml cross-check but is not shipped.
+#
+# No C libraries are linked: the Rust side is pure Rust (docs/rust-port.md), so no ffmpeg step exists here.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            asset: grainneukeln-linux-x64
+            builder: cargo
+            deployment: ""
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            asset: grainneukeln-linux-arm64
+            # No native arm64 musl linker on the x86_64 runner: cross builds it in its container.
+            builder: cross
+            deployment: ""
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: grainneukeln-windows-x64
+            builder: cargo
+            deployment: ""
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            asset: grainneukeln-macos-x64
+            builder: cargo
+            deployment: "10.13"
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: grainneukeln-macos-arm64
+            builder: cargo
+            deployment: "11.0"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install musl tools (Linux x86_64)
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Install cross (Linux aarch64 musl)
+        if: matrix.builder == 'cross'
+        run: cargo install cross --locked --version 0.2.5
+
+      - name: Build release binaries
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.builder }}" = "cross" ]; then
+            cross build --release --target ${{ matrix.target }} -p gk-cli
+          else
+            cargo build --release --target ${{ matrix.target }} -p gk-cli
+          fi
+
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          out=dist/${{ matrix.asset }}
+          mkdir -p "$out"
+          cp target/${{ matrix.target }}/release/grainneukeln-cli "$out/"
+          cp target/${{ matrix.target }}/release/grainneukeln-cutter "$out/"
+          tar -C dist -czf "dist/${{ matrix.asset }}.tar.gz" "${{ matrix.asset }}"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = "dist/${{ matrix.asset }}"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cli.exe" $out
+          Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cutter.exe" $out
+          Compress-Archive -Path $out -DestinationPath "dist/${{ matrix.asset }}.zip"
+
+      - name: Smoke test (native targets)
+        if: matrix.builder == 'cargo'
+        shell: bash
+        run: |
+          bin=$(ls target/${{ matrix.target }}/release/grainneukeln-cli* | head -1)
+          "$bin" --help > /dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}*
+          if-no-files-found: error
