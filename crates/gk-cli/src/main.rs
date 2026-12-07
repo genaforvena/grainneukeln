@@ -63,13 +63,13 @@ impl Cli {
 }
 
 /// What the amc line asked for: the `seed <n>` token, the grain length from the `l` tokens and
-/// the whole-track speed from `s` and the per-grain speed from `ss`. `sample_length_ms` is `None`
-/// when no `l` token was given (the M1 default applies); `speed` and `grain_speed` are `None` when
-/// no `s` or `ss` token was given (1.0).
+/// the whole-track speed from `s` and the per-grain speed from `ss`. `length_ops` is empty when no
+/// `l` token was given (the default base applies, see `resolve_length`); `speed` and `grain_speed`
+/// are `None` when no `s` or `ss` token was given (1.0).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AmcRequest {
     pub seed: Option<u64>,
-    pub sample_length_ms: Option<i64>,
+    pub length_ops: Vec<LengthOp>,
     pub speed: Option<f64>,
     pub grain_speed: Option<f64>,
     /// Band filter of the `c <low> <high>` token (Python `band_pass_filer`, Hz). `None` is no band.
@@ -108,35 +108,64 @@ pub struct AmcRequest {
     pub swing: Option<f64>,
 }
 
-/// Apply one `l` argument to the current grain length, as Python `set_length` does: `<ms>` sets it,
-/// `*N` multiplies it and `/N` divides it. Rust keeps whole ms, so a `/N` that does not divide the
-/// current length evenly is rejected rather than rounded (Python keeps a float).
-fn apply_length(arg: &str, current: i64) -> Result<i64, String> {
+/// One `l` token, applied in order to the grain length as Python `set_length` does: `<ms>` sets it,
+/// `*N` multiplies it and `/N` divides it. Resolved against the base by `resolve_length`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LengthOp {
+    Set(i64),
+    Mul(i64),
+    Div(i64),
+}
+
+fn parse_length_op(arg: &str) -> Result<LengthOp, String> {
     let bad =
         || format!("amc token l takes <ms>, *N or /N with a positive whole number, got {arg:?}");
     if let Some(n) = arg.strip_prefix('*') {
-        let n: i64 = n.parse().map_err(|_| bad())?;
-        if n < 1 {
-            return Err(bad());
+        match n.parse::<i64>() {
+            Ok(n) if n >= 1 => Ok(LengthOp::Mul(n)),
+            _ => Err(bad()),
         }
-        current.checked_mul(n).ok_or_else(bad)
     } else if let Some(n) = arg.strip_prefix('/') {
-        let n: i64 = n.parse().map_err(|_| bad())?;
-        if n < 1 {
-            return Err(bad());
+        match n.parse::<i64>() {
+            Ok(n) if n >= 1 => Ok(LengthOp::Div(n)),
+            _ => Err(bad()),
         }
-        if current % n != 0 {
-            return Err(format!(
-                "amc token l /{n} on {current} ms is not a whole number of ms; M1 grain length is whole ms (Python keeps a float)"
-            ));
-        }
-        Ok(current / n)
     } else {
         match arg.parse::<i64>() {
-            Ok(n) if n >= 1 && arg.bytes().all(|b| b.is_ascii_digit()) => Ok(n),
+            Ok(n) if n >= 1 && arg.bytes().all(|b| b.is_ascii_digit()) => Ok(LengthOp::Set(n)),
             _ => Err(bad()),
         }
     }
+}
+
+/// Resolve the `l` ops in order. `base` is the default grain length (Python `sample_length`, the
+/// beat period when the source has one) and is only computed when an op needs it. Rust keeps whole
+/// ms, so a `/N` that does not divide the current length evenly is rejected rather than rounded
+/// (Python keeps a float).
+pub fn resolve_length(ops: &[LengthOp], base: impl Fn() -> i64) -> Result<i64, String> {
+    let mut current: Option<i64> = None;
+    for op in ops {
+        let cur = match (op, current) {
+            (LengthOp::Set(n), _) => *n,
+            (_, Some(c)) => c,
+            (_, None) => base(),
+        };
+        current = Some(match *op {
+            LengthOp::Set(n) => n,
+            LengthOp::Mul(n) => cur
+                .checked_mul(n)
+                .ok_or_else(|| format!("amc token l *{n} on {cur} ms overflows"))?,
+            LengthOp::Div(n) => {
+                if cur % n != 0 {
+                    return Err(format!(
+                        "amc token l /{n} on {cur} ms is not a whole number of ms; M1 grain length is whole ms (Python keeps a float)"
+                    ));
+                }
+                cur / n
+            }
+        });
+    }
+    Ok(current.unwrap_or_else(base))
 }
 
 /// Parse an `s`/`ss` argument: a float in 0.1-10 inclusive, as Python `_num(float, ..., 0.1, 10.0)`.
@@ -267,8 +296,7 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                 })?);
             }
             "l" => {
-                let current = req.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
-                req.sample_length_ms = Some(apply_length(arg, current)?);
+                req.length_ops.push(parse_length_op(arg)?);
             }
             "lib" => {
                 req.lib_contrast = Some(match *arg {
@@ -452,6 +480,16 @@ fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
         M1_SAMPLE_LENGTH_MS as f64
     };
     (beat_period, total_ms)
+}
+
+/// The grain length an amc request asks for: its `l` ops resolved against the default base, the beat
+/// period of `source` (Python `sample_cut_tool` sets `sample_length = beat` on load).
+fn request_length_ms(request: &AmcRequest, source: &Audio) -> Result<i64, String> {
+    resolve_length(&request.length_ops, || grain_base_ms(source))
+}
+
+fn grain_base_ms(source: &Audio) -> i64 {
+    beat_period_and_total_ms(source).0 as i64
 }
 
 /// Python `PolyphonicAutoMixer.mix` on decoded mono audio (`m poly`, with `pr` streams or the default
@@ -829,7 +867,10 @@ fn render_channels_request(
     }
     let rate = source.sample_rate;
     let seed = request.seed.unwrap_or_else(clock_seed);
-    let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
+    let sample_length_ms = match request_length_ms(request, source) {
+        Ok(v) => v,
+        Err(msg) => return refuse(&msg),
+    };
     let env_pct = request.env_pct.unwrap_or(8.0);
     let divider = request.window_divider.unwrap_or(M1_WINDOW_DIVIDER);
     let src2_audio = match request.src2.as_deref() {
@@ -921,7 +962,13 @@ fn render_request(
             );
             return ExitCode::from(2);
         }
-        let grain_len = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
+        let grain_len = match request_length_ms(request, source) {
+            Ok(v) => v,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        };
         let k = request.lib_clusters.unwrap_or(6) as usize;
         let contrast = request.lib_contrast.unwrap_or(false);
         let env_pct = request.env_pct.unwrap_or(8.0);
@@ -987,7 +1034,13 @@ fn render_request(
         };
         return write_output(cli, &rendered, seed, label);
     }
-    let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
+    let sample_length_ms = match request_length_ms(request, source) {
+        Ok(v) => v,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
+    };
     let grain_speed = request.grain_speed.unwrap_or(1.0);
     if request.snap && grain_speed != 1.0 {
         eprintln!("UNSUPPORTED: amc snap with ss is not ported yet (docs/parity-matrix.md)");
@@ -1114,8 +1167,8 @@ mod tests {
         let early = parse_amc_line("amc l 250 m q").unwrap();
         let late = parse_amc_line("amc m q l 250").unwrap();
         assert!(early.quantized && late.quantized);
-        assert_eq!(early.sample_length_ms, Some(250));
-        assert_eq!(late.sample_length_ms, Some(250));
+        assert_eq!(early.length_ops, vec![LengthOp::Set(250)]);
+        assert_eq!(late.length_ops, vec![LengthOp::Set(250)]);
         assert!(parse_amc_line("amc l 250 m rw").is_ok());
     }
 
@@ -1508,7 +1561,10 @@ mod tests {
 
     #[test]
     fn length_token_sets_and_scales_grain_length_in_order() {
-        let len = |line: &str| parse_amc_line(line).map(|r| r.sample_length_ms);
+        // The base is 120 ms here; the default base in the render is the beat period.
+        let len = |line: &str| {
+            parse_amc_line(line).and_then(|r| resolve_length(&r.length_ops, || 120).map(Some))
+        };
         assert_eq!(len("amc l 250"), Ok(Some(250)));
         assert_eq!(len("amc m rw l 250"), Ok(Some(250)));
         assert_eq!(len("amc l *2"), Ok(Some(240)));
