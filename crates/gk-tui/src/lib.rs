@@ -5,6 +5,7 @@
 pub mod app;
 pub mod help;
 pub mod keys;
+pub mod mixer;
 pub mod params;
 pub mod recipe;
 pub mod render;

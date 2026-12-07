@@ -156,7 +156,13 @@ pub fn apply(state: &mut ParamsValues, fields: &ParamsFields) -> Vec<String> {
     errors
 }
 
-fn float_field(raw: &str, lo: f64, hi: f64, label: &str, errors: &mut Vec<String>) -> Option<f64> {
+pub(crate) fn float_field(
+    raw: &str,
+    lo: f64,
+    hi: f64,
+    label: &str,
+    errors: &mut Vec<String>,
+) -> Option<f64> {
     match raw.trim().parse::<f64>() {
         Err(_) => {
             errors.push(format!("{label}: not a number ({})", py_repr(raw.trim())));
@@ -175,7 +181,13 @@ fn float_field(raw: &str, lo: f64, hi: f64, label: &str, errors: &mut Vec<String
     }
 }
 
-fn int_field(raw: &str, lo: i64, hi: i64, label: &str, errors: &mut Vec<String>) -> Option<i64> {
+pub(crate) fn int_field(
+    raw: &str,
+    lo: i64,
+    hi: i64,
+    label: &str,
+    errors: &mut Vec<String>,
+) -> Option<i64> {
     match raw.trim().parse::<i64>() {
         Err(_) => {
             errors.push(format!("{label}: not an integer ({})", py_repr(raw.trim())));
@@ -190,7 +202,7 @@ fn int_field(raw: &str, lo: i64, hi: i64, label: &str, errors: &mut Vec<String>)
 }
 
 /// Python's `str(float)` for the values these messages show: `11.0`, `0.1`, `nan`, `inf`.
-fn py_float(v: f64) -> String {
+pub(crate) fn py_float(v: f64) -> String {
     if v.is_nan() {
         "nan".to_string()
     } else if v.is_infinite() {
@@ -202,7 +214,7 @@ fn py_float(v: f64) -> String {
 }
 
 /// Python's `repr(str)`: single quotes, unless the text holds a single quote and no double quote.
-fn py_repr(s: &str) -> String {
+pub(crate) fn py_repr(s: &str) -> String {
     if s.contains('\'') && !s.contains('"') {
         format!("\"{s}\"")
     } else {
@@ -226,7 +238,7 @@ pub fn text_from_values(v: &ParamsValues) -> [String; 7] {
 }
 
 /// Python's `format(v, "g")`: six significant digits, trailing zeros dropped, scientific outside 1e-4..1e6.
-fn py_g(v: f64) -> String {
+pub(crate) fn py_g(v: f64) -> String {
     if !v.is_finite() {
         return py_float(v);
     }
