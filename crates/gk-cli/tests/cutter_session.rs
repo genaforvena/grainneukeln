@@ -87,3 +87,23 @@ fn unported_commands_are_reported_on_stderr_not_dropped() {
     assert!(stderr.contains("UNSUPPORTED: `p` is not ported yet"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The `info` block after a load matches Python `SampleCutter` byte for byte (oracle golden, from
+/// `tests/reference/make_cutter_load_reference.py`). Only the `File path` line is skipped: the golden
+/// was made with the path relative to the repository root, and this test passes an absolute path.
+#[test]
+fn info_after_load_matches_python_golden_bytes() {
+    let dir = std::env::temp_dir().join(format!("gk-cutter-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (stdout, stderr, ok) = run_session("info\nq\n", &dir);
+    assert!(ok, "stderr: {stderr}");
+    let golden = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cutter_load_info_golden.txt"
+    ))
+    .unwrap();
+    let block = &stdout[stdout.find("File path:").expect("info block")..];
+    let want: Vec<&str> = golden.lines().skip(1).collect();
+    let got: Vec<&str> = block.lines().skip(1).take(want.len()).collect();
+    assert_eq!(got, want, "info after load differs from the Python golden");
+}

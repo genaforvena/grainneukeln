@@ -99,9 +99,9 @@ pub struct CutterState {
     /// `self.current_position` (`b`, `f`).
     pub begin: Num,
     /// `self.sample_length` (`l`).
-    pub length: f64,
+    pub length: Num,
     /// `self.auto_mixer_config.sample_length` (`l` also writes it).
-    pub config_length: f64,
+    pub config_length: Num,
     /// `self.step` (`s`, `f`).
     pub step: Num,
     /// `self.is_verbose_mode_enabled`.
@@ -114,7 +114,7 @@ pub struct CutterState {
 
 impl CutterState {
     /// A fresh state: position 0, the given step and length, verbose off.
-    pub fn new(audio_ms: i64, step: i64, length: f64) -> Self {
+    pub fn new(audio_ms: i64, step: i64, length: Num) -> Self {
         CutterState {
             audio_ms,
             begin: Num::Int(0),
@@ -189,7 +189,7 @@ impl CutterState {
             "File path: {}\nCurrent position: {} ms\nSample length: {}\nStep: {}\nWav export enabled: {}\nVerbose mode enabled: {}\nSelf feed enabled: False\n",
             self.file_path,
             self.begin.py_str(),
-            float_repr(self.length),
+            self.length.py_str(),
             self.step.py_str(),
             py_bool(self.wav),
             py_bool(self.verbose),
@@ -211,23 +211,24 @@ impl CutterState {
         let mut len = self.length;
         if line.contains('*') {
             match line.split('*').nth(1).and_then(py_int) {
-                Some(k) => len *= k as f64,
+                Some(k) => len = len.times(k),
                 None => return String::new(),
             }
         }
         if line.contains('/') {
             match line.split('/').nth(1).and_then(py_int) {
-                Some(k) if k != 0 => len /= k as f64,
+                Some(k) if k != 0 => len = len.over(k),
                 _ => return String::new(),
             }
         }
         let parts: Vec<&str> = line.split(' ').collect();
         if parts.len() == 2 && is_digits(parts[1]) {
-            len = parts[1].parse::<f64>().unwrap_or(len);
+            // Python `l N` stores a float.
+            len = Num::Float(parts[1].parse::<f64>().unwrap_or(len.value()));
         }
         self.length = len;
         self.config_length = len;
-        format!("Sample length: {}\n", float_repr(len))
+        format!("Sample length: {}\n", len.py_str())
     }
 
     /// Python `set_step`: `*k` and `/k` apply to the current step, a lone digit word sets it as an int.
@@ -504,8 +505,8 @@ pub fn handle_audio_line(
     line: &str,
 ) -> Option<Result<String, AudioError>> {
     let first = line.split(' ').next().unwrap_or("");
-    // Python `sample_length` is a float once `l` has set it; the state keeps the same f64 value.
-    let length = Num::Float(state.length);
+    // Python passes `self.sample_length` as it is: an int from the load (beat or step), a float after `l`.
+    let length = state.length;
     match first {
         "cut" => {
             let adjust = line.contains(" -a");
@@ -549,7 +550,7 @@ mod tests {
     }
 
     fn fixture() -> CutterState {
-        CutterState::new(1000, 4, 240.0)
+        CutterState::new(1000, 4, Num::Float(240.0))
     }
 
     #[test]

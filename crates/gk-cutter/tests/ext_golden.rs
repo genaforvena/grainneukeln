@@ -32,7 +32,7 @@ fn rewind_help_info_wav_match_python_golden() {
 
     for case in &cases {
         let label = case["input"].to_string();
-        let mut s = CutterState::new(1000, 4, 240.0);
+        let mut s = CutterState::new(1000, 4, Num::Float(240.0));
         s.file_path = "fixture.wav".to_string();
         let mut out = String::new();
         for line in case["input"].as_array().expect("input list") {
@@ -47,9 +47,13 @@ fn rewind_help_info_wav_match_python_golden() {
         let st = &case["state"];
         check_num("begin", s.begin, &st["begin"], &label);
         check_num("step", s.step, &st["step"], &label);
-        assert_eq!(Some(s.length), st["length"].as_f64(), "{label}: length");
         assert_eq!(
-            Some(s.config_length),
+            Some(s.length.value()),
+            st["length"].as_f64(),
+            "{label}: length"
+        );
+        assert_eq!(
+            Some(s.config_length.value()),
             st["config_length"].as_f64(),
             "{label}: config_length"
         );

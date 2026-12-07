@@ -96,7 +96,7 @@ fn session_cut_line_writes_and_prints_like_python() {
         channels: 2,
         sample_rate: 22050,
     };
-    let mut state = CutterState::new(1000, 300, 240.0);
+    let mut state = CutterState::new(1000, 300, Num::Float(240.0));
     state.file_path = "my.song.wav".to_string();
     state.begin = Num::Int(0);
     let beats: Vec<i64> = vec![0];
@@ -141,7 +141,7 @@ fn session_autocut_count_picks_from_beats_and_skips_past_the_end() {
         channels: 2,
         sample_rate: 22050,
     };
-    let state = CutterState::new(1000, 300, 240.0);
+    let state = CutterState::new(1000, 300, Num::Float(240.0));
     let beats = [0i64, 250, 500];
     // Last beat each time: start 500. Step 300 keeps 500 + 300 <= 1000, so both cuts are written.
     let mut last = |n: usize| n - 1;

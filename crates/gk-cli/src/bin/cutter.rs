@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gk_audio::Audio;
 use gk_cli::beats::beats_ms;
-use gk_cutter::{audio_ms, handle_audio_line, CutterState, Picks};
+use gk_cutter::{audio_ms, handle_audio_line, CutterState, Num, Picks};
 
 /// Python commands the session does not run yet (docs/parity-matrix.md, Seam 9 and Seam 6 rows).
 const UNPORTED: &[&str] = &["p", "plot", "am", "amc"];
@@ -57,7 +57,8 @@ fn load_source(path: &str, verbose: bool) -> Result<Loaded, String> {
     let beats = beats_ms(&audio);
     let step = gk_grains::calculate_step(&beats);
     let beat = gk_grains::beat_interval(&beats);
-    let length = if beat > 0 { beat } else { step } as f64;
+    // Python `_load_audio`: `sample_length = beat if beat > 0 else step`, an int from the beat grid.
+    let length = Num::Int(if beat > 0 { beat } else { step });
     let mut state = CutterState::new(audio_ms(&audio), step, length);
     state.file_path = path.to_string();
     state.verbose = verbose;
