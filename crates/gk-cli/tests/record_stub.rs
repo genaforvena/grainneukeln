@@ -8,6 +8,8 @@
 //! refusal text in `main.py`): the logged argv is `--rate 44100 --channels 1 --format s16 <take path>`;
 //! a loud take prints `Source ←` and a silent take prints the refusal and exits 1.
 
+#![cfg(unix)]
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

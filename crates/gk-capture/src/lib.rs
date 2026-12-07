@@ -881,7 +881,7 @@ impl Take {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod take_tests {
     use super::*;
 

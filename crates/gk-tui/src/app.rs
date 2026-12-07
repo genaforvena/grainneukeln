@@ -1391,6 +1391,8 @@ mod tests {
         })
     }
 
+    // Unix only: the stub is a shell script and is chmod'ed through std::os::unix.
+    #[cfg(unix)]
     #[test]
     fn record_refuses_a_dead_source_before_the_take_and_names_it() {
         let dir = std::env::temp_dir().join(format!("gk-tui-preflight-{}", std::process::id()));
