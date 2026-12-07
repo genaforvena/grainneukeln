@@ -141,7 +141,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | WAV decode of other WAV layouts (float WAV, 8-bit, >2 channels, odd rates) | `soundfile` reference | source path | `crates/gk-audio` (`read_wav`) | `crates/gk-audio/tests/audio_io_layouts.rs` dumps decoded float32 and `tests/reference/compare_audio_io_layouts.py` checks count and sha256 against `audio_io_layouts_golden.tsv` (4 files: float32 mono 44.1k, u8 mono 8k, pcm16 3-ch 48k, pcm16 mono 37.8k). Oracle 2026-12-06 22:05 UTC: 4/4 PASS, exact | verified |
 | WAV encode | `soundfile` reference | output path | `crates/gk-audio` (`encode`) | `oracle-audio-encode`: float round trip GREEN 4410/4410; PCM_16 read-back GREEN 4410/4410 after porter's 058fe60 (floor x*32768, clip; the product's int16 path is pydub, which soundfile matches) | verified |
 | mp3, ogg, flac, m4a, webm decode | `pydub` / `ffmpeg` | source path | `crates/gk-audio` (`read_mp3`, `read_ogg`, `read_flac` via symphonia; m4a and webm not yet) | TBD (oracle goldens; only error paths tested) | todo |
-| Resampling | `librosa` / `ffmpeg` | implicit | none (rubato planned) | TBD (oracle) | todo |
+| Resampling | `librosa` / `ffmpeg` | implicit | none (rubato planned) | Oracle finding 2026-12-07: the product path does not resample. `cutter/sample_cut_tool.py` decodes with pydub at the file's native rate and beat-tracks at `self.audio.frame_rate`; `change_audioseg_tempo` keeps `frame_rate`. The only explicit resampler is `librosa.load(sr=22050)` in `scripts/world_harvest.py` (dev script). No crate depends on rubato. Owner decision: drop this row, or scope it to world_harvest.py. | owner decision pending |
 
 ## H. Grind workflows (`*.sh`, `scripts/`)
 
