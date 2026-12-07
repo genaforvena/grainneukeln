@@ -1,6 +1,7 @@
 """Compare the Rust TUI key table with the Python oracle golden (tui_keys_golden.json).
 
-Oracle-owned check. Reads crates/gk-tui/src/keys.rs `BINDINGS` as text (no Rust build needed) and
+Oracle-owned check. Also compares the help text (crates/gk-tui/src/help.rs HELP_TEXT, markup stripped) with
+the golden `help_text`. Reads crates/gk-tui/src/keys.rs `BINDINGS` as text (no Rust build needed) and
 compares every app binding with tests/reference/tui_keys_golden.json `app_bindings`:
 key string, footer label (description), show flag, and the action name after mapping Rust's
 `Action::X` to Python's action string. Tolerance: exact equality. Never edit the golden to match Rust.
@@ -51,6 +52,32 @@ def parse_rust(path):
     return rows
 
 
+HELP_RUST = os.path.join(ROOT, "crates", "gk-tui", "src", "help.rs")
+
+
+def parse_help_rust(path):
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    body = text.split('r##"', 1)[1].split('"##', 1)[0]
+    return body
+
+
+def check_help(gold):
+    """Rust HELP_TEXT must equal the Python HELP_TEXT with rich `[b]`/`[/b]` markup removed."""
+    rust = parse_help_rust(HELP_RUST)
+    # Rich markup: `[b]`/`[/b]` are style tags (removed) and `\[` is an escaped literal bracket (unescaped).
+    want = re.sub(r"\[/?b\]", "", gold["help_text"]).replace("\\[", "[")
+    if rust == want:
+        print("GREEN help text exact (%d chars, markup stripped)" % len(want))
+        return 0
+    diffs = [(i, a, b) for i, (a, b) in enumerate(zip(rust.split("\n"), want.split("\n"))) if a != b]
+    for i, a, b in diffs[:5]:
+        print("RED help line %d: rust %r vs golden %r" % (i, a, b))
+    if not diffs:
+        print("RED help text length: rust %d vs golden %d lines" % (rust.count("\n"), want.count("\n")))
+    return 2
+
+
 def main():
     if not os.path.exists(RUST) or not os.path.exists(GOLDEN):
         print("UNKNOWN: missing %s or %s" % (RUST, GOLDEN))
@@ -66,6 +93,7 @@ def main():
         print("UNKNOWN: no Binding rows parsed from keys.rs")
         return 1
     bad = 0
+    help_rc = check_help(json.load(open(GOLDEN, encoding="utf-8")))
     if len(rust) != len(gold):
         print("RED count: rust %d vs golden %d" % (len(rust), len(gold)))
         bad += 1
@@ -74,7 +102,7 @@ def main():
             if r[field] != g[field]:
                 print("RED row %d field %s: rust %r vs golden %r" % (i, field, r[field], g[field]))
                 bad += 1
-    if bad:
+    if bad or help_rc:
         return 2
     print("GREEN %d of %d app bindings exact (key, action, description, show)" % (len(rust), len(gold)))
     return 0
