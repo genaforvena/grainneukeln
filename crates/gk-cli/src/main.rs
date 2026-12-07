@@ -1288,19 +1288,13 @@ fn render_request(
             eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
             return ExitCode::from(2);
         }
-        // A `c` band list on `m q` (Python `quantized_mixer` `_create_grain` per channel) sums the channels into
-        // one grain before the envelope, as `m poly` does. `2:` (src2) and per-grain `ss` with `c` are refused.
+        // A `c` band list on `m q` (Python `quantized_mixer` `_create_grain`) overlays every channel into one grain,
+        // then tempo-changes that grain (`ss`), then envelopes it. `2:` (src2) is refused.
         let bands: Vec<Option<(f64, f64)>> = match request.channels.as_ref() {
             Some(channels) => {
                 if channels.iter().any(|c| c.source2) {
                     eprintln!(
                         "UNSUPPORTED: amc m q with a 2: band is not ported yet (docs/parity-matrix.md)"
-                    );
-                    return ExitCode::from(2);
-                }
-                if request.grain_speed.is_some() {
-                    eprintln!(
-                        "UNSUPPORTED: amc m q with c and ss is not ported yet (docs/parity-matrix.md)"
                     );
                     return ExitCode::from(2);
                 }
