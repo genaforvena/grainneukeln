@@ -2212,6 +2212,31 @@ mod tests {
     }
 
     #[test]
+    fn an_inverted_band_typed_on_the_inputs_is_refused_and_the_track_keeps_its_range() {
+        // Python `TracksPanel._apply_edit`: low >= high is refused with a status line, nothing is set.
+        let mut app = App::new();
+        app.handle_key(ctrl('4'));
+        let before = (app.tracks.tracks()[0].low, app.tracks.tracks()[0].high);
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE)); // table -> low input
+        for _ in 0..8 {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        for c in "20000".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        let after = (app.tracks.tracks()[0].low, app.tracks.tracks()[0].high);
+        assert_eq!(after, before, "an inverted band must not reach the track");
+        assert!(
+            app.tracks
+                .status
+                .starts_with("Invalid band: need 0 ≤ low < high (got 20000..15000)"),
+            "{:?}",
+            app.tracks.status
+        );
+    }
+
+    #[test]
     fn the_set_button_applies_the_band_like_enter_on_the_inputs() {
         // Python test_tracks_panel: on_button_pressed(#track_set) runs _apply_edit.
         let mut app = App::new();
