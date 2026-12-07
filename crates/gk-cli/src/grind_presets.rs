@@ -439,6 +439,194 @@ pub const ETHNIC: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// `(tokens, caption, feed_ms)` for `scripts/grinds/obscura_grind.sh` (20 treatments), from the oracle golden.
+pub const OBSCURA_GRIND: &[(&str, &str, i64)] = &[
+    (
+        "m q pat ..x. cyc 4 acc 0,-12,-3,-12 s 0.85 ss 0.9 env 14 seed 801",
+        "ONE DROP · accent on 3, 1 and 4 ducked · s0.85 ss0.9",
+        48000,
+    ),
+    (
+        "m q pat x.x.x.x. cyc 4 snap s 1.0 ss 0.85 seed 802",
+        "STEPPERS · four-on-floor, snapped · ss0.85",
+        46000,
+    ),
+    (
+        "m q pat .x.x cyc 2 sw 62 fg -9 seed 803",
+        "SKANK · offbeat only, swung 62, quiet fill",
+        46000,
+    ),
+    (
+        "m q pat ..x. cyc 4 rot 2 acc 0,-14,-2,-14 snap s 0.8 seed 804",
+        "ONE DROP rotated · half-time grid s0.8",
+        44000,
+    ),
+    (
+        "m q pat x..x..x. cyc 4 acc 0,-12,-12,-4,-12,-12,-6,-12 seed 805",
+        "3-3-2 dub bassline cycle",
+        46000,
+    ),
+    (
+        "m q ek 3 en 8 c 1,180;180,14000 s 0.9 ss 0.8 env 16 seed 806",
+        "BAND SPLIT · sub <180Hz vs top · E(3,8) s0.9 ss0.8",
+        44000,
+    ),
+    (
+        "m q pat ..x. cyc 4 c 1,120;120,700;700,16000 snap seed 807",
+        "THREE BANDS · sub / body / air on a one-drop",
+        42000,
+    ),
+    (
+        "m poly pr 4:1-200;3:200-16000 seed 808",
+        "POLY BAND · 4-stream sub against 3-stream top",
+        40000,
+    ),
+    (
+        "m q ek 5 en 8 c 2000,16000 fg -14 s 1.1 seed 809",
+        "TOP ONLY · >2kHz skank+hats, bass gone",
+        44000,
+    ),
+    (
+        "m q ek 2 en 8 c 1,300 s 0.75 ss 0.9 env 20 seed 810",
+        "SUB ONLY · <300Hz, sparse E(2,8), slow",
+        40000,
+    ),
+    (
+        "m q pat ..x. cyc 4 rv 0.45 env 22 s 0.8 ss 0.7 seed 811",
+        "TAPE ECHO · 45% reversed grains, long taper",
+        36000,
+    ),
+    (
+        "m rw rv 0.7 env 26 ss 0.75 tl 40 seed 812",
+        "SPRING CHAMBER · 70% reverse drift, bounded 40s",
+        36000,
+    ),
+    (
+        "m q ek 4 en 16 rv 0.3 env 18 nofill snap seed 813",
+        "DUB SPACE · pure grid, silent rests, 30% reverse",
+        46000,
+    ),
+    (
+        "m lib con lk 6 rv 0.5 env 24 ss 0.8 seed 814",
+        "REVERSE LIBRARY · contrast clusters, half reversed",
+        38000,
+    ),
+    (
+        "m poly pr 3;2 s 1.5 ss 0.6 seed 815",
+        "SLOW SAMPLE FAST GRID · poly 3-vs-2 · s1.5 ss0.6",
+        30000,
+    ),
+    (
+        "m q ek 7 en 16 snap s 1.3 ss 0.65 seed 816",
+        "DENSE E(7,16) rushed grid, dragged sample",
+        32000,
+    ),
+    (
+        "m rw s 0.9 ss 1.4 tl 45 seed 817",
+        "OPPOSITE · fast sample slow grid · ss1.4, bounded",
+        45000,
+    ),
+    (
+        "m lib sim lk 7 l 3 seed 818",
+        "HYPNOTIC · similarity clusters k7, long grains l3",
+        40000,
+    ),
+    (
+        "m q ek 9 en 16 sw 66 fg -3 seed 819",
+        "SHUFFLE 2:1 · dense, loud fill (-3dB)",
+        44000,
+    ),
+    (
+        "m poly pr 5;4 l 2 s 1.2 seed 820",
+        "PHASE · 5-against-4, short grains, s1.2",
+        36000,
+    ),
+];
+
+/// `(tokens, caption)` for `scripts/grinds/sc_obscura_grind.sh` (20 treatments), from the oracle golden.
+pub const SC_OBSCURA_GRIND: &[(&str, &str)] = &[
+    (
+        "m q ek 3 en 8 s 1.5 ss 0.7",
+        "slow-sample fast-grid · E(3,8) tresillo · s1.5 ss0.7",
+    ),
+    (
+        "m q pat clave32 s 1.35 ss 0.72 snap",
+        "son clave 3-2 + snap · s1.35 ss0.72",
+    ),
+    (
+        "m rw ss 0.55 env 22 tl src",
+        "rw · half-speed sample, long taper — dub smear",
+    ),
+    (
+        "m poly pr 3;2 s 1.6 ss 0.6",
+        "poly 3-vs-2 · slow-sample fast-grid s1.6 ss0.6",
+    ),
+    (
+        "m lib con lk 6 s 1.4 ss 0.75 l 2",
+        "lib contrast k6 · s1.4 ss0.75 l2",
+    ),
+    (
+        "m q pat bembe s 1.2 fg -4",
+        "bembe 7-stroke bell 12/8 · loud fill -4dB",
+    ),
+    (
+        "m rw sw 66 s 1.4 ss 0.65 rv 0.35 tl src",
+        "rw · 2:1 shuffle · 35% grains reversed",
+    ),
+    (
+        "m q pat teental l 3 ss 0.8",
+        "tintal 16-matra theka · long grains l3, slow sample",
+    ),
+    (
+        "m poly pr 5;4 s 1.8 ss 0.6 l 2",
+        "poly 5-vs-4 extreme · s1.8 ss0.6 short grains",
+    ),
+    (
+        "m q ek 7 en 16 snap nofill",
+        "E(7,16) dense · PURE GRID, silent rests (nofill)",
+    ),
+    (
+        "m lib sim lk 7 env 30",
+        "lib similarity k7 · 30% taper — hypnotic in-cluster",
+    ),
+    (
+        "m q pat aksak9 s 1.15",
+        "9/8 aksak (2+2+2+3) limping meter · s1.15",
+    ),
+    (
+        "m rw s 0.8 ss 1.35 tl src",
+        "OPPOSITE pairing · fast-sample slow-grid s0.8 ss1.35",
+    ),
+    (
+        "m q pat gnawa cyc 4 s 1.3 ss 0.7",
+        "qraqeb 12/8 accent stream · s1.3 ss0.7",
+    ),
+    (
+        "m poly pr 3:1-1200;2:5000-16000",
+        "poly 3-vs-2 SPLIT · low band vs high band",
+    ),
+    (
+        "m q pat maqsum snap sw 60 fg -12",
+        "maqsum DUM/tak · snap+swing60 · quiet fill -12dB",
+    ),
+    (
+        "m lib con lk 4 rv 0.5 l 2",
+        "lib contrast k4 · HALF the grains reversed · l2",
+    ),
+    (
+        "m q pat jhaptal rot 3 ss 0.6",
+        "jhaptal 10-matra ROTATED by 3 · slow sample ss0.6",
+    ),
+    (
+        "m rw c 1,900;2500,12000 env 15 tl src",
+        "rw two-band split (sub-bass vs air) · taper 15",
+    ),
+    (
+        "m q pat colotomic s 1.45 ss 0.68 snap",
+        "Javanese colotomic gong punctuation · s1.45 ss0.68",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

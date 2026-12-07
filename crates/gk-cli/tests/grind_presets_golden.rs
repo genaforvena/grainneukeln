@@ -90,3 +90,63 @@ fn gong_and_ethnic_recipes_match_the_oracle_golden() {
         }
     }
 }
+
+#[test]
+fn obscura_treatments_match_the_oracle_golden() {
+    use gk_cli::grind_presets::{OBSCURA_GRIND, SC_OBSCURA_GRIND};
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let text = std::fs::read_to_string(format!(
+        "{root}/tests/reference/obscura_grind_presets_golden.json"
+    ))
+    .expect("golden is committed");
+    let golden: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+    let ob = golden["obscura_grind"]["treatments"]
+        .as_array()
+        .expect("treatments");
+    assert_eq!(OBSCURA_GRIND.len(), ob.len(), "obscura_grind count");
+    for (i, (got, want)) in OBSCURA_GRIND.iter().zip(ob).enumerate() {
+        let tokens: Vec<&str> = want["amc_tokens"]
+            .as_array()
+            .expect("amc_tokens")
+            .iter()
+            .map(|t| t.as_str().expect("token"))
+            .collect();
+        assert_eq!(
+            got.0.split_whitespace().collect::<Vec<_>>(),
+            tokens,
+            "obscura row {i} tokens"
+        );
+        assert_eq!(
+            got.1,
+            want["caption"].as_str().expect("caption"),
+            "obscura row {i} caption"
+        );
+        assert_eq!(
+            Some(got.2),
+            want["feed_ms"].as_i64(),
+            "obscura row {i} feed_ms"
+        );
+    }
+    let sc = golden["sc_obscura_grind"]["treatments"]
+        .as_array()
+        .expect("treatments");
+    assert_eq!(SC_OBSCURA_GRIND.len(), sc.len(), "sc_obscura_grind count");
+    for (i, (got, want)) in SC_OBSCURA_GRIND.iter().zip(sc).enumerate() {
+        let tokens: Vec<&str> = want["amc_tokens"]
+            .as_array()
+            .expect("amc_tokens")
+            .iter()
+            .map(|t| t.as_str().expect("token"))
+            .collect();
+        assert_eq!(
+            got.0.split_whitespace().collect::<Vec<_>>(),
+            tokens,
+            "sc row {i} tokens"
+        );
+        assert_eq!(
+            got.1,
+            want["caption"].as_str().expect("caption"),
+            "sc row {i} caption"
+        );
+    }
+}
