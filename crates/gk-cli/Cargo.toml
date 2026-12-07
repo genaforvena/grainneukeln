@@ -33,6 +33,7 @@ gk-stretch = { path = "../gk-stretch" }
 gk-youtube = { path = "../gk-youtube" }
 gk-tui = { path = "../gk-tui" }
 gk-capture = { path = "../gk-capture" }
+gk-feedback = { path = "../gk-feedback" }
 gk-pult = { path = "../gk-pult" }
 
 [dev-dependencies]

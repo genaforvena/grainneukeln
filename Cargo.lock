@@ -566,6 +566,7 @@ dependencies = [
  "gk-audio",
  "gk-capture",
  "gk-cutter",
+ "gk-feedback",
  "gk-grains",
  "gk-grid",
  "gk-mix",
@@ -590,6 +591,16 @@ dependencies = [
  "gk-grid",
  "gk-onset",
  "serde_json",
+]
+
+[[package]]
+name = "gk-feedback"
+version = "0.0.1"
+dependencies = [
+ "gk-audio",
+ "gk-grid",
+ "gk-mix",
+ "gk-onset",
 ]
 
 [[package]]
@@ -668,6 +679,7 @@ name = "gk-tui"
 version = "0.0.1"
 dependencies = [
  "gk-capture",
+ "gk-feedback",
  "gk-mix",
  "gk-series",
  "gk-uxn",
