@@ -25,8 +25,8 @@ fn run_session(stdin_text: &str, dest: &std::path::Path) -> (String, String, boo
         .unwrap();
     let out = child.wait_with_output().unwrap();
     (
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n"),
         out.status.success(),
     )
 }
