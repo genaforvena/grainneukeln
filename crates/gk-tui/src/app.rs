@@ -143,6 +143,35 @@ fn no_parser(_: &str) -> Result<String, String> {
 /// `Err` the reason.
 pub type RenderRunner = fn(&str, &[String], &str, Option<&str>) -> Result<String, String>;
 
+/// A series on a worker thread: the log lines it sends, in order. The worker drops its sender when the series ends
+/// (done, or stopped by a failed render), which is how `poll_series` knows it is over.
+pub struct SeriesRun {
+    lines: std::sync::mpsc::Receiver<String>,
+}
+
+/// The worker's body: one render per job, in order. A failed render logs its reason and stops the series.
+fn render_series(
+    renderer: RenderRunner,
+    source: &str,
+    output_dir: &str,
+    jobs: &[(Vec<String>, String)],
+    lines: &std::sync::mpsc::Sender<String>,
+) {
+    let n = jobs.len();
+    for (i, (tokens, label)) in jobs.iter().enumerate() {
+        let _ = lines.send(format!("[{}/{n}] {label}", i + 1));
+        match renderer(source, tokens, output_dir, Some(label)) {
+            Ok(path) => {
+                let _ = lines.send(format!("[{}/{n}] done → {path}", i + 1));
+            }
+            Err(reason) => {
+                let _ = lines.send(format!("Run failed: {reason}"));
+                return;
+            }
+        }
+    }
+}
+
 /// The ROM check the Run gate asks for a non-blank path: a plain file test.
 fn rom_is_file(path: &str) -> bool {
     std::path::Path::new(path).is_file()
@@ -349,6 +378,8 @@ pub struct App {
     pub source2_status: Option<String>,
     /// A RECORD take running on a worker thread (Python `MicRecorder`), `None` when idle.
     pub take: Option<LiveTake>,
+    /// A series running on a worker thread (Python `_run_series` in its worker), `None` when idle.
+    pub series: Option<SeriesRun>,
     /// How a take finds its recorder on PATH (`which_on_path`). Tests put a `None` here so no mic is touched.
     pub take_which: fn(&str) -> Option<String>,
 }
@@ -505,6 +536,7 @@ impl App {
             player: crate::player::detect(crate::player::on_path),
             output_dir: std::path::PathBuf::from("output"),
             take: None,
+            series: None,
             take_which: which_on_path,
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
@@ -614,6 +646,7 @@ impl App {
     /// Control chords run from any focus, including the amc bar (see `ctrl+e` in the test below).
     pub fn handle_key(&mut self, key: KeyEvent) {
         self.poll_take();
+        self.poll_series();
         self.crash_notice = None;
         if self.top() == Screen::Help {
             if matches!(
@@ -1237,8 +1270,15 @@ impl App {
 
     /// Python `_run_series`: expand the series spec and render one grind per combination. Each render takes the
     /// session's base tokens and then the combination's tokens, so the combination wins where they overlap, as
-    /// Python's clone-and-apply does. The live session is not changed. A failed render stops the series.
+    /// Python's clone-and-apply does. The live session is not changed. A failed render stops the series. The renders
+    /// run on a worker thread; their log lines land in `poll_series`, so the event loop keeps drawing meanwhile.
     fn run_series(&mut self, session: &SessionState, base: &[String]) {
+        if self.series.is_some() {
+            self.run
+                .log
+                .push("A series is already running: wait for it to finish.".to_string());
+            return;
+        }
         let mut tokens = vec!["amc".to_string()];
         tokens.extend(session.series_spec.split_whitespace().map(str::to_string));
         let combos = match gk_series::expand_amc_series(&tokens) {
@@ -1248,19 +1288,41 @@ impl App {
                 return;
             }
         };
-        let n = combos.len();
-        for (i, combo) in combos.iter().enumerate() {
-            let label = gk_series::describe_combination(&combo[1..]);
-            let mut full = base.to_vec();
-            full.extend(combo[1..].iter().cloned());
-            self.run.log.push(format!("[{}/{n}] {label}", i + 1));
-            match (self.renderer)(&self.source_path, &full, &session.output_dir, Some(&label)) {
-                Ok(path) => self.run.log.push(format!("[{}/{n}] done → {path}", i + 1)),
-                Err(reason) => {
-                    self.run.log.push(format!("Run failed: {reason}"));
-                    return;
+        let jobs: Vec<(Vec<String>, String)> = combos
+            .iter()
+            .map(|combo| {
+                let mut full = base.to_vec();
+                full.extend(combo[1..].iter().cloned());
+                (full, gk_series::describe_combination(&combo[1..]))
+            })
+            .collect();
+        let (tx, lines) = std::sync::mpsc::channel();
+        let renderer = self.renderer;
+        let source = self.source_path.clone();
+        let output_dir = session.output_dir.clone();
+        std::thread::spawn(move || {
+            render_series(renderer, &source, &output_dir, &jobs, &tx);
+        });
+        self.series = Some(SeriesRun { lines });
+    }
+
+    /// Move the series' log lines into the run log, in the order the worker sent them. Called on every key and
+    /// every pass of the event loop, as `poll_take` is for RECORD. A finished series (its sender dropped) is cleared.
+    pub fn poll_series(&mut self) {
+        let Some(series) = &self.series else { return };
+        let mut finished = false;
+        loop {
+            match series.lines.try_recv() {
+                Ok(line) => self.run.log.push(line),
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    finished = true;
+                    break;
                 }
             }
+        }
+        if finished {
+            self.series = None;
         }
     }
 
@@ -2378,6 +2440,34 @@ mod run_panel_tests {
         ))
     }
 
+    /// A render that takes 300 ms, so a test can see the series still running after `run_grind` returns.
+    fn slow_renderer(
+        _: &str,
+        tokens: &[String],
+        _: &str,
+        label: Option<&str>,
+    ) -> Result<String, String> {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Ok(format!(
+            "{} named {}",
+            tokens.join(" "),
+            label.unwrap_or("-")
+        ))
+    }
+
+    /// Drains the series worker the way the event loop does, until it has finished (bounded, so a hang fails).
+    fn finish_series(app: &mut App) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while app.series.is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "series did not finish"
+            );
+            app.poll_series();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     /// A model with a loaded source and a sample length, as a user gets by typing a file and Run's params.
     fn loaded_app() -> App {
         let mut app = App::with_engine(no_parser, fake_loader, echo_renderer);
@@ -2437,6 +2527,7 @@ mod run_panel_tests {
         app.handle_key(ctrl('5'));
         type_text(&mut app, "l [120,250]");
         app.handle_key(ctrl('r'));
+        finish_series(&mut app);
         assert!(
             app.run.log.contains(
                 &"[1/2] done → amc m rw l 300 w 2 env 8 rv 0 l 120 named l120".to_string()
@@ -2460,6 +2551,7 @@ mod run_panel_tests {
         type_text(&mut app, "l [120,250]");
         assert_eq!(app.series_text, "l [120,250]");
         app.handle_key(ctrl('r'));
+        finish_series(&mut app);
         // Python `_run_series`: one render per combination, the combination's tokens after the session's base.
         assert_eq!(
             app.run.log,
@@ -2475,6 +2567,49 @@ mod run_panel_tests {
         assert_eq!(
             app.params.sample_length_ms, 300,
             "the live session is not changed by the sweep"
+        );
+    }
+
+    #[test]
+    fn a_series_returns_to_the_event_loop_before_its_renders_finish() {
+        // The renders run on a worker: `run_grind` returns while the first one is still going, the log fills in as
+        // `poll_series` drains it, and a second Ctrl+R during the series is refused rather than started alongside.
+        let mut app = App::with_engine(no_parser, fake_loader, slow_renderer);
+        app.focus = Focus::Panel('1');
+        app.source_text = "clip.wav".to_string();
+        app.submit_source();
+        app.params_text[3] = "300".to_string();
+        app.handle_key(ctrl('5'));
+        type_text(&mut app, "l [120,250]");
+        let started = std::time::Instant::now();
+        app.handle_key(ctrl('r'));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(250),
+            "run_grind waited for the renders"
+        );
+        assert!(app.series.is_some());
+        assert!(
+            !app.run.log.iter().any(|line| line.contains("done")),
+            "log: {:?}",
+            app.run.log
+        );
+        app.handle_key(ctrl('r'));
+        assert!(
+            app.run
+                .log
+                .contains(&"A series is already running: wait for it to finish.".to_string()),
+            "log: {:?}",
+            app.run.log
+        );
+        finish_series(&mut app);
+        assert_eq!(
+            &app.run.log[app.run.log.len() - 4..],
+            [
+                "[1/2] l120".to_string(),
+                "[1/2] done → amc m rw l 300 w 2 env 8 rv 0 l 120 named l120".to_string(),
+                "[2/2] l250".to_string(),
+                "[2/2] done → amc m rw l 300 w 2 env 8 rv 0 l 250 named l250".to_string(),
+            ]
         );
     }
 

@@ -36,6 +36,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> io::Resu
     loop {
         // A RECORD take ends on its own thread: collect it here, not only on a key press (Python's timer does).
         app.poll_take();
+        app.poll_series();
         terminal.draw(|f| draw(f, &app))?;
         if app.quit {
             app.checkpoint();
