@@ -291,7 +291,8 @@ optional feature that shells out to the platform recorder (`arecord`, `ffmpeg`, 
 shipped binary stays dependency-free.
 Process work that is not the recorder itself goes native (owner decision 2026-12-07): the holders list reads
 `/proc/<pid>/fd` instead of running `fuser`, and the SIGINT that stops a recorder is `libc::kill` (Unix; the
-libc crate is bindings only). `ip` (LAN address) and `yt-dlp` stay external tools.
+libc crate is bindings only), and the LAN addresses come from `/proc/net/fib_trie` instead of `ip addr`.
+`yt-dlp` and the platform recorder and player stay external tools.
 
 Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
 (3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.

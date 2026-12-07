@@ -280,13 +280,29 @@ fn amc_post_applies_the_line_saves_the_checkpoint_and_reports_errors() {
 }
 
 #[test]
-fn ip_addr_output_yields_each_inet_address_once_in_order() {
-    let text = "2: eth0    inet 192.168.8.5/24 brd 192.168.8.255 scope global eth0\n\
-                3: tailscale0    inet 100.81.222.19/32 scope global tailscale0\n\
-                4: dup    inet 192.168.8.5/24 scope global dup\n\
-                5: bad    inet\n";
-    assert_eq!(parse_ip_addr(text), vec!["192.168.8.5", "100.81.222.19"]);
-    assert!(parse_ip_addr("").is_empty());
+fn fib_trie_yields_each_global_host_address_once_in_order() {
+    let text = "Main:\n\
+  +-- 0.0.0.0/0 3 0 5\n\
+     |-- 0.0.0.0\n\
+        /0 universe UNICAST\n\
+     +-- 127.0.0.0/8 2 0 2\n\
+        |-- 127.0.0.0\n\
+           /8 host LOCAL\n\
+        |-- 127.0.0.1\n\
+           /32 host LOCAL\n\
+     +-- 192.168.8.0/24 2 0 2\n\
+        |-- 192.168.8.5\n\
+           /32 host LOCAL\n\
+        |-- 192.168.8.255\n\
+           /32 link BROADCAST\n\
+     |-- 169.254.1.1\n\
+        /32 host LOCAL\n\
+     |-- 100.81.222.19\n\
+        /32 host LOCAL\n\
+     |-- 192.168.8.5\n\
+        /32 host LOCAL\n";
+    assert_eq!(parse_fib_trie(text), vec!["192.168.8.5", "100.81.222.19"]);
+    assert!(parse_fib_trie("").is_empty());
 }
 
 #[test]

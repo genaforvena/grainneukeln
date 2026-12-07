@@ -107,37 +107,40 @@ pub fn connect_trick() -> Vec<String> {
     }
 }
 
-/// Python `lan_addresses` parsing: the IPv4 addresses in `ip -4 -o addr show scope global` output, in order,
-/// without repeats. The `inet` token is found and the address before its `/prefix` is taken.
-pub fn parse_ip_addr(text: &str) -> Vec<String> {
+/// Python `lan_addresses` parsing, from the kernel's routing trie (`/proc/net/fib_trie`), so no `ip` process is
+/// started. A host address is a `/32 host LOCAL` entry under its `|-- a.b.c.d` line; loopback (127/8) and
+/// link-local (169.254/16) are left out, as `ip addr show scope global` leaves them out. Each address once, in
+/// file order (`sort_for_phone` orders the result).
+pub fn parse_fib_trie(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
+    let mut pending: Option<String> = None;
     for line in text.lines() {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        let Some(i) = parts.iter().position(|p| *p == "inet") else {
+        let line = line.trim();
+        if let Some(addr) = line.strip_prefix("|-- ") {
+            pending = Some(addr.trim().to_string());
             continue;
-        };
-        let Some(next) = parts.get(i + 1) else {
-            continue;
-        };
-        let addr = next.split('/').next().unwrap_or("").to_string();
-        if !addr.is_empty() && !found.contains(&addr) {
-            found.push(addr);
+        }
+        if line == "/32 host LOCAL" {
+            if let Some(addr) = pending.take() {
+                let global = !addr.starts_with("127.") && !addr.starts_with("169.254.");
+                if global && !found.contains(&addr) {
+                    found.push(addr);
+                }
+            }
+        } else {
+            pending = None;
         }
     }
     found
 }
 
 /// Python `lan_addresses()`: every IPv4 address this host answers on, best-for-a-phone first. Empty rather than a
-/// guess: the caller then prints the bind address, never a URL that cannot work. `ip` is absent on Windows, which
+/// guess: the caller then prints the bind address, never a URL that cannot work. Off Linux there is no fib_trie, which
 /// is not an error here: the routing answer still counts.
 pub fn lan_addresses() -> Vec<String> {
-    let mut found = match std::process::Command::new("ip")
-        .args(["-4", "-o", "addr", "show", "scope", "global"])
-        .output()
-    {
-        Ok(out) if out.status.success() => parse_ip_addr(&String::from_utf8_lossy(&out.stdout)),
-        _ => Vec::new(),
-    };
+    let mut found = std::fs::read_to_string("/proc/net/fib_trie")
+        .map(|text| parse_fib_trie(&text))
+        .unwrap_or_default();
     for addr in connect_trick() {
         if !found.contains(&addr) {
             found.push(addr);
