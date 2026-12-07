@@ -23,21 +23,46 @@ def git_sha(rev: str) -> str:
     return out.stdout.strip()
 
 
-def runs(limit: int) -> list[dict]:
+def repo_slug() -> str:
+    out = subprocess.run(
+        ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+        capture_output=True, text=True, check=True,
+    )
+    return out.stdout.strip()
+
+
+def runs(sha: str, per_page: int) -> list[dict]:
+    # Ask GitHub for the runs of this exact commit. A window of the newest N runs
+    # misses a commit once a burst of pushes (or other workflows) fills it; the
+    # head_sha filter does not depend on how crowded the list is.
     out = subprocess.run(
         [
-            "gh", "run", "list", "--workflow", "Rust", "--limit", str(limit),
-            "--json", "headSha,status,conclusion,databaseId,createdAt,url",
+            "gh", "api",
+            f"repos/{repo_slug()}/actions/runs?head_sha={sha}&per_page={per_page}",
+            "-q", ".workflow_runs",
         ],
         capture_output=True, text=True, check=True,
     )
-    return json.loads(out.stdout or "[]")
+    rows = json.loads(out.stdout or "[]")
+    # Keep only the Rust workflow (CI runs on the same commit are not the verdict).
+    rows = [r for r in rows if r.get("name") == "Rust"]
+    rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)  # newest first
+    return [
+        {
+            "headSha": r.get("head_sha"),
+            "status": r.get("status"),
+            "conclusion": r.get("conclusion"),
+            "databaseId": r.get("id"),
+            "url": r.get("html_url"),
+        }
+        for r in rows
+    ]
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("rev", nargs="?", default="HEAD", help="commit to check (default HEAD)")
-    ap.add_argument("--limit", type=int, default=50, help="how many recent Rust runs to scan")
+    ap.add_argument("--limit", type=int, default=100, help="runs per page fetched for the commit (default 100)")
     args = ap.parse_args()
 
     try:
@@ -46,14 +71,14 @@ def main() -> int:
         print(f"UNKNOWN rust-ci: cannot resolve revision {args.rev!r}")
         return 3
     try:
-        found = runs(args.limit)
+        found = runs(sha, args.limit)
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"UNKNOWN rust-ci: gh run list failed for {sha[:7]}: {exc}")
         return 3
 
     mine = [r for r in found if r.get("headSha") == sha]
     if not mine:
-        print(f"UNKNOWN rust-ci: no Rust run found for {sha[:7]} in the last {args.limit} runs")
+        print(f"UNKNOWN rust-ci: no Rust run found for {sha[:7]} (queried by head_sha)")
         return 3
     newest = mine[0]  # gh lists newest first
     if newest.get("status") != "completed":
