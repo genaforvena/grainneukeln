@@ -38,8 +38,11 @@ pub struct Cli {
     pub source: PathBuf,
     /// Directory where the rendered WAV is written.
     pub dest_dir: PathBuf,
-    /// Command string. M1 accepts `amc` and `amc m rw` (see `parse_amc_line`).
-    pub commands: String,
+    /// Command list, as Python's positional `commands...`: the words are joined with spaces into one amc
+    /// line, so `amc l 250 m rw` and `"amc l 250 m rw"` are the same. M1 accepts `amc` and `amc m rw`
+    /// (see `parse_amc_line`).
+    #[arg(required = true)]
+    pub commands: Vec<String>,
     /// Seed for the random generator (default: taken from the clock).
     #[arg(long)]
     pub seed: Option<u64>,
@@ -50,6 +53,13 @@ pub struct Cli {
     /// without it (Python's contract, `tests/test_low_memory_bit_identity.py`), so it changes nothing here.
     #[arg(long)]
     pub low_memory: bool,
+}
+
+impl Cli {
+    /// The positional words as one amc line (Python `handle_input` gets the same list).
+    pub fn command_line(&self) -> String {
+        self.commands.join(" ")
+    }
 }
 
 /// What the amc line asked for: the `seed <n>` token, the grain length from the `l` tokens and
@@ -382,7 +392,7 @@ fn parse_hz(key: &str, arg: &str) -> Result<f64, String> {
 /// Reject arguments outside the M1 scope, and resolve the seed: the `seed <n>` token and `--seed`
 /// must agree when both are given. Returns the amc request with the resolved seed.
 pub fn check_m1_scope(cli: &Cli) -> Result<AmcRequest, String> {
-    check_m1_scope_line(&cli.commands, cli.seed)
+    check_m1_scope_line(&cli.command_line(), cli.seed)
 }
 
 /// `check_m1_scope` for one amc line: `--seed` fills the seed when the line has none.
@@ -742,7 +752,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     // A bracketed amc line expands to one plain amc line per combination (series.rs). Every
     // combination is checked before the source is decoded, so a bad token fails as it did before.
-    let combos = match series::expand_command_line(&cli.commands) {
+    let combos = match series::expand_command_line(&cli.command_line()) {
         Ok(c) => c,
         Err(msg) => {
             eprintln!("UNSUPPORTED: {msg}");
@@ -1071,7 +1081,7 @@ mod tests {
             .unwrap();
         assert_eq!(cli.source, PathBuf::from("in.wav"));
         assert_eq!(cli.dest_dir, PathBuf::from("out"));
-        assert_eq!(cli.commands, "amc");
+        assert_eq!(cli.command_line(), "amc");
         assert_eq!(cli.seed, Some(7));
     }
 
@@ -1079,6 +1089,25 @@ mod tests {
     fn seed_is_optional() {
         let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc"]).unwrap();
         assert_eq!(cli.seed, None);
+    }
+
+    #[test]
+    fn positional_words_join_into_one_amc_line() {
+        let words = Cli::try_parse_from([
+            "grainneukeln-cli",
+            "in.wav",
+            "out",
+            "amc",
+            "l",
+            "250",
+            "m",
+            "rw",
+        ])
+        .unwrap();
+        let quoted =
+            Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc l 250 m rw"]).unwrap();
+        assert_eq!(words.command_line(), "amc l 250 m rw");
+        assert_eq!(words.command_line(), quoted.command_line());
     }
 
     #[test]
