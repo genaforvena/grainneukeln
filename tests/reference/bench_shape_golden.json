@@ -1,0 +1,14 @@
+{
+  "_about": "Output shape of scripts/bench.py (parity row 186). Shape only: timings and the cProfile table are not compared. Captured from a real run (.venv, --runs 1, short source, 2026-12-07).",
+  "source_ms": 3200,
+  "modes_in_order": ["rw", "q", "poly", "lib"],
+  "header_regex": "^=== bench \\(short source = (\\d+)ms, (\\d+) run\\(s\\)/mode, seed=0\\) ===$",
+  "mode_line_regex": "^--- (\\w+): median ([0-9.]+)s  ->  (\\d+)ms output  \\(prof: (\\S+)\\) ---$",
+  "summary_header": "=== summary ===",
+  "summary_columns_header": "mode      median     output",
+  "summary_row_regex": "^(\\w+)\\s+([0-9.]+)s\\s+(\\d+)ms$",
+  "prof_file_per_mode": "<out>/<mode>.prof",
+  "exit_code": 0,
+  "stdout_only": true,
+  "progress_bars_on_stderr": true
+}

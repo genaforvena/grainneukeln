@@ -1,0 +1,7 @@
+wrapper	call	tool	argv	note
+run.sh	1	conda	env list	probe for env "grain"; stub conda printed nothing, so the grep failed and the script takes its ./install.sh branch (absent in the stub copy, so it did nothing here)
+run.sh	2	python	main.py assets/test_audio.wav output/	final line of run.sh
+run_tui.sh	1	python3	main.py --tui	no .venv beside the script, so PY is python3 (the venv branch is .venv/bin/python)
+run_with_params.sh	1	python	main.py https://www.youtube.com/watch?v=6CSiU0j_lFA output amc ss 1.2 s 0.8 l /3 d 60	example 1; the AM_PARAMS string is word-split into the argv
+run_with_params.sh	2	python	main.py --gui	example 2
+run_with_params.sh	3	play	output/automix.mp3	example 3; play is the external sox player
