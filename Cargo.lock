@@ -648,6 +648,7 @@ dependencies = [
  "gk-youtube",
  "ratatui",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

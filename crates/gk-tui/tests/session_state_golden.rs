@@ -159,3 +159,65 @@ fn track_spec_validity_and_label_match_python() {
         g["track_spec"]["valid_negative_low"]
     );
 }
+
+#[test]
+fn saved_bytes_hash_to_the_python_golden_and_load_back() {
+    use gk_tui::session::{SessionState as S, TrackSpec as T};
+    use sha2::{Digest, Sha256};
+    let g = golden();
+    let dir = std::env::temp_dir().join(format!("session-golden-{}", std::process::id()));
+    let path = dir.join("nested").join("session.json");
+    let state = S {
+        mode: "lib".into(),
+        seed: json!(7),
+        pattern_spec: "clave32".into(),
+        cycle_beats: Some(2.0),
+        tracks: vec![
+            T {
+                low: 0,
+                high: 15000,
+                source2: false,
+                bypass: true,
+            },
+            T {
+                low: 200,
+                high: 4000,
+                source2: true,
+                bypass: false,
+            },
+        ],
+        ..S::default()
+    };
+    assert!(
+        state.save(&path),
+        "save into a missing directory creates it"
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let hex: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(json!(hex), g["save"]["sha256"]);
+    assert_eq!(g["save"]["returned"], json!(true));
+    let back = S::load(&path).expect("the saved file loads");
+    assert_eq!(back.to_dict(), g["load_round_trip_to_dict"]);
+    assert_eq!(
+        json!(back.to_dict() == state.to_dict()),
+        g["load_round_trip_to_dict_equal"]
+    );
+    assert!(
+        S::load(&dir.join("nope.json")).is_none(),
+        "missing file is None, not a default"
+    );
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, "{not json").unwrap();
+    assert!(S::load(&bad).is_none(), "corrupt file is None");
+
+    let blocker = dir.join("file-not-dir");
+    std::fs::write(&blocker, "x").unwrap();
+    assert_eq!(
+        json!(S::default().save(&blocker.join("s.json"))),
+        g["save_unwritable_returns"]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

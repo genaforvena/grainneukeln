@@ -2,9 +2,11 @@
 //! defaults, the forward-compatible load (unknown keys dropped), the persisted dict, the run gate `is_runnable` and
 //! the amc seed. The loaded audio is a flag here (`loaded`); the audio itself lives with the cutter.
 //!
-//! Checked against `tests/reference/session_state_golden.json` in `tests/session_state_golden.rs`.
-//! Not yet: `save` (Python writes `json.dump(indent=2, sort_keys=True)` atomically; the golden's sha256 is for that
-//! exact byte form) and `load` from a file.
+//! Checked against `tests/reference/session_state_golden.json` in `tests/session_state_golden.rs`, including the
+//! sha256 of the saved bytes (Python `json.dump(indent=2, sort_keys=True)`, no trailing newline).
+
+use std::fs;
+use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
@@ -235,6 +237,30 @@ impl SessionState {
         Value::Object(d)
     }
 
+    /// Python `save()`: checkpoint atomically (write `path.tmp`, then rename). Best-effort: `false` on any I/O or
+    /// encoding failure, and it never panics, so a failed checkpoint cannot stop the TUI.
+    pub fn save(&self, path: &Path) -> bool {
+        let Some(bytes) = serde_json::to_string_pretty(&sorted_keys(&self.to_dict())).ok() else {
+            return false;
+        };
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            if fs::create_dir_all(dir).is_err() {
+                return false;
+            }
+        }
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = Path::new(&tmp);
+        fs::write(tmp, bytes).is_ok() && fs::rename(tmp, path).is_ok()
+    }
+
+    /// Python `load()`: the last checkpoint, or `None` when the file is absent, unreadable or not JSON.
+    pub fn load(path: &Path) -> Option<Self> {
+        let text = fs::read_to_string(path).ok()?;
+        let value: Value = serde_json::from_str(&text).ok()?;
+        value.is_object().then(|| Self::from_dict(&value))
+    }
+
     /// Python `from_dict()`: every known key is read, unknown keys are dropped, and a missing key keeps its default.
     pub fn from_dict(d: &Value) -> Self {
         let mut s = Self::default();
@@ -359,5 +385,22 @@ impl SessionState {
             s.low_memory = v;
         }
         s
+    }
+}
+
+/// The value with every object's keys in sorted order (Python `sort_keys=True`), whatever the map type does.
+fn sorted_keys(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let mut entries: Vec<(&String, &Value)> = m.iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            let mut out = Map::new();
+            for (k, val) in entries {
+                out.insert(k.clone(), sorted_keys(val));
+            }
+            Value::Object(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(sorted_keys).collect()),
+        other => other.clone(),
     }
 }
