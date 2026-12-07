@@ -3,7 +3,6 @@
 //! The app model takes `KeyEvent`s, so a test can script keys headless with ratatui's `TestBackend`.
 
 pub mod amc;
-pub mod amc_line;
 pub mod app;
 pub mod crash_log;
 pub mod help;

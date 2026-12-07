@@ -183,7 +183,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         (None, false) => " amc (Ctrl+E) ".to_string(),
     };
     // The live recipe (Python `CommandBar` `#recipe_line`): what Run will render, repainted from the panels.
-    let recipe = crate::amc_line::format_amc(&app.full_session());
+    let recipe = crate::amc::format_amc(&app.full_session(), false);
     frame.render_widget(Paragraph::new(recipe), rows[2]);
     frame.render_widget(
         Paragraph::new(app.amc_line.as_str()).block(Block::bordered().title(amc_title.as_str())),
