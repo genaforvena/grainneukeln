@@ -428,6 +428,8 @@ pub fn render_lib(
         .iter()
         .map(|t| (t * 1000.0) as i64)
         .collect();
+    // Python floors the beats before the lib mixer (`beat_grid_floor`): fewer than 4 beats become the even 500 ms grid.
+    let beats_ms = gk_grid::grid_ms(&beats_ms, total_ms as f64);
     let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
     let norm = gk_mix::lib_plan::library_features(source, &positions, grain_len_ms);
     let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
@@ -2140,6 +2142,49 @@ mod tests {
             .map(|v| v.as_i64().unwrap())
             .collect();
         assert_eq!(tail, want_tail, "tail4096 spots");
+    }
+
+    #[test]
+    fn lib_mixer_stereo_head_matches_oracle_golden() {
+        // `amc l 120 m lib lk 6 env 0 seed 0 lib sim` on the stereo fixture (row 93). The clip has no
+        // beats, so the floor grid (0 and 500 ms) is what places the grains. Tolerance: 4 LSB (TOLERANCES.md).
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let src = gk_audio::read_wav(format!(
+            "{root}/tests/reference/cut_fixture_stereo_22050.wav"
+        ))
+        .expect("stereo fixture decodes");
+        let text =
+            std::fs::read_to_string(format!("{root}/tests/reference/lib_stereo_golden.json"))
+                .expect("stereo lib golden is committed");
+        let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+        let rendered =
+            render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0).expect("stereo fixture renders");
+        // The golden is the leveled file: quantise (floor) and normalise as `write_output` does.
+        let mut out = rendered.clone();
+        for s in out.samples.iter_mut() {
+            *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
+        }
+        gk_audio::loudness::normalize_loudness(&mut out.samples);
+        assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
+        assert_eq!(i64::from(out.channels), g["channels"].as_i64().unwrap());
+        let head = g["head_frames"].as_i64().unwrap() as usize;
+        let ch = out.channels as usize;
+        for c in 0..ch {
+            let want: Vec<i64> = g["head_i16"][format!("ch{c}")]
+                .as_array()
+                .expect("golden has head channel")
+                .iter()
+                .map(|v| v.as_i64().unwrap())
+                .collect();
+            assert_eq!(want.len(), head);
+            for (i, w) in want.iter().enumerate() {
+                let got = (f64::from(out.samples[i * ch + c]) * 32768.0).round() as i64;
+                assert!(
+                    (got - w).abs() <= 4,
+                    "ch{c} frame {i}: got {got}, golden {w}"
+                );
+            }
+        }
     }
 
     #[test]
