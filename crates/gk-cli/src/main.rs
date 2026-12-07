@@ -769,7 +769,7 @@ fn main() -> ExitCode {
         eprintln!("UNSUPPORTED: a series amc line needs a directory destination, not a .wav file");
         return ExitCode::from(2);
     }
-    let source = match gk_audio::read_wav(&cli.source) {
+    let source = match gk_audio::read_source(&cli.source) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source.display());
@@ -821,7 +821,7 @@ fn render_channels_request(
     let divider = request.window_divider.unwrap_or(M1_WINDOW_DIVIDER);
     let src2_audio = match request.src2.as_deref() {
         None => None,
-        Some(path) => match gk_audio::read_wav(path) {
+        Some(path) => match gk_audio::read_source(path) {
             Ok(a) => Some(a),
             Err(e) => {
                 eprintln!("UNKNOWN: cannot decode {}: {e:?}", path.display());

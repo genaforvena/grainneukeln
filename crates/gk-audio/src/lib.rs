@@ -180,6 +180,28 @@ pub fn decode_symphonia(
     })
 }
 
+/// Decode a source file by its extension, as the Python program accepts them (pydub via ffmpeg): wav, mp3,
+/// ogg, flac, m4a and webm. Other extensions are `Unsupported`, not guessed from content.
+pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let path = path.as_ref();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "wav" => read_wav(path),
+        "mp3" => read_mp3(path),
+        "ogg" => read_ogg(path),
+        "flac" => read_flac(path),
+        "m4a" => read_m4a(path),
+        "webm" => read_webm(path),
+        other => Err(AudioError::Unsupported(format!(
+            "source extension '{other}'"
+        ))),
+    }
+}
+
 /// Decode an mp3 file from disk.
 pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let file = std::fs::File::open(path)?;
