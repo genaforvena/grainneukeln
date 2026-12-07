@@ -513,20 +513,15 @@ pub fn grain_log(plan: &gk_grains::Plan) -> String {
         .collect()
 }
 
-/// Output path for one combination of a series: `DEST_DIR/<source stem>_<label>_rw.wav`.
+/// Output path for one combination of a series, as Python `tui/engine.py` `run()` names it:
+/// `DEST_DIR/grain_cut<grain_ms>_<label>_<stamp>.wav`, with `<stamp>` the `YYYYMMDD-HHMMSS` of the
+/// render (UTC here; Python uses local time).
 ///
-/// The label is sanitised as Python `tui/engine.py` `run()` does for `name_suffix`: every character
-/// that is not alphanumeric or one of `-_.` becomes `_`, and the result is cut to 80 characters, so
-/// a label such as `l1/2` cannot put a directory separator in the file name. An empty label adds no
-/// suffix, as Python's empty `name_suffix` does.
-pub fn labeled_output(dest_dir: &Path, source: &Path, label: &str) -> PathBuf {
-    if label.is_empty() {
-        return output_path(dest_dir, source);
-    }
-    let stem = source
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "output".to_string());
+/// The label is sanitised as Python does for `name_suffix`: every character that is not alphanumeric
+/// or one of `-_.` becomes `_`, and the result is cut to 80 characters, so a label such as `l1/2`
+/// cannot put a directory separator in the file name. An empty label adds no suffix.
+/// `grain_ms` is Python's `int(config.sample_length)`, the resolved grain length of the render.
+pub fn labeled_output(dest_dir: &Path, grain_ms: i64, label: &str, stamp: &str) -> PathBuf {
     let safe: String = label
         .chars()
         .map(|c| {
@@ -538,7 +533,12 @@ pub fn labeled_output(dest_dir: &Path, source: &Path, label: &str) -> PathBuf {
         })
         .take(80)
         .collect();
-    dest_dir.join(clamped_wav_name(&format!("{stem}_{safe}_rw")))
+    let base = if safe.is_empty() {
+        format!("grain_cut{grain_ms}_{stamp}")
+    } else {
+        format!("grain_cut{grain_ms}_{safe}_{stamp}")
+    };
+    dest_dir.join(clamped_wav_name(&base))
 }
 
 /// Output path for a source: `DEST_DIR/<source stem>_rw.wav`.
@@ -939,7 +939,12 @@ fn render_channels_request(
         channels: 1,
         sample_rate: rate,
     };
-    write_output(cli, &rendered, seed, label)
+    write_output(
+        cli,
+        &rendered,
+        seed,
+        label.map(|l| (l, sample_length_ms as i64)),
+    )
 }
 
 fn render_request(
@@ -949,6 +954,17 @@ fn render_request(
     label: Option<&str>,
 ) -> ExitCode {
     let seed = request.seed.unwrap_or_else(clock_seed);
+    // A series combination's name carries the grain length Python's config holds (int(sample_length)).
+    let series = match label {
+        None => None,
+        Some(label) => match request_length_ms(request, source) {
+            Ok(ms) => Some((label, ms as i64)),
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        },
+    };
     // Python's quantized and polyrhythm mixers envelope every grain by `env` (default 8) and may reverse by
     // `rv` (default 0): both are ported for `m q` and `m poly` (mono sources).
     let env_pct = request.env_pct.unwrap_or(8.0);
@@ -998,7 +1014,7 @@ fn render_request(
                 return ExitCode::from(2);
             }
         };
-        return write_output(cli, &rendered, seed, label);
+        return write_output(cli, &rendered, seed, series);
     }
     if request.poly {
         if request.speed.is_some() || request.grain_speed.is_some() {
@@ -1017,7 +1033,7 @@ fn render_request(
                 return ExitCode::from(2);
             }
         };
-        return write_output(cli, &rendered, seed, label);
+        return write_output(cli, &rendered, seed, series);
     }
     if request.quantized {
         if request.speed.is_some() || request.grain_speed.is_some() {
@@ -1081,7 +1097,7 @@ fn render_request(
                 return ExitCode::from(2);
             }
         };
-        return write_output(cli, &rendered, seed, label);
+        return write_output(cli, &rendered, seed, series);
     }
     let sample_length_ms = match request_length_ms(request, source) {
         Ok(v) => v,
@@ -1137,14 +1153,18 @@ fn render_request(
         trace.plan.grains.len(),
         trace.grid_ms.len().saturating_sub(1)
     );
-    write_output(cli, &rendered, seed, label)
+    write_output(cli, &rendered, seed, series)
 }
 
 /// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
-fn write_output(cli: &Cli, rendered: &Audio, seed: u64, label: Option<&str>) -> ExitCode {
-    let out = match label {
+/// `series` is the label of one series combination and the grain length its name carries.
+fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i64)>) -> ExitCode {
+    let out = match series {
         None => resolve_output(cli.dest_dir(), cli.source()),
-        Some(label) => labeled_output(cli.dest_dir(), cli.source(), label),
+        Some((label, grain_ms)) => {
+            let stamp = gk_pult::record::stamp(SystemTime::now());
+            labeled_output(cli.dest_dir(), grain_ms, label, &stamp)
+        }
     };
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty());
     let result = parent
@@ -1953,20 +1973,23 @@ mod tests {
     #[test]
     fn labeled_output_sanitises_the_label_like_python() {
         let dir = Path::new("/out");
-        let src = Path::new("/in/F1.flac");
+        let t = "20260724-044212";
         assert_eq!(
-            labeled_output(dir, src, "l1/2"),
-            Path::new("/out/F1_l1_2_rw.wav")
+            labeled_output(dir, 320, "l1/2", t),
+            Path::new("/out/grain_cut320_l1_2_20260724-044212.wav")
         );
         assert_eq!(
-            labeled_output(dir, src, "w2 s0.9"),
-            Path::new("/out/F1_w2_s0.9_rw.wav")
+            labeled_output(dir, 320, "w2 s0.9", t),
+            Path::new("/out/grain_cut320_w2_s0.9_20260724-044212.wav")
         );
-        assert_eq!(labeled_output(dir, src, ""), Path::new("/out/F1_rw.wav"));
+        assert_eq!(
+            labeled_output(dir, 320, "", t),
+            Path::new("/out/grain_cut320_20260724-044212.wav")
+        );
         let long = "a".repeat(100);
-        let name = labeled_output(dir, src, &long);
+        let name = labeled_output(dir, 320, &long, t);
         let name = name.file_name().unwrap().to_string_lossy().into_owned();
-        assert_eq!(name, format!("F1_{}_rw.wav", "a".repeat(80)));
+        assert_eq!(name, format!("grain_cut320_{}_{t}.wav", "a".repeat(80)));
     }
 
     /// Oracle: tests/reference/name_suffix_golden.tsv, written by make_name_suffix_reference.py
@@ -1982,7 +2005,7 @@ mod tests {
         }
         let golden = include_str!("../../../tests/reference/name_suffix_golden.tsv");
         let dir = Path::new("/out");
-        let src = Path::new("/in/F1.flac");
+        let t = "20260724-044212";
         let mut checked = 0;
         for line in golden
             .lines()
@@ -1992,11 +2015,11 @@ mod tests {
             let label = unhex(label_hex);
             let safe = unhex(safe_hex);
             let expected = if safe.is_empty() {
-                "F1_rw.wav".to_string()
+                format!("grain_cut320_{t}.wav")
             } else {
-                format!("F1_{safe}_rw.wav")
+                format!("grain_cut320_{safe}_{t}.wav")
             };
-            let got = labeled_output(dir, src, &label);
+            let got = labeled_output(dir, 320, &label, t);
             assert_eq!(
                 got.file_name().unwrap().to_string_lossy(),
                 expected,
@@ -2029,11 +2052,7 @@ mod tests {
         assert!(name_a.ends_with("_rw.wav"), "{name_a}");
         assert_ne!(name_a, name_b, "different long stems must not share a name");
         // A label on top of a long stem is clamped too.
-        let labeled = labeled_output(
-            Path::new("out"),
-            Path::new(&format!("/in/{long_a}.wav")),
-            &"l".repeat(80),
-        );
+        let labeled = labeled_output(Path::new("out"), 320, &"l".repeat(80), "20260724-044212");
         assert!(labeled.file_name().unwrap().to_string_lossy().len() <= gk_names::NAME_MAX);
         // A short name is untouched.
         assert_eq!(
