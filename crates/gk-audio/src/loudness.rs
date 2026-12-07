@@ -54,10 +54,41 @@ pub fn normalize_gain_db(samples: &[f32], target_dbfs: f64, peak_dbfs_ceiling: f
 }
 
 /// Apply a gain in dB to samples in place (`10^(dB/20)`, linear, no clip). Python `apply_gain`.
+///
+/// pydub's `apply_gain` is `audioop.mul` on int16: each sample is scaled, floored toward -inf and
+/// clipped to i16 (checked against audioop: floor then clip, exact for 0.3, 0.7, 0.999, 1.5 and 2.0
+/// over the whole int16 range). The samples here are quantised int16 values as f32 (`n / 32768`), so
+/// the floor is reproduced on the int16 scale before the value goes back to f32.
 pub fn apply_gain_db(samples: &mut [f32], gain_db: f64) {
     let factor = 10f64.powf(gain_db / 20.0);
     for s in samples.iter_mut() {
-        *s = (*s as f64 * factor) as f32;
+        let q = (*s as f64 * 32768.0).round().clamp(-32768.0, 32767.0);
+        let v = (q * factor).floor().clamp(-32768.0, 32767.0);
+        *s = (v / 32768.0) as f32;
+    }
+}
+
+#[cfg(test)]
+mod gain_tests {
+    use super::*;
+
+    /// Pairs read from `audioop.mul` (Python 3.12, the pydub dependency): the int16 sample and the
+    /// output for the given factor. `-1000 * 1.0471… = -1047.12…` floors to -1048, while a plain cast
+    /// truncates to -1047; `2 * 0.7 = 1.4` floors to 1.
+    #[test]
+    fn the_gain_floors_on_the_int16_scale_as_audioop_does() {
+        let cases: [(i16, f64, i16); 4] = [
+            (-1000, 1.0471285480508996, -1048),
+            (1000, 1.0471285480508996, 1047),
+            (2, 0.7, 1),
+            (-2, 0.7, -2),
+        ];
+        for (input, factor, want) in cases {
+            let mut s = vec![input as f32 / 32768.0];
+            apply_gain_db(&mut s, 20.0 * factor.log10());
+            let got = (s[0] as f64 * 32768.0) as i16;
+            assert_eq!(got, want, "{input} at {factor}");
+        }
     }
 }
 
