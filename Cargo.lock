@@ -135,6 +135,7 @@ dependencies = [
  "gk-grains",
  "gk-grid",
  "gk-mix",
+ "gk-names",
  "gk-onset",
  "gk-stretch",
  "gk-youtube",

@@ -492,7 +492,7 @@ pub fn labeled_output(dest_dir: &Path, source: &Path, label: &str) -> PathBuf {
         })
         .take(80)
         .collect();
-    dest_dir.join(format!("{stem}_{safe}_rw.wav"))
+    dest_dir.join(clamped_wav_name(&format!("{stem}_{safe}_rw")))
 }
 
 /// Output path for a source: `DEST_DIR/<source stem>_rw.wav`.
@@ -501,7 +501,13 @@ pub fn output_path(dest_dir: &Path, source: &Path) -> PathBuf {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "output".to_string());
-    dest_dir.join(format!("{stem}_rw.wav"))
+    dest_dir.join(clamped_wav_name(&format!("{stem}_rw")))
+}
+
+/// `<stem>.wav` with the stem bounded to NAME_MAX as Python `_clamp_file_name` does (ext `.wav` = 4 bytes),
+/// so a long source name cannot make the write fail with ENAMETOOLONG. Names under the limit are unchanged.
+fn clamped_wav_name(stem: &str) -> String {
+    format!("{}.wav", gk_names::clamp_file_name(stem, 4))
 }
 
 /// Where the render is written. An existing directory (as Python requires for DEST, main.py:199)
@@ -1644,6 +1650,33 @@ mod tests {
 
     #[test]
     fn output_path_uses_source_stem() {
+        assert_eq!(
+            output_path(Path::new("out"), Path::new("/x/track.wav")),
+            PathBuf::from("out/track_rw.wav")
+        );
+    }
+
+    /// Python `_clamp_file_name` on the export name: a stem over NAME_MAX is bounded, the file name stays
+    /// within 255 bytes, and two different long stems do not collide.
+    #[test]
+    fn long_source_names_are_clamped_to_name_max() {
+        let long_a = format!("{}A", "x".repeat(300));
+        let long_b = format!("{}B", "x".repeat(300));
+        let a = output_path(Path::new("out"), Path::new(&format!("/in/{long_a}.wav")));
+        let b = output_path(Path::new("out"), Path::new(&format!("/in/{long_b}.wav")));
+        let name_a = a.file_name().unwrap().to_string_lossy().into_owned();
+        let name_b = b.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name_a.len() <= gk_names::NAME_MAX, "{} bytes", name_a.len());
+        assert!(name_a.ends_with("_rw.wav"), "{name_a}");
+        assert_ne!(name_a, name_b, "different long stems must not share a name");
+        // A label on top of a long stem is clamped too.
+        let labeled = labeled_output(
+            Path::new("out"),
+            Path::new(&format!("/in/{long_a}.wav")),
+            &"l".repeat(80),
+        );
+        assert!(labeled.file_name().unwrap().to_string_lossy().len() <= gk_names::NAME_MAX);
+        // A short name is untouched.
         assert_eq!(
             output_path(Path::new("out"), Path::new("/x/track.wav")),
             PathBuf::from("out/track_rw.wav")
