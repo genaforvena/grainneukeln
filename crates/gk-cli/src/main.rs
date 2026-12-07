@@ -1454,6 +1454,44 @@ mod tests {
         assert_eq!(name, format!("F1_{}_rw.wav", "a".repeat(80)));
     }
 
+    /// Oracle: tests/reference/name_suffix_golden.tsv, written by make_name_suffix_reference.py
+    /// from the sanitiser in tui/engine.py run(). Exact byte equality of the sanitised suffix.
+    #[test]
+    fn labeled_output_matches_name_suffix_oracle_golden() {
+        fn unhex(s: &str) -> String {
+            let bytes: Vec<u8> = (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect();
+            String::from_utf8(bytes).unwrap()
+        }
+        let golden = include_str!("../../../tests/reference/name_suffix_golden.tsv");
+        let dir = Path::new("/out");
+        let src = Path::new("/in/F1.flac");
+        let mut checked = 0;
+        for line in golden
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+        {
+            let (label_hex, safe_hex) = line.split_once('\t').expect("tab-separated golden line");
+            let label = unhex(label_hex);
+            let safe = unhex(safe_hex);
+            let expected = if safe.is_empty() {
+                "F1_rw.wav".to_string()
+            } else {
+                format!("F1_{safe}_rw.wav")
+            };
+            let got = labeled_output(dir, src, &label);
+            assert_eq!(
+                got.file_name().unwrap().to_string_lossy(),
+                expected,
+                "label {label:?}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 20, "golden case count");
+    }
+
     #[test]
     fn output_path_uses_source_stem() {
         assert_eq!(
