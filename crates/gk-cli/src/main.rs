@@ -12,6 +12,8 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
@@ -723,15 +725,17 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
     let session = gk_tui::session::default_session_path();
     let mut pult = gk_pult::Pult::new(&out, &session);
     pult.runner = Some(render_for_tui);
-    // Python `serve()` catches KeyboardInterrupt, prints "[pult] stopped" and returns (exit 0). Here SIGINT
-    // ends the process from a watcher thread, after the same line; no recorder runs yet to stop.
-    match signal_hook::iterator::Signals::new([signal_hook::consts::SIGINT]) {
-        Ok(mut signals) => {
-            std::thread::spawn(move || {
-                if signals.forever().next().is_some() {
+    // Python `serve()` catches KeyboardInterrupt, prints "[pult] stopped" and returns (exit 0). Here SIGINT sets a
+    // flag (signal-hook's `iterator` is not built for Windows) and a watcher thread prints the same line and exits.
+    let interrupted = Arc::new(AtomicBool::new(false));
+    match signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&interrupted)) {
+        Ok(_) => {
+            std::thread::spawn(move || loop {
+                if interrupted.load(Ordering::SeqCst) {
                     println!("\n[pult] stopped");
                     std::process::exit(0);
                 }
+                std::thread::sleep(std::time::Duration::from_millis(100));
             });
         }
         Err(e) => eprintln!("pult: Ctrl+C will not print the stop line: {e}"),
