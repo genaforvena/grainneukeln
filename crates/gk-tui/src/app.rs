@@ -10,6 +10,7 @@ use crate::outputs::{self, OutputsPanel};
 use crate::params::{self, ParamsFields, ParamsValues};
 use crate::run_panel::{self, RunPanel, Start};
 use crate::session::SessionState;
+use crate::source_picker::{self, SourcePicker, SourceSearcher};
 use crate::tracks::TracksPanel;
 use crate::uxn;
 
@@ -140,6 +141,10 @@ pub struct App {
     pub outputs: OutputsPanel,
     /// The directory the Outputs panel lists (Python `output_dir`, default `output`).
     pub output_dir: std::path::PathBuf,
+    /// The source panel's search picker: the results of the last search and the highlight.
+    pub source_picker: SourcePicker,
+    /// The injected YouTube search (Python `_searcher`). Unwired, a search says so.
+    pub searcher: SourceSearcher,
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -250,6 +255,8 @@ impl App {
             uxn_cursor: 0,
             outputs: OutputsPanel::new(),
             output_dir: std::path::PathBuf::from("output"),
+            source_picker: SourcePicker::new(),
+            searcher: source_picker::no_searcher,
         }
     }
 
@@ -335,6 +342,12 @@ impl App {
             self.uxn_key(key.code);
             return;
         }
+        if self.focus == Focus::Panel('1')
+            && self.source_picker.visible()
+            && self.picker_key(key.code, plain)
+        {
+            return;
+        }
         if self.focus == Focus::Panel('o') && plain {
             self.outputs_key(key.code);
             return;
@@ -369,6 +382,9 @@ impl App {
     /// loaded yet; they keep their classification line.
     pub fn submit_source(&mut self) {
         let text = self.source_text.trim().to_string();
+        if !matches!(classify_source(&text), SourceKind::Search) || text.is_empty() {
+            self.source_picker.hide();
+        }
         self.source_status = Some(match classify_source(&text) {
             _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
             SourceKind::Url => format!("URL: {text}"),
@@ -380,8 +396,27 @@ impl App {
                 }
                 Err(reason) => format!("Load failed: {reason}"),
             },
-            SourceKind::Search => format!("YouTube search: {text}"),
+            SourceKind::Search => self.search_source(&text),
         });
+    }
+
+    /// A free-text source is a YouTube search (Python `_search`): the results fill the picker, and the status says how
+    /// many, or why there are none.
+    fn search_source(&mut self, query: &str) -> String {
+        match (self.searcher)(query, source_picker::PICK_N) {
+            Ok(results) if results.is_empty() => {
+                self.source_picker.hide();
+                source_picker::no_results_status(query)
+            }
+            Ok(results) => {
+                self.source_picker.show(query, results);
+                self.source_picker.results_status()
+            }
+            Err(reason) => {
+                self.source_picker.hide();
+                source_picker::failed_status(&reason)
+            }
+        }
     }
 
     /// A key on the params panel: Tab moves to the next input, Enter on sample length resolves `/N` `*N` in place
@@ -431,6 +466,29 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// A key while the search picker is on screen: Up and Down move the highlight, Enter loads the highlighted row (when
+    /// the picker has the focus), and typing gives the focus back to the source input. Returns true when the key is used.
+    fn picker_key(&mut self, code: KeyCode, plain: bool) -> bool {
+        match code {
+            KeyCode::Up if plain => self.source_picker.move_cursor(-1),
+            KeyCode::Down if plain => self.source_picker.move_cursor(1),
+            KeyCode::Enter => match self.source_picker.picked_url().map(str::to_string) {
+                Some(url) => {
+                    self.source_picker.hide();
+                    self.source_text = url;
+                    self.submit_source();
+                }
+                None => return false,
+            },
+            KeyCode::Char(_) if plain => {
+                self.source_picker.focused = false;
+                return false;
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Rescan the output directory into the Outputs panel (Python `refresh_list`, the `g` key and the panel's mount).
@@ -733,7 +791,72 @@ mod tests {
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(
             app.source_status.as_deref(),
-            Some("YouTube search: miles - so what")
+            Some("Search failed: no YouTube search is wired into this TUI")
+        );
+    }
+
+    fn fake_search(query: &str, n: usize) -> Result<Vec<gk_youtube::Ranked>, String> {
+        assert!(query.starts_with("miles"));
+        assert_eq!(n, source_picker::PICK_N);
+        Ok(vec![
+            gk_youtube::Ranked {
+                url: "https://youtu.be/so-what".to_string(),
+                title: "So What".to_string(),
+                channel: "Miles".to_string(),
+                duration: Some(562.0),
+                view_count: None,
+                score: 9.0,
+                rank: 1,
+            },
+            gk_youtube::Ranked {
+                url: "https://youtu.be/blue".to_string(),
+                title: "Blue in Green".to_string(),
+                channel: "Miles".to_string(),
+                duration: Some(330.0),
+                view_count: None,
+                score: 8.0,
+                rank: 2,
+            },
+        ])
+    }
+
+    #[test]
+    fn a_search_fills_the_picker_and_enter_loads_the_highlighted_url() {
+        let mut app = App::new();
+        app.searcher = fake_search;
+        for c in "miles".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(app.source_picker.visible());
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("2 results for “miles” — Enter loads #1 · ↑↓ to pick · retype to refine")
+        );
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(!app.source_picker.visible());
+        assert_eq!(app.source_text, "https://youtu.be/blue");
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("URL: https://youtu.be/blue")
+        );
+    }
+
+    #[test]
+    fn typing_gives_the_focus_back_to_the_input_and_enter_searches_again() {
+        let mut app = App::new();
+        app.searcher = fake_search;
+        for c in "miles".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.handle_key(ch('x'));
+        assert!(!app.source_picker.focused);
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("2 results for “milesx” — Enter loads #1 · ↑↓ to pick · retype to refine")
         );
     }
 

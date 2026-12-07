@@ -13,6 +13,7 @@ pub mod render;
 pub mod run;
 pub mod run_panel;
 pub mod session;
+pub mod source_picker;
 pub mod tracks;
 pub mod uxn;
 
