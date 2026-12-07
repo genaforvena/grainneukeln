@@ -109,8 +109,6 @@ pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
         Some("--record-device (Record device pick, parity-matrix.md, todo)")
     } else if cli.record_backend.is_some() {
         Some("--record-backend (Record backend pin, parity-matrix.md, todo)")
-    } else if cli.list_inputs {
-        Some("--list-inputs (List capture sources, parity-matrix.md, todo)")
     } else if cli.uxn_ctrl.is_some() {
         Some("--uxn-ctrl (Uxn ROM control, parity-matrix.md, todo)")
     } else if cli.uxn_ticks.is_some() {
@@ -760,6 +758,19 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         };
+    }
+    // Python `main.py --list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
+    if cli.list_inputs {
+        let holders = gk_capture::who_holds_capture(gk_pult::record::which_on_path);
+        let (lines, code) = gk_capture::list_inputs_report(
+            gk_pult::record::which_on_path,
+            gk_capture::run_stdout,
+            &holders,
+        );
+        for line in lines {
+            println!("{line}");
+        }
+        return ExitCode::from(code as u8);
     }
     // Python `main.py --pult`: a pult has no source (the phone chooses one), so a lone positional is the output
     // directory. Checked before the render positionals, which the pult does not need.

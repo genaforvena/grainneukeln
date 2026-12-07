@@ -564,6 +564,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "gk-audio",
+ "gk-capture",
  "gk-cutter",
  "gk-grains",
  "gk-grid",

@@ -956,6 +956,51 @@ mod take_tests {
     }
 }
 
+/// Python `main.py --list-inputs`, as the text it prints and its exit code. `which` finds binaries, `run` runs
+/// `pactl`, `holders` is `who_holds_capture` (passed in so the report is a pure function of its inputs).
+/// Exit 0 when at least one backend exists, 1 when none does (Python `sys.exit(0 if backends else 1)`).
+pub fn list_inputs_report<R>(
+    which: fn(&str) -> Option<String>,
+    run: R,
+    holders: &[Holder],
+) -> (Vec<String>, i32)
+where
+    R: Fn(&str, &[&str]) -> Option<String>,
+{
+    let mut lines = vec!["capture backends (best first):".to_string()];
+    let mut backends = 0;
+    for rung in BACKENDS {
+        if let Some(path) = which(rung.binary) {
+            backends += 1;
+            lines.push(format!("  {:<10} {}  — {}", rung.name, path, rung.why));
+        }
+    }
+    if backends == 0 {
+        lines.push(
+            "  (none — install pipewire-utils, pulseaudio-utils, ffmpeg or alsa-utils)".into(),
+        );
+    }
+    lines.push("capture sources:".into());
+    for src in list_devices(which, &run) {
+        let kind = if src.monitor {
+            "playback loopback"
+        } else {
+            "input"
+        };
+        lines.push(format!("  {}  [{kind}]", src.id));
+    }
+    if !holders.is_empty() {
+        // Named, because a device held here is absent from the list above, and a missing device reads as
+        // broken hardware unless the holder is named (Python's comment in main.py).
+        lines.push("held capture devices (absent from the list above while held):".into());
+        for h in holders {
+            let command: String = h.command.chars().take(80).collect();
+            lines.push(format!("  {}  pid {}: {command}", h.device, h.pid));
+        }
+    }
+    (lines, if backends > 0 { 0 } else { 1 })
+}
+
 #[cfg(test)]
 mod device_tests {
     use super::*;
@@ -1004,5 +1049,49 @@ mod device_tests {
         assert!(list_devices(no_pactl, fake_run).is_empty());
         assert_eq!(default_device(no_pactl, fake_run), None);
         assert!(list_devices(pactl_here, |_, _| None).is_empty());
+    }
+
+    // Python `--list-inputs` text, worked out from main.py's print calls for this PATH (pw-record and pactl
+    // found, nothing else) and the fixed pactl transcript above. Not a live run of the Python.
+    #[test]
+    fn list_inputs_report_lines_match_python_print_calls() {
+        fn which_pw_and_pactl(name: &str) -> Option<String> {
+            matches!(name, "pw-record" | "pactl").then(|| format!("/usr/bin/{name}"))
+        }
+        let (lines, code) = list_inputs_report(which_pw_and_pactl, fake_run, &[]);
+        assert_eq!(code, 0);
+        assert_eq!(
+            lines,
+            [
+                "capture backends (best first):",
+                "  pw-record  /usr/bin/pw-record  — PipeWire native — shares the graph",
+                "capture sources:",
+                "  alsa_output.pci-0000_00_1f.3.analog-stereo.monitor  [playback loopback]",
+                "  alsa_input.pci-0000_2d_00.4.analog-stereo  [input]",
+                "  alsa_input.usb-camera.analog-mono  [input]",
+            ]
+        );
+    }
+
+    #[test]
+    fn list_inputs_report_with_no_backend_exits_one_and_names_the_holder() {
+        let holders = [Holder {
+            device: "pcm0c".into(),
+            pid: 4242,
+            command: "arecord -D hw:0,0 ".repeat(8),
+        }];
+        let (lines, code) = list_inputs_report(no_pactl, |_, _| None, &holders);
+        assert_eq!(code, 1);
+        assert_eq!(
+            lines[1],
+            "  (none — install pipewire-utils, pulseaudio-utils, ffmpeg or alsa-utils)"
+        );
+        assert_eq!(lines[2], "capture sources:");
+        assert_eq!(
+            lines[3],
+            "held capture devices (absent from the list above while held):"
+        );
+        // The command is cut to 80 characters, as Python's command[:80].
+        assert_eq!(lines[4].chars().count(), "  pcm0c  pid 4242: ".len() + 80);
     }
 }
