@@ -788,6 +788,14 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
 
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
+    // A bare launch from an interactive terminal (a double-click on Windows, or `gk` typed alone) opens the TUI,
+    // where the source is picked. Anything else with no arguments keeps the usage line and exit 2 below.
+    if std::env::args_os().len() == 1
+        && std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stdout())
+    {
+        cli.tui = true;
+    }
     if cli.tui {
         // Python `main.py`: a named destination must exist, and the TUI gets it as an absolute path.
         let dest = cli.dest_dir.clone();
