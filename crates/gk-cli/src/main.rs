@@ -46,6 +46,10 @@ pub struct Cli {
     /// Debug: write the grain log (`window start_ms length_ms`, one line per grain) to PATH.
     #[arg(long)]
     pub dump_grains: Option<PathBuf>,
+    /// Low-memory mode, as in main.py. Accepted for parity; the output bytes are the same with or
+    /// without it (Python's contract, `tests/test_low_memory_bit_identity.py`), so it changes nothing here.
+    #[arg(long)]
+    pub low_memory: bool,
 }
 
 /// What the amc line asked for: the `seed <n>` token, the grain length from the `l` tokens and
@@ -1060,6 +1064,9 @@ mod tests {
 
     #[test]
     fn parses_positional_grammar_and_seed() {
+        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc", "--low-memory"])
+            .unwrap();
+        assert!(cli.low_memory);
         let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc", "--seed", "7"])
             .unwrap();
         assert_eq!(cli.source, PathBuf::from("in.wav"));
