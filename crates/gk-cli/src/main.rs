@@ -647,11 +647,18 @@ fn parse_amc_for_tui(line: &str) -> Result<String, String> {
     parse_amc_line(line).map(|_| format!("accepted {line}"))
 }
 
-/// Enter on a local file in the TUI source panel: decode it with the same reader the CLI uses.
+/// Enter on a local file in the TUI source panel: the Set source chain (decode, beat track, floor, step),
+/// and the summary the Python `SampleCutter` panel shows (`tui/widgets/source_panel.py::_finish`).
 fn load_source_for_tui(path: &str) -> Result<String, String> {
-    gk_audio::read_source(path)
-        .map(|audio| format!("{} frames · {} Hz", audio.frames(), audio.sample_rate))
-        .map_err(|e| e.to_string())
+    let cutter = gk_cutter::load::load_cutter(path)?;
+    if cutter.beats.is_empty() {
+        return Ok("Loaded, but 0 beats — source too steady/silent to latch a pulse".to_string());
+    }
+    Ok(format!(
+        "✓ Loaded: {} beats · default cut {} ms · ready to grind",
+        cutter.beats.len(),
+        cutter.step
+    ))
 }
 
 /// Run on the TUI's Run panel: the same `grainneukeln-cli` binary, next to this one, renders the WAV.
@@ -1155,7 +1162,10 @@ mod tests {
             "/../../tests/reference/m1/m1_F1_canonical.wav"
         );
         let summary = load_source_for_tui(wav).expect("the reference wav loads");
-        assert!(summary.ends_with(" Hz"), "summary: {summary}");
+        assert!(
+            summary.contains(" beats · default cut "),
+            "summary: {summary}"
+        );
         let err = load_source_for_tui("/nonexistent/grainneukeln-no-such.wav").unwrap_err();
         assert!(!err.is_empty());
     }
