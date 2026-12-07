@@ -13,11 +13,12 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gk_audio::Audio;
 use gk_cli::beats::beats_ms;
 use gk_cutter::{audio_ms, handle_audio_line, CutterState, Picks};
 
 /// Python commands the session does not run yet (docs/parity-matrix.md, Seam 9 and Seam 6 rows).
-const UNPORTED: &[&str] = &["p", "load", "plot", "am", "amc", "aminf", "amchelp"];
+const UNPORTED: &[&str] = &["p", "plot", "am", "amc", "aminf", "amchelp"];
 
 /// Python `random.choice` is unseeded; a small xorshift seeded from the clock picks the `autocut N` index.
 /// Only membership in the beat list is checkable against Python, so any uniform index is faithful.
@@ -40,6 +41,33 @@ impl Rng {
     }
 }
 
+/// What `load` sets up for one source (Python `_load_audio`): the audio, its beat list, and a fresh state
+/// with position 0, the step and the length from the beats.
+struct Loaded {
+    audio: Audio,
+    beats: Vec<i64>,
+    state: CutterState,
+}
+
+/// Python `_load_audio`: decode, then the beats, step and length. `verbose` survives a load; wav export
+/// is turned off, as Python does.
+fn load_source(path: &str, verbose: bool) -> Result<Loaded, String> {
+    let audio = gk_audio::read_source(Path::new(path))
+        .map_err(|e| format!("cannot decode {path}: {e:?}"))?;
+    let beats = beats_ms(&audio);
+    let step = gk_grains::calculate_step(&beats);
+    let beat = gk_grains::beat_interval(&beats);
+    let length = if beat > 0 { beat } else { step } as f64;
+    let mut state = CutterState::new(audio_ms(&audio), step, length);
+    state.file_path = path.to_string();
+    state.verbose = verbose;
+    Ok(Loaded {
+        audio,
+        beats,
+        state,
+    })
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 || args.len() > 3 {
@@ -52,30 +80,17 @@ fn main() -> ExitCode {
         eprintln!("File doesn't exist: {source}");
         return ExitCode::from(2);
     }
-    let audio = match gk_audio::read_source(Path::new(source)) {
-        Ok(a) => a,
+    let mut loaded = match load_source(source, false) {
+        Ok(l) => l,
         Err(e) => {
-            eprintln!("UNKNOWN: cannot decode {source}: {e:?}");
+            eprintln!("UNKNOWN: {e}");
             return ExitCode::from(3);
         }
     };
-
-    let beats = beats_ms(&audio);
-    let step = gk_grains::calculate_step(&beats);
-    let beat = gk_grains::beat_interval(&beats);
-    let length = if beat > 0 { beat } else { step } as f64;
-    let mut state = CutterState::new(audio_ms(&audio), step, length);
-    state.file_path = source.clone();
-
-    // Python `__init__` ends with `show_help("")`.
-    print!("{}", state.handle_line("help"));
-    let mut rng = Rng::from_clock();
-    let mut chooser = |n: usize| rng.next(n);
-    let mut picks = Picks {
-        beats: &beats,
-        pick: &mut chooser,
-    };
     let dest = Path::new(dest);
+    let mut rng = Rng::from_clock();
+    // Python `__init__` ends with `show_help("")`.
+    print!("{}", loaded.state.handle_line("help"));
 
     let stdin = io::stdin();
     let mut out = io::stdout();
@@ -99,17 +114,41 @@ fn main() -> ExitCode {
         } else {
             first
         };
+        if key == "load" {
+            let path = line.split(' ').nth(1).unwrap_or("");
+            if !Path::new(path).is_file() {
+                println!("File doesn't exist");
+            } else {
+                let verbose = loaded.state.verbose;
+                match load_source(path, verbose) {
+                    Ok(next) => {
+                        loaded = next;
+                        println!("Loaded file: {path}");
+                        print!("{}", loaded.state.handle_line("help"));
+                        println!("File loaded from {path}");
+                    }
+                    Err(e) => eprintln!("UNKNOWN: {e}"),
+                }
+            }
+            let _ = out.flush();
+            continue;
+        }
         if UNPORTED.contains(&key) {
             eprintln!("UNSUPPORTED: `{key}` is not ported yet (docs/parity-matrix.md)");
             continue;
         }
-        let text = match handle_audio_line(&state, &audio, &mut picks, dest, &line) {
+        let mut chooser = |n: usize| rng.next(n);
+        let mut picks = Picks {
+            beats: &loaded.beats,
+            pick: &mut chooser,
+        };
+        let text = match handle_audio_line(&loaded.state, &loaded.audio, &mut picks, dest, &line) {
             Some(Ok(text)) => text,
             Some(Err(e)) => {
                 eprintln!("UNKNOWN: {e:?}");
                 continue;
             }
-            None => state.handle_line(&line),
+            None => loaded.state.handle_line(&line),
         };
         if !text.is_empty() {
             let _ = out.write_all(text.as_bytes());

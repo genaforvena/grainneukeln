@@ -47,6 +47,24 @@ fn session_prints_help_then_state_and_cut_lines_and_quits_on_q() {
 }
 
 #[test]
+fn load_resets_the_session_and_reports_like_python() {
+    let dir = std::env::temp_dir().join(format!("gk-cutter-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/float32_mono_44100.wav"
+    );
+    let script = format!("l 120\nload {fixture}\nload /no/such/file.wav\nq\n");
+    let (stdout, stderr, ok) = run_session(&script, &dir);
+    assert!(ok, "stderr: {stderr}");
+    assert!(stdout.contains(&format!("Loaded file: {fixture}\n")));
+    assert!(stdout.contains(&format!("File loaded from {fixture}\n")));
+    // Python prints the missing-file message and changes nothing.
+    assert!(stdout.contains("File doesn't exist\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn unported_commands_are_reported_on_stderr_not_dropped() {
     let dir = std::env::temp_dir().join(format!("gk-cutter-unported-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
