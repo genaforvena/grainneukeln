@@ -405,6 +405,45 @@ pub fn cut_track(
     Ok(stdout)
 }
 
+/// Python `autocut` with no count: the starts `0, step, 2*step, ...` while `start + length < len(audio)`
+/// (both in ms; `len` is `audio_ms`). A step of 0 or less would make Python loop without end (it keeps
+/// writing files at 0); here it returns no starts, a deliberate difference that oracle has not yet ruled on.
+pub fn autocut_starts(audio_ms: i64, step: Num, length: Num) -> Vec<Num> {
+    let mut starts = Vec::new();
+    if step.value() <= 0.0 {
+        return starts;
+    }
+    let mut start = Num::Int(0);
+    while start.plus(length).value() < audio_ms as f64 {
+        starts.push(start);
+        start = start.plus(step);
+    }
+    starts
+}
+
+/// Python `autocut` with no count: one `cut_track` (no adjust) per start from `autocut_starts`. Returns the
+/// printed lines in order. The `autocut N` form (random starts from the beats) is not here yet.
+pub fn autocut(
+    audio: &Audio,
+    audio_file_path: &str,
+    step: Num,
+    length: Num,
+    destination: &Path,
+) -> Result<String, AudioError> {
+    let mut stdout = String::new();
+    for start in autocut_starts(audio_ms(audio), step, length) {
+        stdout.push_str(&cut_track(
+            audio,
+            audio_file_path,
+            start,
+            length,
+            false,
+            destination,
+        )?);
+    }
+    Ok(stdout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CutterState, Num, HELP_TEXT};

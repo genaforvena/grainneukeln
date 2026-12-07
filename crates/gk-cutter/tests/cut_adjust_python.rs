@@ -58,3 +58,26 @@ fn adjust_ignores_peaks_before_the_slice_start() {
     assert_eq!(pos.py_str(), "100");
     assert_eq!(line, "Cut position not adjusted\n");
 }
+
+#[test]
+fn autocut_starts_match_python_autocut_without_count() {
+    // Python `autocut` (no count) on the 1000 ms fixture, values from venv pydub `autocut` with `_cut_track` captured.
+    use gk_cutter::autocut_starts;
+    let starts = |step, len| -> Vec<String> {
+        autocut_starts(1000, step, len)
+            .iter()
+            .map(|n| n.py_str())
+            .collect()
+    };
+    assert_eq!(starts(Num::Int(300), Num::Int(240)), ["0", "300", "600"]);
+    assert_eq!(starts(Num::Int(250), Num::Int(250)), ["0", "250", "500"]);
+    assert_eq!(
+        starts(Num::Int(100), Num::Float(240.0)),
+        ["0", "100", "200", "300", "400", "500", "600", "700"]
+    );
+    assert_eq!(starts(Num::Int(1000), Num::Int(240)), ["0"]);
+    assert_eq!(
+        starts(Num::Int(240), Num::Int(240)),
+        ["0", "240", "480", "720"]
+    );
+}
