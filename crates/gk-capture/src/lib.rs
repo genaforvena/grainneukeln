@@ -1001,6 +1001,62 @@ where
     (lines, if backends > 0 { 0 } else { 1 })
 }
 
+/// Backends that address a device by its audio-SERVER name (Python `SERVER_ADDRESSED`). arecord's `plughw:` is not one.
+pub const SERVER_ADDRESSED: [&str; 3] = ["pw-record", "parecord", "ffmpeg"];
+
+/// What a take will run: the rung picked, its binary on PATH, the device used (default filled in), and the argv.
+#[derive(Debug, Clone)]
+pub struct TakePlan {
+    pub rung: Rung,
+    pub binary: String,
+    pub device: Option<String>,
+    pub argv: Vec<String>,
+}
+
+/// The preparation Python's `MicRecorder.start` does before it spawns: pick the backend (a pinned one or the
+/// best found), fill in the default source for a server-addressed backend, and refuse a named source the server
+/// does not offer. Nothing is spawned here; the caller runs `argv`.
+pub fn plan_take<R>(
+    preferred: Option<&str>,
+    device: Option<&str>,
+    rate: u32,
+    channels: u32,
+    path: &str,
+    which: fn(&str) -> Option<String>,
+    run: R,
+) -> Result<TakePlan, CaptureError>
+where
+    R: Fn(&str, &[&str]) -> Option<String>,
+{
+    let (rung, binary) = pick_backend(preferred, which)?;
+    let server = SERVER_ADDRESSED.contains(&rung.name);
+    let device = match device {
+        Some(d) => Some(d.to_string()),
+        None if server => default_device(which, &run),
+        None => None,
+    };
+    if let (Some(dev), true) = (&device, server) {
+        let known: Vec<String> = list_devices(which, &run)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        if !known.is_empty() && !known.contains(dev) {
+            return Err(CaptureError(format!(
+                "capture source '{dev}' is not one this audio server offers. Available: {}. \
+                 (A source held by a raw-ALSA client is absent from that list while it is held.)",
+                known.join(", ")
+            )));
+        }
+    }
+    let argv = rung.argv(&binary, path, device.as_deref(), rate, channels);
+    Ok(TakePlan {
+        rung,
+        binary,
+        device,
+        argv,
+    })
+}
+
 #[cfg(test)]
 mod device_tests {
     use super::*;
@@ -1093,5 +1149,88 @@ mod device_tests {
         );
         // The command is cut to 80 characters, as Python's command[:80].
         assert_eq!(lines[4].chars().count(), "  pcm0c  pid 4242: ".len() + 80);
+    }
+
+    fn which_pw_pactl_arecord(name: &str) -> Option<String> {
+        matches!(name, "pw-record" | "pactl" | "arecord").then(|| format!("/usr/bin/{name}"))
+    }
+
+    // The golden's default device (capture_argv_golden.json "default_device") is the first non-monitor source.
+    #[test]
+    fn plan_take_fills_the_default_source_and_builds_the_golden_argv() {
+        let plan = plan_take(
+            None,
+            None,
+            44100,
+            1,
+            "/tmp/take.wav",
+            which_pw_pactl_arecord,
+            fake_run,
+        )
+        .unwrap();
+        assert_eq!(plan.rung.name, "pw-record");
+        assert_eq!(
+            plan.device.as_deref(),
+            Some("alsa_input.pci-0000_2d_00.4.analog-stereo")
+        );
+        assert_eq!(plan.argv[0], "/usr/bin/pw-record");
+        assert!(plan
+            .argv
+            .contains(&"alsa_input.pci-0000_2d_00.4.analog-stereo".to_string()));
+    }
+
+    #[test]
+    fn plan_take_refuses_a_named_source_the_server_does_not_offer() {
+        let err = plan_take(
+            None,
+            Some("no_such_source_at_all"),
+            44100,
+            1,
+            "/tmp/take.wav",
+            which_pw_pactl_arecord,
+            fake_run,
+        )
+        .unwrap_err();
+        assert!(
+            err.0
+                .contains("'no_such_source_at_all' is not one this audio server offers"),
+            "{err}"
+        );
+        assert!(err.0.contains("alsa_input.usb-camera.analog-mono"), "{err}");
+    }
+
+    #[test]
+    fn plan_take_pins_arecord_and_passes_its_plughw_name_through() {
+        // arecord addresses the card by ALSA name, which the server list does not know: no refusal.
+        let plan = plan_take(
+            Some("arecord"),
+            Some("plughw:CARD=Camera,DEV=0"),
+            16000,
+            2,
+            "/tmp/take.wav",
+            which_pw_pactl_arecord,
+            fake_run,
+        )
+        .unwrap();
+        assert_eq!(plan.rung.name, "arecord");
+        assert_eq!(plan.device.as_deref(), Some("plughw:CARD=Camera,DEV=0"));
+    }
+
+    #[test]
+    fn plan_take_with_a_pin_that_is_not_installed_names_what_is() {
+        let err = plan_take(
+            Some("ffmpeg"),
+            None,
+            44100,
+            1,
+            "/tmp/t.wav",
+            which_pw_pactl_arecord,
+            fake_run,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.0,
+            "capture backend \"ffmpeg\" not found on PATH (available: pw-record, arecord)"
+        );
     }
 }
