@@ -515,7 +515,8 @@ pub fn render_poly(
     let cycle = gk_mix::poly_plan::cycle_of(streams)
         .ok_or_else(|| "amc pr: the ratios' least common multiple is too large".to_string())?;
     let sub_ms = beat_period / cycle as f64;
-    let onsets = gk_onset::detect::onset_positions_ms(&source.samples, rate, sub_ms);
+    let mono = gk_onset::mono(&source.samples, source.channels);
+    let onsets = gk_onset::detect::onset_positions_ms(&mono, rate, sub_ms);
     let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
     let plan = gk_mix::poly_plan::plan_poly(
         beat_period,
@@ -572,7 +573,8 @@ pub fn render_q(
     let pattern = gk_mix::quantize::euclidean(k, n);
     let slot_ms = beat_period / pattern.len().max(1) as f64;
     let grain_len = gk_mix::q_plan::grain_len_for(slot_ms);
-    let onsets = gk_onset::detect::onset_positions_ms(&source.samples, rate, slot_ms);
+    let mono = gk_onset::mono(&source.samples, source.channels);
+    let onsets = gk_onset::detect::onset_positions_ms(&mono, rate, slot_ms);
     let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
     let plan = gk_mix::q_plan::plan_q(
         beat_period,
