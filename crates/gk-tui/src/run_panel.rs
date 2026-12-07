@@ -223,6 +223,10 @@ impl RunPanel {
 pub fn button_label(ready: Result<(), String>) -> String {
     match ready {
         Ok(()) => "Run grind  (Ctrl+R)".to_string(),
+        // Python's button names the missing source in its own words; the log keeps the longer reason.
+        Err(reason) if reason.starts_with("No source loaded") => {
+            "Run grind — load a source first".to_string()
+        }
         Err(reason) => format!("Run grind — {reason}"),
     }
 }

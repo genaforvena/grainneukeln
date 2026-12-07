@@ -13,6 +13,24 @@ use crate::app::{App, Focus, Screen, SourceStop};
 use crate::help::HELP_TEXT;
 
 /// The numbered panels, in the Python order (`Ctrl+1`..`Ctrl+6`, then `Ctrl+O` for outputs).
+/// The Params panel's input labels in Python's Grid order (`tui/widgets/params_panel.py`): the name, the range or
+/// the choices. The field names in `app::PARAMS_FIELDS` are the keys; these are what the panel draws.
+pub const PARAMS_LABELS: [&str; 7] = [
+    "Speed (0.1-10)",
+    "Sample speed (0.1-10)",
+    "Window divider (1-10)",
+    "Sample length (ms) · /2 /3 *2",
+    "Envelope taper % (0-50)",
+    "Reverse probability (0-1)",
+    "Seed (blank = random)",
+];
+/// Index of the seed input in `PARAMS_LABELS`.
+const PARAMS_SEED: usize = 6;
+/// Python's seed Input placeholder, drawn while the seed is blank.
+const SEED_PLACEHOLDER: &str = "e.g. 42 — same seed + params = identical render";
+/// Python's series Input placeholder, drawn while the series is blank.
+const SERIES_PLACEHOLDER: &str = "blank = one render;  l [/2,/3,/4]  → 3 renders";
+
 pub const PANELS: &[(char, &str)] = &[
     ('1', "source"),
     ('2', "params"),
@@ -143,20 +161,23 @@ pub fn draw(frame: &mut Frame, app: &App) {
     // typed value, and the cursor `>` on the focused input (Tab moves it). `params_status` (a refusal, or
     // `applied`) is on the sample-length line, whose Enter resolves `/N` and `*N`.
     if let Some(params_row) = PANELS.iter().position(|(id, _)| *id == '2') {
-        let lines: Vec<Line> = crate::app::PARAMS_FIELDS
+        let lines: Vec<Line> = PARAMS_LABELS
             .iter()
             .enumerate()
-            .map(|(i, field)| {
+            .map(|(i, label)| {
                 let mark = if i == app.params_cursor { ">" } else { " " };
                 let status = if i == crate::app::SAMPLE_LENGTH {
                     app.params_status.as_deref().unwrap_or("")
                 } else {
                     ""
                 };
-                Line::from(format!(
-                    "    {mark} {field} = {}  {status}",
-                    app.params_text[i]
-                ))
+                // Python's blank seed Input shows its placeholder; the value is still empty.
+                let value = if i == PARAMS_SEED && app.params_text[i].is_empty() {
+                    SEED_PLACEHOLDER
+                } else {
+                    app.params_text[i].as_str()
+                };
+                Line::from(format!("    {mark} {label} = {value}  {status}"))
             })
             .collect();
         let at = params_row + 1;
@@ -181,7 +202,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
         let mark = if app.run_cursor == 4 { "›" } else { " " };
         Line::from(format!(
             "      Series (optional) · l [/2,/3] · s [0.8:1.2:0.2] · m [rw,q]  {mark} [{}]",
-            app.series_text
+            if app.series_text.is_empty() {
+                SERIES_PLACEHOLDER
+            } else {
+                app.series_text.as_str()
+            }
         ))
     };
     // The Uxn panel's controls (Python `UxnPanel`: two checkboxes, the ROM and tick inputs, the Preview button and
@@ -413,7 +438,7 @@ mod tests {
     #[test]
     fn the_run_panel_line_shows_the_gate_and_the_last_log_line() {
         let mut app = App::new();
-        assert!(screen_text(&app).contains("Run grind — No source loaded"));
+        assert!(screen_text(&app).contains("Run grind — load a source first"));
         app.handle_key(key(KeyCode::Char('r'), KeyModifiers::CONTROL));
         assert!(screen_text(&app).contains("Ctrl+5  run"));
         assert!(app.run.log[0].starts_with("Cannot run: "));
@@ -493,19 +518,25 @@ mod tests {
         // sample-length line carries the resolved value or the refusal.
         let mut app = App::new();
         let screen = screen_text(&app);
-        for field in crate::app::PARAMS_FIELDS {
-            assert!(screen.contains(&format!("{field} = ")), "{field} drawn");
+        for label in PARAMS_LABELS {
+            assert!(screen.contains(&format!("{label} = ")), "{label} drawn");
         }
-        assert!(screen.contains("> speed = 1.0"), "the focused input marked");
-        assert!(screen.contains("  window_divider = 2"), "others unmarked");
+        assert!(
+            screen.contains("> Speed (0.1-10) = 1.0"),
+            "the focused input marked"
+        );
+        assert!(
+            screen.contains("  Window divider (1-10) = 2"),
+            "others unmarked"
+        );
         app.handle_key(key(KeyCode::Char('2'), KeyModifiers::CONTROL));
         assert!(
-            screen_text(&app).contains("> speed = 1.0"),
+            screen_text(&app).contains("> Speed (0.1-10) = 1.0"),
             "Ctrl+2 reaches the panel"
         );
         app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
         assert!(
-            screen_text(&app).contains("> sample_speed = 1.0"),
+            screen_text(&app).contains("> Sample speed (0.1-10) = 1.0"),
             "Tab moves the cursor"
         );
         app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
@@ -513,7 +544,7 @@ mod tests {
         app.params_status = Some("applied".into());
         let screen = screen_text(&app);
         assert!(
-            screen.contains("> sample_length = 0  applied"),
+            screen.contains("> Sample length (ms) · /2 /3 *2 = 0  applied"),
             "status on the sample-length line"
         );
     }
