@@ -148,6 +148,24 @@ pub fn draw(frame: &mut Frame, app: &App) {
             Line::from(Span::styled(line, style))
         })
         .collect();
+    // The Run panel's four render options (Python's checkboxes), on a line under the Run summary. Each mark is
+    // `x` when on; they toggle on Space or Enter with Tab moving between them (`app.run_key`).
+    let run_options = {
+        let [wav, verbose, self_feed, low_mem] = app.run_options;
+        let mark = |on: bool, label: &str| format!("[{}] {label}", if on { "x" } else { " " });
+        Line::from(format!(
+            "      {}  {}  {}  {}",
+            mark(wav, "WAV"),
+            mark(verbose, "Verbose"),
+            mark(self_feed, "Self-feed"),
+            mark(low_mem, "Low-mem")
+        ))
+    };
+    let mut body = body;
+    if let Some(run_row) = PANELS.iter().position(|(id, _)| *id == '5') {
+        body.insert(run_row + 1, run_options);
+    }
+    let body_rows = body.len() as u16 + 2;
     // The Uxn panel's log (Python's RichLog under the panel) is kept in full in `app.uxn_plan`; it shows its tail
     // under the panel list, as many lines as fit.
     if app.uxn_plan.is_empty() {
@@ -156,11 +174,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
             rows[1],
         );
     } else {
-        let parts = Layout::vertical([
-            Constraint::Length(PANELS.len() as u16 + 2),
-            Constraint::Min(0),
-        ])
-        .split(rows[1]);
+        let parts =
+            Layout::vertical([Constraint::Length(body_rows), Constraint::Min(0)]).split(rows[1]);
         frame.render_widget(
             Paragraph::new(body).block(Block::bordered().title(" panels ")),
             parts[0],
@@ -277,6 +292,15 @@ mod tests {
         app.handle_key(key(KeyCode::Char('r'), KeyModifiers::CONTROL));
         assert!(screen_text(&app).contains("Ctrl+5  run"));
         assert!(app.run.log[0].starts_with("Cannot run: "));
+    }
+
+    #[test]
+    fn the_run_options_line_shows_each_checkbox_state() {
+        // Python `RunPanel` checkboxes: WAV, Verbose, Self-feed, Low-mem, all off until toggled.
+        let mut app = App::new();
+        assert!(screen_text(&app).contains("[ ] WAV  [ ] Verbose  [ ] Self-feed  [ ] Low-mem"));
+        app.run_options = [true, false, true, false];
+        assert!(screen_text(&app).contains("[x] WAV  [ ] Verbose  [x] Self-feed  [ ] Low-mem"));
     }
 
     #[test]

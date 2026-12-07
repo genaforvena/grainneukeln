@@ -356,6 +356,11 @@ pub struct App {
     pub source_loaded: bool,
     /// The Run panel's series input as typed (Python `series_spec`); blank means one render.
     pub series_text: String,
+    /// The Run panel's four render options, in Python's order: WAV, Verbose, Self-feed, Low-mem (the checkboxes
+    /// `opt_wav`, `opt_verbose`, `opt_self_feed`, `opt_low_memory` in `tui/widgets/run_panel.py`).
+    pub run_options: [bool; 4],
+    /// Which Run panel control has focus: 0 to 3 the options, 4 the series input (Tab cycles).
+    pub run_cursor: usize,
     /// The Run panel: its log and the start gate's decisions.
     pub run: RunPanel,
     /// The Uxn panel (Ctrl+6): the two toggles, the ROM path as typed, and the ticks as typed and as parsed.
@@ -534,6 +539,8 @@ impl App {
             track_text: ["0".to_string(), "15000".to_string()],
             source_loaded: false,
             series_text: String::new(),
+            run_options: [false; 4],
+            run_cursor: 4,
             run: RunPanel::new(),
             uxn_enabled: false,
             uxn_feedback: false,
@@ -715,7 +722,7 @@ impl App {
             return;
         }
         if self.focus == Focus::Panel('5') && plain {
-            self.series_key(key.code);
+            self.run_key(key.code);
             return;
         }
         if self.focus == Focus::Panel('6') && plain {
@@ -1138,6 +1145,22 @@ impl App {
     }
 
     /// A key on the Run panel: typed text and Backspace edit the series input (Python `on_input_changed`).
+    /// A key on the Run panel. Tab cycles the four options and the series input. On an option, Space or Enter
+    /// toggles it (Python Checkbox). On the series input, typed text and Backspace edit the spec.
+    fn run_key(&mut self, code: KeyCode) {
+        if code == KeyCode::Tab {
+            self.run_cursor = (self.run_cursor + 1) % 5;
+            return;
+        }
+        if self.run_cursor == 4 {
+            self.series_key(code);
+            return;
+        }
+        if matches!(code, KeyCode::Enter | KeyCode::Char(' ')) {
+            self.run_options[self.run_cursor] = !self.run_options[self.run_cursor];
+        }
+    }
+
     fn series_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Char(c) => self.series_text.push(c),
@@ -1383,6 +1406,7 @@ impl App {
         self.mixer_pick = MixerPick::from_values(&self.mixer);
         self.mixer_text = mixer::text_from_values(&self.mixer);
         self.series_text = s.series_spec.clone();
+        self.run_options = [s.wav_export, s.verbose, s.self_feed, s.low_memory];
         self.uxn_enabled = s.uxn_enabled;
         self.uxn_feedback = s.uxn_feedback;
         self.uxn_rom_text = s.uxn_rom_path.clone();
@@ -1436,6 +1460,10 @@ impl App {
             uxn_ticks: self.uxn_ticks,
             mode: self.mixer.mode.clone(),
             series_spec: self.series_text.clone(),
+            wav_export: self.run_options[0],
+            verbose: self.run_options[1],
+            self_feed: self.run_options[2],
+            low_memory: self.run_options[3],
             env_pct: self.params.env_pct,
             reverse_prob: self.params.reverse_prob,
             seed: match self.params.seed {
@@ -2574,6 +2602,14 @@ mod run_panel_tests {
         }
     }
 
+    fn ch(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
+    }
+
+    fn press(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
     fn fake_loader(_: &str) -> Result<String, String> {
         Ok("1 frames · 44100 Hz".to_string())
     }
@@ -2708,6 +2744,55 @@ mod run_panel_tests {
             "log: {:?}",
             app.run.log
         );
+    }
+
+    #[test]
+    fn run_options_toggle_on_space_and_reach_the_session_as_python_checkboxes_do() {
+        // Python test_render_option_checkboxes_sync_to_state: each option is off by default, a toggle writes it
+        // to the state, and a second toggle clears it. Order: WAV, Verbose, Self-feed, Low-mem (Tab cycles).
+        let mut app = App::new();
+        app.handle_key(ctrl('5'));
+        app.handle_key(press(KeyCode::Tab));
+        for (i, field) in ["wav_export", "verbose", "self_feed", "low_memory"]
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(app.run_cursor, i);
+            app.handle_key(ch(' '));
+            let s = app.session_view();
+            let on = match *field {
+                "wav_export" => s.wav_export,
+                "verbose" => s.verbose,
+                "self_feed" => s.self_feed,
+                _ => s.low_memory,
+            };
+            assert!(on, "{field} is on after one Space");
+            app.handle_key(press(KeyCode::Enter));
+            let s = app.session_view();
+            let off = match *field {
+                "wav_export" => !s.wav_export,
+                "verbose" => !s.verbose,
+                "self_feed" => !s.self_feed,
+                _ => !s.low_memory,
+            };
+            assert!(off, "{field} is off after Enter toggles it back");
+            app.handle_key(press(KeyCode::Tab));
+        }
+        assert_eq!(app.run_cursor, 4, "the fifth Tab stop is the series input");
+        app.handle_key(ch('w'));
+        assert_eq!(app.series_text, "w");
+        assert!(app.session_view().series_spec == "w");
+    }
+
+    #[test]
+    fn a_session_with_run_options_restores_them_on_the_run_panel() {
+        let mut app = App::new();
+        let mut s = app.full_session();
+        s.verbose = true;
+        s.low_memory = true;
+        app.restore_session(&s);
+        assert_eq!(app.run_options, [false, true, false, true]);
+        assert!(app.full_session().verbose && app.full_session().low_memory);
     }
 
     #[test]
