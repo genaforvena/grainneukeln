@@ -36,14 +36,13 @@ pub const M1_WINDOW_DIVIDER: usize = 4;
     about = "Render one source file to one WAV (M1)"
 )]
 pub struct Cli {
-    /// Source audio file (WAV for now; mp3/ogg/flac decode via gk-audio).
-    pub source: PathBuf,
-    /// Directory where the rendered WAV is written.
-    pub dest_dir: PathBuf,
+    /// Source audio file (WAV for now; mp3/ogg/flac decode via gk-audio). Not needed with --tui.
+    pub source: Option<PathBuf>,
+    /// Directory where the rendered WAV is written. Not needed with --tui.
+    pub dest_dir: Option<PathBuf>,
     /// Command list, as Python's positional `commands...`: the words are joined with spaces into one amc
     /// line, so `amc l 250 m rw` and `"amc l 250 m rw"` are the same. M1 accepts `amc` and `amc m rw`
     /// (see `parse_amc_line`).
-    #[arg(required = true)]
     pub commands: Vec<String>,
     /// Seed for the random generator (default: taken from the clock).
     #[arg(long)]
@@ -130,6 +129,16 @@ pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
 }
 
 impl Cli {
+    /// The source path. Only called after `main` has checked the positionals (they are absent with `--tui`).
+    pub fn source(&self) -> &Path {
+        self.source.as_deref().unwrap_or(Path::new(""))
+    }
+
+    /// The destination directory. Same contract as `source`.
+    pub fn dest_dir(&self) -> &Path {
+        self.dest_dir.as_deref().unwrap_or(Path::new(""))
+    }
+
     /// The positional words as one amc line (Python `handle_input` gets the same list).
     pub fn command_line(&self) -> String {
         self.commands.join(" ")
@@ -652,6 +661,11 @@ fn main() -> ExitCode {
             }
         };
     }
+    // The positionals are optional at the clap level so that `--tui` alone parses; the amc run needs them here.
+    if cli.source.is_none() || cli.dest_dir.is_none() || cli.commands.is_empty() {
+        eprintln!("usage: grainneukeln-cli <SOURCE> <DEST_DIR> <COMMANDS>... (or --tui)");
+        return ExitCode::from(2);
+    }
     if let Some(flag) = unported_flag(&cli) {
         eprintln!("UNSUPPORTED: {flag} is not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
@@ -705,15 +719,15 @@ fn main() -> ExitCode {
     }
     if is_series
         && cli
-            .dest_dir
+            .dest_dir()
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
     {
         eprintln!("UNSUPPORTED: a series amc line needs a directory destination, not a .wav file");
         return ExitCode::from(2);
     }
-    match resolve_source(&cli.source, &cli.dest_dir, cli.pick) {
-        Ok(path) => cli.source = path,
+    match resolve_source(cli.source(), cli.dest_dir(), cli.pick) {
+        Ok(path) => cli.source = Some(path),
         Err(msg) => {
             if !msg.is_empty() {
                 eprintln!("{msg}");
@@ -721,10 +735,10 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
-    let source = match gk_audio::read_source(&cli.source) {
+    let source = match gk_audio::read_source(cli.source()) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source.display());
+            eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source().display());
             return ExitCode::from(3);
         }
     };
@@ -1024,8 +1038,8 @@ fn render_request(
 /// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
 fn write_output(cli: &Cli, rendered: &Audio, seed: u64, label: Option<&str>) -> ExitCode {
     let out = match label {
-        None => resolve_output(&cli.dest_dir, &cli.source),
-        Some(label) => labeled_output(&cli.dest_dir, &cli.source, label),
+        None => resolve_output(cli.dest_dir(), cli.source()),
+        Some(label) => labeled_output(cli.dest_dir(), cli.source(), label),
     };
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty());
     let result = parent
@@ -1165,8 +1179,8 @@ mod tests {
         assert!(cli.low_memory);
         let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc", "--seed", "7"])
             .unwrap();
-        assert_eq!(cli.source, PathBuf::from("in.wav"));
-        assert_eq!(cli.dest_dir, PathBuf::from("out"));
+        assert_eq!(cli.source(), Path::new("in.wav"));
+        assert_eq!(cli.dest_dir(), Path::new("out"));
         assert_eq!(cli.command_line(), "amc");
         assert_eq!(cli.seed, Some(7));
     }
@@ -1207,8 +1221,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_positional_is_rejected() {
-        assert!(Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out"]).is_err());
+    fn missing_positional_is_empty_and_bare_tui_parses() {
+        // Without --tui, main refuses an empty command list (before any source is read); --tui needs no positionals.
+        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out"]).unwrap();
+        assert!(cli.commands.is_empty());
+        let tui = Cli::try_parse_from(["grainneukeln-cli", "--tui"]).unwrap();
+        assert!(tui.tui && tui.source.is_none());
     }
 
     #[test]

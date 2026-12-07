@@ -11,7 +11,7 @@ use crate::render::draw;
 /// Run the TUI until `q`. `parse_amc` checks the amc line on Enter. Returns the first terminal error; the
 /// terminal is restored either way.
 pub fn run(parse_amc: AmcParser) -> io::Result<()> {
-    let mut terminal = ratatui::init();
+    let mut terminal = ratatui::try_init()?;
     let result = event_loop(&mut terminal, App::with_amc_parser(parse_amc));
     ratatui::restore();
     result
