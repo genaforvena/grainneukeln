@@ -335,6 +335,11 @@ impl App {
                     | Focus::Panel('5')
                     | Focus::Panel('6')
             );
+        // Textual's Input takes Ctrl+E (cursor to end) while it has focus, so from the source input the chord
+        // never reaches the amc bar (oracle golden focus_amc, owner decision 2026-12-07).
+        if self.focus == Focus::Panel('1') && key.code == KeyCode::Char('e') && !plain {
+            return;
+        }
         if let Some(action) = keys::lookup(&key) {
             let typing = text_focus && plain && matches!(key.code, KeyCode::Char(_));
             if !typing {
@@ -762,11 +767,20 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_e_focuses_the_amc_bar_from_the_source_panel() {
-        // Python: from the initial source Input, Ctrl+E never reached the amc bar (the focused Input took it).
-        // Rust deliberately differs: the chord works from every focus. Recorded in docs/rust-port.md.
+    fn ctrl_e_from_the_source_input_stays_in_the_input_as_python() {
+        // Python: from the initial source Input, Ctrl+E is the Input's cursor-to-end and never reaches the amc bar.
+        // Oracle golden focus_amc (owner decision 2026-12-07): the focus stays on source_input.
         let mut app = App::new();
         assert_eq!(app.focus, Focus::Panel('1'));
+        app.handle_key(ctrl('e'));
+        assert_eq!(app.focus, Focus::Panel('1'));
+    }
+
+    #[test]
+    fn ctrl_e_focuses_the_amc_bar_from_a_non_input_panel() {
+        let mut app = App::new();
+        app.handle_key(ctrl('2'));
+        assert_eq!(app.focus, Focus::Panel('2'));
         app.handle_key(ctrl('e'));
         assert_eq!(app.focus, Focus::Amc);
     }
@@ -774,7 +788,7 @@ mod tests {
     #[test]
     fn typed_letters_go_to_the_amc_bar_and_not_to_quit() {
         let mut app = App::new();
-        app.handle_key(ctrl('e'));
+        app.focus = Focus::Amc;
         for c in "m q".chars() {
             app.handle_key(ch(c));
         }
@@ -1207,7 +1221,7 @@ mod tests {
     #[test]
     fn enter_on_the_amc_bar_sends_the_line_to_the_parser() {
         let mut app = App::with_amc_parser(accept_only_amc);
-        app.handle_key(ctrl('e'));
+        app.focus = Focus::Amc;
         for c in "amc m q".chars() {
             app.handle_key(ch(c));
         }

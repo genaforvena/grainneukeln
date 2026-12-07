@@ -125,9 +125,9 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
 - Crate `crates/gk-tui`: `app` (model: screen stack, focus, amc line, key dispatch, no terminal state), `keys`
   (the `BINDINGS` table of `tui/app.py`), `help` (`HELP_TEXT` of `tui/screens.py` with Rich markup stripped),
   `render` (ratatui draw). Scripted-key tests run on ratatui's `TestBackend`.
-- Ctrl+E from the initial source focus: Python never reaches the amc bar there (the focused Input takes the
-  key), so the Python test that calls `action_focus_amc()` directly never saw it. The Rust port deliberately
-  differs: Ctrl+E works from every focus. Oracle records this as the contract.
+- Ctrl+E from the source input: Python's focused Input takes the key (cursor to end), so it never reaches the amc
+  bar there. Rust matches (owner decision, oracle golden focus_amc, 2026-12-07). From any other panel Ctrl+E focuses
+  the amc bar.
 - Plain letters (`q`, `i`, `?`) type into the amc bar while it has focus; control chords always run.
 - Enter on the amc bar checks the line with the CLI's `parse_amc_line`, passed into `gk_tui::run` as a function
   (gk-tui cannot depend on gk-cli). The bar shows `ok: …` or `error: …`. Applying the line to panels comes with
