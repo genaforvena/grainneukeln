@@ -1,0 +1,38 @@
+{
+  "script": "scripts/grinds/yyCZ_closed_loop.sh",
+  "count": 8,
+  "segments": [
+    {
+      "start_s": 4,
+      "len_s": 60
+    },
+    {
+      "start_s": 50,
+      "len_s": 95
+    },
+    {
+      "start_s": 120,
+      "len_s": 75
+    },
+    {
+      "start_s": 160,
+      "len_s": 130
+    },
+    {
+      "start_s": 215,
+      "len_s": 65
+    },
+    {
+      "start_s": 250,
+      "len_s": 110
+    },
+    {
+      "start_s": 300,
+      "len_s": 85
+    },
+    {
+      "start_s": 330,
+      "len_s": 64
+    }
+  ]
+}
