@@ -315,6 +315,130 @@ pub const SASHA_DONTBESAD: &[(&str, &str)] = &[
     ),
 ];
 
+/// `(slug, source, tokens)` for `scripts/grinds/gong_grind.sh` (15 recipes), from the oracle golden. The source is the basename the golden names.
+pub const GONG: &[(&str, &str, &str)] = &[
+    ("besakih-colotomic", "gonggede-besakih", "m q pat colotomic env 16 s 0.95 seed 901"),
+    ("pura-colo-rot8", "gonggede-pura", "m q pat colotomic rot 8 ss 1.1 s 0.92 seed 902"),
+    ("javanese-colotomic", "javanese-bronze", "m q pat colotomic snap env 14 seed 903"),
+    ("kulintang-colotomic", "kulintang-chime", "m q pat colotomic snap ss 1.15 seed 904"),
+    ("kulintangph-binalig", "kulintang-ph", "m q pat xx.xx.x. cyc 2 acc 0,-13,-13,-6,-13,-13 c 300,14000 seed 905"),
+    ("hsaingwaing-siwa", "hsaingwaing", "m q pat xxxxxxxx cyc 4 acc 0,-12,-6,-12,-3,-12,-6,-12 snap seed 906"),
+    ("natpwe-siwa-rot4", "natpwe-kyiwaing", "m q pat xxxxxxxx cyc 4 rot 4 acc 0,-12,-6,-12,-3,-12,-6,-12 ss 1.2 seed 907"),
+    ("vietnam-hocket", "vietnam-gong", "m q pat xx.xx. cyc 2 acc 0,-10,-5 snap seed 908"),
+    ("bidayuh-hocket-rot2", "bidayuh-gongs", "m q pat xx.xx. cyc 2 rot 2 acc 0,-10,-5 s 0.9 env 18 seed 909"),
+    ("besakih-slow-r8", "gonggede-besakih", "m q pat colotomic rot 8 s 0.75 ss 0.7 rv 0.35 env 22 seed 921"),
+    ("kulintang-aksak9", "kulintang-chime", "m q pat aksak9 snap sw 58 seed 922"),
+    ("hsaingwaing-jaji", "hsaingwaing", "m q pat jajinmori snap s 0.88 env 16 seed 923"),
+    ("graft-bali-x-burma", "gonggede-besakih", "m q pat colotomic src2 downloads/ethnic/gong/full/hsaingwaing.wav c 1,900;2:900,14000 snap seed 931"),
+    ("graft-kulintang-x-viet", "kulintang-chime", "m q pat colotomic src2 downloads/ethnic/gong/full/vietnam-gong.wav c 1,800;2:800,13000 seed 932"),
+    ("graft-java-x-bidayuh", "javanese-bronze", "m q pat colotomic src2 downloads/ethnic/gong/full/bidayuh-gongs.wav c 2:1,700;700,12000 s 0.9 seed 933"),
+];
+
+/// `(slug, source, tokens)` for `scripts/grinds/ethnic_grind.sh` (21 recipes), from the oracle golden. The source is the basename the golden names.
+pub const ETHNIC: &[(&str, &str, &str)] = &[
+    (
+        "djembe-bembe",
+        "djembe",
+        "m q pat bembe snap rv 0.15 s 0.95 env 10 seed 101",
+    ),
+    (
+        "sabar-tresillo",
+        "sabar",
+        "m q pat tresillo cyc 2 sw 58 acc 0,-7,-4 snap seed 102",
+    ),
+    (
+        "balafon-bell6",
+        "balafon",
+        "m q pat bell6 c 300,12000 ss 1.15 seed 103",
+    ),
+    (
+        "mbira-bembe-rot4",
+        "mbira",
+        "m q pat bembe rot 4 ss 0.9 s 0.92 env 14 seed 104",
+    ),
+    (
+        "qraqeb-gnawa",
+        "qraqeb",
+        "m q pat gnawa snap rv 0.1 seed 105",
+    ),
+    (
+        "kebero-bell6",
+        "kebero",
+        "m q pat bell6 sw 66 snap s 0.9 seed 106",
+    ),
+    (
+        "tabla-teental",
+        "tabla",
+        "m q pat teental snap env 12 seed 107",
+    ),
+    (
+        "taiko-tresillo",
+        "taiko",
+        "m q pat tresillo cyc 2 rv 0.3 s 0.88 ss 0.85 seed 108",
+    ),
+    (
+        "janggu-jajinmori",
+        "janggu",
+        "m q pat jajinmori snap seed 109",
+    ),
+    (
+        "kendang-colotomic",
+        "kendang",
+        "m q pat colotomic c 400,13000 ss 1.1 env 12 seed 110",
+    ),
+    (
+        "gamelan-colo-rot8",
+        "gamelan",
+        "m q pat colotomic rot 8 env 16 s 0.95 seed 111",
+    ),
+    ("doira-aksak9", "doira", "m q pat aksak9 snap sw 0 seed 112"),
+    (
+        "paigu-aksak7",
+        "paigu",
+        "m q pat aksak7 snap ss 1.2 seed 113",
+    ),
+    (
+        "djembe-bell-r6-slow",
+        "djembe",
+        "m q pat bembe rot 6 s 0.75 ss 0.7 rv 0.35 env 20 seed 201",
+    ),
+    (
+        "tabla-clave32",
+        "tabla",
+        "m q pat clave32 snap acc 0,-10,-6,-10 s 0.9 seed 202",
+    ),
+    (
+        "qraqeb-aksak5",
+        "qraqeb",
+        "m q pat aksak5 sw 62 ss 1.3 seed 203",
+    ),
+    (
+        "mbira-khandachapu",
+        "mbira",
+        "m q pat khandachapu snap s 0.85 env 18 seed 204",
+    ),
+    (
+        "graft-tabla-x-djembe",
+        "tabla",
+        "m q pat teental src2 downloads/ethnic/clips/djembe.wav c 1,600;2:600,13000 snap seed 301",
+    ),
+    (
+        "graft-gamelan-x-qraqeb",
+        "gamelan",
+        "m q pat colotomic src2 downloads/ethnic/clips/qraqeb.wav c 1,900;2:900,14000 seed 302",
+    ),
+    (
+        "graft-mbira-x-taiko",
+        "mbira",
+        "m q pat bembe src2 downloads/ethnic/clips/taiko.wav c 2:1,700;700,12000 s 0.9 seed 303",
+    ),
+    (
+        "graft-doira-x-balafon",
+        "doira",
+        "m q pat aksak9 src2 downloads/ethnic/clips/balafon.wav c 1,800;2:800,13000 snap seed 304",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

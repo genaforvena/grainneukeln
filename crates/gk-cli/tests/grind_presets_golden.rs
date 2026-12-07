@@ -42,3 +42,51 @@ fn sasha_presets_match_the_oracle_golden() {
     check(&golden, "sasha_vnov_c_grind", SASHA_VNOV_C);
     check(&golden, "sasha_dontbesad_grind", SASHA_DONTBESAD);
 }
+
+#[test]
+fn gong_and_ethnic_recipes_match_the_oracle_golden() {
+    use gk_cli::grind_presets::{ETHNIC, GONG};
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    for (file, ported) in [
+        ("gong_grind_presets_golden.json", GONG),
+        ("ethnic_grind_presets_golden.json", ETHNIC),
+    ] {
+        let text = std::fs::read_to_string(format!("{root}/tests/reference/{file}"))
+            .expect("golden is committed");
+        let golden: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+        let recipes = golden["recipes"].as_array().expect("recipes");
+        assert_eq!(
+            golden["count"].as_u64(),
+            Some(recipes.len() as u64),
+            "{file} count"
+        );
+        assert_eq!(
+            ported.len(),
+            recipes.len(),
+            "{file}: same number of recipes"
+        );
+        for (i, (got, want)) in ported.iter().zip(recipes).enumerate() {
+            assert_eq!(
+                got.0,
+                want["slug"].as_str().expect("slug"),
+                "{file} row {i} slug"
+            );
+            assert_eq!(
+                got.1,
+                want["source"].as_str().expect("source"),
+                "{file} row {i} source"
+            );
+            let want_tokens: Vec<&str> = want["amc_tokens"]
+                .as_array()
+                .expect("amc_tokens")
+                .iter()
+                .map(|t| t.as_str().expect("token"))
+                .collect();
+            assert_eq!(
+                got.2.split_whitespace().collect::<Vec<_>>(),
+                want_tokens,
+                "{file} row {i} tokens"
+            );
+        }
+    }
+}
