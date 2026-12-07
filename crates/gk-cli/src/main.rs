@@ -1026,6 +1026,33 @@ mod tests {
         assert_eq!(head, want);
     }
 
+    #[test]
+    fn lib_contrast_head_matches_oracle_golden() {
+        // `amc m lib lib con lk 6 seed 0 env 0` on F1: oracle's lib_contrast_6_golden.json. The head
+        // (first 4096 samples) is identical to the similarity head in that golden, so this checks the
+        // contrast path's start only; the policy split is in the full-length hashes (not yet compared).
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let src = gk_audio::read_wav(format!("{root}/tests/reference/m1/m1_F1_canonical.wav"))
+            .expect("fixture decodes");
+        let text =
+            std::fs::read_to_string(format!("{root}/tests/reference/lib_contrast_6_golden.json"))
+                .expect("lib contrast golden is committed");
+        let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
+        let out = render_lib(&src, 0, 6, true, 120, 0.0).expect("mono fixture renders");
+        assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
+        let head: Vec<i64> = out.samples[..4096]
+            .iter()
+            .map(|&v| (v * 32768.0).round_ties_even() as i64)
+            .collect();
+        let want: Vec<i64> = g["head_i16le"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(head, want);
+    }
+
     fn f1_head(audio: &Audio) -> Vec<i64> {
         audio.samples[..4096]
             .iter()
