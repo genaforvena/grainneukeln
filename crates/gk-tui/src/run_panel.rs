@@ -72,15 +72,11 @@ pub fn amc_tokens(s: &SessionState) -> Result<Vec<String>, String> {
     if let Some(n) = s.seed.as_i64() {
         t.extend(["seed".to_string(), n.to_string()]);
     }
-    let bands: Vec<_> = s.tracks.iter().filter(|tr| !tr.bypass).collect();
-    match bands.len() {
-        0 => {}
-        1 => t.extend([
-            "c".to_string(),
-            bands[0].low.to_string(),
-            bands[0].high.to_string(),
-        ]),
-        _ => return Err("several bands are not mapped to an amc line yet".to_string()),
+    // One `c` value carries every band (`c 0,250;2:900,7000`), as the amc grammar reads it. Python renders all of
+    // them, so Run maps them all; all-bypass is raw and writes no `c`.
+    let bands = crate::amc::format_bands(&s.tracks);
+    if bands != "raw" {
+        t.extend(["c".to_string(), bands]);
     }
     Ok(t)
 }
@@ -310,7 +306,7 @@ mod tests {
         let t = amc_tokens(&s).unwrap();
         assert_eq!(
             t.join(" "),
-            "amc m q l 120 w 2 s 0.5 env 8 rv 0 ek 3 en 8 c 200 3000"
+            "amc m q l 120 w 2 s 0.5 env 8 rv 0 ek 3 en 8 c 200,3000"
         );
     }
 
@@ -350,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn unmapped_mode_and_several_bands_are_refused_with_the_reason() {
+    fn an_unmapped_mode_is_refused_with_the_reason() {
         let lib = SessionState {
             mode: "lib".to_string(),
             ..SessionState::default()
@@ -359,13 +355,39 @@ mod tests {
             amc_tokens(&lib).unwrap_err(),
             "mode lib is not mapped to an amc line yet"
         );
+    }
+
+    #[test]
+    fn several_bands_travel_in_one_c_value_and_bypass_writes_none() {
         let two = SessionState {
-            tracks: vec![TrackSpec::new(0, 100), TrackSpec::new(200, 300)],
+            tracks: vec![
+                TrackSpec::new(0, 250),
+                TrackSpec {
+                    low: 900,
+                    high: 7000,
+                    source2: true,
+                    bypass: false,
+                },
+            ],
+            seed: serde_json::Value::Null,
+            sample_length_ms: 300,
             ..SessionState::default()
         };
         assert_eq!(
-            amc_tokens(&two).unwrap_err(),
-            "several bands are not mapped to an amc line yet"
+            amc_tokens(&two).unwrap().join(" "),
+            "amc m rw l 300 w 2 env 8 rv 0 c 0,250;2:900,7000"
         );
+        let raw = SessionState {
+            tracks: vec![TrackSpec {
+                low: 0,
+                high: 250,
+                source2: false,
+                bypass: true,
+            }],
+            seed: serde_json::Value::Null,
+            sample_length_ms: 300,
+            ..SessionState::default()
+        };
+        assert!(!amc_tokens(&raw).unwrap().iter().any(|t| t == "c"));
     }
 }
