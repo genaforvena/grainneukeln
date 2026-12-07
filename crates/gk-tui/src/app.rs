@@ -6,6 +6,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::keys::{self, Action};
 use crate::mixer::{self, MixerFields, MixerValues};
+use crate::outputs::{self, OutputsPanel};
 use crate::params::{self, ParamsFields, ParamsValues};
 use crate::run_panel::{self, RunPanel, Start};
 use crate::session::SessionState;
@@ -135,6 +136,10 @@ pub struct App {
     pub uxn_ticks_text: String,
     /// Which Uxn control has focus: 0 the ROM path, 1 the ticks, 2 Drive from ROM, 3 Closed-loop (Tab cycles).
     pub uxn_cursor: usize,
+    /// The Outputs panel (Ctrl+O): the renders in `output_dir`, newest first. Its keys are g, Up and Down.
+    pub outputs: OutputsPanel,
+    /// The directory the Outputs panel lists (Python `output_dir`, default `output`).
+    pub output_dir: std::path::PathBuf,
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -243,6 +248,8 @@ impl App {
             uxn_ticks: 8,
             uxn_ticks_text: "8".to_string(),
             uxn_cursor: 0,
+            outputs: OutputsPanel::new(),
+            output_dir: std::path::PathBuf::from("output"),
         }
     }
 
@@ -326,6 +333,10 @@ impl App {
         }
         if self.focus == Focus::Panel('6') && plain {
             self.uxn_key(key.code);
+            return;
+        }
+        if self.focus == Focus::Panel('o') && plain {
+            self.outputs_key(key.code);
             return;
         }
         if text_focus && plain {
@@ -417,6 +428,29 @@ impl App {
             (1, KeyCode::Backspace) => {
                 self.uxn_ticks_text.pop();
                 self.uxn_ticks = uxn::parse_ticks(&self.uxn_ticks_text, self.uxn_ticks);
+            }
+            _ => {}
+        }
+    }
+
+    /// Rescan the output directory into the Outputs panel (Python `refresh_list`, the `g` key and the panel's mount).
+    pub fn refresh_outputs(&mut self) {
+        self.outputs.refresh(outputs::scan(&self.output_dir));
+    }
+
+    /// A key on the Outputs panel: g rescans, Up and Down move the selection, and the transport keys say playback is
+    /// not in the Rust build yet (see `outputs`).
+    fn outputs_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Char('g') => self.refresh_outputs(),
+            KeyCode::Up => self
+                .outputs
+                .move_cursor(self.outputs.cursor().unwrap_or(0).saturating_sub(1)),
+            KeyCode::Down => self
+                .outputs
+                .move_cursor(self.outputs.cursor().map_or(0, |i| i + 1)),
+            KeyCode::Char(' ') | KeyCode::Char('s') | KeyCode::Char('.') | KeyCode::Char(',') => {
+                self.outputs.transport_key()
             }
             _ => {}
         }
@@ -1177,5 +1211,24 @@ mod uxn_panel_tests {
             app.run.log.last().map(String::as_str),
             Some("Uxn control is not rendered by the TUI yet: nothing written.")
         );
+    }
+
+    #[test]
+    fn the_outputs_panel_lists_the_renders_and_g_rescans_the_directory() {
+        let dir = std::env::temp_dir().join(format!("gk-app-outputs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new();
+        app.output_dir = dir.clone();
+        app.handle_key(ctrl('o'));
+        assert_eq!(app.focus, Focus::Panel('o'));
+        app.handle_key(key(KeyCode::Char('g')));
+        assert!(app.outputs.shown().is_empty());
+
+        std::fs::write(dir.join("render.wav"), b"RIFF").unwrap();
+        app.handle_key(key(KeyCode::Char('g')));
+        assert_eq!(app.outputs.selected(), Some("render.wav"));
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert_eq!(app.outputs.note, outputs::NO_AUDIO_NOTE);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

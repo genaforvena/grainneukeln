@@ -96,6 +96,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     if app.uxn_enabled { "on" } else { "off" },
                     if app.uxn_feedback { "on" } else { "off" }
                 )
+            } else if *id == 'o' {
+                let selected = app.outputs.selected().unwrap_or("nothing listed");
+                format!(
+                    "Ctrl+{id}  {name}: {}  {} listed of {}  selected {selected}  {}",
+                    app.outputs.status_line(),
+                    app.outputs.shown().len(),
+                    app.outputs.total(),
+                    app.outputs.note
+                )
             } else if *id == '3' {
                 let field = crate::app::MIXER_FIELDS[app.mixer_cursor];
                 format!(
