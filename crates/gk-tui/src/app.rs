@@ -95,6 +95,10 @@ pub struct App {
     pub last_action: Option<Action>,
     /// The result of the last Enter on the amc bar: what the parser said about the line.
     pub amc_status: Option<String>,
+    /// Submitted amc lines, oldest first (Python `CommandBar.history`), and the one Up or Down is showing.
+    /// `None` is the line being typed.
+    pub amc_history: Vec<String>,
+    pub amc_history_pos: Option<usize>,
     /// The source panel's input text (typed in panel 1, as Python's source Input takes it).
     pub source_text: String,
     /// What the source panel last made of an Enter: the kind of the typed source, or nothing yet.
@@ -236,6 +240,8 @@ impl App {
             quit: false,
             last_action: None,
             amc_status: None,
+            amc_history: Vec::new(),
+            amc_history_pos: None,
             source_text: String::new(),
             source_status: None,
             parser: no_parser,
@@ -299,12 +305,47 @@ impl App {
         }
     }
 
-    /// Enter on the amc bar: hand the line to the parser and keep its verdict for the bar to show.
+    /// Enter on the amc bar (Python `on_input_submitted`): a blank line does nothing; otherwise the trimmed line joins
+    /// the history, the bar clears, and the parser's verdict is kept for the bar to show.
     pub fn apply_amc(&mut self) {
-        self.amc_status = Some(match (self.parser)(&self.amc_line) {
+        let text = self.amc_line.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        self.amc_history.push(text.clone());
+        self.amc_history_pos = None;
+        self.amc_line.clear();
+        self.amc_status = Some(match (self.parser)(&text) {
             Ok(status) => format!("ok: {status}"),
             Err(reason) => format!("error: {reason}"),
         });
+    }
+
+    /// Up on the amc bar (Python `action_history_prev`): the previous submitted line, or the newest one at first.
+    pub fn amc_history_prev(&mut self) {
+        if self.amc_history.is_empty() {
+            return;
+        }
+        let pos = match self.amc_history_pos {
+            None => self.amc_history.len() - 1,
+            Some(p) => p.saturating_sub(1),
+        };
+        self.amc_history_pos = Some(pos);
+        self.amc_line = self.amc_history[pos].clone();
+    }
+
+    /// Down on the amc bar (Python `action_history_next`): the next submitted line; past the newest, the bar clears.
+    pub fn amc_history_next(&mut self) {
+        let Some(pos) = self.amc_history_pos else {
+            return;
+        };
+        if pos + 1 >= self.amc_history.len() {
+            self.amc_history_pos = None;
+            self.amc_line.clear();
+            return;
+        }
+        self.amc_history_pos = Some(pos + 1);
+        self.amc_line = self.amc_history[pos + 1].clone();
     }
 
     /// The screen the user sees (the top of the stack).
@@ -389,6 +430,13 @@ impl App {
             if self.focus == Focus::Panel('3') {
                 self.mixer_key(key.code);
                 return;
+            }
+            if self.focus == Focus::Amc {
+                match key.code {
+                    KeyCode::Up => return self.amc_history_prev(),
+                    KeyCode::Down => return self.amc_history_next(),
+                    _ => {}
+                }
             }
             let (text, submit): (&mut String, fn(&mut App)) = if self.focus == Focus::Amc {
                 (&mut self.amc_line, App::apply_amc)
@@ -1247,6 +1295,31 @@ mod tests {
             Some("error: \"x\" does not start with amc")
         );
         assert!(!app.quit);
+    }
+
+    #[test]
+    fn up_and_down_walk_the_amc_history_as_python_does() {
+        let mut app = App::with_amc_parser(accept_only_amc);
+        app.focus = Focus::Amc;
+        for line in ["amc m q", "amc l 200"] {
+            for c in line.chars() {
+                app.handle_key(ch(c));
+            }
+            app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        }
+        assert_eq!(app.amc_line, "", "Enter clears the bar");
+        app.handle_key(press(KeyCode::Up, KeyModifiers::NONE));
+        assert_eq!(app.amc_line, "amc l 200", "the newest line first");
+        app.handle_key(press(KeyCode::Up, KeyModifiers::NONE));
+        assert_eq!(app.amc_line, "amc m q");
+        app.handle_key(press(KeyCode::Up, KeyModifiers::NONE));
+        assert_eq!(app.amc_line, "amc m q", "stops at the oldest");
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.amc_line, "amc l 200");
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.amc_line, "", "past the newest, the bar clears");
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.amc_history.len(), 2, "a blank line is not history");
     }
 
     #[test]
