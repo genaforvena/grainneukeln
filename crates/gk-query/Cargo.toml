@@ -1,0 +1,7 @@
+[package]
+name = "gk-query"
+version = "0.0.1"
+edition = "2021"
+description = "Source-string classification and free-text query parsing (Python youtube/search.py helpers)"
+
+[dependencies]

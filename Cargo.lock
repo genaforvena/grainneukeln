@@ -178,6 +178,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gk-query"
+version = "0.0.1"
+
+[[package]]
 name = "gk-series"
 version = "0.0.1"
 
