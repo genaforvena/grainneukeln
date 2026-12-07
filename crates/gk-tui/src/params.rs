@@ -6,7 +6,7 @@
 //! - `round` is Python's round-half-to-even (`f64::round_ties_even`), so `/3` of 500 is 167 and `/2` of 5 is 2.
 //! - Apply is partial: every field that validates is written, every field that does not is kept and reported.
 //!
-//! Known gap: Python `float()` and `int()` accept digit underscores (`"1_000"`); this parser does not.
+//! Python `float()` and `int()` digit underscores (`"1_000"`) are accepted, as in Python (`py_digits`).
 
 /// The sample-length entry: `/N` and `*N` transform `current`, a bare number is absolute ms. Grain length is >= 1 ms.
 pub fn resolve_length(raw: &str, current: i64) -> Result<i64, String> {
@@ -21,7 +21,7 @@ pub fn resolve_length(raw: &str, current: i64) -> Result<i64, String> {
         };
         return rounded_ms(val).ok_or_else(|| not_a_number_length(raw));
     }
-    match raw.trim().parse::<f64>() {
+    match py_digits(raw.trim()).parse::<f64>() {
         Ok(v) if v.is_finite() => rounded_ms(v).ok_or_else(|| not_a_number_length(raw)),
         _ => Err(not_a_number_length(raw)),
     }
@@ -108,7 +108,7 @@ pub fn apply(state: &mut ParamsValues, fields: &ParamsFields) -> Vec<String> {
     let mut seed_ok = true;
     let mut seed = None;
     if !seed_raw.is_empty() {
-        match seed_raw.parse::<i64>() {
+        match py_digits(seed_raw).parse::<i64>() {
             Ok(v) => seed = Some(v),
             Err(_) => {
                 errors.push(format!(
@@ -163,7 +163,7 @@ pub(crate) fn float_field(
     label: &str,
     errors: &mut Vec<String>,
 ) -> Option<f64> {
-    match raw.trim().parse::<f64>() {
+    match py_digits(raw.trim()).parse::<f64>() {
         Err(_) => {
             errors.push(format!("{label}: not a number ({})", py_repr(raw.trim())));
             None
@@ -188,7 +188,7 @@ pub(crate) fn int_field(
     label: &str,
     errors: &mut Vec<String>,
 ) -> Option<i64> {
-    match raw.trim().parse::<i64>() {
+    match py_digits(raw.trim()).parse::<i64>() {
         Err(_) => {
             errors.push(format!("{label}: not an integer ({})", py_repr(raw.trim())));
             None
@@ -202,6 +202,25 @@ pub(crate) fn int_field(
 }
 
 /// Python's `str(float)` for the values these messages show: `11.0`, `0.1`, `nan`, `inf`.
+/// Python's `int()` and `float()` accept a `_` between two digits (`1_000`) and refuse it anywhere else. Returns the
+/// text with those underscores removed, or the text unchanged when an underscore is misplaced, so it fails to parse.
+pub(crate) fn py_digits(raw: &str) -> String {
+    if !raw.contains('_') {
+        return raw.to_string();
+    }
+    let chars: Vec<char> = raw.chars().collect();
+    for (i, c) in chars.iter().enumerate() {
+        if *c == '_' {
+            let before = i > 0 && chars[i - 1].is_ascii_digit();
+            let after = chars.get(i + 1).is_some_and(|n| n.is_ascii_digit());
+            if !(before && after) {
+                return raw.to_string();
+            }
+        }
+    }
+    raw.replace('_', "")
+}
+
 pub(crate) fn py_float(v: f64) -> String {
     if v.is_nan() {
         "nan".to_string()
@@ -268,6 +287,23 @@ fn trim_fraction(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn digit_underscores_follow_python_int_and_float() {
+        assert_eq!(py_digits("1_000"), "1000");
+        assert_eq!(py_digits("1_0.5_5"), "10.55");
+        for bad in ["_1", "1_", "1__0", "1_.5", "1._5", "x_1"] {
+            assert_eq!(py_digits(bad), bad, "{bad} must stay unparseable");
+        }
+        assert_eq!(
+            float_field("1_000", 0.0, 2000.0, "Speed", &mut Vec::new()),
+            Some(1000.0)
+        );
+        assert_eq!(
+            int_field("1_0", 1, 64, "Euclid k", &mut Vec::new()),
+            Some(10)
+        );
+    }
 
     #[test]
     fn refresh_text_matches_python_g_format() {

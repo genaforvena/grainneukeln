@@ -251,16 +251,18 @@ fn parse_stream_spec(spec: &str) -> Result<(), String> {
 }
 
 fn parse_int_text(s: &str) -> Result<i64, String> {
-    s.trim().parse::<i64>().map_err(|_| {
-        format!(
-            "invalid literal for int() with base 10: {}",
-            py_repr(s.trim())
-        )
-    })
+    crate::params::py_digits(s.trim())
+        .parse::<i64>()
+        .map_err(|_| {
+            format!(
+                "invalid literal for int() with base 10: {}",
+                py_repr(s.trim())
+            )
+        })
 }
 
 fn parse_float_text(s: &str) -> Result<f64, String> {
-    s.trim()
+    crate::params::py_digits(s.trim())
         .parse::<f64>()
         .map_err(|_| format!("could not convert string to float: {}", py_repr(s.trim())))
 }
