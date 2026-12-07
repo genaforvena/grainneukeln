@@ -4,3 +4,4 @@ pub mod amc;
 pub mod beats;
 pub mod grind_presets;
 pub mod tui_render;
+pub mod uxn_feedback;

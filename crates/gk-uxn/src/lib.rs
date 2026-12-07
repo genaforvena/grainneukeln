@@ -16,13 +16,25 @@ pub fn tick_numbers(ticks: i64, stride: i64, start: i64) -> Vec<i64> {
 }
 
 /// The param lines the ROM emits for each tick of a run (Python `preview_uxn_sequence` without the
-/// closed-loop feedback: open-loop, feedback byte 0). `ticks` comes from [`tick_numbers`]. Each tick
-/// gets the four argv tokens `uxncli` reads in order: feedback, tick, tick // 256, tick // 4.
+/// closed-loop feedback: open-loop, feedback byte 0). `ticks` comes from [`tick_numbers`].
 pub fn param_lines(rom: &[u8], ticks: &[i64]) -> Result<Vec<String>, vm::VmError> {
+    param_lines_with_feedback(rom, ticks, &vec![0; ticks.len()])
+}
+
+/// The param lines for each tick with its own feedback byte (Python `uxn_tick(tick, feedback=...)`,
+/// `run_uxn_sequence(closed_loop=True)`). `feedback[i]` goes with `ticks[i]`; the ROM reads only its low
+/// two bits. Each tick gets the four argv tokens `uxncli` reads in order: feedback, tick, tick // 256,
+/// tick // 4.
+pub fn param_lines_with_feedback(
+    rom: &[u8],
+    ticks: &[i64],
+    feedback: &[u8],
+) -> Result<Vec<String>, vm::VmError> {
     ticks
         .iter()
-        .map(|&t| {
-            let feedback = "0".to_string();
+        .zip(feedback)
+        .map(|(&t, &f)| {
+            let feedback = f.to_string();
             let tick = t.to_string();
             let macro_tick = (t / 256).to_string();
             let mode_tick = (t / 4).to_string();

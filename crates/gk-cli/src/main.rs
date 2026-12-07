@@ -22,6 +22,7 @@ use gk_cli::amc::{parse_amc_line, resolve_length, whole_ms, AmcRequest, TargetLe
 #[cfg(test)]
 use gk_cli::amc::{parse_channels, LengthOp};
 use gk_cli::beats::{beats_ms, M1_TIGHTNESS};
+use gk_cli::uxn_feedback;
 use gk_stretch::change_tempo;
 
 mod series;
@@ -89,7 +90,6 @@ pub struct Cli {
     #[arg(long, value_name = "N")]
     pub pick: Option<usize>,
     /// Drive renders from a Uxn param-sequencer ROM (default: the vendored paramgen.rom, compiled in).
-    /// Open-loop only so far; `--uxn-feedback` is not ported.
     #[arg(long, value_name = "ROM_PATH", num_args = 0..=1, default_missing_value = "__default__")]
     pub uxn_ctrl: Option<String>,
     /// Number of Uxn ticks (default 8; 0 also means 8, as Python's `args.uxn_ticks or 8`).
@@ -101,19 +101,15 @@ pub struct Cli {
     /// First Uxn tick number (default 0; negative values are clamped to 0).
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub uxn_start: Option<i64>,
-    /// Closed-loop Uxn control fed by the source's rhythm density. Not ported yet.
+    /// Closed-loop Uxn control: each tick's feedback byte is measured from the source's rhythm density.
     #[arg(long)]
     pub uxn_feedback: bool,
 }
 
 /// The first Python flag the user set that this binary does not implement yet, with the
 /// parity-matrix row that owns it. `None` when every set flag is ported.
-pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
-    if cli.uxn_feedback {
-        Some("--uxn-feedback (Uxn closed-loop feedback, parity-matrix.md, todo)")
-    } else {
-        None
-    }
+pub fn unported_flag(_cli: &Cli) -> Option<&'static str> {
+    None
 }
 
 impl Cli {
@@ -1059,8 +1055,8 @@ fn render_channels_request(
     )
 }
 
-/// `--uxn-ctrl` without `--uxn-feedback` (Python main.py's uxn branch and `run_uxn_sequence` with
-/// `closed_loop=False`): the ROM gives one `l <ms> w <n>` line per tick, and each line is rendered as
+/// `--uxn-ctrl` (Python main.py's uxn branch and `run_uxn_sequence`; `--uxn-feedback` sets `closed_loop`, which
+/// measures each tick's feedback byte from the source). The ROM gives one `l <ms> w <n>` line per tick, rendered as
 /// `amc <line>` with no `--seed` injection, as Python does. The `[uxn tick i]` lines print after the renders.
 fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
     const DEFAULT_ROM: &[u8] = include_bytes!("../../../uxn_ctrl/paramgen.rom");
@@ -1084,13 +1080,6 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
         cli.uxn_stride.unwrap_or(1),
         cli.uxn_start.unwrap_or(0),
     );
-    let lines = match gk_uxn::param_lines(&rom, &ticks) {
-        Ok(lines) => lines,
-        Err(e) => {
-            eprintln!("UNKNOWN: Uxn ROM failed: {e:?}");
-            return ExitCode::from(3);
-        }
-    };
     match resolve_source(cli.source(), cli.dest_dir(), cli.pick) {
         Ok(path) => cli.source = Some(path),
         Err(msg) => {
@@ -1104,6 +1093,19 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
         Ok(a) => a,
         Err(e) => {
             eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source().display());
+            return ExitCode::from(3);
+        }
+    };
+    // Open loop feeds 0 for every tick; closed loop measures the byte from the source (Python `run_uxn_sequence`).
+    let feedback = if cli.uxn_feedback {
+        uxn_feedback::feedback_bytes(&source, &ticks)
+    } else {
+        vec![0; ticks.len()]
+    };
+    let lines = match gk_uxn::param_lines_with_feedback(&rom, &ticks, &feedback) {
+        Ok(lines) => lines,
+        Err(e) => {
+            eprintln!("UNKNOWN: Uxn ROM failed: {e:?}");
             return ExitCode::from(3);
         }
     };
@@ -2481,7 +2483,11 @@ mod tests {
             "--uxn-ticks is ported (open-loop --uxn-ctrl)"
         );
         let c = parse(&["g", "in.wav", "out", "--uxn-ctrl", "--uxn-feedback"]).unwrap();
-        assert!(unported_flag(&c).unwrap().starts_with("--uxn-feedback"));
+        assert_eq!(
+            unported_flag(&c),
+            None,
+            "--uxn-feedback is ported (closed-loop --uxn-ctrl)"
+        );
         let c = parse(&["g", "in.wav", "out", "amc", "--seed", "3", "--low-memory"]).unwrap();
         assert_eq!(unported_flag(&c), None);
         // Python's `--gui` is dropped (owner 2026-12-06), so it is not a Rust flag at all.
