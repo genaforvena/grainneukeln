@@ -39,6 +39,7 @@ fn cut_track_matches_python_golden() {
             source,
             num(&input["begin"]),
             num(&input["length"]),
+            false,
             &dir,
         )
         .expect("cut");

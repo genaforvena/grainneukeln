@@ -322,20 +322,87 @@ pub fn cut_audio(audio: &Audio, start_cut: Num, length: Num) -> Audio {
     }
 }
 
-/// Python `SampleCutter._cut_track` (no `-a` adjust): cut the slice, write it as 16-bit WAV into
-/// `destination` under `sample_file_name`, and return the line Python prints (`Saved <name> to <dest>\n`).
+/// Python `length // 2` (floor division by 2) for a cutter number.
+fn half_floor(length: Num) -> Num {
+    match length {
+        Num::Int(i) => Num::Int(i.div_euclid(2)),
+        Num::Float(f) => Num::Float((f / 2.0).floor()),
+    }
+}
+
+/// Python `SampleCutter._adjust_cut_position(current, length, threshold=0.05)`: look for the loudest-peak
+/// local maximum of the slice's interleaved int16 samples (|sample| / 2^15 * 100) nearest the middle, and
+/// move the cut there when it is further than `threshold * length` from the middle. Returns the new
+/// position and the line Python prints (`Adjusted cut position from A to B` or `Cut position not adjusted`).
+pub fn adjust_cut_position(
+    audio: &Audio,
+    current: Num,
+    length: Num,
+    threshold: f64,
+) -> (Num, String) {
+    let cut = cut_audio(audio, current, length);
+    // Python `int(round(s * 32768))` is not used: the stored int16 is floor(s * 32768), as the WAV encoder does.
+    let levels: Vec<f64> = cut
+        .samples
+        .iter()
+        .map(|&s| {
+            let v = (s.clamp(-1.0, 1.0) * 32768.0)
+                .floor()
+                .clamp(-32768.0, 32767.0) as i32;
+            (v.abs() as f64 / 2f64.powi(15)) * 100.0
+        })
+        .collect();
+    let half = half_floor(length).value();
+    let mut closest: Option<usize> = None;
+    let mut closest_distance = f64::INFINITY;
+    for i in 1..levels.len().saturating_sub(1) {
+        if levels[i] > levels[i - 1] && levels[i] > levels[i + 1] {
+            let distance = (i as f64 - half).abs();
+            if distance < closest_distance {
+                closest_distance = distance;
+                closest = Some(i);
+            }
+        }
+    }
+    match closest {
+        Some(idx) if closest_distance / length.value() > threshold => {
+            let adjusted = current.plus(Num::Int(idx as i64)).minus(half_floor(length));
+            let line = format!(
+                "Adjusted cut position from {} to {}\n",
+                current.py_str(),
+                adjusted.py_str()
+            );
+            (adjusted, line)
+        }
+        _ => (current, "Cut position not adjusted\n".to_string()),
+    }
+}
+
+/// Python `SampleCutter._cut_track`: with `adjust` (the `-a` flag) the start moves through
+/// `adjust_cut_position` first. Cuts the slice, writes it as 16-bit WAV into `destination` under
+/// `sample_file_name`, and returns what Python prints: the adjust line (if any) then `Saved <name> to <dest>\n`.
 pub fn cut_track(
     audio: &Audio,
     audio_file_path: &str,
     start_cut: Num,
     length: Num,
+    adjust: bool,
     destination: &Path,
 ) -> Result<String, AudioError> {
+    let mut stdout = String::new();
+    let start_cut = if adjust {
+        let (pos, line) = adjust_cut_position(audio, start_cut, length, 0.05);
+        stdout.push_str(&line);
+        pos
+    } else {
+        start_cut
+    };
     let cut = cut_audio(audio, start_cut, length);
     let name = sample_file_name(sample_stem(audio_file_path), start_cut, length);
     let file = File::create(destination.join(&name))?;
     encode_wav_i16(file, &cut)?;
-    Ok(format!("Saved {name} to {}\n", destination.display()))
+    stdout.push_str(&format!("Saved {name} to {}\n", destination.display()));
+    Ok(stdout)
 }
 
 #[cfg(test)]
