@@ -113,7 +113,7 @@ jobs:
           foreach ($exe in Get-ChildItem "target/${{ matrix.target }}/release/*.exe") {
             $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe.FullName))
             foreach ($dll in @("VCRUNTIME140", "api-ms-win-crt-")) {
-              if ($text.Contains($dll)) { throw "$($exe.Name) imports $dll: the C runtime is not static" }
+              if ($text.Contains($dll)) { throw "$($exe.Name) imports ${dll}: the C runtime is not static" }
             }
           }
 
