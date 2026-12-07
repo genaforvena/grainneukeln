@@ -1,0 +1,171 @@
+{
+ "source": {
+  "app": "tui/app.py GrainTUI.BINDINGS",
+  "screens": "tui/screens.py HELP_TEXT, _Modal.BINDINGS"
+ },
+ "app_bindings": [
+  {
+   "key": "ctrl+r",
+   "action": "run",
+   "description": "Run grind",
+   "show": true
+  },
+  {
+   "key": "ctrl+e",
+   "action": "focus_amc",
+   "description": "amc bar",
+   "show": true
+  },
+  {
+   "key": "ctrl+l",
+   "action": "focus_source",
+   "description": "Focus source",
+   "show": true
+  },
+  {
+   "key": "ctrl+g",
+   "action": "record",
+   "description": "● Rec mic",
+   "show": true
+  },
+  {
+   "key": "ctrl+1",
+   "action": "focus_panel('1')",
+   "description": "Source",
+   "show": false
+  },
+  {
+   "key": "ctrl+2",
+   "action": "focus_panel('2')",
+   "description": "Params",
+   "show": false
+  },
+  {
+   "key": "ctrl+3",
+   "action": "focus_panel('3')",
+   "description": "Mixer",
+   "show": false
+  },
+  {
+   "key": "ctrl+4",
+   "action": "focus_panel('4')",
+   "description": "Bands",
+   "show": false
+  },
+  {
+   "key": "ctrl+5",
+   "action": "focus_panel('5')",
+   "description": "Run",
+   "show": false
+  },
+  {
+   "key": "ctrl+6",
+   "action": "focus_panel('6')",
+   "description": "Uxn",
+   "show": false
+  },
+  {
+   "key": "ctrl+o",
+   "action": "focus_panel('o')",
+   "description": "Outputs",
+   "show": false
+  },
+  {
+   "key": "i",
+   "action": "info",
+   "description": "Info",
+   "show": true
+  },
+  {
+   "key": "f1,question",
+   "action": "help",
+   "description": "Help",
+   "show": true
+  },
+  {
+   "key": "ctrl+t",
+   "action": "open_crash_log",
+   "description": "Crash log",
+   "show": true
+  },
+  {
+   "key": "q",
+   "action": "quit",
+   "description": "Quit",
+   "show": true
+  }
+ ],
+ "modal_bindings": [
+  {
+   "key": "escape",
+   "action": "dismiss_screen",
+   "description": "Close",
+   "show": true
+  },
+  {
+   "key": "q",
+   "action": "dismiss_screen",
+   "description": "Close",
+   "show": true
+  }
+ ],
+ "help_text": "[b]grainneukeln TUI[/b] — a granular grinder. Load a source, shape the grain, press Run.\n\n[b]THE FIVE-SECOND VERSION[/b]\n  1. Ctrl+1, type a path / YouTube or SoundCloud URL / \"artist - track\", press Enter.\n  2. Ctrl+R.  That's a grind. Everything below is shaping.\n\n[b]KEYS[/b] (no mouse needed)\n  [b]Ctrl+1[/b] source    [b]Ctrl+2[/b] params    [b]Ctrl+3[/b] mixer     [b]Ctrl+4[/b] bands\n  [b]Ctrl+5[/b] run       [b]Ctrl+6[/b] uxn       [b]Ctrl+O[/b] outputs   [b]Ctrl+E[/b] amc bar\n  [b]Ctrl+R[/b] run grind      [b]i[/b] info          [b]F1 / ?[/b] this help\n  [b]Ctrl+T[/b] crash log      [b]Ctrl+L[/b] jump to source     [b]q[/b] quit    (Tab also cycles)\n\n  In [b]bands[/b] (Ctrl+4 first): [b]a[/b] add · [b]d[/b] remove · [b]t[/b] source A/B · [b]b[/b] raw⇄filtered · edit + Set\n  In [b]outputs[/b] (Ctrl+O first): [b]space[/b] play/pause · [b]s[/b] stop · [b].[/b] ff 10s · [b],[/b] back 10s · [b]g[/b] refresh\n\n[b]THE amc COMMAND BAR (Ctrl+E)[/b] — the CLI's whole vocabulary, typed\n  The line above the bar is the live recipe: exactly what Run will render, in the same grammar\n  the command line takes. Type a recipe to apply it — the panels move to match. ↑/↓ = history.\n\n    [b]m[/b] rw|q|poly|lib   mixer: random-window · quantized grid · polyrhythmic · library/clusters\n    [b]l[/b] <ms> | /N | *N  grain length; /2 /3 *2 transform the CURRENT value (beat-relative)\n    [b]w[/b] <1-10>          window divider          [b]s[/b] <0.1-10>   whole-track speed\n    [b]ss[/b] <0.1-10>       per-grain speed         [b]c[/b] <bands>    e.g. 0,250;2:900,7000 · \"raw\"\n    [b]ek[/b]/[b]en[/b] <n>          q: euclid E(k,n)        [b]nofill[/b]/[b]fill[/b] · [b]fg[/b] <dB>  q: gap-fill\n    [b]pr[/b] <spec>         poly: 4:1-2000;3:6000-15000     [b]lib[/b] sim|con · [b]lk[/b] <n>  lib mixer\n    [b]snap[/b]/[b]nosnap[/b] · [b]sw[/b] <%>   placement: snap-to-slot, swing (66 = 2:1 shuffle)\n    [b]env[/b] <0-50>        grain attack/release taper %     [b]rv[/b] <0-1>   per-grain reverse chance\n    [b]src2[/b] <path>       Source B                [b]seed[/b] <n>     reproducible RNG\n\n  A [b]c[/b] band is a real band-pass FILTER and costs ~27x a raw grind. \"c raw\" (the default) is the\n  fast pass-through. The bands panel says which each row is.\n\n[b]SERIES — render a sweep, not one file[/b]\n  Bracket any value, in the amc bar or the Run panel's Series field:\n    l \\[/2,/3,/4]            → 3 renders          s \\[0.8:1.2:0.2]   → 3 renders (range start:stop:step)\n    l \\[/2,/3] m \\[rw,q]      → 4 renders (cartesian product)\n    seed \\[1,2,3,4,5]        → 5 takes of one recipe, different RNG each — the variance pack\n  Every combination's label goes in its filename, so file ↔ recipe stays correlatable.\n\n[b]UXN ROM CONTROL (Ctrl+6)[/b] — the sequencer drives the params\n  A Uxn ROM emits one amc line per tick and the grinder renders it; the ROM owns [b]l w s c ss m[/b],\n  including [b]m[/b] — so a run moves through cutting ALGORITHMS (rw → q → poly → lib, changing every\n  4 ticks), not just one algorithm's knobs. Everything the ROM does NOT emit (env, rv, snap, swing,\n  euclid, poly/lib settings, seed) is taken from your panels.\n  [b]Preview plan[/b] ticks the ROM without rendering — read the whole sequence, and smoke-test a\n  hand-written ROM, before spending N grinds on it. Closed-loop feeds each tick a byte measured\n  from the source's own rhythm density, so the band choice reacts to the audio.\n  Per-track A/B tags and Source B do NOT apply in ROM mode — the ROM writes the band string itself.\n\n[b]OUTPUTS[/b]\n  Newest first, with size and age. Space plays; playback is non-blocking and survives navigating.\n\n[b]CRASH-TOLERANCE[/b]\n  The session is checkpointed before every grind, so a crash (even an OOM that takes the process)\n  loses nothing but the render. Restart restores it. Ctrl+T shows what bombed, with the recipe.\n",
+ "help_text_lines": [
+  "[b]grainneukeln TUI[/b] — a granular grinder. Load a source, shape the grain, press Run.",
+  "",
+  "[b]THE FIVE-SECOND VERSION[/b]",
+  "  1. Ctrl+1, type a path / YouTube or SoundCloud URL / \"artist - track\", press Enter.",
+  "  2. Ctrl+R.  That's a grind. Everything below is shaping.",
+  "",
+  "[b]KEYS[/b] (no mouse needed)",
+  "  [b]Ctrl+1[/b] source    [b]Ctrl+2[/b] params    [b]Ctrl+3[/b] mixer     [b]Ctrl+4[/b] bands",
+  "  [b]Ctrl+5[/b] run       [b]Ctrl+6[/b] uxn       [b]Ctrl+O[/b] outputs   [b]Ctrl+E[/b] amc bar",
+  "  [b]Ctrl+R[/b] run grind      [b]i[/b] info          [b]F1 / ?[/b] this help",
+  "  [b]Ctrl+T[/b] crash log      [b]Ctrl+L[/b] jump to source     [b]q[/b] quit    (Tab also cycles)",
+  "",
+  "  In [b]bands[/b] (Ctrl+4 first): [b]a[/b] add · [b]d[/b] remove · [b]t[/b] source A/B · [b]b[/b] raw⇄filtered · edit + Set",
+  "  In [b]outputs[/b] (Ctrl+O first): [b]space[/b] play/pause · [b]s[/b] stop · [b].[/b] ff 10s · [b],[/b] back 10s · [b]g[/b] refresh",
+  "",
+  "[b]THE amc COMMAND BAR (Ctrl+E)[/b] — the CLI's whole vocabulary, typed",
+  "  The line above the bar is the live recipe: exactly what Run will render, in the same grammar",
+  "  the command line takes. Type a recipe to apply it — the panels move to match. ↑/↓ = history.",
+  "",
+  "    [b]m[/b] rw|q|poly|lib   mixer: random-window · quantized grid · polyrhythmic · library/clusters",
+  "    [b]l[/b] <ms> | /N | *N  grain length; /2 /3 *2 transform the CURRENT value (beat-relative)",
+  "    [b]w[/b] <1-10>          window divider          [b]s[/b] <0.1-10>   whole-track speed",
+  "    [b]ss[/b] <0.1-10>       per-grain speed         [b]c[/b] <bands>    e.g. 0,250;2:900,7000 · \"raw\"",
+  "    [b]ek[/b]/[b]en[/b] <n>          q: euclid E(k,n)        [b]nofill[/b]/[b]fill[/b] · [b]fg[/b] <dB>  q: gap-fill",
+  "    [b]pr[/b] <spec>         poly: 4:1-2000;3:6000-15000     [b]lib[/b] sim|con · [b]lk[/b] <n>  lib mixer",
+  "    [b]snap[/b]/[b]nosnap[/b] · [b]sw[/b] <%>   placement: snap-to-slot, swing (66 = 2:1 shuffle)",
+  "    [b]env[/b] <0-50>        grain attack/release taper %     [b]rv[/b] <0-1>   per-grain reverse chance",
+  "    [b]src2[/b] <path>       Source B                [b]seed[/b] <n>     reproducible RNG",
+  "",
+  "  A [b]c[/b] band is a real band-pass FILTER and costs ~27x a raw grind. \"c raw\" (the default) is the",
+  "  fast pass-through. The bands panel says which each row is.",
+  "",
+  "[b]SERIES — render a sweep, not one file[/b]",
+  "  Bracket any value, in the amc bar or the Run panel's Series field:",
+  "    l \\[/2,/3,/4]            → 3 renders          s \\[0.8:1.2:0.2]   → 3 renders (range start:stop:step)",
+  "    l \\[/2,/3] m \\[rw,q]      → 4 renders (cartesian product)",
+  "    seed \\[1,2,3,4,5]        → 5 takes of one recipe, different RNG each — the variance pack",
+  "  Every combination's label goes in its filename, so file ↔ recipe stays correlatable.",
+  "",
+  "[b]UXN ROM CONTROL (Ctrl+6)[/b] — the sequencer drives the params",
+  "  A Uxn ROM emits one amc line per tick and the grinder renders it; the ROM owns [b]l w s c ss m[/b],",
+  "  including [b]m[/b] — so a run moves through cutting ALGORITHMS (rw → q → poly → lib, changing every",
+  "  4 ticks), not just one algorithm's knobs. Everything the ROM does NOT emit (env, rv, snap, swing,",
+  "  euclid, poly/lib settings, seed) is taken from your panels.",
+  "  [b]Preview plan[/b] ticks the ROM without rendering — read the whole sequence, and smoke-test a",
+  "  hand-written ROM, before spending N grinds on it. Closed-loop feeds each tick a byte measured",
+  "  from the source's own rhythm density, so the band choice reacts to the audio.",
+  "  Per-track A/B tags and Source B do NOT apply in ROM mode — the ROM writes the band string itself.",
+  "",
+  "[b]OUTPUTS[/b]",
+  "  Newest first, with size and age. Space plays; playback is non-blocking and survives navigating.",
+  "",
+  "[b]CRASH-TOLERANCE[/b]",
+  "  The session is checkpointed before every grind, so a crash (even an OOM that takes the process)",
+  "  loses nothing but the render. Restart restores it. Ctrl+T shows what bombed, with the recipe.",
+  ""
+ ]
+}
