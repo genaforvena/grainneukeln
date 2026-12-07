@@ -1,0 +1,154 @@
+{
+ "argv": {
+  "arecord/device_44100_mono": [
+   "arecord",
+   "-f",
+   "S16_LE",
+   "-r",
+   "44100",
+   "-c",
+   "1",
+   "-t",
+   "wav",
+   "-D",
+   "alsa_input.usb-camera.analog-mono",
+   "/tmp/take.wav"
+  ],
+  "arecord/nodevice_16000_stereo": [
+   "arecord",
+   "-f",
+   "S16_LE",
+   "-r",
+   "16000",
+   "-c",
+   "2",
+   "-t",
+   "wav",
+   "/tmp/take.wav"
+  ],
+  "ffmpeg/device_44100_mono": [
+   "ffmpeg",
+   "-hide_banner",
+   "-loglevel",
+   "error",
+   "-y",
+   "-f",
+   "pulse",
+   "-i",
+   "alsa_input.usb-camera.analog-mono",
+   "-ar",
+   "44100",
+   "-ac",
+   "1",
+   "-c:a",
+   "pcm_s16le",
+   "/tmp/take.wav"
+  ],
+  "ffmpeg/nodevice_16000_stereo": [
+   "ffmpeg",
+   "-hide_banner",
+   "-loglevel",
+   "error",
+   "-y",
+   "-f",
+   "pulse",
+   "-i",
+   "default",
+   "-ar",
+   "16000",
+   "-ac",
+   "2",
+   "-c:a",
+   "pcm_s16le",
+   "/tmp/take.wav"
+  ],
+  "parecord/device_44100_mono": [
+   "parecord",
+   "--rate=44100",
+   "--channels=1",
+   "--format=s16le",
+   "--file-format=wav",
+   "--device=alsa_input.usb-camera.analog-mono",
+   "/tmp/take.wav"
+  ],
+  "parecord/nodevice_16000_stereo": [
+   "parecord",
+   "--rate=16000",
+   "--channels=2",
+   "--format=s16le",
+   "--file-format=wav",
+   "/tmp/take.wav"
+  ],
+  "pw-record/device_44100_mono": [
+   "pw-record",
+   "--rate",
+   "44100",
+   "--channels",
+   "1",
+   "--format",
+   "s16",
+   "--target",
+   "alsa_input.usb-camera.analog-mono",
+   "/tmp/take.wav"
+  ],
+  "pw-record/nodevice_16000_stereo": [
+   "pw-record",
+   "--rate",
+   "16000",
+   "--channels",
+   "2",
+   "--format",
+   "s16",
+   "/tmp/take.wav"
+  ]
+ },
+ "command": ".venv/bin/python -I tests/reference/make_capture_argv_reference.py",
+ "default_device": "alsa_input.pci-0000_2d_00.4.analog-stereo",
+ "default_device_no_pactl": null,
+ "generator": "tests/reference/make_capture_argv_reference.py",
+ "ladder": [
+  {
+   "binary": "pw-record",
+   "name": "pw-record",
+   "why": "PipeWire native \u2014 shares the graph"
+  },
+  {
+   "binary": "parecord",
+   "name": "parecord",
+   "why": "Pulse protocol \u2014 shares the server"
+  },
+  {
+   "binary": "ffmpeg",
+   "name": "ffmpeg",
+   "why": "ffmpeg via pulse \u2014 shares the server"
+  },
+  {
+   "binary": "arecord",
+   "name": "arecord",
+   "why": "raw ALSA \u2014 EXCLUSIVE, locks the card"
+  }
+ ],
+ "list_devices": [
+  {
+   "id": "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor",
+   "monitor": true,
+   "name": "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor"
+  },
+  {
+   "id": "alsa_input.pci-0000_2d_00.4.analog-stereo",
+   "monitor": false,
+   "name": "alsa_input.pci-0000_2d_00.4.analog-stereo"
+  },
+  {
+   "id": "alsa_input.usb-camera.analog-mono",
+   "monitor": false,
+   "name": "alsa_input.usb-camera.analog-mono"
+  }
+ ],
+ "list_devices_pactl_failed": [],
+ "preflight": {
+  "peak_floor": 8,
+  "seconds": 0.4
+ },
+ "tolerance": "exact equality of every field"
+}
