@@ -6,6 +6,7 @@ pub mod app;
 pub mod help;
 pub mod keys;
 pub mod params;
+pub mod recipe;
 pub mod render;
 pub mod run;
 pub mod session;
