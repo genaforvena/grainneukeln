@@ -884,6 +884,10 @@ fn render_request(
         eprintln!("UNSUPPORTED: amc w is only ported with m rw (docs/parity-matrix.md)");
         return ExitCode::from(2);
     }
+    // Python's default mixer (`m rw`) accepts `sw` and never reads it: accepted, no effect, one note line.
+    if request.swing.is_some() && !request.quantized && !request.lib && !request.poly {
+        eprintln!("note: sw has no effect with m rw (as in the Python)");
+    }
     if request.channels.is_some() || request.src2.is_some() {
         return render_channels_request(cli, source, request, label);
     }
@@ -935,10 +939,6 @@ fn render_request(
             }
         };
         return write_output(cli, &rendered, seed, label);
-    }
-    if request.swing.is_some() && !request.quantized {
-        eprintln!("UNSUPPORTED: amc sw is only ported with m q (docs/parity-matrix.md)");
-        return ExitCode::from(2);
     }
     if request.quantized {
         if request.speed.is_some() || request.grain_speed.is_some() {
@@ -1230,9 +1230,12 @@ mod tests {
     }
 
     #[test]
-    fn swing_token_parses_only_with_q_and_places_off_beats_late() {
+    fn swing_token_parses_with_any_mixer_and_places_off_beats_late() {
         let q = parse_amc_line("amc m q sw 66").unwrap();
         assert_eq!(q.swing, Some(66.0));
+        // `m rw` (and the bare default) accept sw and ignore it, as the Python does.
+        assert_eq!(parse_amc_line("amc m rw sw 66").unwrap().swing, Some(66.0));
+        assert_eq!(parse_amc_line("amc sw 66").unwrap().swing, Some(66.0));
         assert!(parse_amc_line("amc m q sw 101").is_err());
         assert!(parse_amc_line("amc sw -1").is_err());
         // Straight (50 and below) and on-beat slots never move; 66 delays odd slots by 0.32 * slot.
