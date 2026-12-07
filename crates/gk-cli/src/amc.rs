@@ -45,6 +45,9 @@ pub struct AmcRequest {
     pub accents: Option<String>,
     /// `fill` / `nofill` (gap-fill of the rest slots, default on); only with `m q`.
     pub fill: Option<bool>,
+    /// `fg <dB>` (Python `fill_gain_db`, -60..0, default -6): the level of the fill grains below the hits.
+    /// Used only with `m q`; `None` is the default.
+    pub fill_gain_db: Option<f64>,
     /// Bare `snap` (Python `snap=True`): each `rw` grain is stretched to its slot (pitch kept).
     pub snap: bool,
     /// `env <0-50>`: the grain envelope, percent of the grain length on each edge (Python `env_pct`).
@@ -229,6 +232,15 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                     format!("amc token w takes a whole number >= 1, got {arg:?}")
                 })?;
                 req.window_divider = Some(v);
+            }
+            "fg" => {
+                let v: f64 = arg
+                    .parse()
+                    .map_err(|_| format!("amc token fg takes a number -60-0, got {arg:?}"))?;
+                if !(-60.0..=0.0).contains(&v) {
+                    return Err(format!("amc token fg takes a number -60-0, got {arg:?}"));
+                }
+                req.fill_gain_db = Some(v);
             }
             "sw" => {
                 let v: f64 = arg

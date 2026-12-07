@@ -44,7 +44,9 @@ pub struct Cli {
     pub dest_dir: Option<PathBuf>,
     /// Command list, as Python's positional `commands...`: the words are joined with spaces into one amc
     /// line, so `amc l 250 m rw` and `"amc l 250 m rw"` are the same. M1 accepts `amc` and `amc m rw`
-    /// (see `parse_amc_line`).
+    /// (see `parse_amc_line`). `allow_negative_numbers` lets a negative value such as `fg -9` reach the
+    /// amc parser (clap otherwise reads `-9` as a flag); real flags like `--seed` still parse.
+    #[arg(allow_negative_numbers = true)]
     pub commands: Vec<String>,
     /// Seed for the random generator (default: taken from the clock).
     #[arg(long)]
@@ -275,6 +277,7 @@ pub fn render_q(
     n: i64,
     cycle_beats: f64,
     fill: bool,
+    fill_gain_db: f64,
     swing_pct: f64,
     env_pct: f64,
     reverse_prob: f64,
@@ -300,6 +303,7 @@ pub fn render_q(
         &pattern,
         cycle_beats,
         fill,
+        fill_gain_db,
         swing_pct,
         env_pct,
         reverse_prob,
@@ -317,6 +321,7 @@ pub fn render_q_pattern(
     pattern: &[u8],
     cycle_beats: f64,
     fill: bool,
+    fill_gain_db: f64,
     swing_pct: f64,
     env_pct: f64,
     reverse_prob: f64,
@@ -351,7 +356,7 @@ pub fn render_q_pattern(
         .iter()
         .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
         .collect();
-    let fill_db = if fill { -6.0 } else { 0.0 };
+    let fill_db = if fill { fill_gain_db } else { 0.0 };
     let out = gk_mix::q_plan::render_q_mono_i16(
         &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db, env_pct, band, accents,
     )
@@ -1160,6 +1165,7 @@ fn render_request(
                 &pattern,
                 cycle_beats,
                 fill,
+                request.fill_gain_db.unwrap_or(-6.0),
                 swing,
                 env_pct,
                 reverse_prob,
@@ -1176,6 +1182,7 @@ fn render_request(
                 n,
                 request.cycle_beats.unwrap_or(1.0),
                 fill,
+                request.fill_gain_db.unwrap_or(-6.0),
                 swing,
                 env_pct,
                 reverse_prob,
@@ -1797,6 +1804,22 @@ mod tests {
     }
 
     #[test]
+    fn fill_gain_token_parses_negative_and_rejects_out_of_range() {
+        assert_eq!(
+            parse_amc_line("amc m q fg -9").unwrap().fill_gain_db,
+            Some(-9.0)
+        );
+        assert_eq!(
+            parse_amc_line("amc m q fg -0").unwrap().fill_gain_db,
+            Some(0.0)
+        );
+        assert_eq!(parse_amc_line("amc m q").unwrap().fill_gain_db, None);
+        assert!(parse_amc_line("amc m q fg -61").is_err());
+        assert!(parse_amc_line("amc m q fg 1").is_err());
+        assert!(parse_amc_line("amc m q fg nan").is_err());
+    }
+
+    #[test]
     fn polyrhythm_token_parses_and_rejects_euclid_and_fill() {
         let p = parse_amc_line("amc m poly").unwrap();
         assert!(p.poly && !p.quantized);
@@ -1997,10 +2020,10 @@ mod tests {
     fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
-        let fill = render_q(&src, 0, 3, 8, 1.0, true, 0.0, 0.0, 0.0, None, None)
+        let fill = render_q(&src, 0, 3, 8, 1.0, true, -6.0, 0.0, 0.0, 0.0, None, None)
             .expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill = render_q(&src, 0, 3, 8, 1.0, false, 0.0, 0.0, 0.0, None, None)
+        let nofill = render_q(&src, 0, 3, 8, 1.0, false, -6.0, 0.0, 0.0, 0.0, None, None)
             .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
         let poly = render_poly(
