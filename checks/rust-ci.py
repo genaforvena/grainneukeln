@@ -23,6 +23,19 @@ def git_sha(rev: str) -> str:
     return out.stdout.strip()
 
 
+PENDING_WINDOW_SECONDS = 600
+
+
+def commit_age_seconds(sha: str) -> float | None:
+    """Seconds since the commit's committer time, or None if git cannot say."""
+    try:
+        out = subprocess.run(["git", "show", "-s", "--format=%ct", sha], capture_output=True, text=True, check=True)
+        import time
+        return time.time() - float(out.stdout.strip())
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
+
+
 def repo_slug() -> str:
     out = subprocess.run(
         ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
@@ -78,8 +91,17 @@ def main() -> int:
 
     mine = [r for r in found if r.get("headSha") == sha]
     if not mine:
-        print(f"UNKNOWN rust-ci: no Rust run found for {sha[:7]} (queried by head_sha)")
-        return 3
+        # A commit has no run for a few minutes after the push: that is PENDING (UNKNOWN with
+        # the reason). Past that window a missing run is a RED, not an answer to wait on.
+        age = commit_age_seconds(sha)
+        if age is None:
+            print(f"UNKNOWN rust-ci: no Rust run found for {sha[:7]} and commit age unreadable")
+            return 3
+        if age < PENDING_WINDOW_SECONDS:
+            print(f"UNKNOWN rust-ci: pending, no Rust run yet for {sha[:7]} (commit {int(age)}s old, window {PENDING_WINDOW_SECONDS}s)")
+            return 3
+        print(f"RED rust-ci: no Rust run for {sha[:7]} after {int(age)}s (window {PENDING_WINDOW_SECONDS}s)")
+        return 2
     newest = mine[0]  # gh lists newest first
     if newest.get("status") != "completed":
         print(f"UNKNOWN rust-ci: Rust run {newest.get('databaseId')} for {sha[:7]} is {newest.get('status')}")
