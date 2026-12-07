@@ -2492,6 +2492,35 @@ mod tests {
     }
 
     #[test]
+    fn bands_typed_on_the_amc_bar_reach_the_tracks_table() {
+        // Python tui/test_command_bar.py test_bands_reach_the_tracks_table: `c 0,250;2:900,7000` sets the two bands
+        // (the second read from source 2), and `c raw` puts the first track back to bypass.
+        let mut app = App::with_amc_parser(accept_only_amc);
+        app.focus = Focus::Amc;
+        for c in "amc c 0,250;2:900,7000".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        let bands: Vec<(i64, i64, bool)> = app
+            .tracks
+            .tracks()
+            .iter()
+            .map(|t| (t.low, t.high, t.source2))
+            .collect();
+        assert_eq!(bands, vec![(0, 250, false), (900, 7000, true)]);
+        assert!(app.tracks.tracks().iter().all(|t| !t.bypass));
+
+        for c in "amc c raw".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(
+            app.tracks.tracks()[0].bypass,
+            "c raw bypasses the first track"
+        );
+    }
+
+    #[test]
     fn enter_outside_the_amc_bar_does_nothing() {
         let mut app = App::with_amc_parser(accept_only_amc);
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
