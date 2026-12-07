@@ -256,6 +256,20 @@ pub fn text_from_values(v: &ParamsValues) -> [String; 7] {
     ]
 }
 
+/// The inputs as Python's compose shows them on mount (`str(state.x)`): floats keep their `.0`, so a restored
+/// `env_pct` of 12.0 reads `12.0` at launch and `12` only after a refresh (`text_from_values`).
+pub fn mount_text_from_values(v: &ParamsValues) -> [String; 7] {
+    [
+        py_float(v.speed),
+        py_float(v.sample_speed),
+        v.window_divider.to_string(),
+        v.sample_length_ms.to_string(),
+        py_float(v.env_pct),
+        py_float(v.reverse_prob),
+        v.seed.map(|s| s.to_string()).unwrap_or_default(),
+    ]
+}
+
 /// Python's `format(v, "g")`: six significant digits, trailing zeros dropped, scientific outside 1e-4..1e6.
 pub(crate) fn py_g(v: f64) -> String {
     if !v.is_finite() {
@@ -302,6 +316,23 @@ mod tests {
         assert_eq!(
             int_field("1_0", 1, 64, "Euclid k", &mut Vec::new()),
             Some(10)
+        );
+    }
+
+    #[test]
+    fn mount_text_keeps_python_str_floats() {
+        let v = ParamsValues {
+            speed: 1.0,
+            sample_speed: 1.5,
+            window_divider: 6,
+            sample_length_ms: 480,
+            env_pct: 12.0,
+            reverse_prob: 0.25,
+            seed: None,
+        };
+        assert_eq!(
+            mount_text_from_values(&v),
+            ["1.0", "1.5", "6", "480", "12.0", "0.25", ""].map(String::from)
         );
     }
 
@@ -399,6 +430,18 @@ mod tests {
         assert_eq!(s.window_divider, 6);
         assert_eq!(s.sample_length_ms, 250);
         assert_eq!(s.seed, Some(42));
+    }
+
+    #[test]
+    fn an_envelope_over_50_is_refused_and_not_written() {
+        // Python tui/test_params_panel.py test_env_pct_out_of_range_reported_not_written: "80" is > 50.
+        let mut s = state();
+        let mut f = fields("320");
+        f.env_pct = "80";
+        let errors = apply(&mut s, &f);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].to_lowercase().contains("envelope"), "{errors:?}");
+        assert_eq!(s.env_pct, 8.0, "refused envelope keeps the old value");
     }
 
     #[test]

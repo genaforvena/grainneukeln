@@ -25,6 +25,8 @@ pub fn run(
     let mut app = App::with_engine(parse_amc, load_source, render);
     if let Some(prior) = SessionState::load(&session_path) {
         app.restore_session(&prior);
+        // Python's compose seeds the inputs with str(), not the refresh format: a restored 12.0 reads `12.0` at launch.
+        app.params_text = crate::params::mount_text_from_values(&app.params);
     }
     app.session_path = Some(session_path);
     let result = event_loop(&mut terminal, app);
