@@ -25,7 +25,9 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   older if rustc still supports it) and macOS aarch64.
 - **Pure Rust, no C or system library dependencies** (no ffmpeg, no libsndfile, no OpenSSL).
   Decode with `symphonia`, resample with `rubato`, FFT with `realfft`, WAV with `hound`, mic
-  and playback with `cpal`, TUI with `ratatui` + `crossterm`, CLI with `clap`, server with a
+  and playback through the platform player (not `cpal`: `cpal` 0.15 on Linux pulls `alsa-sys`,
+  which links libasound; probe 2026-12-07 in scratch, `cargo tree -e normal`. Playback shells out
+  to ffplay, afplay, paplay or aplay, as the owner decided, see `gk-tui/src/player.rs`), TUI with `ratatui` + `crossterm`, CLI with `clap`, server with a
   small pure-Rust HTTP stack. A new dependency that needs a C toolchain or a system library
   needs a written reason and a cross-target check.
 - `yt-dlp` stays an **optional external tool**, found on PATH at run time; the binary works

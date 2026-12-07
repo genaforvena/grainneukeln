@@ -2,7 +2,8 @@
 //!
 //! Reads one command per line from stdin, like Python `input(">>>")`. `cut`, `cut -a`, `autocut` and
 //! `autocut N` go through `gk_cutter::handle_audio_line`; the state commands go through
-//! `CutterState::handle_line`. `q` quits. Commands not ported yet print `UNSUPPORTED` on stderr, so they
+//! `CutterState::handle_line`; `p` plays the sample through the platform player (`play_sample`). `q` quits.
+//! Commands not ported yet print `UNSUPPORTED` on stderr, so they
 //! are never silently dropped. The session starts like Python `__init__` and `load`: step from the beat
 //! list (`calculate_step`), length = beat interval (or the step when there is no beat interval).
 //!
@@ -13,12 +14,56 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gk_audio::Audio;
+use gk_audio::{encode_wav_i16, Audio};
 use gk_cli::beats::beats_ms;
-use gk_cutter::{audio_ms, handle_audio_line, CutterState, Num, Picks};
+use gk_cutter::{audio_ms, cut_audio, handle_audio_line, CutterState, Num, Picks};
+use gk_tui::player;
 
 /// Python commands the session does not run yet (docs/parity-matrix.md, Seam 9 and Seam 6 rows).
-const UNPORTED: &[&str] = &["p", "plot", "am", "amc"];
+const UNPORTED: &[&str] = &["plot", "am", "amc"];
+
+/// Python `play_audio`: play `audio[begin : begin + length]` (ms) through the platform player the Outputs panel
+/// uses (`gk_tui::player`, owner decision 2026-12-07: no audio library in the binary). The slice goes to a temp
+/// WAV that is removed once the player exits. Returns the text to print (the status line when no player is found).
+fn play_sample(state: &CutterState, audio: &Audio) -> String {
+    let sample = cut_audio(audio, state.begin, state.length);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "grainneukeln-play-{}-{nanos}.wav",
+        std::process::id()
+    ));
+    let written = std::fs::File::create(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|f| encode_wav_i16(f, &sample).map_err(|e| format!("{e:?}")));
+    if let Err(e) = written {
+        return format!("Could not write the sample: {e}\n");
+    }
+    let Some(backend) = player::detect(player::on_path) else {
+        let _ = std::fs::remove_file(&path);
+        return "No player found: install ffplay, or use afplay, paplay or aplay.\n".to_string();
+    };
+    let Some(args) = player::argv(backend, &path, 0.0) else {
+        let _ = std::fs::remove_file(&path);
+        return String::new();
+    };
+    match player::spawn(backend.program(), &args) {
+        Ok(Some(mut child)) => {
+            // Detached: the player runs while the session goes on; the temp file goes when it exits.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&path);
+            });
+            String::new()
+        }
+        _ => {
+            let _ = std::fs::remove_file(&path);
+            format!("Could not start {}.\n", backend.program())
+        }
+    }
+}
 
 /// Python `random.choice` is unseeded; a small xorshift seeded from the clock picks the `autocut N` index.
 /// Only membership in the beat list is checkable against Python, so any uniform index is faithful.
@@ -151,6 +196,12 @@ fn main() -> ExitCode {
                     Err(e) => eprintln!("UNKNOWN: {e}"),
                 }
             }
+            let _ = out.flush();
+            continue;
+        }
+        if key == "p" {
+            // Python `play_audio`: the status line only shows when no player is found.
+            print!("{}", play_sample(&loaded.state, &loaded.audio));
             let _ = out.flush();
             continue;
         }
