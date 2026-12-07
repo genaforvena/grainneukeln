@@ -10,7 +10,7 @@ use crate::session::SessionState;
 /// Mapped here: the rw, q and poly mixers, the window divider, speeds, env, reverse, seed, one band (`c low high`)
 /// and the euclid `ek`/`en` of q. A session outside that is refused with the reason, not rendered differently.
 pub fn amc_tokens(s: &SessionState) -> Result<Vec<String>, String> {
-    if !matches!(s.mode.as_str(), "rw" | "q" | "poly") {
+    if !matches!(s.mode.as_str(), "rw" | "q" | "poly" | "lib") {
         return Err(format!("mode {} is not mapped to an amc line yet", s.mode));
     }
     let mut t = vec![
@@ -56,6 +56,15 @@ pub fn amc_tokens(s: &SessionState) -> Result<Vec<String>, String> {
     }
     if !s.accents_spec.trim().is_empty() {
         t.extend(["acc".to_string(), s.accents_spec.trim().to_string()]);
+    }
+    if s.mode == "lib" {
+        let policy = if s.lib_policy == "contrast" {
+            "con"
+        } else {
+            "sim"
+        };
+        t.extend(["lib".to_string(), policy.to_string()]);
+        t.extend(["lk".to_string(), s.lib_clusters.to_string()]);
     }
     if s.mode == "poly" && !s.streams_spec.is_empty() {
         t.extend(["pr".to_string(), s.streams_spec.clone()]);
@@ -347,13 +356,29 @@ mod tests {
 
     #[test]
     fn an_unmapped_mode_is_refused_with_the_reason() {
-        let lib = SessionState {
-            mode: "lib".to_string(),
+        let other = SessionState {
+            mode: "uxn".to_string(),
             ..SessionState::default()
         };
         assert_eq!(
-            amc_tokens(&lib).unwrap_err(),
-            "mode lib is not mapped to an amc line yet"
+            amc_tokens(&other).unwrap_err(),
+            "mode uxn is not mapped to an amc line yet"
+        );
+    }
+
+    #[test]
+    fn lib_mode_writes_its_policy_and_clusters() {
+        let lib = SessionState {
+            mode: "lib".to_string(),
+            lib_policy: "contrast".to_string(),
+            lib_clusters: 5,
+            sample_length_ms: 300,
+            seed: serde_json::Value::Null,
+            ..SessionState::default()
+        };
+        assert_eq!(
+            amc_tokens(&lib).unwrap().join(" "),
+            "amc m lib l 300 w 2 env 8 rv 0 lib con lk 5"
         );
     }
 
