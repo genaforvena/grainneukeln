@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
 use gk_audio::Audio;
-use gk_cli::amc::{parse_amc_line, resolve_length, whole_ms, AmcRequest};
+use gk_cli::amc::{parse_amc_line, resolve_length, whole_ms, AmcRequest, TargetLength};
 #[cfg(test)]
 use gk_cli::amc::{parse_channels, LengthOp};
 use gk_cli::beats::{beats_ms, M1_TIGHTNESS};
@@ -188,6 +188,15 @@ pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, 
 
 /// The beat period (ms) the M1 beat pipeline gives the source (on the mono mix, as librosa), and the source length (ms). Falls back to the
 /// 120 ms sample length when the grid has no beat interval, as Python does.
+/// The `tl` length of an amc request in whole ms (Python `target_ms`): `tl src` is the source length, and
+/// `tl <seconds>` is `int(round(seconds * 1000))`, half to even as Python rounds. `None` when no `tl` is given.
+fn target_ms_for(request: &AmcRequest, source: &Audio) -> Option<i64> {
+    match request.target_length? {
+        TargetLength::Source => Some(beat_period_and_total_ms(source).1),
+        TargetLength::Seconds(s) => Some((s * 1000.0).round_ties_even() as i64),
+    }
+}
+
 fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
     let rate = source.sample_rate;
     let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
@@ -427,6 +436,7 @@ pub fn render_m1(
         0.0,
         0.0,
         M1_WINDOW_DIVIDER,
+        None,
     )
     .0
 }
@@ -460,6 +470,7 @@ pub fn render_m1_traced(
     env_pct: f64,
     reverse_prob: f64,
     window_divider: usize,
+    target_ms: Option<i64>,
 ) -> (Audio, M1Trace) {
     let (tempo, beats_ms, grid) = m1_grid(source);
     let stretched_ms =
@@ -471,7 +482,7 @@ pub fn render_m1_traced(
             window_divider,
             sample_length_ms,
             seed,
-            None,
+            target_ms,
             snap,
             reverse_prob,
         );
@@ -479,7 +490,8 @@ pub fn render_m1_traced(
             .expect("shaped grain render");
         (plan, rendered)
     } else if snap {
-        let plan = gk_grains::plan_rw_snap(&grid, window_divider, sample_length_ms, seed, None);
+        let plan =
+            gk_grains::plan_rw_snap(&grid, window_divider, sample_length_ms, seed, target_ms);
         let rendered =
             gk_mix::render_rw_snap(source, &plan, band).expect("snap stretch of an in-range slot");
         (plan, rendered)
@@ -489,7 +501,7 @@ pub fn render_m1_traced(
             window_divider,
             sample_length_ms,
             seed,
-            None,
+            target_ms,
             &stretched_ms,
         );
         // Grain speed 1.0 is the unity path; the stretch cannot fail on the slots built here.
@@ -998,8 +1010,14 @@ fn render_channels_request(
     let primary = to_i16(source);
     let src2 = src2_audio.as_ref().map(to_i16);
     let (_, _, grid) = m1_grid(source);
-    let rows =
-        gk_grains::plan_rw_channels(&grid, divider, sample_length_ms, seed, None, channels.len());
+    let rows = gk_grains::plan_rw_channels(
+        &grid,
+        divider,
+        sample_length_ms,
+        seed,
+        target_ms_for(request, source),
+        channels.len(),
+    );
     let out = match gk_mix::channels::render_rw_channels(
         &primary,
         src2.as_deref(),
@@ -1241,6 +1259,7 @@ fn render_request(
         env_pct,
         reverse_prob,
         request.window_divider.unwrap_or(M1_WINDOW_DIVIDER),
+        target_ms_for(request, source),
     );
     let rendered = match apply_whole_track_speed(mix, request.speed) {
         Ok(a) => a,
@@ -1835,6 +1854,23 @@ mod tests {
     }
 
     #[test]
+    fn target_length_token_parses_seconds_and_src_and_rejects_zero() {
+        use gk_cli::amc::TargetLength;
+        assert_eq!(
+            parse_amc_line("amc m rw tl 2.5").unwrap().target_length,
+            Some(TargetLength::Seconds(2.5))
+        );
+        assert_eq!(
+            parse_amc_line("amc m rw tl src").unwrap().target_length,
+            Some(TargetLength::Source)
+        );
+        assert_eq!(parse_amc_line("amc m rw").unwrap().target_length, None);
+        assert!(parse_amc_line("amc m rw tl 0").is_err());
+        assert!(parse_amc_line("amc m rw tl -3").is_err());
+        assert!(parse_amc_line("amc m rw tl nan").is_err());
+    }
+
+    #[test]
     fn polyrhythm_token_parses_and_rejects_euclid_and_fill() {
         let p = parse_amc_line("amc m poly").unwrap();
         assert!(p.poly && !p.quantized);
@@ -2060,7 +2096,7 @@ mod tests {
         let want = golden_head("rw_snap_d4_golden.json");
         let src = f1_source();
         // snap, window divider 4, env 0, 120 ms, seed 0 (render_request's snap arm without shaping).
-        let (out, _) = render_m1_traced(&src, 0, 120.0, 1.0, None, true, 0.0, 0.0, 4);
+        let (out, _) = render_m1_traced(&src, 0, 120.0, 1.0, None, true, 0.0, 0.0, 4, None);
         let head = f1_head(&out);
         let worst = head
             .iter()
@@ -2088,7 +2124,7 @@ mod tests {
         assert!((length - 395.0 / 7.0).abs() < 1e-12);
         let src = f1_source();
         // The golden's params say env_pct 8.0 (the default env), not env 0.
-        let (out, _) = render_m1_traced(&src, 0, length, 1.0, None, false, 8.0, 0.0, 4);
+        let (out, _) = render_m1_traced(&src, 0, length, 1.0, None, false, 8.0, 0.0, 4, None);
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         // Shaped (env 8) head: 4 LSB is the fixed bound for env-8 rw goldens (tests/reference/TOLERANCES.md).
         let worst = f1_head(&out)
@@ -2124,6 +2160,7 @@ mod tests {
             0.0,
             0.0,
             M1_WINDOW_DIVIDER,
+            None,
         );
         let (w4, _) = render_m1_traced(
             &src,
@@ -2135,6 +2172,7 @@ mod tests {
             0.0,
             0.0,
             4,
+            None,
         );
         let (w1, _) = render_m1_traced(
             &src,
@@ -2146,6 +2184,7 @@ mod tests {
             0.0,
             0.0,
             1,
+            None,
         );
         assert_eq!(bare.samples, w4.samples);
         assert_ne!(

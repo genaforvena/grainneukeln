@@ -56,8 +56,18 @@ pub struct AmcRequest {
     pub reverse_prob: Option<f64>,
     /// `w <n>`: window divider (Python `window_divider`, TUI range 1-10; default 4). Only with `m rw`.
     pub window_divider: Option<usize>,
+    /// `tl <seconds>|src` (Python `target_ms`): caps the `m rw` output at this length; `src` is the source
+    /// length. The other mixers already canvas at the source length, so `tl` does nothing there (as Python).
+    pub target_length: Option<TargetLength>,
     /// `sw <0-100>`: swing percent (Python `swing`). Only `m q` places grains with it; default 0 (straight).
     pub swing: Option<f64>,
+}
+
+/// The `tl` argument: `src` (the source length) or a length in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TargetLength {
+    Source,
+    Seconds(f64),
 }
 
 /// One `l` token, applied in order to the grain length as Python `set_length` does: `<ms>` sets it,
@@ -235,6 +245,16 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                     return Err(format!("amc token env takes a number 0-50, got {arg:?}"));
                 }
                 req.env_pct = Some(v);
+            }
+            "tl" => {
+                req.target_length = Some(if *arg == "src" {
+                    TargetLength::Source
+                } else {
+                    let v: f64 = arg.parse().ok().filter(|v: &f64| *v > 0.0 && v.is_finite()).ok_or_else(|| {
+                        format!("amc token tl takes seconds > 0 or src, got {arg:?}")
+                    })?;
+                    TargetLength::Seconds(v)
+                });
             }
             "w" => {
                 let v = arg.parse::<usize>().ok().filter(|v| *v >= 1).ok_or_else(|| {
