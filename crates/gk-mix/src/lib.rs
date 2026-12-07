@@ -18,6 +18,7 @@ pub mod cluster;
 pub mod features;
 pub mod lib_plan;
 pub mod npgen;
+pub mod pattern;
 pub mod poly_plan;
 pub use gk_grains::pyrandom;
 pub mod q_plan;

@@ -1,0 +1,488 @@
+//! Cyclic pattern engine: `pat`, `cyc`, `rot`, `acc` on the amc line (port of
+//! `automixer/iterators/patterns.py`, the parser only).
+//!
+//! The Python module is the one resolver both the CLI and the TUI call. This port keeps that
+//! shape: `resolve_pattern` returns `(pattern, cycle_beats, accents)` with rotation applied to
+//! both the slot list and the accent map. The named library is the Python `NAMED_PATTERNS` table,
+//! entry for entry (the notes are kept short here; the Python file is the long form).
+//!
+//! Not ported here: `describe` (a TUI listing string) and the render that consumes the pattern
+//! (the quantized mixer's cycle timing is a separate render seam).
+
+/// Hit glyphs of a slot string (Python `HIT_CHARS`).
+const HIT_CHARS: &str = "xX1#o";
+/// Rest glyphs of a slot string (Python `REST_CHARS`).
+const REST_CHARS: &str = ".-_0";
+/// Separators ignored inside a slot string (Python `IGNORE_CHARS`).
+const IGNORE_CHARS: &str = " \t|,;";
+
+/// One library entry: slot string, beats per cycle, optional dB accent map (cycled over the pattern).
+pub struct Named {
+    pub name: &'static str,
+    pub pat: &'static str,
+    pub cyc: f64,
+    pub acc: Option<&'static str>,
+}
+
+/// Python `NAMED_PATTERNS`, in source order. Each entry is an accent skeleton, not a transcription.
+pub const NAMED_PATTERNS: &[Named] = &[
+    Named {
+        name: "tresillo",
+        pat: "x..x..x.",
+        cyc: 2.0,
+        acc: None,
+    },
+    Named {
+        name: "cinquillo",
+        pat: "x.xx.xx.",
+        cyc: 2.0,
+        acc: None,
+    },
+    Named {
+        name: "bembe",
+        pat: "x.xx.x.xx.x.",
+        cyc: 4.0,
+        acc: Some("0,-9,-5"),
+    },
+    Named {
+        name: "bell6",
+        pat: "x.xx.x",
+        cyc: 2.0,
+        acc: None,
+    },
+    Named {
+        name: "clave32",
+        pat: "x..x..x...x.x...",
+        cyc: 4.0,
+        acc: None,
+    },
+    Named {
+        name: "clave23",
+        pat: "..x.x...x..x..x.",
+        cyc: 4.0,
+        acc: None,
+    },
+    Named {
+        name: "rumba32",
+        pat: "x..x...x..x.x...",
+        cyc: 4.0,
+        acc: None,
+    },
+    Named {
+        name: "bossa",
+        pat: "x..x..x...x..x..",
+        cyc: 4.0,
+        acc: None,
+    },
+    Named {
+        name: "shiko",
+        pat: "x...x.x...x.x...",
+        cyc: 4.0,
+        acc: None,
+    },
+    Named {
+        name: "soukous",
+        pat: "x..x..x...xx....",
+        cyc: 4.0,
+        acc: None,
+    },
+    Named {
+        name: "gnawa",
+        pat: "xxxxxxxxxxxx",
+        cyc: 4.0,
+        acc: Some("0,-11,-8"),
+    },
+    Named {
+        name: "maqsum",
+        pat: "xx.xx.x.",
+        cyc: 2.0,
+        acc: Some("0,-8,-8,-8,0,-8,-8,-8"),
+    },
+    Named {
+        name: "teental",
+        pat: "xxxxxxxxxxxxxxxx",
+        cyc: 4.0,
+        acc: Some("0,-8,-8,-8,-3,-8,-8,-8,-14,-11,-11,-11,-3,-8,-8,-8"),
+    },
+    Named {
+        name: "jhaptal",
+        pat: "xxxxxxxxxx",
+        cyc: 2.5,
+        acc: Some("0,-8,-3,-8,-8,-14,-11,-3,-8,-8"),
+    },
+    Named {
+        name: "rupak",
+        pat: "xxxxxxx",
+        cyc: 1.75,
+        acc: Some("-12,-9,-9,0,-8,-3,-8"),
+    },
+    Named {
+        name: "keherwa",
+        pat: "xxxxxxxx",
+        cyc: 2.0,
+        acc: Some("0,-8,-8,-8,-12,-8,-8,-8"),
+    },
+    Named {
+        name: "dadra",
+        pat: "xxxxxx",
+        cyc: 1.5,
+        acc: Some("0,-8,-8,-12,-8,-8"),
+    },
+    Named {
+        name: "adi",
+        pat: "x...x.x.",
+        cyc: 2.0,
+        acc: None,
+    },
+    Named {
+        name: "khandachapu",
+        pat: "x.x..",
+        cyc: 1.25,
+        acc: None,
+    },
+    Named {
+        name: "misrachapu",
+        pat: "x..x.x.",
+        cyc: 1.75,
+        acc: None,
+    },
+    Named {
+        name: "colotomic",
+        pat: "x.x.x.x.x.x.x.x.",
+        cyc: 4.0,
+        acc: Some("0,-14,-9,-14,-5,-14,-9,-14,-5,-14,-9,-14,-5,-14,-9,-14"),
+    },
+    Named {
+        name: "aksak9",
+        pat: "+2,2,2,3",
+        cyc: 2.25,
+        acc: None,
+    },
+    Named {
+        name: "aksak7",
+        pat: "+2,2,3",
+        cyc: 1.75,
+        acc: None,
+    },
+    Named {
+        name: "aksak5",
+        pat: "+2,3",
+        cyc: 1.25,
+        acc: None,
+    },
+    Named {
+        name: "jajinmori",
+        pat: "x..x..x..x..",
+        cyc: 4.0,
+        acc: Some("0,-12,-12,-6,-12,-12,-3,-12,-12,-6,-12,-12"),
+    },
+    Named {
+        name: "buleria",
+        pat: "..x..x.x.x.x",
+        cyc: 4.0,
+        acc: Some("-12,-12,-3,-12,-12,-3,-12,0,-12,-3,-12,-3"),
+    },
+    Named {
+        name: "freylekhs",
+        pat: "+3,3,2",
+        cyc: 2.0,
+        acc: None,
+    },
+    Named {
+        name: "polka2",
+        pat: "x.x.",
+        cyc: 1.0,
+        acc: Some("0,-12,-6,-12"),
+    },
+    Named {
+        name: "reel",
+        pat: "x...x...",
+        cyc: 2.0,
+        acc: Some("0,-12,-8,-12,-4,-12,-8,-12"),
+    },
+    Named {
+        name: "jig",
+        pat: "x..x..",
+        cyc: 2.0,
+        acc: Some("0,-12,-12,-4,-12,-12"),
+    },
+    Named {
+        name: "polska",
+        pat: "+3,2,3",
+        cyc: 2.0,
+        acc: None,
+    },
+    Named {
+        name: "tarantella",
+        pat: "xxxxxx",
+        cyc: 2.0,
+        acc: Some("0,-10,-10,-4,-10,-10"),
+    },
+    Named {
+        name: "waltz3",
+        pat: "x..",
+        cyc: 1.0,
+        acc: Some("0,-10,-10"),
+    },
+    Named {
+        name: "habanera",
+        pat: "x..x.x.x",
+        cyc: 2.0,
+        acc: Some("0,-12,-12,-5,-12,-8,-12,-8"),
+    },
+    Named {
+        name: "surdo",
+        pat: "xx",
+        cyc: 1.0,
+        acc: Some("-10,0"),
+    },
+    Named {
+        name: "sesquialtera",
+        pat: "x..xx.x.xx..",
+        cyc: 4.0,
+        acc: Some("0,-12,-12,-4,-4,-12,-6,-12,-4,-6,-12,-12"),
+    },
+    Named {
+        name: "huayno",
+        pat: "x.xx",
+        cyc: 1.0,
+        acc: Some("0,-12,-6,-8"),
+    },
+    Named {
+        name: "sheshohasht",
+        pat: "x..x.x",
+        cyc: 2.0,
+        acc: Some("0,-12,-12,-4,-12,-6"),
+    },
+];
+
+fn named(name: &str) -> Option<&'static Named> {
+    let key = name.trim().to_lowercase();
+    NAMED_PATTERNS.iter().find(|n| n.name == key)
+}
+
+/// Python `additive(groups)`: one hit at the head of each group (`[2,2,2,3]` -> `x.x.x.x..`).
+pub fn additive(groups: &[i64]) -> Result<Vec<u8>, String> {
+    if groups.is_empty() || groups.iter().any(|g| *g <= 0) {
+        return Err(format!("additive groups must all be >= 1, got {groups:?}"));
+    }
+    let mut pattern = Vec::new();
+    for g in groups {
+        pattern.push(1);
+        pattern.extend(std::iter::repeat_n(0, (*g - 1) as usize));
+    }
+    Ok(pattern)
+}
+
+/// Python `parse_pattern(spec)`: an additive meter `+2,2,3`, a library name (case-insensitive), or
+/// a slot string (`x..x`, `10010010`). Errors are the Python `PatternError` messages.
+pub fn parse_pattern(spec: &str) -> Result<Vec<u8>, String> {
+    let raw = spec.trim();
+    if raw.is_empty() {
+        return Err("empty pattern".to_string());
+    }
+    if let Some(rest) = raw.strip_prefix('+') {
+        let groups: Result<Vec<i64>, String> = rest
+            .replace(';', ",")
+            .split(',')
+            .filter(|g| !g.trim().is_empty())
+            .map(|g| {
+                g.trim()
+                    .parse::<i64>()
+                    .map_err(|_| format!("unknown pattern {raw:?}: {g:?} is not a group size"))
+            })
+            .collect();
+        return additive(&groups?);
+    }
+    if let Some(entry) = named(raw) {
+        return parse_pattern(entry.pat);
+    }
+    let mut pattern = Vec::new();
+    for ch in raw.chars() {
+        if IGNORE_CHARS.contains(ch) {
+            continue;
+        }
+        if HIT_CHARS.contains(ch) {
+            pattern.push(1);
+        } else if REST_CHARS.contains(ch) {
+            pattern.push(0);
+        } else {
+            let known: Vec<&str> = NAMED_PATTERNS.iter().map(|n| n.name).collect();
+            return Err(format!(
+                "unknown pattern {raw:?}: not a library name, and {ch:?} is not a slot character \
+                 (hits {HIT_CHARS:?}, rests {REST_CHARS:?}). Known names: {}",
+                known.join(", ")
+            ));
+        }
+    }
+    if pattern.is_empty() {
+        return Err(format!("pattern {raw:?} has no slots"));
+    }
+    if !pattern.contains(&1) {
+        return Err(format!(
+            "pattern {raw:?} has no hits — a silent cycle renders nothing"
+        ));
+    }
+    Ok(pattern)
+}
+
+/// Python `parse_accents(spec)`: a comma/semicolon list of dB gains, 0 = full strength.
+pub fn parse_accents(spec: &str) -> Result<Vec<f64>, String> {
+    let raw = spec.trim();
+    if raw.is_empty() {
+        return Err("empty accent map".to_string());
+    }
+    let mut out = Vec::new();
+    for tok in raw.replace(';', ",").split(',') {
+        let tok = tok.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        let v: f64 = tok
+            .parse()
+            .map_err(|_| format!("accent map {raw:?}: {tok:?} is not a dB number"))?;
+        out.push(v);
+    }
+    if out.is_empty() {
+        return Err(format!("accent map {raw:?} has no values"));
+    }
+    Ok(out)
+}
+
+/// Python `rotate(seq, r)`: left rotation by `r` (negative goes right), `r` taken modulo the length.
+pub fn rotate<T: Clone>(seq: &[T], r: i64) -> Vec<T> {
+    if seq.is_empty() {
+        return Vec::new();
+    }
+    let k = r.rem_euclid(seq.len() as i64) as usize;
+    let mut out = seq[k..].to_vec();
+    out.extend_from_slice(&seq[..k]);
+    out
+}
+
+/// `(pattern, cycle_beats, accents)` as returned by [`resolve_pattern`].
+pub type Resolved = (Vec<u8>, f64, Option<Vec<f64>>);
+
+/// Python `resolve_pattern(pat_spec, cyc, rot, acc)`: `(pattern, cycle_beats, accents)`, with the
+/// rotation applied to both the pattern and the accent map. `cyc` and `acc` fall back to the named
+/// entry only where the caller passed nothing, so an explicit value always wins.
+pub fn resolve_pattern(
+    pat_spec: &str,
+    cyc: Option<f64>,
+    rot: i64,
+    acc: Option<&str>,
+) -> Result<Resolved, String> {
+    let pattern = parse_pattern(pat_spec)?;
+    let entry = named(pat_spec);
+    let cyc = cyc.or(entry.map(|e| e.cyc));
+    let cycle_beats = cyc.unwrap_or(1.0);
+    if cycle_beats <= 0.0 {
+        return Err(format!("cyc must be > 0, got {cycle_beats}"));
+    }
+    let acc_spec = acc.or(entry.and_then(|e| e.acc));
+    let mut accents = match acc_spec {
+        Some(spec) => Some(parse_accents(spec)?),
+        None => None,
+    };
+    // Cycle a short map up to the pattern length BEFORE rotating, so a rotation never shears the
+    // map against the pattern it travels with.
+    if let Some(map) = accents.as_mut() {
+        if map.len() != pattern.len() {
+            let cycled: Vec<f64> = (0..pattern.len()).map(|i| map[i % map.len()]).collect();
+            *map = cycled;
+        }
+    }
+    let (pattern, accents) = if rot != 0 {
+        (rotate(&pattern, rot), accents.map(|a| rotate(&a, rot)))
+    } else {
+        (pattern, accents)
+    };
+    Ok((pattern, cycle_beats, accents))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bits(s: &str) -> Vec<u8> {
+        s.chars().map(|c| if c == 'x' { 1 } else { 0 }).collect()
+    }
+
+    #[test]
+    fn grammar_matches_python_test_patterns_section_1() {
+        assert_eq!(parse_pattern("x..x..x.").unwrap(), [1, 0, 0, 1, 0, 0, 1, 0]);
+        assert_eq!(parse_pattern("10010010").unwrap(), [1, 0, 0, 1, 0, 0, 1, 0]);
+        assert_eq!(parse_pattern("x--x--x-").unwrap(), [1, 0, 0, 1, 0, 0, 1, 0]);
+        assert_eq!(
+            parse_pattern("x..x | ..x.").unwrap(),
+            [1, 0, 0, 1, 0, 0, 1, 0]
+        );
+        assert_eq!(parse_pattern("+3,3,2").unwrap(), [1, 0, 0, 1, 0, 0, 1, 0]);
+        assert_eq!(
+            additive(&[2, 2, 2, 3]).unwrap(),
+            [1, 0, 1, 0, 1, 0, 1, 0, 0]
+        );
+        assert_eq!(
+            parse_pattern("tresillo").unwrap(),
+            parse_pattern("TRESILLO").unwrap()
+        );
+        assert!(parse_pattern("zzz").is_err());
+        assert!(parse_pattern("........").is_err());
+    }
+
+    #[test]
+    fn library_is_well_formed() {
+        assert!(NAMED_PATTERNS.len() >= 15);
+        for n in NAMED_PATTERNS {
+            let pat = parse_pattern(n.pat).unwrap_or_else(|e| panic!("{}: {e}", n.name));
+            assert!(pat.contains(&1), "{}: no hits", n.name);
+            assert!(n.cyc > 0.0, "{}: cyc <= 0", n.name);
+            if let Some(acc) = n.acc {
+                let len = parse_accents(acc).unwrap().len();
+                assert!(
+                    len == pat.len() || pat.len().is_multiple_of(len),
+                    "{}",
+                    n.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn named_shapes() {
+        assert_eq!(parse_pattern("bembe").unwrap(), bits("x.xx.x.xx.x."));
+        let hits: Vec<usize> = parse_pattern("clave32")
+            .unwrap()
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| **v == 1)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(hits, [0, 3, 6, 10, 12]);
+        let teental = parse_pattern("teental").unwrap();
+        assert_eq!(teental.len(), 16);
+        assert!(teental.iter().all(|v| *v == 1));
+    }
+
+    #[test]
+    fn rotation_moves_pattern_and_accents_together() {
+        assert_eq!(rotate(&[1, 0, 0, 1], 1), [0, 0, 1, 1]);
+        assert_eq!(rotate(&[1, 0, 0, 1], 0), [1, 0, 0, 1]);
+        assert_eq!(rotate(&[1, 0, 0, 1], 5), rotate(&[1, 0, 0, 1], 1));
+        assert_eq!(rotate(&[1, 0, 0, 1], -1), [1, 1, 0, 0]);
+        let (p0, _, a0) = resolve_pattern("bembe", None, 0, None).unwrap();
+        let (pr, _, ar) = resolve_pattern("bembe", None, 2, None).unwrap();
+        assert_eq!(pr, rotate(&p0, 2));
+        assert_eq!(ar.unwrap(), rotate(&a0.unwrap(), 2));
+    }
+
+    #[test]
+    fn resolve_uses_library_defaults_only_when_unset() {
+        let (_, cyc, acc) = resolve_pattern("bembe", None, 0, None).unwrap();
+        assert_eq!(cyc, 4.0);
+        assert_eq!(acc.unwrap().len(), 12);
+        let (_, cyc, _) = resolve_pattern("bembe", Some(2.0), 0, None).unwrap();
+        assert_eq!(cyc, 2.0);
+        assert!(resolve_pattern("x..x", Some(0.0), 0, None).is_err());
+    }
+}
