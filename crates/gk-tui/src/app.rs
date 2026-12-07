@@ -98,6 +98,10 @@ pub struct App {
     pub mixer_cursor: usize,
     /// The bands panel (Ctrl+4): the tracks and the selected row. Its keys are a, d, t and b.
     pub tracks: TracksPanel,
+    /// Which bands control has focus: 0 the table, 1 the low input, 2 the high input (Tab cycles them).
+    pub tracks_focus: usize,
+    /// The low and high band inputs as typed. Each follows the selected row when the selection moves.
+    pub track_text: [String; 2],
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -193,6 +197,8 @@ impl App {
             mixer_text: mixer::text_from_values(&default_mixer()),
             mixer_cursor: 0,
             tracks: TracksPanel::new(crate::session::SessionState::default().tracks),
+            tracks_focus: 0,
+            track_text: ["0".to_string(), "15000".to_string()],
         }
     }
 
@@ -237,10 +243,13 @@ impl App {
             return;
         }
         let plain = !key.modifiers.contains(KeyModifiers::CONTROL);
-        let text_focus = matches!(
-            self.focus,
-            Focus::Amc | Focus::Panel('1') | Focus::Panel('2') | Focus::Panel('3')
-        );
+        // The bands panel's table takes the bare letters; its band inputs take typed text, as Textual's Input does.
+        let bands_input = self.focus == Focus::Panel('4') && self.tracks_focus != 0;
+        let text_focus = bands_input
+            || matches!(
+                self.focus,
+                Focus::Amc | Focus::Panel('1') | Focus::Panel('2') | Focus::Panel('3')
+            );
         if let Some(action) = keys::lookup(&key) {
             let typing = text_focus && plain && matches!(key.code, KeyCode::Char(_));
             if !typing {
@@ -249,15 +258,7 @@ impl App {
             }
         }
         if self.focus == Focus::Panel('4') && plain {
-            if let KeyCode::Char(c) = key.code {
-                match c {
-                    'a' => self.tracks.add_track(),
-                    'd' => self.tracks.remove_selected(),
-                    't' => self.tracks.toggle_selected_source(),
-                    'b' => self.tracks.toggle_selected_bypass(),
-                    _ => {}
-                }
-            }
+            self.bands_key(key.code);
             return;
         }
         if text_focus && plain {
@@ -336,6 +337,46 @@ impl App {
             }
             KeyCode::Tab => self.mixer_cursor = (self.mixer_cursor + 1) % MIXER_FIELDS.len(),
             _ => {}
+        }
+    }
+
+    /// A key on the bands panel. On the table: a, d, t and b edit the rows, Up and Down move the selection (the
+    /// low and high inputs follow it), and Tab moves to the low input. On a band input: typed text edits it, Tab
+    /// cycles, and Enter sets the band on the selected row (Python `_apply_edit`).
+    fn bands_key(&mut self, code: KeyCode) {
+        if self.tracks_focus == 0 {
+            match code {
+                KeyCode::Char('a') => self.tracks.add_track(),
+                KeyCode::Char('d') => self.tracks.remove_selected(),
+                KeyCode::Char('t') => self.tracks.toggle_selected_source(),
+                KeyCode::Char('b') => self.tracks.toggle_selected_bypass(),
+                KeyCode::Up => self.move_track_cursor(self.tracks.cursor().saturating_sub(1)),
+                KeyCode::Down => self.move_track_cursor(self.tracks.cursor() + 1),
+                KeyCode::Tab => self.tracks_focus = 1,
+                _ => {}
+            }
+            return;
+        }
+        let text = &mut self.track_text[self.tracks_focus - 1];
+        match code {
+            KeyCode::Char(c) => text.push(c),
+            KeyCode::Backspace => {
+                text.pop();
+            }
+            KeyCode::Tab => self.tracks_focus = (self.tracks_focus + 1) % 3,
+            KeyCode::Enter => {
+                let [low, high] = self.track_text.clone();
+                self.tracks.apply_edit(&low, &high);
+            }
+            _ => {}
+        }
+    }
+
+    /// Move the bands selection and show the selected row's band in the inputs (Python `_sync_inputs_to_cursor`).
+    fn move_track_cursor(&mut self, row: usize) {
+        self.tracks.move_cursor(row);
+        if let Some(t) = self.tracks.tracks().get(self.tracks.cursor()) {
+            self.track_text = [t.low.to_string(), t.high.to_string()];
         }
     }
 
@@ -604,6 +645,58 @@ mod tests {
         assert_eq!(app.tracks.tracks().len(), 1);
         app.handle_key(ch('q'));
         assert!(app.quit, "q still quits from the bands panel");
+    }
+
+    #[test]
+    fn bands_inputs_take_typed_text_and_enter_sets_the_selected_band() {
+        let mut app = App::new();
+        app.handle_key(ctrl('4'));
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE)); // table -> low input
+        app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        app.handle_key(ch('3'));
+        app.handle_key(ch('0'));
+        app.handle_key(ch('0'));
+        app.handle_key(ch('q')); // typed into the input, not quit
+        assert!(!app.quit);
+        assert_eq!(app.track_text[0], "300q");
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE)); // low -> high input
+        for _ in 0..5 {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        app.handle_key(ch('1'));
+        app.handle_key(ch('2'));
+        app.handle_key(ch('0'));
+        app.handle_key(ch('0'));
+        app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        app.handle_key(ch('0'));
+        app.handle_key(ch('0'));
+        app.track_text[0] = "300".to_string();
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            (app.tracks.tracks()[0].low, app.tracks.tracks()[0].high),
+            (300, 1200)
+        );
+        assert!(app.tracks.status.starts_with("Set band → 300..1200"));
+        // Tab from the high input returns to the table, where 'a' adds a row again.
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.tracks_focus, 0);
+        app.handle_key(ch('a'));
+        assert_eq!(app.tracks.tracks().len(), 2);
+    }
+
+    #[test]
+    fn up_and_down_move_the_bands_selection_and_the_inputs_follow() {
+        let mut app = App::new();
+        app.handle_key(ctrl('4'));
+        app.handle_key(ch('a'));
+        app.handle_key(ch('a'));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.tracks.cursor(), 1);
+        assert_eq!(app.track_text, ["0".to_string(), "15000".to_string()]);
+        app.handle_key(press(KeyCode::Up, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Up, KeyModifiers::NONE));
+        assert_eq!(app.tracks.cursor(), 0, "Up stops at the first row");
     }
 
     #[test]

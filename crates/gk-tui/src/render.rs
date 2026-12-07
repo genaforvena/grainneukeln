@@ -62,8 +62,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     Some(_) => {
                         let row = app.tracks.row(cursor);
                         format!(
-                            "Ctrl+{id}  {name}: track {} {}-{} {} {}  {}",
-                            row[0], row[1], row[2], row[3], row[4], app.tracks.status
+                            "Ctrl+{id}  {name}: track {} {}-{} {} {}  low {} high {}  {}",
+                            row[0],
+                            row[1],
+                            row[2],
+                            row[3],
+                            row[4],
+                            app.track_text[0],
+                            app.track_text[1],
+                            app.tracks.status
                         )
                     }
                     None => format!("Ctrl+{id}  {name}"),
