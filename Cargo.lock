@@ -579,6 +579,9 @@ name = "gk-cutter"
 version = "0.0.1"
 dependencies = [
  "gk-audio",
+ "gk-grains",
+ "gk-grid",
+ "gk-onset",
  "serde_json",
 ]
 

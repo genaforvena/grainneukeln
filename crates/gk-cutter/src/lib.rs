@@ -11,6 +11,8 @@
 //! checked against `tests/reference/cutter_cut_golden.json` by `tests/cut_golden.rs` and `tests/cut_samples_golden.rs`. A line whose first word is not one of the handled
 //! commands is ignored, as Python ignores an unknown word.
 
+pub mod load;
+
 use gk_audio::{encode_wav_i16, Audio, AudioError};
 use std::fs::File;
 use std::path::Path;

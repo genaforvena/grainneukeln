@@ -3,10 +3,13 @@ name = "gk-cutter"
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
-description = "Cutter (Python cutter/sample_cut_tool.py) for the grainneukeln Rust port. Seam 9: the help text, the state commands, the sample file name and the `cut` slice and export. Pure Rust, depends only on gk-audio."
+description = "Cutter (Python cutter/sample_cut_tool.py) for the grainneukeln Rust port. Seam 9: the help text, the state commands, the sample file name and the `cut` slice and export. Set source (`load`) adds the beat chain: gk-onset, gk-grid and gk-grains. Pure Rust."
 
 [dependencies]
 gk-audio = { path = "../gk-audio" }
+gk-onset = { path = "../gk-onset" }
+gk-grid = { path = "../gk-grid" }
+gk-grains = { path = "../gk-grains" }
 
 [dev-dependencies]
 serde_json = "1"
