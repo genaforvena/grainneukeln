@@ -494,3 +494,15 @@ limits as the section above: shape exact, every sample of the whole render withi
 warm-up tempo change first: observed 2026-12-07, the first `change_audioseg_tempo` in a Python process changes the
 global `random` state, so a fresh process's first seeded `ss` render takes different grain picks from later ones.
 The Rust matches the warm picks; the cold picks are not a target (random picks may differ).
+
+## `amc m q seed 0` on F1 and F3 (levelled export, mono, default channels)
+
+Written 2026-12-07 21:30Z by oracle, before any Rust render of these cases was compared. Golden
+`tests/reference/mq_seed0_golden.json`, generator and comparator `tests/reference/make_mq_reference.py`
+(`--compare <rust-cli>`). Sources: `m1/m1_F1_canonical.wav` (22050 Hz) and `m1/m1_F3_click90_44k.wav` (44100 Hz).
+
+- Frame count, rate, channel count: exact.
+- Every int16 sample of the whole levelled render: `|rust - python| <= 4` LSB, the same bound as the band-list
+  sections above. No looser bound for q.
+- A silent Python render is refused by the generator.
+- Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
