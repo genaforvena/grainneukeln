@@ -120,6 +120,16 @@ retiring the Python.
 
 Each seam is a crate (or module) with its golden test, landed as its own commit.
 
+## TUI: decisions (porter, 2026-12-07)
+
+- Crate `crates/gk-tui`: `app` (model: screen stack, focus, amc line, key dispatch, no terminal state), `keys`
+  (the `BINDINGS` table of `tui/app.py`), `help` (`HELP_TEXT` of `tui/screens.py` with Rich markup stripped),
+  `render` (ratatui draw). Scripted-key tests run on ratatui's `TestBackend`.
+- Ctrl+E from the initial source focus: Python never reaches the amc bar there (the focused Input takes the
+  key), so the Python test that calls `action_focus_amc()` directly never saw it. The Rust port deliberately
+  differs: Ctrl+E works from every focus. Oracle records this as the contract.
+- Plain letters (`q`, `i`, `?`) type into the amc bar while it has focus; control chords always run.
+
 ## Current state
 
 - Seam 1 (audio I/O) started: `crates/gk-audio` (workspace `Cargo.toml`). WAV decode and encode

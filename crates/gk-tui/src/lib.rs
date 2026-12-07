@@ -1,0 +1,11 @@
+//! The TUI of the Rust port. `app` is the model (screen stack, focus, amc line, key dispatch) and holds no
+//! terminal state; `render` draws it with ratatui; `keys` is the binding table ported from `tui/app.py`.
+//! The app model takes `KeyEvent`s, so a test can script keys headless with ratatui's `TestBackend`.
+
+pub mod app;
+pub mod help;
+pub mod keys;
+pub mod render;
+
+pub use app::{App, Focus, Screen};
+pub use keys::Action;

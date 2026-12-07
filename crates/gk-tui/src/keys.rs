@@ -1,0 +1,143 @@
+//! Key bindings, ported from `tui/app.py` `BINDINGS`. A binding is a key chord and the action it runs.
+//! `show` mirrors Python's `show=False` (the footer hides it); the table is the source of truth for the
+//! oracle's scripted-key checks.
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// What a key does. `FocusPanel` carries the Python panel id (`'1'`..`'6'`, `'o'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Run,
+    FocusAmc,
+    FocusSource,
+    Record,
+    FocusPanel(char),
+    Info,
+    Help,
+    OpenCrashLog,
+    Quit,
+}
+
+/// One row of the table: the Textual key string, the action, and its footer label.
+pub struct Binding {
+    pub key: &'static str,
+    pub action: Action,
+    pub label: &'static str,
+    pub show: bool,
+}
+
+/// Python `BINDINGS` in order. Textual key strings: `ctrl+x` is Control+x; `f1,question` is two keys.
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        key: "ctrl+r",
+        action: Action::Run,
+        label: "Run grind",
+        show: true,
+    },
+    Binding {
+        key: "ctrl+e",
+        action: Action::FocusAmc,
+        label: "amc bar",
+        show: true,
+    },
+    Binding {
+        key: "ctrl+l",
+        action: Action::FocusSource,
+        label: "Focus source",
+        show: true,
+    },
+    Binding {
+        key: "ctrl+g",
+        action: Action::Record,
+        label: "● Rec mic",
+        show: true,
+    },
+    Binding {
+        key: "ctrl+1",
+        action: Action::FocusPanel('1'),
+        label: "Source",
+        show: false,
+    },
+    Binding {
+        key: "ctrl+2",
+        action: Action::FocusPanel('2'),
+        label: "Params",
+        show: false,
+    },
+    Binding {
+        key: "ctrl+3",
+        action: Action::FocusPanel('3'),
+        label: "Mixer",
+        show: false,
+    },
+    Binding {
+        key: "ctrl+4",
+        action: Action::FocusPanel('4'),
+        label: "Bands",
+        show: false,
+    },
+    Binding {
+        key: "ctrl+5",
+        action: Action::FocusPanel('5'),
+        label: "Run",
+        show: false,
+    },
+    Binding {
+        key: "ctrl+6",
+        action: Action::FocusPanel('6'),
+        label: "Uxn",
+        show: false,
+    },
+    Binding {
+        key: "ctrl+o",
+        action: Action::FocusPanel('o'),
+        label: "Outputs",
+        show: false,
+    },
+    Binding {
+        key: "i",
+        action: Action::Info,
+        label: "Info",
+        show: true,
+    },
+    Binding {
+        key: "f1,question",
+        action: Action::Help,
+        label: "Help",
+        show: true,
+    },
+    Binding {
+        key: "ctrl+t",
+        action: Action::OpenCrashLog,
+        label: "Crash log",
+        show: true,
+    },
+    Binding {
+        key: "q",
+        action: Action::Quit,
+        label: "Quit",
+        show: true,
+    },
+];
+
+/// The action for a key event, if a binding matches. Only Control chords and the plain bindings are
+/// matched here; the App decides whether a plain letter is a binding or amc-bar text.
+pub fn lookup(key: &KeyEvent) -> Option<Action> {
+    let want = chord_name(key)?;
+    BINDINGS
+        .iter()
+        .find(|b| b.key.split(',').any(|k| k == want))
+        .map(|b| b.action)
+}
+
+/// Textual's name for a key event: `ctrl+e`, `i`, `f1`, `question` (for `?`). `None` for keys with no name.
+pub fn chord_name(key: &KeyEvent) -> Option<String> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let base = match key.code {
+        KeyCode::Char('?') => "question".to_string(),
+        KeyCode::Char(c) => c.to_ascii_lowercase().to_string(),
+        KeyCode::F(n) => format!("f{n}"),
+        _ => return None,
+    };
+    Some(if ctrl { format!("ctrl+{base}") } else { base })
+}

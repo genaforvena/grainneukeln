@@ -1,0 +1,10 @@
+[package]
+name = "gk-tui"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "The grainneukeln TUI of the Rust port: app model (screens, focus, key bindings, amc bar) separated from ratatui rendering, so the oracle can drive it headless with scripted keys."
+
+[dependencies]
+# Pure Rust: ratatui with its crossterm backend (no C toolchain, no system library).
+ratatui = "0.30"

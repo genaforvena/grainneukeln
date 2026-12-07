@@ -1,0 +1,135 @@
+//! Draws the `App` model with ratatui. Nothing here changes state: the model is the source of truth, and the
+//! oracle checks what is drawn through ratatui's `TestBackend` buffer.
+
+use ratatui::{
+    layout::{Constraint, Layout},
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Clear, Paragraph},
+    Frame,
+};
+
+use crate::app::{App, Focus, Screen};
+use crate::help::HELP_TEXT;
+
+/// The numbered panels, in the Python order (`Ctrl+1`..`Ctrl+6`, then `Ctrl+O` for outputs).
+pub const PANELS: &[(char, &str)] = &[
+    ('1', "source"),
+    ('2', "params"),
+    ('3', "mixer"),
+    ('4', "bands"),
+    ('5', "run"),
+    ('6', "uxn"),
+    ('o', "outputs"),
+];
+
+pub fn draw(frame: &mut Frame, app: &App) {
+    let rows = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(3),
+        Constraint::Length(1),
+    ])
+    .split(frame.area());
+
+    frame.render_widget(
+        Paragraph::new("grainneukeln TUI  ·  F1 help  ·  Ctrl+R run  ·  q quit"),
+        rows[0],
+    );
+
+    let body: Vec<Line> = PANELS
+        .iter()
+        .map(|(id, name)| {
+            let focused = app.focus == Focus::Panel(*id);
+            let style = if focused {
+                Style::default().add_modifier(Modifier::REVERSED)
+            } else {
+                Style::default()
+            };
+            Line::from(Span::styled(format!("Ctrl+{id}  {name}"), style))
+        })
+        .collect();
+    frame.render_widget(
+        Paragraph::new(body).block(Block::bordered().title(" panels ")),
+        rows[1],
+    );
+
+    let amc_title = if app.focus == Focus::Amc {
+        " amc (Ctrl+E) · typing "
+    } else {
+        " amc (Ctrl+E) "
+    };
+    frame.render_widget(
+        Paragraph::new(app.amc_line.as_str()).block(Block::bordered().title(amc_title)),
+        rows[2],
+    );
+
+    let status = format!("focus: {}", describe_focus(app.focus));
+    frame.render_widget(Paragraph::new(status), rows[3]);
+
+    if app.top() == Screen::Help {
+        let area = frame.area();
+        frame.render_widget(Clear, area);
+        frame.render_widget(
+            Paragraph::new(HELP_TEXT)
+                .block(Block::bordered().title(" ? · help — keys, the amc grammar, series, uxn ")),
+            area,
+        );
+    }
+}
+
+fn describe_focus(focus: Focus) -> String {
+    match focus {
+        Focus::Amc => "amc bar".to_string(),
+        Focus::Panel(id) => PANELS
+            .iter()
+            .find(|(p, _)| *p == id)
+            .map(|(_, name)| name.to_string())
+            .unwrap_or_else(|| id.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::Terminal;
+
+    fn screen_text(app: &App) -> String {
+        let mut term = Terminal::new(TestBackend::new(90, 30)).expect("test terminal");
+        term.draw(|f| draw(f, app)).expect("draw");
+        let buf = term.backend().buffer().clone();
+        buf.content().iter().map(|c| c.symbol()).collect()
+    }
+
+    fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, mods)
+    }
+
+    #[test]
+    fn main_screen_lists_the_panels_and_the_amc_bar() {
+        let app = App::new();
+        let text = screen_text(&app);
+        assert!(text.contains("Ctrl+1  source"));
+        assert!(text.contains("Ctrl+o  outputs"), "outputs panel drawn");
+        assert!(text.contains("amc (Ctrl+E)"));
+        assert!(!text.contains("KEYS"), "help is closed on the main screen");
+    }
+
+    #[test]
+    fn scripted_amc_typing_shows_in_the_bar_and_help_overlays_the_screen() {
+        let mut app = App::new();
+        app.handle_key(key(KeyCode::Char('e'), KeyModifiers::CONTROL));
+        for c in "m q".chars() {
+            app.handle_key(key(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        assert!(screen_text(&app).contains("m q"));
+        app.handle_key(key(KeyCode::F(1), KeyModifiers::NONE));
+        let help = screen_text(&app);
+        assert!(
+            help.contains("grainneukeln TUI"),
+            "help text drawn over the main screen"
+        );
+    }
+}
