@@ -541,7 +541,10 @@ impl App {
     }
 
     /// Enter on the amc bar (Python `on_input_submitted`): a blank line does nothing; otherwise the trimmed line joins
-    /// the history, the bar clears, and the parser's verdict is kept for the bar to show.
+    /// the history, the bar clears, the line's valid tokens are written onto the session (Python `apply_amc`, so a
+    /// bad token does not stop the good half), the panels are re-seeded from the session (Python
+    /// `refresh_panels_from_state`) and the session is checkpointed. The bar shows the parser's verdict, or the
+    /// first error the apply reported.
     pub fn apply_amc(&mut self) {
         let text = self.amc_line.trim().to_string();
         if text.is_empty() {
@@ -550,10 +553,25 @@ impl App {
         self.amc_history.push(text.clone());
         self.amc_history_pos = None;
         self.amc_line.clear();
-        self.amc_status = Some(match (self.parser)(&text) {
-            Ok(status) => format!("ok: {status}"),
-            Err(reason) => format!("error: {reason}"),
+        let verdict = (self.parser)(&text);
+        let errors = self.apply_amc_line(&text);
+        self.amc_status = Some(match (verdict, errors.is_empty()) {
+            (Err(reason), _) => format!("error: {reason}"),
+            (Ok(_), false) => format!("error: {}", errors.join("; ")),
+            (Ok(status), true) => format!("ok: {status}"),
         });
+    }
+
+    /// Write one amc line onto the session the panels hold, re-seed the panels from it, and checkpoint. The typed
+    /// source text is kept as typed (the loaded path is only pre-filled on restore, not on an amc line).
+    fn apply_amc_line(&mut self, text: &str) -> Vec<String> {
+        let mut s = self.full_session();
+        let errors = crate::amc::apply_amc(&mut s, text);
+        let typed_source = self.source_text.clone();
+        self.restore_session(&s);
+        self.source_text = typed_source;
+        self.checkpoint();
+        errors
     }
 
     /// Up on the amc bar (Python `action_history_prev`): the previous submitted line, or the newest one at first.
@@ -1265,6 +1283,12 @@ impl App {
         let Some(path) = &self.session_path else {
             return;
         };
+        self.full_session().save(path);
+    }
+
+    /// Every field of the session the panels and the loaded source hold: `session_view` plus the mixer knobs
+    /// `session_view` leaves out. The checkpoint and the amc bar both build it, so neither loses a field.
+    pub fn full_session(&self) -> SessionState {
         let mut s = self.session_view();
         s.source_path = self.source_path.clone();
         s.lib_policy = self.mixer.lib_policy.clone();
@@ -1280,7 +1304,7 @@ impl App {
         s.pattern_rot = self.mixer.pattern_rot;
         s.snap = self.mixer.snap;
         s.fill = self.mixer.fill;
-        s.save(path);
+        s
     }
 
     /// The session the Run gate reads, built from the panels' values.
@@ -2238,6 +2262,37 @@ mod tests {
         assert_eq!(app.amc_line, "", "past the newest, the bar clears");
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.amc_history.len(), 2, "a blank line is not history");
+    }
+
+    #[test]
+    fn an_amc_line_lands_in_the_panels_and_a_bad_token_keeps_the_good_half() {
+        let mut app = App::with_amc_parser(accept_only_amc);
+        app.focus = Focus::Amc;
+        for c in "amc l 200".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.params.sample_length_ms, 200,
+            "the line's l value reaches the params"
+        );
+        assert_eq!(app.amc_status.as_deref(), Some("ok: 3 tokens"));
+
+        for c in "amc l 300 zzz".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.params.sample_length_ms, 300,
+            "the good half still lands"
+        );
+        assert!(
+            app.amc_status
+                .as_deref()
+                .is_some_and(|s| s.starts_with("error:") && s.contains("zzz")),
+            "the bad token is reported: {:?}",
+            app.amc_status
+        );
     }
 
     #[test]
