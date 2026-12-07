@@ -128,10 +128,10 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Capability | Python entry point | CLI / TUI | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
 | Free-text search, YouTube only | `youtube/search.py` `search()` | positional query, TUI source field | none (Seam 9; needs `yt-dlp` on PATH) | `youtube/test_search.py` | todo |
-| Query parse (artist - track) | `youtube/search.py` `parse_query` | same | none (Seam 9) | `youtube/test_search.py` | todo |
-| Result ranking | `youtube/search.py` `rank_entries` | `--pick N` overrides | none (Seam 9) | `youtube/test_search.py` | todo |
-| Result line formatting | `youtube/search.py` `format_result_line` | printed list before download | none (Seam 9) | `youtube/test_search.py` | todo |
-| URL or local-path detection | `youtube/search.py` `is_url`, `is_local_path` | positional source | none (Seam 9) | `youtube/test_search.py` | todo |
+| Query parse (artist - track) | `youtube/search.py` `parse_query` | same | `crates/gk-query/src/lib.rs` `parse_query` | `tests/reference/gk_query_golden.json` (13 parse cases) vs `crates/gk-query/tests/golden_surface.rs` (oracle 2026-12-07, 3 passed) | verified |
+| Result ranking | `youtube/search.py` `rank_entries` | `--pick N` overrides | `crates/gk-query/src/ranking.rs` `rank_entries`, `entry_score`, `variant_adjustment`, `normalize_url`, `video_id_of` | `tests/reference/gk_query_rank_golden.json` (91 cases: rank order, scores, dedupe, `_rank`) vs `crates/gk-query/tests/golden_rank.rs` (oracle 2026-12-07, 4 passed; floats 1e-12). Scope: the pure function only. The yt_dlp `search()` call and `--pick N` are not run | verified |
+| Result line formatting | `youtube/search.py` `format_result_line` | printed list before download | `crates/gk-query/src/lib.rs` `format_result_line`, `format_duration`, `format_views` | `tests/reference/gk_query_golden.json` (8 duration, 9 views, 3 line cases) vs `crates/gk-query/tests/golden_surface.rs` (oracle 2026-12-07). The printed list in the CLI is not run | verified |
+| URL or local-path detection | `youtube/search.py` `is_url`, `is_local_path` | positional source | `crates/gk-query/src/lib.rs` `is_url`, `is_local_path` | `tests/reference/gk_query_golden.json` (8 url, 11 path cases) vs `crates/gk-query/tests/golden_surface.rs` (oracle 2026-12-07). The positional-source routing in the CLI is not run | verified |
 | Download media (any yt-dlp host) | `youtube/downloader.py` `download_video` | positional URL, TUI source field | none (Seam 9; `yt-dlp` optional external) | `youtube/test_downloader.py` | todo |
 | Download progress callback | `youtube/downloader.py` | TUI progress display | none (Seam 9) | `youtube/test_downloader.py` | todo |
 

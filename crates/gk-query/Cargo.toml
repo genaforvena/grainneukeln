@@ -5,3 +5,6 @@ edition = "2021"
 description = "Source-string classification and free-text query parsing (Python youtube/search.py helpers)"
 
 [dependencies]
+
+[dev-dependencies]
+serde_json = "1"

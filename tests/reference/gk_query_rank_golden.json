@@ -1,0 +1,1117 @@
+{
+ "generator": "tests/reference/make_gk_query_rank_reference.py",
+ "command": "python3 -I tests/reference/make_gk_query_rank_reference.py",
+ "source": "youtube/search.py",
+ "source_sha256": "abc9245cfe46e906d0ff231cdbda6c20a56eba06ec7a904ce0902457483dc435",
+ "python": "3.12.3",
+ "yt_dlp": "stubbed (empty module)",
+ "tolerance": {
+  "float_abs": 1e-12,
+  "exact": "strings, None, ints, _rank"
+ },
+ "entries": [
+  {
+   "id": "a1",
+   "url": "https://www.youtube.com/watch?v=a1",
+   "title": "Karma Police",
+   "channel": "Radiohead - Topic",
+   "duration": 262,
+   "view_count": 1000000
+  },
+  {
+   "id": "a2",
+   "url": "https://www.youtube.com/watch?v=a2",
+   "title": "Karma Police (Cover)",
+   "channel": "Some Fan",
+   "duration": 200,
+   "view_count": 500
+  },
+  {
+   "id": "a1",
+   "url": "https://youtu.be/a1",
+   "title": "Karma Police dup",
+   "channel": "dup",
+   "duration": 262
+  },
+  {
+   "url": "b7",
+   "title": "Karma Police Live",
+   "uploader": "RadioheadVEVO",
+   "duration": 25,
+   "view_count": 0
+  },
+  {
+   "id": "c3",
+   "title": null,
+   "channel": null,
+   "uploader": "Radiohead",
+   "duration": null
+  },
+  {
+   "url": "",
+   "id": "c4",
+   "title": "Karma Police",
+   "duration": 700,
+   "view_count": 12345
+  },
+  {
+   "url": null,
+   "id": null,
+   "title": "nourl"
+  },
+  {},
+  null,
+  {
+   "url": "http://example.com/watch?x=1&v=zz9",
+   "title": "Karma Police lyrics",
+   "channel": "Radiohead",
+   "duration": 240
+  },
+  {
+   "url": "https://www.youtube.com/watch?v=r1",
+   "title": "Karma Police (Acoustic Remix) Live",
+   "channel": "Radiohead",
+   "duration": 301,
+   "view_count": 77
+  },
+  {
+   "url": "https://www.youtube.com/watch?v=r2",
+   "title": "Creep (Radio Edit)",
+   "channel": "Radiohead - Topic",
+   "duration": 239,
+   "view_count": 2500000
+  },
+  {
+   "url": "https://www.youtube.com/watch?v=r3",
+   "title": "Creep Instrumental Karaoke",
+   "channel": "Karaoke Club",
+   "duration": 3700,
+   "view_count": 999
+  },
+  {
+   "url": "https://www.youtube.com/watch?v=r4",
+   "title": "creep",
+   "uploader": "Radiohead",
+   "duration": 0,
+   "view_count": 1
+  }
+ ],
+ "cases": {
+  "variant_adjustment": [
+   {
+    "title": "Karma Police",
+    "query_lc": "karma police",
+    "out": 0.0
+   },
+   {
+    "title": "Karma Police",
+    "query_lc": "karma police live",
+    "out": 0.0
+   },
+   {
+    "title": "Karma Police",
+    "query_lc": "karma police cover",
+    "out": 0.0
+   },
+   {
+    "title": "Karma Police",
+    "query_lc": "creep remix",
+    "out": 0.0
+   },
+   {
+    "title": "Karma Police",
+    "query_lc": "",
+    "out": 0.0
+   },
+   {
+    "title": "Karma Police",
+    "query_lc": "acoustic live",
+    "out": 0.0
+   },
+   {
+    "title": "Karma Police (Cover)",
+    "query_lc": "karma police",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police (Cover)",
+    "query_lc": "karma police live",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police (Cover)",
+    "query_lc": "karma police cover",
+    "out": 1.5
+   },
+   {
+    "title": "Karma Police (Cover)",
+    "query_lc": "creep remix",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police (Cover)",
+    "query_lc": "",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police (Cover)",
+    "query_lc": "acoustic live",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police Live at Glastonbury",
+    "query_lc": "karma police",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Live at Glastonbury",
+    "query_lc": "karma police live",
+    "out": 1.2
+   },
+   {
+    "title": "Karma Police Live at Glastonbury",
+    "query_lc": "karma police cover",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Live at Glastonbury",
+    "query_lc": "creep remix",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Live at Glastonbury",
+    "query_lc": "",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Live at Glastonbury",
+    "query_lc": "acoustic live",
+    "out": 1.2
+   },
+   {
+    "title": "Karma Police remix by DJ",
+    "query_lc": "karma police",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police remix by DJ",
+    "query_lc": "karma police live",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police remix by DJ",
+    "query_lc": "karma police cover",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police remix by DJ",
+    "query_lc": "creep remix",
+    "out": 1.5
+   },
+   {
+    "title": "Karma Police remix by DJ",
+    "query_lc": "",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police remix by DJ",
+    "query_lc": "acoustic live",
+    "out": -0.5
+   },
+   {
+    "title": "Karma Police acoustic version",
+    "query_lc": "karma police",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police acoustic version",
+    "query_lc": "karma police live",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police acoustic version",
+    "query_lc": "karma police cover",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police acoustic version",
+    "query_lc": "creep remix",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police acoustic version",
+    "query_lc": "",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police acoustic version",
+    "query_lc": "acoustic live",
+    "out": 1.2
+   },
+   {
+    "title": "Karma Police Instrumental",
+    "query_lc": "karma police",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Instrumental",
+    "query_lc": "karma police live",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Instrumental",
+    "query_lc": "karma police cover",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Instrumental",
+    "query_lc": "creep remix",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Instrumental",
+    "query_lc": "",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Instrumental",
+    "query_lc": "acoustic live",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Karaoke",
+    "query_lc": "karma police",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Karaoke",
+    "query_lc": "karma police live",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Karaoke",
+    "query_lc": "karma police cover",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Karaoke",
+    "query_lc": "creep remix",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Karaoke",
+    "query_lc": "",
+    "out": -0.4
+   },
+   {
+    "title": "Karma Police Karaoke",
+    "query_lc": "acoustic live",
+    "out": -0.4
+   },
+   {
+    "title": "Creep (Radio Edit) reaction video",
+    "query_lc": "karma police",
+    "out": -0.5
+   },
+   {
+    "title": "Creep (Radio Edit) reaction video",
+    "query_lc": "karma police live",
+    "out": -0.5
+   },
+   {
+    "title": "Creep (Radio Edit) reaction video",
+    "query_lc": "karma police cover",
+    "out": -0.5
+   },
+   {
+    "title": "Creep (Radio Edit) reaction video",
+    "query_lc": "creep remix",
+    "out": -0.5
+   },
+   {
+    "title": "Creep (Radio Edit) reaction video",
+    "query_lc": "",
+    "out": -0.5
+   },
+   {
+    "title": "Creep (Radio Edit) reaction video",
+    "query_lc": "acoustic live",
+    "out": -0.5
+   },
+   {
+    "title": "Music Video ft. singer",
+    "query_lc": "karma police",
+    "out": 0.0
+   },
+   {
+    "title": "Music Video ft. singer",
+    "query_lc": "karma police live",
+    "out": 0.0
+   },
+   {
+    "title": "Music Video ft. singer",
+    "query_lc": "karma police cover",
+    "out": 0.0
+   },
+   {
+    "title": "Music Video ft. singer",
+    "query_lc": "creep remix",
+    "out": 0.0
+   },
+   {
+    "title": "Music Video ft. singer",
+    "query_lc": "",
+    "out": 0.0
+   },
+   {
+    "title": "Music Video ft. singer",
+    "query_lc": "acoustic live",
+    "out": 0.0
+   },
+   {
+    "title": "",
+    "query_lc": "karma police",
+    "out": 0.0
+   },
+   {
+    "title": "",
+    "query_lc": "karma police live",
+    "out": 0.0
+   },
+   {
+    "title": "",
+    "query_lc": "karma police cover",
+    "out": 0.0
+   },
+   {
+    "title": "",
+    "query_lc": "creep remix",
+    "out": 0.0
+   },
+   {
+    "title": "",
+    "query_lc": "",
+    "out": 0.0
+   },
+   {
+    "title": "",
+    "query_lc": "acoustic live",
+    "out": 0.0
+   }
+  ],
+  "entry_score": [
+   {
+    "entry": 0,
+    "query": "Radiohead - Karma Police",
+    "orig_rank": 0,
+    "artist": "Radiohead",
+    "title": "Karma Police",
+    "out": 4.755000013028828
+   },
+   {
+    "entry": 1,
+    "query": "Radiohead - Karma Police",
+    "orig_rank": 1,
+    "artist": "Radiohead",
+    "title": "Karma Police",
+    "out": 1.7628133135941992
+   },
+   {
+    "entry": 3,
+    "query": "karma police",
+    "orig_rank": 3,
+    "artist": null,
+    "title": "karma police",
+    "out": 1.8228116710875333
+   },
+   {
+    "entry": 5,
+    "query": "Radiohead - Karma Police",
+    "orig_rank": 5,
+    "artist": "Radiohead",
+    "title": "Karma Police",
+    "out": 2.3310791215122664
+   },
+   {
+    "entry": 4,
+    "query": "Creep",
+    "orig_rank": 4,
+    "artist": null,
+    "title": "Creep",
+    "out": 0.29285714285714287
+   },
+   {
+    "entry": 10,
+    "query": "Creep cover by Radiohead",
+    "orig_rank": 10,
+    "artist": "Radiohead",
+    "title": "Creep cover",
+    "out": 1.8171401965712803
+   },
+   {
+    "entry": 11,
+    "query": "Creep",
+    "orig_rank": 11,
+    "artist": null,
+    "title": "Creep",
+    "out": 1.9776524911859794
+   },
+   {
+    "entry": 12,
+    "query": "Creep",
+    "orig_rank": 12,
+    "artist": null,
+    "title": "Creep",
+    "out": 0.23736070381231666
+   },
+   {
+    "entry": 9,
+    "query": "Radiohead - Karma Police",
+    "orig_rank": 9,
+    "artist": "Radiohead",
+    "title": "Karma Police",
+    "out": 3.4686777920410785
+   }
+  ],
+  "normalize_url": [
+   {
+    "in": "",
+    "out": null
+   },
+   {
+    "in": "abc",
+    "out": "https://www.youtube.com/watch?v=abc"
+   },
+   {
+    "in": "http://x",
+    "out": "http://x"
+   },
+   {
+    "in": "https://youtu.be/xyz",
+    "out": "https://youtu.be/xyz"
+   },
+   {
+    "in": "dQw4w9WgXcQ",
+    "out": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+   },
+   {
+    "in": "HTTP://upper",
+    "out": "https://www.youtube.com/watch?v=HTTP://upper"
+   }
+  ],
+  "video_id_of": [
+   {
+    "in": "https://youtu.be/xyz?t=3",
+    "out": "xyz"
+   },
+   {
+    "in": "https://www.youtube.com/watch?feature=x&v=ab%20c+d",
+    "out": "ab c d"
+   },
+   {
+    "in": "https://www.youtube.com/watch?x=1",
+    "out": null
+   },
+   {
+    "in": "https://example.com/watch?v=q",
+    "out": null
+   },
+   {
+    "in": "",
+    "out": null
+   },
+   {
+    "in": "https://www.youtube.com/watch?v=",
+    "out": null
+   },
+   {
+    "in": "https://www.youtube.com/watch?v=first&v=second",
+    "out": "first"
+   },
+   {
+    "in": "https://m.youtube.com/watch?v=mobile1",
+    "out": "mobile1"
+   },
+   {
+    "in": "https://youtu.be/",
+    "out": ""
+   },
+   {
+    "in": "https://youtube.com/watch?v=noww#frag",
+    "out": "noww"
+   }
+  ],
+  "rank_entries": [
+   {
+    "query": "Radiohead - Karma Police",
+    "out": [
+     {
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Karma Police",
+      "channel": "Radiohead - Topic",
+      "duration": 262,
+      "view_count": 1000000,
+      "score": 4.755000013028828,
+      "_rank": 0
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r2",
+      "title": "Creep (Radio Edit)",
+      "channel": "Radiohead - Topic",
+      "duration": 239,
+      "view_count": 2500000,
+      "score": 3.7082289322887365,
+      "_rank": 11
+     },
+     {
+      "url": "http://example.com/watch?x=1&v=zz9",
+      "title": "Karma Police lyrics",
+      "channel": "Radiohead",
+      "duration": 240,
+      "view_count": null,
+      "score": 3.4686777920410785,
+      "_rank": 9
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=b7",
+      "title": "Karma Police Live",
+      "channel": "RadioheadVEVO",
+      "duration": 25,
+      "view_count": 0,
+      "score": 3.205570291777188,
+      "_rank": 3
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r4",
+      "title": "creep",
+      "channel": "Radiohead",
+      "duration": 0,
+      "view_count": 1,
+      "score": 2.3371638921972853,
+      "_rank": 13
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c4",
+      "title": "Karma Police",
+      "channel": "",
+      "duration": 700,
+      "view_count": 12345,
+      "score": 2.3310791215122664,
+      "_rank": 5
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r1",
+      "title": "Karma Police (Acoustic Remix) Live",
+      "channel": "Radiohead",
+      "duration": 301,
+      "view_count": 77,
+      "score": 2.2678739491918263,
+      "_rank": 10
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c3",
+      "title": "(no title)",
+      "channel": "Radiohead",
+      "duration": null,
+      "view_count": null,
+      "score": 2.092857142857143,
+      "_rank": 4
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Karma Police (Cover)",
+      "channel": "Some Fan",
+      "duration": 200,
+      "view_count": 500,
+      "score": 1.7628133135941992,
+      "_rank": 1
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r3",
+      "title": "Creep Instrumental Karaoke",
+      "channel": "Karaoke Club",
+      "duration": 3700,
+      "view_count": 999,
+      "score": 0.47257575757575765,
+      "_rank": 12
+     }
+    ]
+   },
+   {
+    "query": "karma police",
+    "out": [
+     {
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Karma Police",
+      "channel": "Radiohead - Topic",
+      "duration": 262,
+      "view_count": 1000000,
+      "score": 3.380000013028828,
+      "_rank": 0
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c4",
+      "title": "Karma Police",
+      "channel": "",
+      "duration": 700,
+      "view_count": 12345,
+      "score": 2.9560791215122664,
+      "_rank": 5
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Karma Police (Cover)",
+      "channel": "Some Fan",
+      "duration": 200,
+      "view_count": 500,
+      "score": 2.262813313594199,
+      "_rank": 1
+     },
+     {
+      "url": "http://example.com/watch?x=1&v=zz9",
+      "title": "Karma Police lyrics",
+      "channel": "Radiohead",
+      "duration": 240,
+      "view_count": null,
+      "score": 2.140747028862479,
+      "_rank": 9
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=b7",
+      "title": "Karma Police Live",
+      "channel": "RadioheadVEVO",
+      "duration": 25,
+      "view_count": 0,
+      "score": 1.8228116710875333,
+      "_rank": 3
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r2",
+      "title": "Creep (Radio Edit)",
+      "channel": "Radiohead - Topic",
+      "duration": 239,
+      "view_count": 2500000,
+      "score": 1.1443191578526464,
+      "_rank": 11
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r1",
+      "title": "Karma Police (Acoustic Remix) Live",
+      "channel": "Radiohead",
+      "duration": 301,
+      "view_count": 77,
+      "score": 0.7203992017170778,
+      "_rank": 10
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r4",
+      "title": "creep",
+      "channel": "Radiohead",
+      "duration": 0,
+      "view_count": 1,
+      "score": 0.684222715726697,
+      "_rank": 13
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c3",
+      "title": "(no title)",
+      "channel": "Radiohead",
+      "duration": null,
+      "view_count": null,
+      "score": 0.29285714285714287,
+      "_rank": 4
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r3",
+      "title": "Creep Instrumental Karaoke",
+      "channel": "Karaoke Club",
+      "duration": 3700,
+      "view_count": 999,
+      "score": 0.22038277511961724,
+      "_rank": 12
+     }
+    ]
+   },
+   {
+    "query": "Creep",
+    "out": [
+     {
+      "url": "https://www.youtube.com/watch?v=r4",
+      "title": "creep",
+      "channel": "Radiohead",
+      "duration": 0,
+      "view_count": 1,
+      "score": 2.59598742160905,
+      "_rank": 13
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r2",
+      "title": "Creep (Radio Edit)",
+      "channel": "Radiohead - Topic",
+      "duration": 239,
+      "view_count": 2500000,
+      "score": 1.9776524911859794,
+      "_rank": 11
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Karma Police",
+      "channel": "Radiohead - Topic",
+      "duration": 262,
+      "view_count": 1000000,
+      "score": 1.468235307146475,
+      "_rank": 0
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c4",
+      "title": "Karma Police",
+      "channel": "",
+      "duration": 700,
+      "view_count": 12345,
+      "score": 1.0443144156299131,
+      "_rank": 5
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Karma Police (Cover)",
+      "channel": "Some Fan",
+      "duration": 200,
+      "view_count": 500,
+      "score": 0.6975959222898513,
+      "_rank": 1
+     },
+     {
+      "url": "http://example.com/watch?x=1&v=zz9",
+      "title": "Karma Police lyrics",
+      "channel": "Radiohead",
+      "duration": 240,
+      "view_count": null,
+      "score": 0.6219298245614034,
+      "_rank": 9
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c3",
+      "title": "(no title)",
+      "channel": "Radiohead",
+      "duration": null,
+      "view_count": null,
+      "score": 0.29285714285714287,
+      "_rank": 4
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r3",
+      "title": "Creep Instrumental Karaoke",
+      "channel": "Karaoke Club",
+      "duration": 3700,
+      "view_count": 999,
+      "score": 0.23736070381231666,
+      "_rank": 12
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=b7",
+      "title": "Karma Police Live",
+      "channel": "RadioheadVEVO",
+      "duration": 25,
+      "view_count": 0,
+      "score": 0.20839160839160842,
+      "_rank": 3
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r1",
+      "title": "Karma Police (Acoustic Remix) Live",
+      "channel": "Radiohead",
+      "duration": 301,
+      "view_count": 77,
+      "score": -0.10269662137874505,
+      "_rank": 10
+     }
+    ]
+   },
+   {
+    "query": "Creep cover by Radiohead",
+    "out": [
+     {
+      "url": "https://www.youtube.com/watch?v=r2",
+      "title": "Creep (Radio Edit)",
+      "channel": "Radiohead - Topic",
+      "duration": 239,
+      "view_count": 2500000,
+      "score": 3.7593985229320115,
+      "_rank": 11
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Karma Police",
+      "channel": "Radiohead - Topic",
+      "duration": 262,
+      "view_count": 1000000,
+      "score": 3.637575770604586,
+      "_rank": 0
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Karma Police (Cover)",
+      "channel": "Some Fan",
+      "duration": 200,
+      "view_count": 500,
+      "score": 3.416659467440353,
+      "_rank": 1
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r4",
+      "title": "creep",
+      "channel": "Radiohead",
+      "duration": 0,
+      "view_count": 1,
+      "score": 3.0678624216090498,
+      "_rank": 13
+     },
+     {
+      "url": "http://example.com/watch?x=1&v=zz9",
+      "title": "Karma Police lyrics",
+      "channel": "Radiohead",
+      "duration": 240,
+      "view_count": null,
+      "score": 2.7552631578947366,
+      "_rank": 9
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=b7",
+      "title": "Karma Police Live",
+      "channel": "RadioheadVEVO",
+      "duration": 25,
+      "view_count": 0,
+      "score": 2.44331983805668,
+      "_rank": 3
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c3",
+      "title": "(no title)",
+      "channel": "Radiohead",
+      "duration": null,
+      "view_count": null,
+      "score": 2.092857142857143,
+      "_rank": 4
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r1",
+      "title": "Karma Police (Acoustic Remix) Live",
+      "channel": "Radiohead",
+      "duration": 301,
+      "view_count": 77,
+      "score": 1.8171401965712803,
+      "_rank": 10
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c4",
+      "title": "Karma Police",
+      "channel": "",
+      "duration": 700,
+      "view_count": 12345,
+      "score": 1.2136548790880235,
+      "_rank": 5
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r3",
+      "title": "Creep Instrumental Karaoke",
+      "channel": "Karaoke Club",
+      "duration": 3700,
+      "view_count": 999,
+      "score": 0.17558994197292066,
+      "_rank": 12
+     }
+    ]
+   },
+   {
+    "query": "",
+    "out": [
+     {
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Karma Police",
+      "channel": "Radiohead - Topic",
+      "duration": 262,
+      "view_count": 1000000,
+      "score": 1.880000013028828,
+      "_rank": 0
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r2",
+      "title": "Creep (Radio Edit)",
+      "channel": "Radiohead - Topic",
+      "duration": 239,
+      "view_count": 2500000,
+      "score": 1.7871763007097892,
+      "_rank": 11
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c4",
+      "title": "Karma Police",
+      "channel": "",
+      "duration": 700,
+      "view_count": 12345,
+      "score": 1.456079121512266,
+      "_rank": 5
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c3",
+      "title": "(no title)",
+      "channel": "Radiohead",
+      "duration": null,
+      "view_count": null,
+      "score": 1.2928571428571427,
+      "_rank": 4
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Karma Police (Cover)",
+      "channel": "Some Fan",
+      "duration": 200,
+      "view_count": 500,
+      "score": 1.2628133135941992,
+      "_rank": 1
+     },
+     {
+      "url": "http://example.com/watch?x=1&v=zz9",
+      "title": "Karma Police lyrics",
+      "channel": "Radiohead",
+      "duration": 240,
+      "view_count": null,
+      "score": 1.2052631578947368,
+      "_rank": 9
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r4",
+      "title": "creep",
+      "channel": "Radiohead",
+      "duration": 0,
+      "view_count": 1,
+      "score": 1.0959874216090497,
+      "_rank": 13
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=b7",
+      "title": "Karma Police Live",
+      "channel": "RadioheadVEVO",
+      "duration": 25,
+      "view_count": 0,
+      "score": 0.7538461538461538,
+      "_rank": 3
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r3",
+      "title": "Creep Instrumental Karaoke",
+      "channel": "Karaoke Club",
+      "duration": 3700,
+      "view_count": 999,
+      "score": 0.4309090909090909,
+      "_rank": 12
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r1",
+      "title": "Karma Police (Acoustic Remix) Live",
+      "channel": "Radiohead",
+      "duration": 301,
+      "view_count": 77,
+      "score": 0.3567628380807144,
+      "_rank": 10
+     }
+    ]
+   },
+   {
+    "query": null,
+    "out": [
+     {
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Karma Police",
+      "channel": "Radiohead - Topic",
+      "duration": 262,
+      "view_count": 1000000,
+      "score": 1.880000013028828,
+      "_rank": 0
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r2",
+      "title": "Creep (Radio Edit)",
+      "channel": "Radiohead - Topic",
+      "duration": 239,
+      "view_count": 2500000,
+      "score": 1.7871763007097892,
+      "_rank": 11
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c4",
+      "title": "Karma Police",
+      "channel": "",
+      "duration": 700,
+      "view_count": 12345,
+      "score": 1.456079121512266,
+      "_rank": 5
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=c3",
+      "title": "(no title)",
+      "channel": "Radiohead",
+      "duration": null,
+      "view_count": null,
+      "score": 1.2928571428571427,
+      "_rank": 4
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Karma Police (Cover)",
+      "channel": "Some Fan",
+      "duration": 200,
+      "view_count": 500,
+      "score": 1.2628133135941992,
+      "_rank": 1
+     },
+     {
+      "url": "http://example.com/watch?x=1&v=zz9",
+      "title": "Karma Police lyrics",
+      "channel": "Radiohead",
+      "duration": 240,
+      "view_count": null,
+      "score": 1.2052631578947368,
+      "_rank": 9
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r4",
+      "title": "creep",
+      "channel": "Radiohead",
+      "duration": 0,
+      "view_count": 1,
+      "score": 1.0959874216090497,
+      "_rank": 13
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=b7",
+      "title": "Karma Police Live",
+      "channel": "RadioheadVEVO",
+      "duration": 25,
+      "view_count": 0,
+      "score": 0.7538461538461538,
+      "_rank": 3
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r3",
+      "title": "Creep Instrumental Karaoke",
+      "channel": "Karaoke Club",
+      "duration": 3700,
+      "view_count": 999,
+      "score": 0.4309090909090909,
+      "_rank": 12
+     },
+     {
+      "url": "https://www.youtube.com/watch?v=r1",
+      "title": "Karma Police (Acoustic Remix) Live",
+      "channel": "Radiohead",
+      "duration": 301,
+      "view_count": 77,
+      "score": 0.3567628380807144,
+      "_rank": 10
+     }
+    ]
+   }
+  ]
+ }
+}

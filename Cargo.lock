@@ -180,6 +180,9 @@ dependencies = [
 [[package]]
 name = "gk-query"
 version = "0.0.1"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "gk-series"
