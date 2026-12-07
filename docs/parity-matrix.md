@@ -106,7 +106,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Set begin / length / step | `cutter/sample_cut_tool.py` | `b <ms>`, `l <ms>`, `s <ms>` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
 | Fast forward / step | `cutter/sample_cut_tool.py` | `f` (step × count) | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
 | Loudness normalisation on export | `cutter/sample_cut_tool.py` | none (export path) | none (Seam 1, 9) | `cutter/test_normalize_loudness.py` | todo |
-| Filename length cap | `cutter/sample_cut_tool.py` | none (export path) | `crates/gk-names` `clamp_file_name` (inline SHA-1; no cutter consumer yet) | `cutter/test_sample_cut_tool.py`; oracle golden pending | todo |
+| Filename length cap | `cutter/sample_cut_tool.py` | none (export path) | `crates/gk-names` `clamp_file_name` (inline SHA-1; no cutter consumer yet) | `crates/gk-names/tests/cutter_clamp_golden.rs` against `tests/reference/cutter_clamp_golden.tsv` (oracle 2026-12-07 02:46Z: 11 cases pass, exact bytes); export-path consumer not yet ported | todo |
 | Help text | `cutter/sample_cut_tool.py` `print_help` | `help` | none (Seam 9) | none (text) | todo |
 
 ## E. Pult server (`pult/server.py`)
