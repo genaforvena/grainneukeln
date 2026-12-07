@@ -283,9 +283,11 @@ pub fn resolve_length(val: &str, base: i64) -> Result<i64, String> {
 }
 
 fn clamp_ms(v: f64) -> Option<i64> {
-    // Python `max(1, int(round(v)))`: round half to even, then the 1 ms floor. NaN has no int.
+    // Python `max(1, int(round(v)))`: round half to even, then the 1 ms floor. NaN and inf have no
+    // int: Python raises ValueError for NaN and OverflowError for inf; both are refused here as not
+    // a number (owner decision pending on the message wording for inf, see docs/parity-matrix.md row 78).
     let r = v.round_ties_even();
-    if r.is_nan() {
+    if !r.is_finite() {
         return None;
     }
     Some((r as i64).max(1))
@@ -560,6 +562,16 @@ mod tests {
             resolve_length("*nan", 5).unwrap_err(),
             "l: not a number or /N, *N ('*nan')"
         );
+        // Python: int(round(inf)) raises OverflowError, which parse_amc does not catch. Rust refuses inf.
+        assert_eq!(
+            resolve_length("inf", 5).unwrap_err(),
+            "l: not a number or /N, *N ('inf')"
+        );
+        assert_eq!(
+            resolve_length("*inf", 5).unwrap_err(),
+            "l: not a number or /N, *N ('*inf')"
+        );
+        assert_eq!(resolve_length("/inf", 5).unwrap(), 1);
     }
 
     #[test]
