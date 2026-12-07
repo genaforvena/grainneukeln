@@ -238,6 +238,29 @@ Rules that hold for every wave: one seam per commit; the oracle verifies against
 (same grooves, different random picks) with tolerances fixed before the comparison; the hallucination gates H1-H8
 stay hard; pure Rust only, no C or system library dependency in the shipped binary.
 
+### W4 acceptance: end state (owner requirement, 2026-12-07 15:00Z)
+
+After the migration the repository holds no old code or leftovers and looks presentable. Executed after the cut gate,
+one deletion group per commit, gate after each, history kept (no force-push):
+
+0. Tag `python-final` on the last commit that still has Python.
+1. Delete every Python and legacy file (all `.py`, the Python packages, requirements and constraints, the PyInstaller
+   spec and workflow, the Python CI, `run*.sh`, the Dockerfile unless replaced by a Rust one) and tracked junk
+   (`downloads/*.mp3`, `.superpowers`, `bench/ f/ g/ output/ captures/ staging_obscura/ test_samples/` unless a Rust
+   test uses them; what is used moves to `tests/fixtures`). `scripts/grinds/*.sh` become named presets in the Rust CLI
+   and the shell files go.
+2. Goldens stay as data in `tests/reference` or `tests/fixtures`; their Python generators go. Oracle probes and the
+   release smoke become cargo tests or small sh. The plant's `checks/` and `duties.json` move under one directory only
+   if the duty paths change in the same commit and the signals stay GREEN; otherwise README documents them.
+3. Top level: `README.md LICENSE AGENTS.md Cargo.toml Cargo.lock rust-toolchain.toml .gitignore .gitattributes
+   .github/ crates/ docs/ tests/ assets/` (if used), `presets/` or `tools/`, and the plant files.
+4. README describes the Rust program: what it is, install from release binaries (Linux, Windows, old macOS), build,
+   CLI and TUI use with the `amc` grammar, optional tools (`yt-dlp`, platform recorder and player), testing, layout,
+   status. Python is mentioned only as the `python-final` tag.
+5. `docs/` keeps architecture, the parity matrix as a record and this file condensed to what is true.
+6. `cargo fmt`, `clippy -D warnings`, no dead code, TODO, "not ported yet" strings or stray debug prints; crate docs,
+   a good `--help`, LICENSE intact, CI badge green, release assets attached to a tag.
+
 Capture (owner decision 2026-12-06: shell-out is fine): a pure-Rust audio-input path does not exist on every platform
 without linking the system audio library (ALSA on Linux). Decided: capture is an
 optional feature that shells out to the platform recorder (`arecord`, `ffmpeg`, `sox`), like `yt-dlp`, so the
