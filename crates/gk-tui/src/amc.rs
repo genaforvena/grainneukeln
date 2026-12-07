@@ -266,28 +266,29 @@ fn apply_key(u: &mut AmcUpdates, key: &str, val: &str, base: i64) -> Result<(), 
 pub fn resolve_length(val: &str, base: i64) -> Result<i64, String> {
     let not_a_number = || format!("l: not a number or /N, *N ({})", py_repr(val));
     let base = base as f64;
-    if let Some(rest) = val.strip_prefix('/') {
+    let ms = if let Some(rest) = val.strip_prefix('/') {
         let d = py_float(rest).ok_or_else(not_a_number)?;
         if d == 0.0 {
             return Err("l: cannot divide by 0".to_string());
         }
-        return Ok(clamp_ms(base / d));
-    }
-    if let Some(rest) = val.strip_prefix('*') {
+        base / d
+    } else if let Some(rest) = val.strip_prefix('*') {
         let m = py_float(rest).ok_or_else(not_a_number)?;
-        return Ok(clamp_ms(base * m));
-    }
-    let v = py_float(val).ok_or_else(not_a_number)?;
-    Ok(clamp_ms(v))
+        base * m
+    } else {
+        py_float(val).ok_or_else(not_a_number)?
+    };
+    // Python: `int(round(nan))` raises ValueError, which the command bar reports as not a number.
+    clamp_ms(ms).ok_or_else(not_a_number)
 }
 
-fn clamp_ms(v: f64) -> i64 {
-    // Python `max(1, int(round(v)))`: round half to even, then the 1 ms floor.
+fn clamp_ms(v: f64) -> Option<i64> {
+    // Python `max(1, int(round(v)))`: round half to even, then the 1 ms floor. NaN has no int.
     let r = v.round_ties_even();
     if r.is_nan() {
-        return 1;
+        return None;
     }
-    (r as i64).max(1)
+    Some((r as i64).max(1))
 }
 
 /// Python `_num(cast, val, key, lo, hi)` for a float: `float(val)` in range.
@@ -549,6 +550,15 @@ mod tests {
         assert_eq!(
             resolve_length("x", 5).unwrap_err(),
             "l: not a number or /N, *N ('x')"
+        );
+        // Python: float('nan') parses, then int(round(nan)) raises ValueError, reported as not a number.
+        assert_eq!(
+            resolve_length("nan", 5).unwrap_err(),
+            "l: not a number or /N, *N ('nan')"
+        );
+        assert_eq!(
+            resolve_length("*nan", 5).unwrap_err(),
+            "l: not a number or /N, *N ('*nan')"
         );
     }
 
