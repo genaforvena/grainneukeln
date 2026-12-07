@@ -8,6 +8,7 @@
 
 pub mod difflib;
 pub mod score;
+pub mod ytdlp;
 pub use score::{
     channel_score, duration_score, entry_score, format_result_line, norm, rank_entries, similarity,
     title_score, variant_adjustment, Entry, Ranked,
@@ -132,7 +133,7 @@ pub fn format_views(n: Option<u64>) -> String {
 }
 
 /// Split `scheme://netloc/path?query` into `(netloc, path, query)`; `None` when there is no `//`.
-fn split_url(url: &str) -> Option<(&str, &str, &str)> {
+pub(crate) fn split_url(url: &str) -> Option<(&str, &str, &str)> {
     let rest = url.split_once("//")?.1;
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let netloc = &rest[..end];
