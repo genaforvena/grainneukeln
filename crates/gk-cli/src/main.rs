@@ -61,13 +61,13 @@ pub struct Cli {
     /// Launch the terminal UI (gk-tui: main screen, amc bar, F1 help; the panels are next).
     #[arg(long)]
     pub tui: bool,
-    /// Record SECONDS of live mic audio as the source (default 10). Not ported yet (Seam 8).
+    /// Record SECONDS of live mic audio as the source (default 10).
     #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = "10")]
     pub record: Option<f64>,
-    /// Capture source for --record (see --list-inputs). Not ported yet (Seam 8).
+    /// Capture source for --record (see --list-inputs).
     #[arg(long, value_name = "DEV")]
     pub record_device: Option<String>,
-    /// Pin the capture backend: pw-record | parecord | ffmpeg | arecord. Not ported yet (Seam 8).
+    /// Pin the capture backend: pw-record | parecord | ffmpeg | arecord.
     #[arg(long, value_name = "BACKEND")]
     pub record_backend: Option<String>,
     /// List capture backends and sources, then exit. Not ported yet (Seam 8).
@@ -103,13 +103,7 @@ pub struct Cli {
 /// The first Python flag the user set that this binary does not implement yet, with the
 /// parity-matrix row that owns it. `None` when every set flag is ported.
 pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
-    if cli.record.is_some() {
-        Some("--record (Record mic take, parity-matrix.md, todo)")
-    } else if cli.record_device.is_some() {
-        Some("--record-device (Record device pick, parity-matrix.md, todo)")
-    } else if cli.record_backend.is_some() {
-        Some("--record-backend (Record backend pin, parity-matrix.md, todo)")
-    } else if cli.uxn_ctrl.is_some() {
+    if cli.uxn_ctrl.is_some() {
         Some("--uxn-ctrl (Uxn ROM control, parity-matrix.md, todo)")
     } else if cli.uxn_ticks.is_some() {
         Some("--uxn-ticks (Uxn tick count, parity-matrix.md, todo)")
@@ -781,6 +775,53 @@ fn main() -> ExitCode {
             .or(cli.source.as_deref())
             .unwrap_or(Path::new("output"));
         return run_pult(port, cli.pult_bind.as_deref().unwrap_or("0.0.0.0"), out);
+    }
+    // Python `main.py --record [SECONDS]`: record a take from the mic (or --record-device / --record-backend), refuse a
+    // silent or too-short take, and make the file the source. The take is kept, named in the refusal, as Python does.
+    if let Some(secs) = cli.record {
+        let out = cli
+            .dest_dir
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("output"));
+        let rec_dir = out.join("recordings");
+        if let Err(e) = fs::create_dir_all(&rec_dir) {
+            eprintln!("Record failed: {e}");
+            return ExitCode::from(1);
+        }
+        let stamp = gk_pult::record::stamp(SystemTime::now());
+        let path = rec_dir.join(format!("rec-{stamp}.wav"));
+        println!("● Recording {secs}s… (ctrl-c to abort)");
+        let (rate, channels) = (44100, 1);
+        let plan = gk_capture::plan_take(
+            cli.record_backend.as_deref(),
+            cli.record_device.as_deref(),
+            rate,
+            channels,
+            &path.to_string_lossy(),
+            gk_pult::record::which_on_path,
+            gk_capture::run_stdout,
+        );
+        let m = plan.and_then(|p| {
+            gk_capture::record_take(p.rung.name, &p.argv, path.clone(), secs, rate, channels)
+        });
+        let m = match m {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("Record failed: {}", e.0);
+                return ExitCode::from(1);
+            }
+        };
+        let holders = gk_capture::who_holds_capture(gk_pult::record::which_on_path);
+        println!("{}", gk_capture::describe(&m, &holders));
+        if m.silent || m.too_short {
+            println!(
+                "Refusing to grind it. Kept at {} — pass that path to use it anyway.",
+                path.display()
+            );
+            return ExitCode::from(1);
+        }
+        println!("Source ← {}", path.display());
+        cli.source = Some(path);
     }
     // The positionals are optional at the clap level so that `--tui` alone parses; the amc run needs them here.
     if cli.source.is_none() || cli.dest_dir.is_none() || cli.commands.is_empty() {
@@ -1994,7 +2035,7 @@ mod tests {
         );
         let c = parse(&["g", "in.wav", "out", "amc", "--record"]).unwrap();
         assert_eq!(c.record, Some(10.0));
-        assert!(unported_flag(&c).unwrap().starts_with("--record "));
+        assert_eq!(unported_flag(&c), None, "--record is ported (record_take)");
         let c = parse(&["g", "in.wav", "out", "amc", "--pult", "9000"]).unwrap();
         assert_eq!(c.pult, Some(9000));
         // --pult-bind is ported (run_pult binds the given address): it is parsed, not refused, and it

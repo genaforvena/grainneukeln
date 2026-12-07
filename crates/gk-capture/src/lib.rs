@@ -1057,6 +1057,40 @@ where
     })
 }
 
+/// How long `stop` waits for the recorder to finish after SIGINT before it is killed (Python `MicRecorder.stop`, 5.0 s).
+pub const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Record `seconds` with `argv` (from `plan_take`), then finish the take. Python `record_clip` waits on the
+/// BYTES ON DISK, not the wall clock (an idle device starts late; a wall timer would hand the grinder a short take):
+/// it stops once the file holds `seconds` of audio, the recorder exits, or `seconds * 3 + 5` passes. A take that
+/// hits the cap is returned short and measured as such.
+pub fn record_take(
+    backend: &'static str,
+    argv: &[String],
+    path: std::path::PathBuf,
+    seconds: f64,
+    rate: u32,
+    channels: u32,
+) -> Result<Measurement, CaptureError> {
+    let want = (seconds * rate as f64 * channels as f64 * 2.0) as u64;
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs_f64((seconds * 3.0 + 5.0).max(0.0));
+    let mut take = spawn(backend, argv, path.clone())?;
+    while std::time::Instant::now() < deadline {
+        if !matches!(take.child.try_wait(), Ok(None)) {
+            break;
+        }
+        // 44 = the smallest canonical wav header; what is past it is audio.
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.len().saturating_sub(44) >= want {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    take.stop(STOP_TIMEOUT)
+}
+
 #[cfg(test)]
 mod device_tests {
     use super::*;
@@ -1232,5 +1266,81 @@ mod device_tests {
             err.0,
             "capture backend \"ffmpeg\" not found on PATH (available: pw-record, arecord)"
         );
+    }
+}
+
+/// Stub-recorder tests for `record_take`: a shell script stands in for the platform recorder (no live mic).
+/// The stub copies a prepared WAV to its output path when it gets SIGINT, as the real rungs finalise on it.
+#[cfg(all(test, unix))]
+mod stub_take_tests {
+    use super::*;
+
+    fn stub_dir(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("gk-capture-stub-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A 16-bit mono WAV of `frames` frames at `rate` Hz, a square wave so the take is not silent.
+    fn square_wav(rate: u32, frames: u32) -> Vec<u8> {
+        let data = frames * 2;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&rate.to_le_bytes());
+        b.extend_from_slice(&(rate * 2).to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&data.to_le_bytes());
+        for i in 0..frames {
+            let s: i16 = if (i / 40) % 2 == 0 { 8000 } else { -8000 };
+            b.extend_from_slice(&s.to_le_bytes());
+        }
+        b
+    }
+
+    fn sh(script: &str, args: &[&str]) -> Vec<String> {
+        let mut v = vec!["sh".to_string(), "-c".to_string(), script.to_string()];
+        v.extend(args.iter().map(|a| a.to_string()));
+        v
+    }
+
+    #[test]
+    fn record_take_finishes_on_sigint_and_measures_the_file() {
+        let dir = stub_dir("measured");
+        let src = dir.join("src.wav");
+        let out = dir.join("take.wav");
+        std::fs::write(&src, square_wav(16000, 16000)).unwrap();
+        // The stub has the audio on disk at once (so the byte wait ends), rewrites it on SIGINT, then exits.
+        let argv = sh(
+            "cp \"$0\" \"$1\"; trap 'cp \"$0\" \"$1\"; exit 0' INT; while :; do sleep 0.05; done",
+            &[src.to_str().unwrap(), out.to_str().unwrap()],
+        );
+        let m = record_take("stub", &argv, out.clone(), 0.3, 16000, 1).expect("take measured");
+        assert_eq!(m.rate, 16000);
+        assert_eq!(m.channels, 1);
+        assert!(!m.too_short && !m.silent);
+        assert!(
+            m.duration_s > 0.9 && m.duration_s < 1.5,
+            "duration {}",
+            m.duration_s
+        );
+        assert!(out.exists());
+    }
+
+    #[test]
+    fn record_take_names_the_backend_when_the_recorder_writes_nothing() {
+        let dir = stub_dir("empty");
+        let out = dir.join("none.wav");
+        let argv = sh("echo 'no device' >&2; exit 1", &[]);
+        let err = record_take("stub", &argv, out, 0.1, 16000, 1).unwrap_err();
+        assert!(err.0.starts_with("stub wrote no audio to "), "{}", err.0);
+        assert!(err.0.ends_with("no device"), "{}", err.0);
     }
 }
