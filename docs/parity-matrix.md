@@ -42,8 +42,8 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Capability | Python entry point | CLI flag / TUI screen / key | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
 | Source panel | `tui/app.py`, `tui/screens.py` | `Ctrl+1` | none (Seam 7) | `tui/test_source_panel.py` | todo |
-| Params panel | `tui/app.py` | `Ctrl+2` | none (Seam 7) | `tui/test_params_panel.py` | todo |
-| Mixer panel | `tui/app.py` | `Ctrl+3` | none (Seam 7) | `tui/test_mode_panel.py` | todo |
+| Params panel | `tui/app.py` | `Ctrl+2` | `crates/gk-tui/src/params.rs` (resolve_length, apply, text_from_values), `app.rs` (Tab, Enter on sample length, Run), `render.rs` summary line. Unit tests in gk-tui (incl. refresh with Python `:g`). Mount text uses Rust defaults, not Python `str()` for floats; not checked on screen | `tui/test_params_panel.py` (Python; Rust mirrors its 9 cases in unit tests, not oracle-run) | todo |
+| Mixer panel | `tui/app.py` | `Ctrl+3` | `crates/gk-tui/src/mixer.rs` (apply, text_from_values, poly pr grammar check; pattern via gk-mix `resolve_pattern`/`parse_accents`), `app.rs` (10 text inputs, Tab, Run applies params then mixer), `render.rs` summary line. Selects (mode, lib policy) and checkboxes (snap, fill) have no key path yet. Unit tests mirror the 8 Python cases in `tui/test_mode_panel.py`; `pr` check is the TUI copy of `parse_stream_spec`, not the CLI parser | `tui/test_mode_panel.py` (Python); Rust unit tests | todo |
 | Bands panel | `tui/app.py`, `tui/widgets/` | `Ctrl+4`; in bands: `a` add, `d` remove, `t` source A/B, `b` raw⇄filtered | none (Seam 7) | `tui/test_tracks_panel.py` | todo |
 | Run panel | `tui/app.py` | `Ctrl+5`; `Ctrl+R` run grind | none (Seam 7) | `tui/test_run_panel.py` | todo |
 | Uxn panel | `tui/app.py` | `Ctrl+6` | none (Seam 7) | `tui/test_uxn_panel.py` | todo |
