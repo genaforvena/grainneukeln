@@ -22,10 +22,8 @@ ROOT_OK = {
     "rust-toolchain.toml",  # rustup and CI read the pinned toolchain from the root; it cannot move
     ".gitattributes",  # git reads it from the root; it cannot move
 }
-LEGACY_ROOT = {  # Python GUI and helper modules; removed with the Python (milestone M7) or the GUI decision
-    "automixer_config_panel.py", "config_buttons.py", "config_inputs.py", "help_dialog.py",
-    "main_window.py", "progress_display.py", "ui.py", "utils.py", "workers.py",
-    "youtube_downloader.py", "rthook_ffmpeg.py",
+LEGACY_ROOT = {  # Python helper modules the reference still imports; removed with the Python (milestone M7)
+    "utils.py", "rthook_ffmpeg.py",
 }
 BAD_SUFFIX = (".log", ".prof", ".bak", ".orig", ".rej", ".swp", ".tmp", ".pyc")
 MAX_BYTES = 5 * 1024 * 1024
