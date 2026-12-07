@@ -1624,20 +1624,28 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
         }
     };
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty());
+    // Python `_save_mix` (the CLI's `amc` export) and `tui/engine.py` `run` both level the mix with
+    // `normalize_loudness` before the WAV or MP3 is written; the raw mixer output is not what the operator gets.
+    // The mixer's output is int16 in Python, so quantise (floor, as `encode_wav_i16` does) before the gain.
+    let mut leveled = rendered.clone();
+    for s in leveled.samples.iter_mut() {
+        *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
+    }
+    gk_audio::loudness::normalize_loudness(&mut leveled.samples);
     let result = parent
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|_| File::create(&out))
         .map_err(gk_audio::AudioError::Io)
-        .and_then(|f| {
-            // Python `_save_mix` (the CLI's `amc` export) and `tui/engine.py` `run` both level the mix with
-            // `normalize_loudness` before the WAV or MP3 is written; the raw mixer output is not what the operator gets.
-            // The mixer's output is int16 in Python, so quantise (floor, as `encode_wav_i16` does) before the gain.
-            let mut leveled = rendered.clone();
-            for s in leveled.samples.iter_mut() {
-                *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
+        .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &leveled))
+        .and_then(|()| {
+            // Python `tui/engine.py` `run` writes an mp3 for every TUI series output (320k, `mp3_export_kwargs`),
+            // next to the WAV with the same stem. Only the TUI passes `--series-label`; plain `amc` runs, `amc w`
+            // combinations and Uxn tick files keep WAV only (the pult default is row 145).
+            if cli.series_label.is_none() {
+                return Ok(());
             }
-            gk_audio::loudness::normalize_loudness(&mut leveled.samples);
-            gk_audio::encode_wav_i16(BufWriter::new(f), &leveled)
+            let mp3 = gk_audio::encode_mp3(&leveled)?;
+            fs::write(out.with_extension("mp3"), mp3).map_err(gk_audio::AudioError::Io)
         });
     match result {
         Ok(()) => {
@@ -1647,6 +1655,9 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
                 rendered.frames(),
                 rendered.sample_rate
             );
+            if cli.series_label.is_some() {
+                println!("wrote {}", out.with_extension("mp3").display());
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
