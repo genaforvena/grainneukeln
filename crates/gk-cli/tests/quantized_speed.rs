@@ -1,5 +1,5 @@
 //! `amc m q … s <x>` applies the whole-track speed to the finished mix, as Python `AutoMixerRunner.run` does for
-//! every mode. `s 2` halves the length of the same render; per-grain `ss` with `m q` is still refused (not ported).
+//! every mode. `s 2` halves the length of the same render; per-grain `ss` with `m q` is covered by the golden test in gk-cli/tests/mq_ss_golden.rs.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -41,8 +41,9 @@ fn whole_track_speed_two_halves_an_m_q_render() {
 }
 
 #[test]
-fn per_grain_speed_with_m_q_is_still_refused() {
-    let (status, _, dir) = render(&["ss", "0.5"], "ss");
+fn per_grain_speed_with_m_q_renders() {
+    let (status, out, dir) = render(&["ss", "2"], "ss");
+    assert!(status.success(), "amc m q with ss must run, not refuse");
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(status.code(), Some(2), "ss with m q stays UNSUPPORTED");
+    assert!(out.is_some());
 }

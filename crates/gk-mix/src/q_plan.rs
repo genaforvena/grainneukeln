@@ -10,7 +10,7 @@
 
 use crate::pyrandom::PyRandom;
 use crate::quantize::{euclidean, grid_slots};
-use crate::shape::cut_grain_i16;
+use crate::shape::{apply_envelope_i16, cut_grain_i16};
 
 /// One grain of the plan: placed at `place_ms` on the output, cut from the source at `start_ms`, `len_ms` long.
 /// `reverse` is the reverse draw; `shaped` is false when the source is no longer than one grain (Python
@@ -179,6 +179,30 @@ pub fn plan_q(
     out
 }
 
+/// Python `change_audioseg_tempo` then `apply_envelope` on one mono int16 slot: the phase-vocoder stretch
+/// (f32 on `x / 2**15`), rounded back to int16 on `2**15 - 1`, then the envelope sized by the stretched
+/// grain's length in whole milliseconds (pydub `len`, rounded), which is what `apply_envelope` slices.
+fn stretch_grain_i16(
+    piece: &[i16],
+    rate: u32,
+    speed: f64,
+    env_pct: f64,
+) -> Result<Vec<i16>, &'static str> {
+    let audio = gk_audio::Audio {
+        samples: piece.iter().map(|&x| f32::from(x) / 32768.0).collect(),
+        channels: 1,
+        sample_rate: rate,
+    };
+    let stretched = gk_stretch::change_tempo(&audio, speed)?;
+    let samples: Vec<i16> = stretched
+        .samples
+        .iter()
+        .map(|&v| (v * 32768.0).round_ties_even().clamp(-32767.0, 32767.0) as i16)
+        .collect();
+    let len_ms = (samples.len() as f64 * 1000.0 / f64::from(rate)).round_ties_even() as i64;
+    Ok(apply_envelope_i16(&samples, rate, len_ms, env_pct))
+}
+
 /// Frames for `ms` at `rate` Hz, floored (pydub slicing and silence; same as `crate::ms_to_frames`).
 fn frames_of(ms: i64, rate: u32) -> usize {
     crate::ms_to_frames(ms, rate)
@@ -211,13 +235,60 @@ pub fn render_q_mono_i16(
     band: Option<(f64, f64)>,
     accents: Option<&[f64]>,
 ) -> Result<Vec<i16>, &'static str> {
+    render_q_mono_i16_speed(
+        source,
+        rate,
+        plan,
+        total_ms,
+        slot_ms,
+        grain_len,
+        fill_gain_db,
+        env_pct,
+        band,
+        1.0,
+        accents,
+    )
+}
+
+/// [`render_q_mono_i16`] with the per-grain `ss` speed (Python `sample_speed` in `_create_grain`). At speed
+/// 1.0 the envelope is cut into the grain. Otherwise each shaped grain is cut (reverse, band) into its
+/// slot, time-stretched by `change_audioseg_tempo`, and only then enveloped: pydub's fades run on the
+/// stretched grain in whole milliseconds, so the envelope may keep fewer frames than the stretch made.
+#[allow(clippy::too_many_arguments)]
+pub fn render_q_mono_i16_speed(
+    source: &[i16],
+    rate: u32,
+    plan: &[QGrain],
+    total_ms: i64,
+    slot_ms: f64,
+    grain_len: i64,
+    fill_gain_db: f64,
+    env_pct: f64,
+    band: Option<(f64, f64)>,
+    grain_speed: f64,
+    accents: Option<&[f64]>,
+) -> Result<Vec<i16>, &'static str> {
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate)];
+    let stretch = grain_speed != 1.0;
     for g in plan {
-        // Python order per grain: cut, reverse, band (`c`), envelope (in `_create_grain`), then the fill gain.
+        // Python order per grain: cut, reverse, band (`c`), tempo change (`ss`), envelope (in `_create_grain`),
+        // then the fill gain. A grain that is not shaped is returned uncut-by-stretch (Python `audio[:grain_len]`).
         let piece = cut_grain_i16(
-            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, band,
+            source,
+            rate,
+            g.start_ms,
+            g.len_ms,
+            g.reverse,
+            g.shaped && !stretch,
+            env_pct,
+            band,
         )?;
+        let piece = if stretch && g.shaped {
+            stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
+        } else {
+            piece
+        };
         let at = frames_of(g.place_ms, rate);
         // Python `_accent` (per slot, 0 dB untouched) rides before the fill gain: two gain steps, as in Python.
         let accent_db = accents

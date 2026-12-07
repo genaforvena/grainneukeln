@@ -291,6 +291,7 @@ pub fn render_q(
     env_pct: f64,
     reverse_prob: f64,
     band: Option<(f64, f64)>,
+    grain_speed: f64,
     accent_map: Option<&str>,
 ) -> Result<Audio, String> {
     let pattern = gk_mix::quantize::euclidean(k, n);
@@ -317,6 +318,7 @@ pub fn render_q(
         env_pct,
         reverse_prob,
         band,
+        grain_speed,
         accents.as_deref(),
     )
 }
@@ -335,6 +337,7 @@ pub fn render_q_pattern(
     env_pct: f64,
     reverse_prob: f64,
     band: Option<(f64, f64)>,
+    grain_speed: f64,
     accents: Option<&[f64]>,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
@@ -366,8 +369,18 @@ pub fn render_q_pattern(
         .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
         .collect();
     let fill_db = if fill { fill_gain_db } else { 0.0 };
-    let out = gk_mix::q_plan::render_q_mono_i16(
-        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db, env_pct, band, accents,
+    let out = gk_mix::q_plan::render_q_mono_i16_speed(
+        &mono_i16,
+        rate,
+        &plan,
+        total_ms,
+        slot_ms,
+        grain_len,
+        fill_db,
+        env_pct,
+        band,
+        grain_speed,
+        accents,
     )
     .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
@@ -1155,10 +1168,6 @@ fn render_request(
     if request.quantized {
         // Whole-track `s` is applied to the finished mix below (Python `AutoMixerRunner.run`, for every mode).
         // Per-grain `ss` is not ported on this path yet (Python `quantized_mixer` stretches each grain).
-        if request.grain_speed.is_some() {
-            eprintln!("UNSUPPORTED: amc m q with ss is not ported yet (docs/parity-matrix.md)");
-            return ExitCode::from(2);
-        }
         if request.snap {
             eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
             return ExitCode::from(2);
@@ -1189,6 +1198,7 @@ fn render_request(
                 env_pct,
                 reverse_prob,
                 request.band,
+                request.grain_speed.unwrap_or(1.0),
                 accents.as_deref(),
             )
         } else {
@@ -1206,6 +1216,7 @@ fn render_request(
                 env_pct,
                 reverse_prob,
                 request.band,
+                request.grain_speed.unwrap_or(1.0),
                 request.accents.as_deref(),
             )
         };
@@ -2078,11 +2089,15 @@ mod tests {
     fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
-        let fill = render_q(&src, 0, 3, 8, 1.0, true, -6.0, 0.0, 0.0, 0.0, None, None)
-            .expect("mono fixture renders");
+        let fill = render_q(
+            &src, 0, 3, 8, 1.0, true, -6.0, 0.0, 0.0, 0.0, None, 1.0, None,
+        )
+        .expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill = render_q(&src, 0, 3, 8, 1.0, false, -6.0, 0.0, 0.0, 0.0, None, None)
-            .expect("mono fixture renders");
+        let nofill = render_q(
+            &src, 0, 3, 8, 1.0, false, -6.0, 0.0, 0.0, 0.0, None, 1.0, None,
+        )
+        .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
         let poly = render_poly(
             &src,
@@ -2539,5 +2554,63 @@ mod tests {
         assert!(a.frames() > 0);
         assert_eq!(a.channels, 1);
         assert_eq!(a.sample_rate, 44100);
+    }
+}
+
+/// Per-grain `ss` with `m q` against the Python golden (`tests/reference/mq_ss2_env{0,8}_golden.json`, oracle).
+/// The CLI levels its export (`write_output`, Python `_save_mix`), so the golden is checked on the raw mixer
+/// output that `render_q` returns: frame count exact, first 4096 int16 samples within 4 LSB
+/// (`tests/reference/compare_mq_ss.py`, TOLERANCES.md).
+#[cfg(test)]
+mod mq_ss_golden {
+    use super::render_q;
+    use std::path::Path;
+
+    fn check(case: &str, env_pct: f64) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let src = gk_audio::read_wav(root.join("tests/reference/m1/m1_F1_canonical.wav"))
+            .expect("fixture F1 reads");
+        let gold: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join(format!("tests/reference/{case}_golden.json")))
+                .expect("golden reads"),
+        )
+        .expect("golden parses");
+        let rendered = render_q(
+            &src, 24204, 3, 8, 1.0, true, -6.0, 0.0, env_pct, 0.0, None, 2.0, None,
+        )
+        .expect("m q ss renders");
+        let raw: Vec<i16> = rendered
+            .samples
+            .iter()
+            .map(|&v| (v * 32768.0).round() as i16)
+            .collect();
+        assert_eq!(
+            raw.len() as i64,
+            gold["frames"].as_i64().unwrap(),
+            "{case}: frame count"
+        );
+        let head: Vec<i64> = gold["head_i16le"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        let worst = head
+            .iter()
+            .enumerate()
+            .map(|(i, &g)| (i64::from(raw[i]) - g).abs())
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 4, "{case}: head max |diff| {worst} LSB > 4");
+    }
+
+    #[test]
+    fn mq_ss2_env0_matches_golden_head() {
+        check("mq_ss2_env0", 0.0);
+    }
+
+    #[test]
+    fn mq_ss2_env8_matches_golden_head() {
+        check("mq_ss2_env8", 8.0);
     }
 }
