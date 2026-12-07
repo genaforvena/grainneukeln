@@ -107,7 +107,7 @@ fn page_is_open_and_state_needs_the_token() {
 }
 
 #[test]
-fn state_read_model_names_what_is_not_ported() {
+fn state_read_model_has_the_python_keys() {
     let dir = scratch("route-state");
     fs::write(dir.join("render-1.mp3"), b"id3").unwrap();
     fs::write(dir.join("notes.txt"), b"no").unwrap();
@@ -125,7 +125,11 @@ fn state_read_model_names_what_is_not_ported() {
             "txt is not an output"
         );
         assert_eq!(v["source_loaded"], false);
-        assert_eq!(v["not_ported"], json!(NOT_PORTED));
+        assert!(
+            v.get("not_ported").is_none(),
+            "the golden has no not_ported key"
+        );
+        assert!(v["amc"].is_string(), "amc is the Python snapshot key");
     }
 }
 
@@ -164,6 +168,16 @@ fn posts_are_gated_then_refused_with_501_never_silent() {
     );
     assert_eq!(refused.status, 501);
     assert!(body_text(&refused).contains("not wired in the Rust pult yet"));
+
+    // The Python refusals a phone can read: stop and cancel while idle, and a run with no source.
+    for path in ["/api/record/stop", "/api/record/cancel"] {
+        let idle = route(&mut pult, "tok", &post(path, Some("tok"), b"{}"));
+        assert_eq!(idle.status, 409, "{path}");
+        assert!(body_text(&idle).contains("\"not recording\""), "{path}");
+    }
+    let no_source = route(&mut pult, "tok", &post("/api/run", Some("tok"), b"{}"));
+    assert_eq!(no_source.status, 409);
+    assert!(body_text(&no_source).contains("No source loaded"));
 }
 
 #[test]
@@ -201,7 +215,7 @@ fn a_real_socket_gets_the_same_answer_a_phone_would() {
 
     let state = exchange("GET /api/state?t=s3cret HTTP/1.1\r\nHost: x\r\n\r\n");
     assert!(state.starts_with("HTTP/1.1 200 OK"), "{state}");
-    assert!(state.contains("\"not_ported\""), "{state}");
+    assert!(state.contains("\"amc\""), "{state}");
 
     let denied = exchange("GET /api/state HTTP/1.1\r\nHost: x\r\n\r\n");
     assert!(denied.starts_with("HTTP/1.1 403 Forbidden"), "{denied}");

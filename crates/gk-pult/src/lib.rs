@@ -4,9 +4,10 @@
 //! dispatch (token gate, routes, refusals) and is testable without a socket; `serve` speaks HTTP/1.1 over
 //! `std::net`. No crate beyond `serde_json` and the workspace's own crates.
 //!
-//! Wired: `POST /api/amc` (the amc grammar in `gk_tui::amc`, saved to the shared checkpoint). Not wired yet (answer
-//! 501, named in `not_ported` on `/api/state`): record start/stop/cancel, set source, run grind. A 501 is never a
-//! silent no-op.
+//! Wired: `POST /api/amc` (the amc grammar in `gk_tui::amc`, saved to the shared checkpoint), and the refusals the
+//! Python pult gives with no recorder and no source: `record/stop` and `record/cancel` while idle (409 "not
+//! recording") and `run` with no source (409 "No source loaded"). Not wired yet, answered 501 with the route named:
+//! record start, set source. A 501 is never a silent no-op.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -33,8 +34,6 @@ pub const POST_ROUTES: [&str; 6] = [
     "/api/amc",
     "/api/run",
 ];
-/// What `/api/state` names as not ported, so the phone never reads a missing feature as a working one.
-pub const NOT_PORTED: [&str; 3] = ["record", "source-load", "run-grind"];
 
 /// Python `safe_join`: resolve `rel` under `root` by REALPATH, never by prefix. `None` when the target does not
 /// exist, is the root itself, or resolves outside the root (through `..` or a symlink).
@@ -260,7 +259,8 @@ impl Pult {
         json!({"amc": gk_tui::amc::format_amc(&self.state, false), "errors": errors})
     }
 
-    /// Python `Pult.snapshot()` for the fields this port can read. `not_ported` names what it cannot yet.
+    /// Python `Pult.snapshot()`, key for key. Recording and loading are not in this port, so their fields carry the
+    /// idle and no-source values; a POST that needs them answers 501 (or 409 for the idle refusals) instead.
     pub fn snapshot(&self) -> Value {
         let source = Path::new(&self.state.source_path)
             .file_name()
@@ -279,10 +279,10 @@ impl Pult {
             "mode": self.state.mode,
             "last_output": null,
             "last_take": null,
+            "amc": gk_tui::amc::format_amc(&self.state, false),
             "outputs": self.outputs(),
             "takes": self.takes(),
             "devices": [],
-            "not_ported": NOT_PORTED,
         })
     }
 }
@@ -367,6 +367,24 @@ pub fn route(pult: &mut Pult, token: &str, req: &Request) -> Response {
                 Ok(v) => v,
                 Err(_) => return Response::json(400, &json!({"error": "bad json"})),
             };
+            // Idle refusals: this port never starts a take, so stop and cancel always find nothing to stop, and a
+            // run with no source is refused as the Python pult refuses it (`Pult.run` -> `is_runnable`).
+            if path == "/api/record/stop" || path == "/api/record/cancel" {
+                return Response::json(
+                    409,
+                    &json!({"ok": false, "error": "not recording", "state": pult.snapshot()}),
+                );
+            }
+            if path == "/api/run" && !pult.state.loaded {
+                return Response::json(
+                    409,
+                    &json!({
+                        "ok": false,
+                        "error": "No source loaded — enter a file/URL in Source and press Enter",
+                        "state": pult.snapshot(),
+                    }),
+                );
+            }
             if path == "/api/amc" {
                 let line = payload
                     .get("line")
