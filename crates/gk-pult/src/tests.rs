@@ -3,6 +3,7 @@
 
 use super::*;
 use std::net::Shutdown;
+use std::time::{Duration, Instant};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gk-pult-{}-{name}", std::process::id()));
@@ -349,4 +350,102 @@ fn token_is_python_token_urlsafe_nine() {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
     assert_ne!(a, b);
+}
+
+fn post_req(path: &str, token: &str, body: &[u8]) -> Request {
+    Request {
+        method: "POST".into(),
+        path: path.into(),
+        query_token: None,
+        header_token: Some(token.into()),
+        body: body.to_vec(),
+    }
+}
+
+#[test]
+fn source_load_runs_off_the_lock_and_lands_the_python_state() {
+    let dir = scratch("route-source");
+    let wav = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/seam2_click_120bpm_22050.wav"
+    );
+    let pult = Arc::new(Mutex::new(pult_in(&dir)));
+    let body = json!({"value": wav}).to_string();
+    let resp = source_route(
+        &pult,
+        "tok",
+        &post_req("/api/source", "tok", body.as_bytes()),
+    )
+    .expect("a source post is routed here");
+    assert_eq!(resp.status, 200, "{}", body_text(&resp));
+    assert!(body_text(&resp).contains("\"loading\""));
+    assert_eq!(
+        pult.lock().unwrap().busy.as_deref(),
+        Some("loading"),
+        "busy until the decode finishes"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while pult.lock().unwrap().busy.is_some() {
+        assert!(Instant::now() < deadline, "the load did not finish");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let p = pult.lock().unwrap();
+    assert!(p.state.loaded);
+    assert_eq!(p.state.source_path, wav);
+    assert_eq!(
+        p.state.sample_length_ms, 510,
+        "the beat period, as Python sets it"
+    );
+    assert_eq!(
+        p.message,
+        "✓ loaded seam2_click_120bpm_22050.wav · 23 beats"
+    );
+    assert!(p.error.is_none());
+}
+
+#[test]
+fn a_second_load_while_busy_is_refused_and_a_bad_file_is_a_status() {
+    let dir = scratch("route-source-busy");
+    let mut p = pult_in(&dir);
+    let first = p.begin_load("/no/such/first.wav").unwrap();
+    assert_eq!(
+        p.begin_load("/no/such/second.wav").unwrap_err(),
+        "busy: loading"
+    );
+    p.finish_load(&first, Err("no such file".into()));
+    assert!(!p.state.loaded);
+    assert_eq!(p.error.as_deref(), Some("load failed: no such file"));
+    assert!(p.busy.is_none(), "busy clears on failure too");
+    assert_eq!(p.begin_load("   ").unwrap_err(), "nothing to load");
+}
+
+#[test]
+fn a_relative_source_resolves_inside_the_output_dir_and_a_url_is_not_faked() {
+    let dir = scratch("route-source-rel");
+    fs::write(dir.join("take.wav"), b"RIFF").unwrap();
+    let p = pult_in(&dir);
+    let resolved = p.resolve_source("take.wav").unwrap();
+    assert_eq!(
+        PathBuf::from(&resolved),
+        fs::canonicalize(dir.join("take.wav")).unwrap()
+    );
+    assert_eq!(
+        p.resolve_source("artist - track").unwrap(),
+        "artist - track"
+    );
+
+    let pult = Arc::new(Mutex::new(pult_in(&dir)));
+    let url = json!({"value": "https://example.invalid/x"}).to_string();
+    let refused = source_route(
+        &pult,
+        "tok",
+        &post_req("/api/source", "tok", url.as_bytes()),
+    )
+    .unwrap();
+    assert_eq!(refused.status, 501);
+    assert!(
+        pult.lock().unwrap().busy.is_none(),
+        "a refused URL never marks busy"
+    );
 }

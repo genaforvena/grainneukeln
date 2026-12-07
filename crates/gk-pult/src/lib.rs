@@ -4,10 +4,12 @@
 //! dispatch (token gate, routes, refusals) and is testable without a socket; `serve` speaks HTTP/1.1 over
 //! `std::net`. No crate beyond `serde_json` and the workspace's own crates.
 //!
-//! Wired: `POST /api/amc` (the amc grammar in `gk_tui::amc`, saved to the shared checkpoint), and the refusals the
-//! Python pult gives with no recorder and no source: `record/stop` and `record/cancel` while idle (409 "not
-//! recording") and `run` with no source (409 "No source loaded"). Not wired yet, answered 501 with the route named:
-//! record start, set source. A 501 is never a silent no-op.
+//! Wired: `POST /api/amc` (the amc grammar in `gk_tui::amc`, saved to the shared checkpoint); `POST /api/source`
+//! for a local file (resolved as Python's `resolve_source`, decoded and beat-tracked on a background thread by
+//! `gk_cutter::load`, busy while it runs); and the refusals the Python pult gives with no recorder and no source:
+//! `record/stop` and `record/cancel` while idle (409 "not recording") and `run` with no source (409 "No source
+//! loaded"). Not wired yet, answered 501 with the route named: record start, grind, and URL sources (the yt-dlp
+//! download). A 501 is never a silent no-op.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -184,6 +186,8 @@ pub struct Pult {
     pub state: SessionState,
     pub message: String,
     pub error: Option<String>,
+    /// Python `self.busy`: `"loading"` while a source decodes, else `None`. A second load or a grind is refused while set.
+    pub busy: Option<String>,
 }
 
 impl Pult {
@@ -200,6 +204,7 @@ impl Pult {
             state,
             message: "ready".into(),
             error: None,
+            busy: None,
         }
     }
 
@@ -242,6 +247,79 @@ impl Pult {
         Self::listing(&self.output_dir.join("recordings"), &[".wav"], 15)
     }
 
+    /// Python `Pult.resolve_source`: an absolute path or a URL passes through; a relative path that exists under the
+    /// output dir (realpath jail) resolves there; anything else passes through unchanged for the loader to refuse.
+    pub fn resolve_source(&self, value: &str) -> Result<String, String> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err("nothing to load".into());
+        }
+        if value.starts_with("http://")
+            || value.starts_with("https://")
+            || Path::new(value).is_absolute()
+        {
+            return Ok(value.to_string());
+        }
+        match safe_join(&self.output_dir, value) {
+            Some(candidate) if candidate.is_file() => Ok(candidate.to_string_lossy().into_owned()),
+            _ => Ok(value.to_string()),
+        }
+    }
+
+    /// Python `Pult.load_source`, the synchronous half: refuse while busy, mark `loading`, and return the path the
+    /// background load must open. The decode itself runs off the lock (see `source_route`).
+    pub fn begin_load(&mut self, value: &str) -> Result<String, String> {
+        let path = self.resolve_source(value)?;
+        if let Some(busy) = &self.busy {
+            return Err(format!("busy: {busy}"));
+        }
+        self.busy = Some("loading".into());
+        let name = Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.clone());
+        self.message = format!("loading {name}…");
+        self.error = None;
+        Ok(path)
+    }
+
+    /// Python `Pult._load_worker`, the state half: on success the source is loaded with its beat-derived sample
+    /// length (kept if one is set); on failure the error is the status line. Either way busy clears and the
+    /// checkpoint is saved.
+    pub fn finish_load(
+        &mut self,
+        path: &str,
+        result: Result<gk_cutter::load::LoadedCutter, String>,
+    ) {
+        match result {
+            Ok(cutter) => {
+                self.state.loaded = true;
+                self.state.source_path = path.to_string();
+                let base = if cutter.beat > 0 {
+                    cutter.beat
+                } else {
+                    cutter.step
+                };
+                if base > 0 && self.state.sample_length_ms == 0 {
+                    self.state.sample_length_ms = base;
+                }
+                let name = Path::new(path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.message = format!("✓ loaded {name} · {} beats", cutter.beats.len());
+                self.error = None;
+            }
+            Err(e) => {
+                let error = format!("load failed: {e}");
+                self.message = error.clone();
+                self.error = Some(error);
+            }
+        }
+        self.busy = None;
+        self.state.save(&self.session_path);
+    }
+
     /// Python `Pult.apply_amc`: parse the line onto the state, save the shared checkpoint, and report the errors in
     /// the status line the phone polls, so a typo cannot look like an applied setting. Partial apply is the amc
     /// grammar's own (`gk_tui::amc::apply_amc`).
@@ -259,8 +337,8 @@ impl Pult {
         json!({"amc": gk_tui::amc::format_amc(&self.state, false), "errors": errors})
     }
 
-    /// Python `Pult.snapshot()`, key for key. Recording and loading are not in this port, so their fields carry the
-    /// idle and no-source values; a POST that needs them answers 501 (or 409 for the idle refusals) instead.
+    /// Python `Pult.snapshot()`, key for key. Recording is not in this port, so its fields carry the idle values; a POST
+    /// that needs it answers 501 (or 409 for the idle refusals) instead.
     pub fn snapshot(&self) -> Value {
         let source = Path::new(&self.state.source_path)
             .file_name()
@@ -269,12 +347,12 @@ impl Pult {
             "recording": false,
             "elapsed": 0.0,
             "backend": null,
-            "busy": null,
+            "busy": self.busy,
             "progress": 0.0,
             "message": self.message,
             "error": self.error,
             "source": source,
-            "source_loaded": false,
+            "source_loaded": self.state.loaded,
             "sample_length_ms": self.state.sample_length_ms,
             "mode": self.state.mode,
             "last_output": null,
@@ -519,13 +597,77 @@ fn write_response(stream: &mut TcpStream, resp: Response) -> std::io::Result<()>
     stream.flush()
 }
 
-fn handle(pult: &Mutex<Pult>, token: &str, mut stream: TcpStream) {
+/// `POST /api/source` needs the shared state again from a background thread, so it is started here, where the
+/// `Arc` is available. `None` means "not this route, or not authed": the ordinary `route` answers it.
+fn source_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<Response> {
+    if req.method != "POST" || req.path != "/api/source" || !authed(req, token) {
+        return None;
+    }
+    let payload: Value = serde_json::from_slice(if req.body.is_empty() {
+        b"{}"
+    } else {
+        &req.body
+    })
+    .ok()?;
+    let value = payload
+        .get("value")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let Ok(mut guard) = pult.lock() else {
+        return Some(Response::json(
+            500,
+            &json!({"error": "pult state is poisoned"}),
+        ));
+    };
+    if value.starts_with("http://") || value.starts_with("https://") {
+        // The Python loader downloads URLs (yt-dlp). This port does not yet; say so instead of failing as a bad file.
+        let state = guard.snapshot();
+        return Some(Response::json(
+            501,
+            &json!({"ok": false, "error": "URL sources are not wired in the Rust pult yet; load a file", "state": state}),
+        ));
+    }
+    match guard.begin_load(&value) {
+        Err(e) => {
+            let status = if e.starts_with("busy") || e == "nothing to load" {
+                409
+            } else {
+                400
+            };
+            Some(Response::json(
+                status,
+                &json!({"ok": false, "error": e, "state": guard.snapshot()}),
+            ))
+        }
+        Ok(path) => {
+            let shared = Arc::clone(pult);
+            let worker_path = path.clone();
+            thread::spawn(move || {
+                let result = gk_cutter::load::load_cutter(&worker_path);
+                if let Ok(mut p) = shared.lock() {
+                    p.finish_load(&worker_path, result);
+                }
+            });
+            Some(Response::json(
+                200,
+                &json!({"ok": true, "result": {"loading": path}, "state": guard.snapshot()}),
+            ))
+        }
+    }
+}
+
+fn handle(pult: &Arc<Mutex<Pult>>, token: &str, mut stream: TcpStream) {
     let resp = match read_request(&stream) {
         Ok(Some(req)) => {
             // The log names the path, never the token (Python strips the query for the same reason).
-            let resp = match pult.lock() {
-                Ok(mut pult) => route(&mut pult, token, &req),
-                Err(_) => Response::json(500, &json!({"error": "pult state is poisoned"})),
+            let resp = match source_route(pult, token, &req) {
+                Some(resp) => resp,
+                None => match pult.lock() {
+                    Ok(mut pult) => route(&mut pult, token, &req),
+                    Err(_) => Response::json(500, &json!({"error": "pult state is poisoned"})),
+                },
             };
             eprintln!("[pult] {} {} {}", req.method, req.path, resp.status);
             resp
