@@ -10,3 +10,5 @@ description = "The grainneukeln TUI of the Rust port: app model (screens, focus,
 ratatui = "0.30"
 # The source classifier (is_url, is_local_path) is gk-youtube's, shared with the CLI. Pure Rust, no dependencies.
 gk-youtube = { path = "../gk-youtube" }
+# The persisted session is JSON (Python `json.dump`); pure Rust, already in the workspace.
+serde_json = "1"

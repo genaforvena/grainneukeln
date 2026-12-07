@@ -8,6 +8,7 @@ pub mod keys;
 pub mod params;
 pub mod render;
 pub mod run;
+pub mod session;
 
 pub use app::{App, Focus, Screen};
 pub use keys::Action;
