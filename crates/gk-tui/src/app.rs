@@ -175,18 +175,62 @@ fn run_take(
     stop: &std::sync::atomic::AtomicBool,
     which: fn(&str) -> Option<String>,
 ) -> Result<(std::path::PathBuf, gk_capture::Measurement), String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Record failed: {e}"))?;
     let (rate, channels) = (44100, 1);
-    let plan = gk_capture::plan_take(
-        None,
-        None,
+    let plan_into = |target: &std::path::Path| {
+        gk_capture::plan_take(
+            None,
+            None,
+            rate,
+            channels,
+            &target.to_string_lossy(),
+            which,
+            gk_capture::run_stdout,
+        )
+        .map_err(|e| format!("Record failed: {}", e.0))
+    };
+    // PRE-FLIGHT (Python `start_record`): refuse a DEAD source before the take, not after it. The probe records into a
+    // scratch file that is deleted; "could not look" is not "dead" and does not refuse.
+    let probe_plan = plan_into(&path.with_file_name(format!(
+        "probe-{}",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    )))?;
+    let scratch = path.with_file_name(format!(
+        "probe-{}",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    if let Some(p) = gk_capture::probe_take(
+        probe_plan.rung.name,
+        &probe_plan.argv,
+        scratch,
         rate,
         channels,
-        &path.to_string_lossy(),
-        which,
-        gk_capture::run_stdout,
-    )
-    .map_err(|e| e.0)?;
+    ) {
+        if p.dead {
+            let holders = gk_capture::who_holds_capture(which);
+            let held = if holders.is_empty() {
+                String::new()
+            } else {
+                let names: Vec<String> = holders
+                    .iter()
+                    .map(|h| {
+                        let cmd = h.command.split_whitespace().next().unwrap_or("");
+                        format!("{cmd}(pid {})", h.pid)
+                    })
+                    .collect();
+                format!("; the live capture card is held by {}", names.join(", "))
+            };
+            let source = probe_plan
+                .device
+                .clone()
+                .unwrap_or_else(|| "default".to_string());
+            return Err(format!(
+                "Record failed to start: source {source} reads digital silence (peak {}){held} — pick another input before recording",
+                p.peak
+            ));
+        }
+    }
+    let plan = plan_into(&path)?;
     let m = gk_capture::record_take(
         plan.rung.name,
         &plan.argv,
@@ -196,7 +240,7 @@ fn run_take(
         channels,
         stop,
     )
-    .map_err(|e| e.0)?;
+    .map_err(|e| format!("Record failed: {}", e.0))?;
     Ok((path, m))
 }
 
@@ -707,12 +751,12 @@ impl App {
             Ok(result) => result,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                Err("the recorder thread ended".to_string())
+                Err("Record failed: the recorder thread ended".to_string())
             }
         };
         self.take = None;
         match result {
-            Err(reason) => self.source_status = Some(format!("Record failed: {reason}")),
+            Err(reason) => self.source_status = Some(reason),
             Ok((path, m)) => {
                 let line = gk_capture::describe(&m, &[]);
                 if m.silent || m.too_short {
@@ -1332,6 +1376,82 @@ mod tests {
             "a take with no recorder must name the failure, not stay silent: {:?}",
             app.source_status
         );
+    }
+
+    /// The dead-source refusal: a recorder stub that writes a silent WAV is probed before the take, the take never
+    /// starts (no `rec-*.wav`), and the status names the source, its peak and the refusal. The stub is found through
+    /// `take_which`, so PATH is not touched; it copies a silent WAV onto its last argument and then sleeps.
+    fn silent_stub_which(name: &str) -> Option<String> {
+        (name == "pw-record").then(|| {
+            std::env::temp_dir()
+                .join(format!("gk-tui-preflight-{}", std::process::id()))
+                .join("pw-record")
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+
+    #[test]
+    fn record_refuses_a_dead_source_before_the_take_and_names_it() {
+        let dir = std::env::temp_dir().join(format!("gk-tui-preflight-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 44100 mono 16-bit, one second of zeros: digital silence.
+        let mut wav = Vec::new();
+        let data: u32 = 44100 * 2;
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&44100u32.to_le_bytes());
+        wav.extend_from_slice(&(44100u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data.to_le_bytes());
+        wav.resize(44 + data as usize, 0);
+        let silent = dir.join("silent.wav");
+        std::fs::write(&silent, &wav).unwrap();
+        let stub = dir.join("pw-record");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\nfor last; do :; done\ncp '{}' \"$last\"\nexec sleep 30\n",
+                silent.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut app = App::new();
+        app.take_which = silent_stub_which;
+        app.output_dir = dir.clone();
+        app.source_stop = SourceStop::RecordButton;
+        app.focus = Focus::Panel('1');
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        let started = std::time::Instant::now();
+        while app.take.is_some() && started.elapsed() < std::time::Duration::from_secs(20) {
+            app.poll_take();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let status = app.source_status.clone().unwrap_or_default();
+        assert!(
+            status.starts_with("Record failed to start: source")
+                && status.contains("reads digital silence (peak 0)"),
+            "a dead source must be refused by name: {status:?}"
+        );
+        let takes = std::fs::read_dir(dir.join("recordings"))
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .filter(|e| e.file_name().to_string_lossy().starts_with("rec-"))
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(takes, 0, "the refused take must not start a recording");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

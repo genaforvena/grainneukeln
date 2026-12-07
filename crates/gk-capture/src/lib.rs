@@ -1098,6 +1098,51 @@ pub fn record_take(
     take.stop(STOP_TIMEOUT)
 }
 
+/// Python `PREFLIGHT_PEAK_FLOOR` / `PREFLIGHT_SECONDS` (capture/mic.py): a source whose peak stays under the floor
+/// reads digital silence. A hushed room is not refused; an unplugged jack is.
+pub const PREFLIGHT_PEAK_FLOOR: u64 = 8;
+pub const PREFLIGHT_SECONDS: f64 = 0.4;
+
+/// What the pre-flight probe heard: the peak and rms of a fraction of a second from the planned source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Probe {
+    pub peak: u64,
+    pub rms: u64,
+    pub dead: bool,
+}
+
+/// Python `probe_device`: record `PREFLIGHT_SECONDS` from `argv` into `scratch`, measure it, delete `scratch`.
+/// `None` when the probe could not run. That is not dead: "we could not look" and "there is nothing there" are
+/// different facts, and refusing a take on the first would invent a fault.
+pub fn probe_take(
+    backend: &'static str,
+    argv: &[String],
+    scratch: std::path::PathBuf,
+    rate: u32,
+    channels: u32,
+) -> Option<Probe> {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    let result = record_take(
+        backend,
+        argv,
+        scratch.clone(),
+        PREFLIGHT_SECONDS,
+        rate,
+        channels,
+        &never,
+    );
+    let _ = std::fs::remove_file(&scratch);
+    let m = result.ok()?;
+    if m.frames == 0 {
+        return None;
+    }
+    Some(Probe {
+        peak: m.peak,
+        rms: m.rms,
+        dead: m.peak < PREFLIGHT_PEAK_FLOOR,
+    })
+}
+
 #[cfg(test)]
 mod device_tests {
     use super::*;
