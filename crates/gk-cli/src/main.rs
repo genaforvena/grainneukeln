@@ -636,10 +636,15 @@ fn url_host(url: &str) -> &str {
     rest.split(['/', '?', '#']).next().unwrap_or(rest)
 }
 
+/// Enter on the TUI amc bar: the CLI's own amc parser decides whether the line is valid.
+fn parse_amc_for_tui(line: &str) -> Result<String, String> {
+    parse_amc_line(line).map(|_| format!("accepted {line}"))
+}
+
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     if cli.tui {
-        return match gk_tui::run() {
+        return match gk_tui::run(parse_amc_for_tui) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("TUI: {e}");

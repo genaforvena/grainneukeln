@@ -20,6 +20,14 @@ pub enum Focus {
     Amc,
 }
 
+/// Checks one amc line (the CLI's grammar, injected by the caller because gk-tui cannot depend on gk-cli).
+/// `Ok` carries a short status for the amc bar; `Err` carries the reason the line was refused.
+pub type AmcParser = fn(&str) -> Result<String, String>;
+
+fn no_parser(_: &str) -> Result<String, String> {
+    Err("no amc parser is wired into this TUI".to_string())
+}
+
 pub struct App {
     pub screens: Vec<Screen>,
     pub focus: Focus,
@@ -28,6 +36,9 @@ pub struct App {
     /// The last action dispatched. The real run/record/info behaviour lands with its seam; until then this is
     /// what a scripted test can observe.
     pub last_action: Option<Action>,
+    /// The result of the last Enter on the amc bar: what the parser said about the line.
+    pub amc_status: Option<String>,
+    parser: AmcParser,
 }
 
 impl Default for App {
@@ -44,7 +55,25 @@ impl App {
             amc_line: String::new(),
             quit: false,
             last_action: None,
+            amc_status: None,
+            parser: no_parser,
         }
+    }
+
+    /// A model whose Enter on the amc bar checks the line with `parser`.
+    pub fn with_amc_parser(parser: AmcParser) -> Self {
+        Self {
+            parser,
+            ..Self::new()
+        }
+    }
+
+    /// Enter on the amc bar: hand the line to the parser and keep its verdict for the bar to show.
+    pub fn apply_amc(&mut self) {
+        self.amc_status = Some(match (self.parser)(&self.amc_line) {
+            Ok(status) => format!("ok: {status}"),
+            Err(reason) => format!("error: {reason}"),
+        });
     }
 
     /// The screen the user sees (the top of the stack).
@@ -72,6 +101,7 @@ impl App {
         }
         if self.focus == Focus::Amc && plain {
             match key.code {
+                KeyCode::Enter => self.apply_amc(),
                 KeyCode::Char(c) => self.amc_line.push(c),
                 KeyCode::Backspace => {
                     self.amc_line.pop();
@@ -158,5 +188,42 @@ mod tests {
         assert_eq!(app.focus, Focus::Panel('4'));
         app.handle_key(ctrl('o'));
         assert_eq!(app.focus, Focus::Panel('o'));
+    }
+
+    fn accept_only_amc(line: &str) -> Result<String, String> {
+        if line.starts_with("amc") {
+            Ok(format!("{} tokens", line.split_whitespace().count()))
+        } else {
+            Err(format!("{line:?} does not start with amc"))
+        }
+    }
+
+    #[test]
+    fn enter_on_the_amc_bar_sends_the_line_to_the_parser() {
+        let mut app = App::with_amc_parser(accept_only_amc);
+        app.handle_key(ctrl('e'));
+        for c in "amc m q".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.amc_status.as_deref(), Some("ok: 3 tokens"));
+
+        for _ in 0.."amc m q".len() {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        app.handle_key(ch('x'));
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.amc_status.as_deref(),
+            Some("error: \"x\" does not start with amc")
+        );
+        assert!(!app.quit);
+    }
+
+    #[test]
+    fn enter_outside_the_amc_bar_does_nothing() {
+        let mut app = App::with_amc_parser(accept_only_amc);
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.amc_status, None);
     }
 }

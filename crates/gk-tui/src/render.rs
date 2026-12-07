@@ -54,13 +54,13 @@ pub fn draw(frame: &mut Frame, app: &App) {
         rows[1],
     );
 
-    let amc_title = if app.focus == Focus::Amc {
-        " amc (Ctrl+E) · typing "
-    } else {
-        " amc (Ctrl+E) "
+    let amc_title = match (&app.amc_status, app.focus == Focus::Amc) {
+        (Some(status), _) => format!(" amc (Ctrl+E) · {status} "),
+        (None, true) => " amc (Ctrl+E) · typing ".to_string(),
+        (None, false) => " amc (Ctrl+E) ".to_string(),
     };
     frame.render_widget(
-        Paragraph::new(app.amc_line.as_str()).block(Block::bordered().title(amc_title)),
+        Paragraph::new(app.amc_line.as_str()).block(Block::bordered().title(amc_title.as_str())),
         rows[2],
     );
 
