@@ -621,6 +621,8 @@ impl App {
                 Ok(summary) => {
                     self.source_loaded = true;
                     self.source_path = text.clone();
+                    // Python saves the session when a source finishes loading, so a restart recovers the path.
+                    self.checkpoint();
                     format!("✓ Loaded: {summary}")
                 }
                 Err(reason) => format!("Load failed: {reason}"),
@@ -1622,6 +1624,20 @@ mod tests {
             "the source path is pre-filled, not loaded"
         );
         assert!(!next.source_loaded);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_loaded_source_is_checkpointed_as_its_path() {
+        let dir = std::env::temp_dir().join(format!("gk-source-test-{}", std::process::id()));
+        let path = dir.join("session.json");
+        let _ = std::fs::remove_file(&path);
+        let mut app = App::with_wiring(accept_only_amc, fake_loader);
+        app.session_path = Some(path.clone());
+        app.source_text = "/tmp/the-source.wav".to_string();
+        app.submit_source();
+        let saved = SessionState::load(&path).expect("the load checkpoints the session");
+        assert_eq!(saved.source_path, "/tmp/the-source.wav");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
