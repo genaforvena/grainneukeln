@@ -113,6 +113,10 @@ def run_case(name, params, src, beats):
         # Full-length sha over every sample (all frames), for end-to-end identity checks.
         "full_sha256_i16le": hashlib.sha256(all_samples.tobytes()).hexdigest(),
         "head_i16le": samples.tolist(),
+        # Full-length spot checks (added 2026-12-07): every 997th sample of the whole render, and the last
+        # 4096 samples. Exact int16 values; the Rust check compares these, not only the head.
+        "stride997_i16le": all_samples[::997].tolist(),
+        "tail4096_i16le": all_samples[-4096:].tolist(),
         "slice_source_calls_start_ms_len_ms": grains,
     }
     with open(os.path.join(HERE, f"{name}_golden.json"), "w") as f:

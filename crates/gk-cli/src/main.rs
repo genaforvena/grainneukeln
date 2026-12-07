@@ -1019,6 +1019,31 @@ mod tests {
         assert!(!parse_amc_line("amc m q").unwrap().poly);
     }
 
+    /// Full-length spot checks from the lib goldens: every 997th int16 sample of the whole render and
+    /// the last 4096 samples, exact. Added 2026-12-07 with make_w1_reference.py (stride997_i16le, tail4096_i16le).
+    fn assert_full_length_spots(samples: &[f32], g: &serde_json::Value) {
+        let to_i16 = |v: f32| (v * 32768.0).round_ties_even() as i64;
+        let stride: Vec<i64> = samples.iter().step_by(997).map(|&v| to_i16(v)).collect();
+        let want_stride: Vec<i64> = g["stride997_i16le"]
+            .as_array()
+            .expect("golden has stride997_i16le")
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(stride, want_stride, "stride997 spots");
+        let tail: Vec<i64> = samples[samples.len() - 4096..]
+            .iter()
+            .map(|&v| to_i16(v))
+            .collect();
+        let want_tail: Vec<i64> = g["tail4096_i16le"]
+            .as_array()
+            .expect("golden has tail4096_i16le")
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(tail, want_tail, "tail4096 spots");
+    }
+
     #[test]
     fn lib_mixer_head_matches_oracle_golden() {
         // `amc m lib lib sim lk 6 seed 0 env 0` on F1 (the oracle's env-0 golden): 71442 frames, head exact.
@@ -1043,6 +1068,7 @@ mod tests {
             .map(|v| v.as_i64().unwrap())
             .collect();
         assert_eq!(head, want);
+        assert_full_length_spots(&out.samples, &g);
     }
 
     #[test]
@@ -1070,6 +1096,7 @@ mod tests {
             .map(|v| v.as_i64().unwrap())
             .collect();
         assert_eq!(head, want);
+        assert_full_length_spots(&out.samples, &g);
     }
 
     fn f1_head(audio: &Audio) -> Vec<i64> {
