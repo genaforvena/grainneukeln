@@ -109,6 +109,11 @@ def check_help(binary):
 
 def check_tui(binary):
     name = "--tui under pty (draw, ctrl+q quits)"
+    # A binary this host cannot execute must not pass: the pty child's own exec traceback would count as "drawn".
+    try:
+        subprocess.run([binary, "--help"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return report(name, UNKNOWN, f"binary does not run on this host: {exc}")
     env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "/tmp"), "TERM": "xterm-256color"}
     pid, fd = pty.fork()
     if pid == 0:  # child
@@ -137,9 +142,10 @@ def check_tui(binary):
     os.write(fd, b"\x11")  # ctrl+q
     drain(0.5)
     quit_ok = False
+    status = 0
     deadline = time.time() + 5
     while time.time() < deadline:
-        done, _ = os.waitpid(pid, os.WNOHANG)
+        done, status = os.waitpid(pid, os.WNOHANG)
         if done:
             quit_ok = True
             break
@@ -158,6 +164,8 @@ def check_tui(binary):
         return report(name, RED, f"drew only {len(drawn)} bytes after boot")
     if not quit_ok:
         return report(name, RED, f"drew {len(drawn)} bytes but did not quit on ctrl+q within 5 s")
+    if status != 0:
+        return report(name, RED, f"drew {len(drawn)} bytes but ended with wait status {status}")
     return report(name, GREEN, f"drew {len(drawn)} bytes, quit on ctrl+q")
 
 
@@ -177,6 +185,12 @@ def main(argv):
         return 3
     work = os.path.abspath(argv[2]) if len(argv) == 3 else tempfile.mkdtemp(prefix="release_smoke_")
     os.makedirs(work, exist_ok=True)
+
+    try:
+        subprocess.run([binary, "--help"], capture_output=True, timeout=30)
+    except OSError as exc:
+        print(f"UNKNOWN binary: this host cannot execute it, nothing was run: {exc}")
+        return 3
 
     verdicts = []
     for label in ("F1", "F3"):
