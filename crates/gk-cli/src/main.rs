@@ -168,24 +168,23 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             ))
         }
     }
-    let rest: Vec<&str> = tokens.collect();
+    // The mixer is a state token (Python `m rw|q|poly|lib`), so its place in the line is free: it is taken
+    // out wherever it stands and the remaining tokens are read in order.
+    let mut rest: Vec<&str> = tokens.collect();
     let mut req = AmcRequest::default();
-    let mut tail: &[&str] = match rest.as_slice() {
-        ["m", "rw", tail @ ..] => tail,
-        ["m", "q", tail @ ..] => {
-            req.quantized = true;
-            tail
+    if let Some(at) = rest
+        .windows(2)
+        .position(|w| w[0] == "m" && matches!(w[1], "rw" | "q" | "poly" | "lib"))
+    {
+        match rest[at + 1] {
+            "q" => req.quantized = true,
+            "poly" => req.poly = true,
+            "lib" => req.lib = true,
+            _ => {}
         }
-        ["m", "poly", tail @ ..] => {
-            req.poly = true;
-            tail
-        }
-        ["m", "lib", tail @ ..] => {
-            req.lib = true;
-            tail
-        }
-        other => other,
-    };
+        rest.drain(at..at + 2);
+    }
+    let mut tail: &[&str] = &rest;
     loop {
         if let ["c", "raw", after @ ..] = tail {
             // Python `c raw` (tui/amc.py parse_bands): one bypass band 0..15000, the same as no `c` at all.
@@ -1108,6 +1107,16 @@ mod tests {
             Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc l 250 m rw"]).unwrap();
         assert_eq!(words.command_line(), "amc l 250 m rw");
         assert_eq!(words.command_line(), quoted.command_line());
+    }
+
+    #[test]
+    fn mixer_token_is_free_in_position_as_in_python() {
+        let early = parse_amc_line("amc l 250 m q").unwrap();
+        let late = parse_amc_line("amc m q l 250").unwrap();
+        assert!(early.quantized && late.quantized);
+        assert_eq!(early.sample_length_ms, Some(250));
+        assert_eq!(late.sample_length_ms, Some(250));
+        assert!(parse_amc_line("amc l 250 m rw").is_ok());
     }
 
     #[test]
