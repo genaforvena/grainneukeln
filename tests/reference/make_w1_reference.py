@@ -44,6 +44,8 @@ CASES = {
     # The CLI's rw setting is window_divider 4 (amc m rw ...). These are the same cases at 4.
     "rw_snap_d4": dict(mode="rw", snap=True, window_divider=4),
     "rw_env8_rv50_d4": dict(mode="rw", env_pct=8.0, reverse_prob=0.5, window_divider=4),
+    # `nosnap` at the CLI rw setting (window_divider 4, env 0 as the snap case): grains keep their drawn length.
+    "rw_nosnap_d4": dict(mode="rw", snap=False, window_divider=4),
     # A bare `amc m rw seed 0` line: no env or rv token. These are AutoMixerConfig's own defaults
     # (env_pct=8.0, reverse_prob=0.0), passed explicitly so the case does not depend on kwargs order.
     "rw_bare_d4": dict(mode="rw", env_pct=8.0, reverse_prob=0.0, window_divider=4),
