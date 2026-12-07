@@ -8,13 +8,16 @@ use std::io::{Read, Seek, Write};
 use std::path::Path;
 
 use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::codecs::registry::CodecRegistry;
+use symphonia::core::common::Tier;
 use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::TrackType;
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 /// Decoded audio: interleaved f32 samples plus the stream layout.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,9 +100,17 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     decode_wav(std::io::BufReader::new(file))
 }
 
-/// Decode a compressed stream (mp3 for now) with symphonia, a pure-Rust decoder.
+/// Codec registry: symphonia's enabled codecs plus the pure-Rust Opus decoder (webm/ogg opus).
+fn codec_registry() -> CodecRegistry {
+    let mut codecs = CodecRegistry::new();
+    symphonia::default::register_enabled_codecs(&mut codecs);
+    codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(Tier::Fallback);
+    codecs
+}
+
+/// Decode a compressed stream with symphonia, a pure-Rust decoder.
 /// `extension` is a format hint such as "mp3". Output is interleaved f32 in [-1, 1]
-/// for the first decodable track; decode errors other than end-of-stream are returned.
+/// for the first decodable audio track; decode errors are returned.
 pub fn decode_symphonia(
     source: Box<dyn MediaSource>,
     extension: Option<&str>,
@@ -109,56 +120,56 @@ pub fn decode_symphonia(
     if let Some(ext) = extension {
         hint.with_extension(ext);
     }
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions {
-                // Trim encoder delay and padding (LAME/Xing for mp3), as ffmpeg and pydub do.
-                enable_gapless: true,
-                ..Default::default()
-            },
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .map_err(|e| AudioError::Decode(e.to_string()))?;
-    let mut format = probed.format;
     let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .ok_or_else(|| AudioError::Unsupported("no decodable track".into()))?
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| AudioError::Unsupported("no decodable track".into()))?;
+    let track_id = track.id;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .ok_or_else(|| AudioError::Unsupported("no audio codec parameters".into()))?
         .clone();
-    // AAC in MP4 often leaves the layout out of the container: take it from the first decoded buffer.
-    let mut layout: Option<(u16, u32)> =
-        match (track.codec_params.channels, track.codec_params.sample_rate) {
-            (Some(c), Some(r)) => Some((c.count() as u16, r)),
-            _ => None,
-        };
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+    // Opus decodes at 48 kHz (ffmpeg and pydub do). A WebM whose header declares 24 kHz would otherwise make
+    // the decoder output 24 kHz, half the frames.
+    let mut params = params;
+    if params.codec == CODEC_ID_OPUS {
+        params.with_sample_rate(48_000);
+    }
+    let mut decoder = codec_registry()
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())
         .map_err(|e| AudioError::Decode(e.to_string()))?;
 
     let mut samples: Vec<f32> = Vec::new();
-    let mut buf: Option<SampleBuffer<f32>> = None;
+    let mut layout: Option<(u16, u32)> = None;
+    let mut tmp: Vec<f32> = Vec::new();
     loop {
         let packet = match format.next_packet() {
-            Ok(p) => p,
-            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Ok(Some(p)) => p,
+            Ok(None) => break,
             Err(SymError::ResetRequired) => break,
             Err(e) => return Err(AudioError::Decode(e.to_string())),
         };
-        if packet.track_id() != track.id {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = decoder
             .decode(&packet)
             .map_err(|e| AudioError::Decode(e.to_string()))?;
-        let spec = *decoded.spec();
-        layout.get_or_insert((spec.channels.count() as u16, spec.rate));
-        let sb =
-            buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
-        sb.copy_interleaved_ref(decoded);
-        samples.extend_from_slice(sb.samples());
+        layout.get_or_insert((
+            decoded.spec().channels().count() as u16,
+            decoded.spec().rate(),
+        ));
+        decoded.copy_to_vec_interleaved(&mut tmp);
+        samples.extend_from_slice(&tmp);
     }
     let (channels, sample_rate) =
         layout.ok_or_else(|| AudioError::Unsupported("no decoded audio".into()))?;
@@ -257,6 +268,99 @@ fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
         return u64::try_from(media_time).ok();
     }
     None
+}
+
+/// Decode a WebM (Matroska, Opus) file from disk. Opus decodes at 48 kHz, as ffmpeg and pydub do. Two trims
+/// that symphonia's Opus decoder and mkv reader leave to the caller are applied here: the OpusHead pre-skip
+/// (samples at 48 kHz from the start) and the last block's Matroska DiscardPadding (nanoseconds from the end).
+pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let data = std::fs::read(path)?;
+    let pre_skip = opus_head_pre_skip(&data).unwrap_or(0) as usize;
+    let tail_ns = ebml_last_discard_padding(&data).unwrap_or(0);
+    let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("webm"))?;
+    let channels = audio.channels as usize;
+    let tail = (tail_ns as u128 * 48_000 / 1_000_000_000) as usize;
+    let total = audio.samples.len() / channels.max(1);
+    let keep_from = pre_skip.min(total);
+    let keep_to = total.saturating_sub(tail).max(keep_from);
+    audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
+    Ok(audio)
+}
+
+/// pre_skip (u16 LE at byte 10) of the first `OpusHead` in the file: the CodecPrivate of the Opus track.
+fn opus_head_pre_skip(data: &[u8]) -> Option<u16> {
+    let at = data.windows(8).position(|w| w == b"OpusHead")?;
+    let b = data.get(at + 10..at + 12)?;
+    Some(u16::from_le_bytes([b[0], b[1]]))
+}
+
+/// Read one EBML variable-length integer. Returns (value, is_unknown_size, length). The ID form keeps its
+/// marker bit; the size form strips it, and all-ones marks an unknown size.
+fn ebml_vint(buf: &[u8], keep_marker: bool) -> Option<(u64, bool, usize)> {
+    let first = *buf.first()?;
+    let len = first.leading_zeros() as usize + 1;
+    if len > 8 || buf.len() < len {
+        return None;
+    }
+    let mut value = if keep_marker {
+        first as u64
+    } else {
+        (first as u64) & ((1u64 << (8 - len)) - 1)
+    };
+    for &b in &buf[1..len] {
+        value = (value << 8) | b as u64;
+    }
+    let all_ones = !keep_marker && value == (1u64 << (7 * len)) - 1;
+    Some((value, all_ones, len))
+}
+
+/// The DiscardPadding (0x75A2, signed nanoseconds) of the last BlockGroup in the file, walking Segment,
+/// Cluster and BlockGroup masters. Unknown-size masters extend to the end of their parent.
+fn ebml_last_discard_padding(data: &[u8]) -> Option<u64> {
+    const SEGMENT: u64 = 0x1853_8067;
+    const CLUSTER: u64 = 0x1F43_B675;
+    const BLOCK_GROUP: u64 = 0xA0;
+    const DISCARD_PADDING: u64 = 0x75A2;
+    let mut found = None;
+    fn walk(buf: &[u8], found: &mut Option<u64>) {
+        let mut pos = 0usize;
+        while pos < buf.len() {
+            let Some((id, _, idl)) = ebml_vint(&buf[pos..], true) else {
+                return;
+            };
+            let Some((size, unknown, szl)) = ebml_vint(&buf[pos + idl..], false) else {
+                return;
+            };
+            let body_start = pos + idl + szl;
+            let body_end = if unknown {
+                buf.len()
+            } else {
+                (body_start as u64 + size).min(buf.len() as u64) as usize
+            };
+            if body_start > buf.len() {
+                return;
+            }
+            let body = &buf[body_start..body_end];
+            match id {
+                SEGMENT | CLUSTER | BLOCK_GROUP => walk(body, found),
+                DISCARD_PADDING => {
+                    let mut v: i64 = if body.first().is_some_and(|b| b & 0x80 != 0) {
+                        -1
+                    } else {
+                        0
+                    };
+                    for &b in body {
+                        v = (v << 8) | b as i64;
+                    }
+                    *found = Some(v.max(0) as u64);
+                }
+                _ => {}
+            }
+            pos = body_end;
+        }
+    }
+    walk(data, &mut found);
+    found
 }
 
 /// Encode audio as 16-bit PCM WAV. Samples are clamped to [-1, 1] before scaling.

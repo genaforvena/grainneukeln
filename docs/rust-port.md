@@ -125,9 +125,13 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
 - Seam 1 (audio I/O) started: `crates/gk-audio` (workspace `Cargo.toml`). WAV decode and encode
   via `hound`, f32 scaling as `soundfile` (value / 2^(bits-1)). WAV PCM16/24 is bit-identical to
   the oracle's soundfile golden (`tests/reference/rust-oracle`, GREEN). mp3 decode via `symphonia`
-  (pure Rust, mp3 feature only) is in, with a deterministic error-path test; no mp3 golden yet.
-  Still to port: ogg, flac, m4a, webm (symphonia features), resampling (rubato), float/8-bit/
-  multichannel goldens.
+  (pure Rust) is in, with a deterministic error-path test. Decode of mp3, ogg, flac, m4a (AAC) and webm
+  (Opus) runs on symphonia 0.6.1 with `symphonia-opus` 0.1.3 (pure Rust, MPL-2.0; the only pure-Rust Opus
+  decoder that plugs into symphonia that I found). Gapless trims: mp3/ogg/flac by symphonia, m4a by the MP4
+  `elst` media_time, webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
+  since the decoder and mkv reader do not apply them). All five match `tests/reference/decode_golden.json`
+  (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle.
+  Still to port: resampling (rubato), float/8-bit/multichannel goldens.
 - Seam 2 (onset, tempo, beats): `crates/gk-onset`, librosa 0.11 defaults (median onset envelope,
   120 BPM prior, DP tightness 100, trim). Golden tests on the seam-2 click clip and the 25
   hallucination fixtures (`tests/reference/hallucination/`).
