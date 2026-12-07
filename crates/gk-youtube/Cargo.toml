@@ -6,3 +6,6 @@ license = "MIT"
 description = "Input classification, query parsing and small formatters of the Python youtube/search.py for the grainneukeln Rust port (seam 9). Pure Rust, no dependencies; the yt-dlp search and download calls land on top of these."
 
 [dependencies]
+
+[dev-dependencies]
+serde_json = "1"
