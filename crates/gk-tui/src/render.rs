@@ -109,7 +109,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 let selected = app.outputs.selected().unwrap_or("nothing listed");
                 format!(
                     "Ctrl+{id}  {name}: {}  {} listed of {}  selected {selected}  {}",
-                    app.outputs.status_line(),
+                    app.outputs.status_line(app.player),
                     app.outputs.shown().len(),
                     app.outputs.total(),
                     app.outputs.note

@@ -5,10 +5,12 @@
 //! seek keys need it), then `afplay` (macOS), `paplay` and `aplay`. The file is passed as the last argument.
 //! `argv` is the exact command line; Python's `FFPlayPlayer._spawn_ffplay` gives the ffplay form.
 //!
-//! This module only decides the command. Spawning, pausing and the transport state are not wired yet: the
-//! Outputs panel still says playback is not in the Rust build (see `outputs`).
+//! `argv` decides the command line and `spawn` starts it with its output discarded. Pausing and seeking are not
+//! wired yet; the Outputs panel (see `outputs`) owns the transport state.
 
+use std::io;
 use std::path::Path;
+use std::process::{Child, Command, Stdio};
 
 /// A platform player the Outputs panel can shell out to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,17 @@ pub fn on_path(name: &str) -> bool {
         name.to_string()
     };
     std::env::split_paths(&path).any(|dir| dir.join(&exe).is_file())
+}
+
+/// Start `program` with `args`, output discarded, and return the child to track.
+pub fn spawn(program: &str, args: &[String]) -> io::Result<Option<Child>> {
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(Some)
 }
 
 /// The command line that plays `path` with `backend`, starting `start_sec` seconds in.

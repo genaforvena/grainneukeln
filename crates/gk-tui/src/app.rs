@@ -8,6 +8,7 @@ use crate::keys::{self, Action};
 use crate::mixer::{self, MixerFields, MixerValues};
 use crate::outputs::{self, OutputsPanel};
 use crate::params::{self, ParamsFields, ParamsValues};
+use crate::player;
 use crate::run_panel::{self, RunPanel, Start};
 use crate::session::SessionState;
 use crate::source_picker::{self, SourcePicker, SourceSearcher};
@@ -137,8 +138,10 @@ pub struct App {
     pub uxn_ticks_text: String,
     /// Which Uxn control has focus: 0 the ROM path, 1 the ticks, 2 Drive from ROM, 3 Closed-loop (Tab cycles).
     pub uxn_cursor: usize,
-    /// The Outputs panel (Ctrl+O): the renders in `output_dir`, newest first. Its keys are g, Up and Down.
+    /// The Outputs panel (Ctrl+O): the renders in `output_dir`, newest first. Its keys are g, Up, Down, space, s.
     pub outputs: OutputsPanel,
+    /// The platform player found on PATH when the app started (`None`: no player, playback says so).
+    pub player: Option<crate::player::Backend>,
     /// The directory the Outputs panel lists (Python `output_dir`, default `output`).
     pub output_dir: std::path::PathBuf,
     /// The source panel's search picker: the results of the last search and the highlight.
@@ -259,6 +262,7 @@ impl App {
             uxn_ticks_text: "8".to_string(),
             uxn_cursor: 0,
             outputs: OutputsPanel::new(),
+            player: crate::player::detect(crate::player::on_path),
             output_dir: std::path::PathBuf::from("output"),
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
@@ -547,8 +551,8 @@ impl App {
         self.outputs.refresh(outputs::scan(&self.output_dir));
     }
 
-    /// A key on the Outputs panel: g rescans, Up and Down move the selection, and the transport keys say playback is
-    /// not in the Rust build yet (see `outputs`).
+    /// A key on the Outputs panel: g rescans, Up and Down move the selection, space plays the selected file, s stops
+    /// it, and `.` and `,` say seeking is not wired yet (see `outputs`).
     fn outputs_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Char('g') => self.refresh_outputs(),
@@ -558,8 +562,13 @@ impl App {
             KeyCode::Down => self
                 .outputs
                 .move_cursor(self.outputs.cursor().map_or(0, |i| i + 1)),
-            KeyCode::Char(' ') | KeyCode::Char('s') | KeyCode::Char('.') | KeyCode::Char(',') => {
-                self.outputs.transport_key()
+            KeyCode::Char(' ') => {
+                let dir = self.output_dir.clone();
+                self.outputs.space(&dir, self.player, player::spawn)
+            }
+            KeyCode::Char('s') => self.outputs.stop(),
+            KeyCode::Char('.') | KeyCode::Char(',') => {
+                self.outputs.note = outputs::SEEK_NOTE.to_string()
             }
             _ => {}
         }
@@ -1443,8 +1452,9 @@ mod uxn_panel_tests {
         std::fs::write(dir.join("render.wav"), b"RIFF").unwrap();
         app.handle_key(key(KeyCode::Char('g')));
         assert_eq!(app.outputs.selected(), Some("render.wav"));
+        app.player = None;
         app.handle_key(key(KeyCode::Char(' ')));
-        assert_eq!(app.outputs.note, outputs::NO_AUDIO_NOTE);
+        assert_eq!(app.outputs.note, outputs::NO_PLAYER_NOTE);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
