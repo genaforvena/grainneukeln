@@ -5,10 +5,10 @@
 //! state commands `b`, `l`, `s`, `f` and the verbose toggles, checked by `tests/state_golden.rs` against
 //! `tests/reference/cutter_state_golden.json` (oracle, from Python `SampleCutter.run()`).
 //!
-//! `r` (rewind), `help`, and the WAV toggles are ported from the Python source but have no oracle golden
-//! yet (the golden covers `b`, `l`, `s`, `f` and the verbose toggles). Not yet here: `p`, `load`, `plot`,
-//! `info`, `autocut`, `cut`, `am`, `amc`, `aminf`, `q`. A line whose first word is not one of the handled commands is ignored, as Python
-//! ignores an unknown word.
+//! `r` (rewind), `help`, `info` and the WAV toggles are ported from the Python source but have no oracle
+//! golden yet (the golden covers `b`, `l`, `s`, `f` and the verbose toggles). Not yet here: `p`, `load`,
+//! `plot`, `autocut`, `cut`, `am`, `amc`, `aminf`, `q`. A line whose first word is not one of the handled
+//! commands is ignored, as Python ignores an unknown word.
 
 /// The cutter's `help` output (Python `print_help`), exact bytes.
 pub const HELP_TEXT: &str = include_str!("help.txt");
