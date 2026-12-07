@@ -400,7 +400,7 @@ pub fn render_q_pattern(
 
 /// Python `LibraryAutoMixer` on decoded mono audio (`m lib`): grains are cut on the beat grid, their four
 /// axes are calibrated and clustered (k-means), and the sequence walks the clusters (`sim` or `con`).
-/// Every grain is enveloped by `env_pct` (Python default 8). The render is f32 like `rw`; stereo is refused.
+/// Every grain is enveloped by `env_pct` (Python default 8). The render is f32 like `rw`; stereo renders per channel.
 #[allow(clippy::too_many_arguments)]
 pub fn render_lib(
     source: &Audio,
@@ -412,11 +412,10 @@ pub fn render_lib(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
 ) -> Result<Audio, String> {
-    if source.channels != 1 {
-        return Err(
-            "UNSUPPORTED: amc m lib renders mono sources only so far (docs/parity-matrix.md)"
-                .into(),
-        );
+    // Features are measured on the channel mean (as Python's `_to_mono_float`); the render keeps every
+    // channel. `ss` on a stereo source is refused, as for `m poly` and `m q`.
+    if source.channels != 1 && grain_speed != 1.0 {
+        return Err("UNSUPPORTED: amc m lib with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
     }
     let rate = source.sample_rate;
     let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);

@@ -1,4 +1,4 @@
-//! The library mixer (`m lib`, Python `automixer/mixers/library_mixer.py::mix`), mono only: cut the
+//! The library mixer (`m lib`, Python `automixer/mixers/library_mixer.py::mix`): cut the
 //! grains on the beat grid, measure and calibrate their four axes, cluster them, then sequence them
 //! with a Markov walk over the clusters (`similarity` or `contrast`). Each grain is the source slice
 //! of its grain length, enveloped (`env`, default 8 %), and the slots are concatenated.
@@ -56,7 +56,12 @@ pub fn library_features(source: &Audio, positions: &[i64], grain_len_ms: i64) ->
         .map(|&p| {
             let begin = ms_to_frames(p, rate).min(source.frames());
             let end = ms_to_frames(p + grain_len_ms, rate).min(source.frames());
-            measure_grain(&source.samples[begin * ch..end * ch], rate)
+            // Python `measure_grain` takes `_to_mono_float(seg)`: the channel mean, peak-normalised.
+            let mono: Vec<f32> = source.samples[begin * ch..end * ch]
+                .chunks(ch)
+                .map(|c| c.iter().sum::<f32>() / c.len() as f32)
+                .collect();
+            measure_grain(&mono, rate)
         })
         .collect();
     let mut cols: Vec<Vec<f64>> = (0..AXES).map(|_| Vec::with_capacity(raw.len())).collect();
@@ -215,5 +220,34 @@ mod band_tests {
         assert_eq!(render(1.0), 4000);
         // 2000 frames at half speed are about 4000; the envelope keeps all but the last frame or so.
         assert!((7990..=8000).contains(&render(0.5)), "{}", render(0.5));
+    }
+}
+
+#[cfg(test)]
+mod stereo_tests {
+    use super::*;
+
+    #[test]
+    fn stereo_features_are_the_features_of_the_channel_mean() {
+        // Python `measure_grain` reads `_to_mono_float(seg)`: a stereo grain is measured as its channel
+        // mean. Two identical channels must therefore measure exactly like the mono signal.
+        let mono: Vec<f32> = (0..22050)
+            .map(|i| ((i as f32) * 0.031).sin() * 0.4 + ((i as f32) * 0.17).sin() * 0.1)
+            .collect();
+        let stereo = Audio {
+            samples: mono.iter().flat_map(|&v| [v, v]).collect(),
+            channels: 2,
+            sample_rate: 22050,
+        };
+        let plain = Audio {
+            samples: mono,
+            channels: 1,
+            sample_rate: 22050,
+        };
+        let positions = [0, 300, 600];
+        assert_eq!(
+            library_features(&stereo, &positions, 250),
+            library_features(&plain, &positions, 250)
+        );
     }
 }
