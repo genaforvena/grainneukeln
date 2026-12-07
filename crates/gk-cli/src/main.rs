@@ -1200,6 +1200,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tui_amc_bar_with_the_real_parser_reports_a_bad_token() {
+        // Python test_command_bar.py::test_bad_token_is_reported_and_the_good_half_still_lands ("w 4 zzz 1").
+        // The Rust bar only asks the parser for a verdict: a line with a bad token is reported as refused, and
+        // nothing from it is applied. The "good half still lands" part is not ported yet (see the wall).
+        let mut app = gk_tui::App::with_amc_parser(parse_amc_for_tui);
+        app.amc_line = "amc m q zzz".to_string();
+        app.apply_amc();
+        let status = app.amc_status.clone().unwrap_or_default();
+        assert!(
+            status.starts_with("error:"),
+            "bad token must be reported: {status:?}"
+        );
+        assert!(
+            status.contains("zzz"),
+            "the report names the bad token: {status:?}"
+        );
+        app.amc_line = "amc m q".to_string();
+        app.apply_amc();
+        assert!(
+            app.amc_status
+                .as_deref()
+                .is_some_and(|s| s.starts_with("ok:")),
+            "a good line is accepted by the same real parser: {:?}",
+            app.amc_status
+        );
+    }
+
+    #[test]
     fn tui_source_loader_decodes_a_wav_and_reports_a_missing_file() {
         let wav = concat!(
             env!("CARGO_MANIFEST_DIR"),

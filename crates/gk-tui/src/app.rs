@@ -966,7 +966,7 @@ impl App {
     /// Run (Ctrl+R): apply the params and then the mixer inputs to the session, as Python `action_run` does first.
     /// Both panels apply every field that validates, and the reasons for the rest are kept for the panel to show.
     /// The grind itself is a later slice.
-    pub fn apply_params(&mut self) {
+    pub fn apply_params(&mut self) -> bool {
         let fields = ParamsFields {
             speed: &self.params_text[0],
             sample_speed: &self.params_text[1],
@@ -1000,11 +1000,13 @@ impl App {
                 fill,
             },
         ));
-        self.params_status = Some(if errors.is_empty() {
+        let all_applied = errors.is_empty();
+        self.params_status = Some(if all_applied {
             "applied".to_string()
         } else {
             errors.join("; ")
         });
+        all_applied
     }
 
     /// Python `refresh_from_state`: re-seed the seven inputs from the params the session holds, so the panel
@@ -1017,7 +1019,11 @@ impl App {
     /// renders one WAV through the injected engine (the CLI's own binary), and the log says where it went. Series
     /// runs and the Uxn control are not rendered yet; the log says so instead of rendering something else.
     pub fn run_grind(&mut self) {
-        self.apply_params();
+        // Python `action_run` returns before saving when any param or mixer field is rejected: the session file
+        // stays as it was, and nothing starts. The reasons stay in `params_status` for the panel.
+        if !self.apply_params() {
+            return;
+        }
         self.checkpoint();
         let session = self.session_view();
         let combinations = match self.run.start(&session, rom_is_file) {
@@ -1657,6 +1663,29 @@ mod tests {
         app.submit_source();
         let saved = SessionState::load(&path).expect("the load checkpoints the session");
         assert_eq!(saved.source_path, "/tmp/the-source.wav");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_rejected_run_press_leaves_the_session_file_unchanged() {
+        // Python action_run: a rejected param returns before the save, so the file on disk is not touched.
+        // Probe: oracle row 63 (/tmp/oracle-probe/row63_probe2.py, speed=abc, seed=77).
+        let dir = std::env::temp_dir().join(format!("gk-reject-test-{}", std::process::id()));
+        let path = dir.join("session.json");
+        let _ = std::fs::remove_file(&path);
+        let mut app = App::new();
+        app.session_path = Some(path.clone());
+        app.params_text[0] = "abc".to_string();
+        app.params_text[6] = "77".to_string();
+        app.run_grind();
+        assert!(
+            !path.exists(),
+            "a rejected Run press must not write the session file"
+        );
+        assert!(
+            app.params_status.as_deref().is_some_and(|s| s != "applied"),
+            "the rejection reason stays on the panel"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
