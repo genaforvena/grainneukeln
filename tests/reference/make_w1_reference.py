@@ -39,6 +39,7 @@ CASES = {
     "lib_similarity_6": dict(mode="lib", lib_policy="similarity", lib_clusters=6),
     "lib_contrast_6": dict(mode="lib", lib_policy="contrast", lib_clusters=6),
     "lib_similarity_3": dict(mode="lib", lib_policy="similarity", lib_clusters=3),
+    "lib_similarity_6_l250": dict(mode="lib", lib_policy="similarity", lib_clusters=6, sample_length=250),
     "rw_snap": dict(mode="rw", snap=True),
     "rw_env8_rv50": dict(mode="rw", env_pct=8.0, reverse_prob=0.5),
     "rw_ss2": dict(mode="rw", sample_speed=2.0, window_divider=4),

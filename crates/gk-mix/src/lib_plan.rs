@@ -117,7 +117,9 @@ pub fn render_lib(
         let begin = ms_to_frames(positions[gi], rate).min(source.frames());
         let end = ms_to_frames(positions[gi] + grain_len_ms, rate).min(source.frames());
         let mut slot = vec![0.0f32; slot_frames * ch];
-        let n = (end - begin) * ch;
+        // floor(a+b)-floor(a) can exceed the slot's floor(b) by one frame when grain_len_ms is not a whole
+        // number of frames (250 ms at 22050 Hz): clamp to the slot instead of panicking.
+        let n = ((end - begin) * ch).min(slot.len());
         slot[..n].copy_from_slice(&source.samples[begin * ch..begin * ch + n]);
         apply_envelope(&mut slot, ch, rate, grain_len_ms, env_pct);
         samples.extend_from_slice(&slot);
