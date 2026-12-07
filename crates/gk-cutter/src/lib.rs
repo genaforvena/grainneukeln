@@ -269,6 +269,18 @@ impl CutterState {
     }
 }
 
+/// Python `os.path.basename(path).split(".")[0]`: the base name up to its first dot (the `cut` stem).
+pub fn sample_stem(audio_file_path: &str) -> &str {
+    let base = audio_file_path.rsplit('/').next().unwrap_or("");
+    base.split('.').next().unwrap_or("")
+}
+
+/// Python `_cut_track` file name: `<stem>_<start>_<length>.wav`, each number as Python `str()` prints it,
+/// so a float length stays `240.0`.
+pub fn sample_file_name(stem: &str, start: Num, length: Num) -> String {
+    format!("{stem}_{}_{}.wav", start.py_str(), length.py_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CutterState, Num, HELP_TEXT};
@@ -339,5 +351,32 @@ mod tests {
         let mut s = fixture();
         s.handle_line("s *3");
         assert_eq!(s.step, Num::Int(12));
+    }
+}
+
+#[cfg(test)]
+mod cut_name_tests {
+    use super::{sample_file_name, sample_stem, Num};
+
+    #[test]
+    fn stem_is_basename_before_first_dot() {
+        // python3 -I: os.path.basename(p).split(".")[0]
+        assert_eq!(sample_stem("my.song.wav"), "my");
+        assert_eq!(sample_stem("/a/b/track.one.mp3"), "track");
+        assert_eq!(sample_stem("/a.b/plain"), "plain");
+        assert_eq!(sample_stem(".hidden"), "");
+    }
+
+    #[test]
+    fn file_name_uses_python_str_of_numbers() {
+        // python3 -I: str(240.0), str(4)
+        assert_eq!(
+            sample_file_name("x", Num::Int(4), Num::Float(240.0)),
+            "x_4_240.0.wav"
+        );
+        assert_eq!(
+            sample_file_name("x", Num::Int(0), Num::Int(60)),
+            "x_0_60.wav"
+        );
     }
 }
