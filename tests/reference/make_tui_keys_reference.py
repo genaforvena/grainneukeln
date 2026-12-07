@@ -44,6 +44,15 @@ def _class_bindings(path, class_name):
     raise SystemExit(f"no {class_name}.BINDINGS in {path}")
 
 
+# GrainTUI(App) inherits Textual's App.BINDINGS. The class body does not list them, but the live app binds
+# them, so the golden must carry the user-facing ones. Verified 2026-12-07 on the .venv Textual:
+# App.BINDINGS = [Binding("ctrl+q", "quit", "Quit", show=False, priority=True), Binding("ctrl+c", "help_quit",
+# ..., system=True)]. ctrl+c is system=True (Textual internal help, not an app key) and is left out on purpose.
+INHERITED_APP_BINDINGS = [
+    {"key": "ctrl+q", "action": "quit", "description": "Quit", "show": False},
+]
+
+
 def _help_text(path):
     tree = ast.parse(open(path, encoding="utf-8").read(), path)
     for node in tree.body:
@@ -55,7 +64,7 @@ def _help_text(path):
 help_text = _help_text(SCREENS)
 golden = {
     "source": {"app": "tui/app.py GrainTUI.BINDINGS", "screens": "tui/screens.py HELP_TEXT, _Modal.BINDINGS"},
-    "app_bindings": _class_bindings(APP, "GrainTUI"),
+    "app_bindings": _class_bindings(APP, "GrainTUI") + INHERITED_APP_BINDINGS,
     "modal_bindings": _class_bindings(SCREENS, "_Modal"),
     "help_text": help_text,
     "help_text_lines": help_text.split("\n"),

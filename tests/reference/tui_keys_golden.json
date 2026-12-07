@@ -93,6 +93,12 @@
    "action": "quit",
    "description": "Quit",
    "show": true
+  },
+  {
+   "key": "ctrl+q",
+   "action": "quit",
+   "description": "Quit",
+   "show": false
   }
  ],
  "modal_bindings": [
