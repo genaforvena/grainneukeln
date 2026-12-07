@@ -106,7 +106,12 @@ pub fn render_rw_snap(
         };
         let filtered = band_filter(piece, band)?;
         let stretched = gk_stretch::snap_to_length(&filtered, grain.length_ms as u32)?;
-        samples.extend_from_slice(&stretched.samples);
+        // Python lays every grain into a silent base of `sample_length` ms. `snap_to_length` returns
+        // its input untouched when it already rounds to the target in ms, so the frame count can be
+        // one short of the slot. Pad or trim to the slot so each grain is exactly `slot_frames`.
+        let mut slot = stretched.samples;
+        slot.resize(slot_frames * ch, 0.0);
+        samples.extend_from_slice(&slot);
     }
     samples.truncate(ms_to_frames(plan.output_ms, rate) * ch);
     Ok(Audio {

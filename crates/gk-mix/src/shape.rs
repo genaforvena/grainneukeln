@@ -206,6 +206,10 @@ pub fn render_rw_shaped(
             slot[..n].copy_from_slice(&laid.samples[..n]);
         }
         apply_envelope(&mut slot, ch, rate, grain.length_ms, env_pct);
+        // Python applies the envelope to the whole slot-long chunk and keeps its length; the fade
+        // here can keep one frame fewer. That frame is at the fade's silent end (gain 1e-6), so the
+        // zero pad is the same sample.
+        slot.resize(slot_frames * ch, 0.0);
         samples.extend_from_slice(&slot);
     }
     samples.truncate(ms_to_frames(plan.output_ms, rate) * ch);
