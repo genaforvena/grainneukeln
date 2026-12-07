@@ -95,7 +95,7 @@ fn round_half_even(x: f64) -> f64 {
 
 /// One grain of the plan: which window emitted it, where in the grid it starts (ms) and its
 /// output length (ms, always `sample_length`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Grain {
     pub window: usize,
     pub start_ms: i64,
@@ -103,6 +103,10 @@ pub struct Grain {
     /// Source cut length before the snap stretch (Python `cut_len`). Equal to `length_ms` unless
     /// the plan was built with `snap` (`plan_rw_snap`), where the cut is `sample_length * U(0.6, 1.4)`.
     pub cut_ms: i64,
+    /// The exact (float) source cut length: Python `sample_length` as a float (`l /7` keeps 56.43 ms),
+    /// so pydub slices `[start, start + cut_exact_ms)` and floors the end in float. Equal to `cut_ms`
+    /// for snap grains (Python's snap cut is `int(...)`).
+    pub cut_exact_ms: f64,
     /// Whether the grain's source slice is reversed (Python `maybe_reverse` won its draw). Always
     /// `false` unless the plan was built with a `reverse_prob` (`plan_rw_shaped`).
     pub reversed: bool,
@@ -110,7 +114,7 @@ pub struct Grain {
 
 /// The grain plan of one `rw` render. `output_ms` is the length after the optional `target_ms`
 /// cut (Python `mixed[:target_ms]`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     pub grains: Vec<Grain>,
     pub output_ms: i64,
@@ -135,7 +139,7 @@ pub fn grains_per_window(step_ms: i64, length_ms: i64) -> usize {
 pub fn plan_rw(
     grid: &[i64],
     divider: usize,
-    sample_length_ms: i64,
+    sample_length_ms: f64,
     seed: u64,
     target_ms: Option<i64>,
 ) -> Plan {
@@ -149,7 +153,7 @@ pub fn plan_rw(
 pub fn plan_rw_speed(
     grid: &[i64],
     divider: usize,
-    sample_length_ms: i64,
+    sample_length_ms: f64,
     seed: u64,
     target_ms: Option<i64>,
     stretched_ms: &dyn Fn(i64) -> i64,
@@ -172,7 +176,7 @@ pub fn plan_rw_speed(
 pub fn plan_rw_snap(
     grid: &[i64],
     divider: usize,
-    sample_length_ms: i64,
+    sample_length_ms: f64,
     seed: u64,
     target_ms: Option<i64>,
 ) -> Plan {
@@ -196,7 +200,7 @@ pub fn plan_rw_snap(
 pub fn plan_rw_shaped(
     grid: &[i64],
     divider: usize,
-    sample_length_ms: i64,
+    sample_length_ms: f64,
     seed: u64,
     target_ms: Option<i64>,
     snap: bool,
@@ -262,7 +266,7 @@ pub fn plan_rw_channels(
 fn plan_rw_core(
     grid: &[i64],
     divider: usize,
-    sample_length_ms: i64,
+    sample_length_ms: f64,
     seed: u64,
     target_ms: Option<i64>,
     stretched_ms: &dyn Fn(i64) -> i64,
@@ -274,9 +278,11 @@ fn plan_rw_core(
         output_ms: 0,
         target_ms: None,
     };
-    if sample_length_ms <= 0 {
+    if sample_length_ms.is_nan() || sample_length_ms <= 0.0 {
         return plan;
     }
+    // Python `int(sample_length)`: the slot length. The float keeps the exact source cut end.
+    let slot_ms = sample_length_ms.floor() as i64;
     let windows = rolling_windows(grid, divider);
     let step = calculate_step(grid);
     let target = target_ms.filter(|t| *t > 0);
@@ -286,13 +292,14 @@ fn plan_rw_core(
         let mut filled = 0i64;
         loop {
             let start_ms = window[rng.below(window.len())];
-            let (cut_ms, length_ms) = if snap {
+            let (cut_ms, cut_exact_ms, length_ms) = if snap {
                 // Python: cut_len = max(1, int(sample_length * random.uniform(0.6, 1.4))).
                 let u = rng.unit();
-                let cut = ((sample_length_ms as f64) * (0.6 + 0.8 * u)) as i64;
-                (cut.max(1), sample_length_ms)
+                let cut = (sample_length_ms * (0.6 + 0.8 * u)) as i64;
+                let cut = cut.max(1);
+                (cut, cut as f64, slot_ms)
             } else {
-                (sample_length_ms, sample_length_ms)
+                (slot_ms, sample_length_ms, slot_ms)
             };
             let reversed = reverse_prob > 0.0 && rng.unit() < reverse_prob;
             plan.grains.push(Grain {
@@ -300,6 +307,7 @@ fn plan_rw_core(
                 start_ms,
                 length_ms,
                 cut_ms,
+                cut_exact_ms,
                 reversed,
             });
             let out = stretched_ms(length_ms);
@@ -328,14 +336,14 @@ mod tests {
     fn snap_cuts_are_in_range_and_slots_are_exact() {
         // Python snap: cut = int(L * U(0.6, 1.4)), so 120 ms gives 72..=167 ms cuts; the slot is L.
         let g: Vec<i64> = (0..40).map(|k| k * 400).collect();
-        let snap = plan_rw_snap(&g, 2, 120, 5, None);
+        let snap = plan_rw_snap(&g, 2, 120.0, 5, None);
         assert!(!snap.grains.is_empty());
         for grain in &snap.grains {
             assert_eq!(grain.length_ms, 120);
             assert!((72..=167).contains(&grain.cut_ms), "cut {}", grain.cut_ms);
         }
         // Every grain outputs one slot, so the grain count per window equals the plain plan's.
-        let plain = plan_rw(&g, 2, 120, 5, None);
+        let plain = plan_rw(&g, 2, 120.0, 5, None);
         assert_eq!(snap.grains.len(), plain.grains.len());
         assert_eq!(snap.output_ms, plain.output_ms);
     }
@@ -345,7 +353,7 @@ mod tests {
         // One channel draws one start per grain, the same stream as `plan_rw` with no reverse or snap.
         let g: Vec<i64> = (0..40).map(|k| k * 300).collect();
         let rows = plan_rw_channels(&g, 2, 120, 7, None, 1);
-        let plain = plan_rw(&g, 2, 120, 7, None);
+        let plain = plan_rw(&g, 2, 120.0, 7, None);
         let starts: Vec<i64> = rows.iter().map(|r| r[0]).collect();
         let want: Vec<i64> = plain.grains.iter().map(|x| x.start_ms).collect();
         assert_eq!(starts, want);
@@ -358,7 +366,7 @@ mod tests {
     #[test]
     fn plain_grains_cut_their_slot() {
         let g: Vec<i64> = (0..10).map(|k| k * 500).collect();
-        for grain in &plan_rw(&g, 2, 120, 1, None).grains {
+        for grain in &plan_rw(&g, 2, 120.0, 1, None).grains {
             assert_eq!(grain.cut_ms, grain.length_ms);
         }
     }
@@ -392,13 +400,13 @@ mod tests {
     fn faster_grains_fill_each_window_with_more_grains() {
         // Step 400 ms, grains of 100 ms: 4 per window (unity). Stretched to 50 ms: 8 per window.
         let g = [0, 400, 800];
-        let unity = plan_rw_speed(&g, 2, 100, 1, None, &|ms| ms);
-        let fast = plan_rw_speed(&g, 2, 100, 1, None, &|ms| ms / 2);
+        let unity = plan_rw_speed(&g, 2, 100.0, 1, None, &|ms| ms);
+        let fast = plan_rw_speed(&g, 2, 100.0, 1, None, &|ms| ms / 2);
         // Three windows here (window size 3 / 2 = 1).
         assert_eq!(unity.grains.len(), 12);
         assert_eq!(fast.grains.len(), 24);
         assert_eq!(fast.output_ms, 1200);
-        assert_eq!(plan_rw(&g, 2, 100, 1, None), unity);
+        assert_eq!(plan_rw(&g, 2, 100.0, 1, None), unity);
     }
 
     #[test]
@@ -412,7 +420,7 @@ mod tests {
     #[test]
     fn grain_starts_are_grid_entries() {
         let g = [0, 500, 1000, 1500, 2000, 2500];
-        let plan = plan_rw(&g, 2, 120, 7, None);
+        let plan = plan_rw(&g, 2, 120.0, 7, None);
         assert!(!plan.grains.is_empty());
         for grain in &plan.grains {
             assert!(g.contains(&grain.start_ms), "{grain:?} is off the grid");
@@ -422,17 +430,20 @@ mod tests {
     #[test]
     fn plan_is_deterministic_per_seed() {
         let g = [0, 500, 1000, 1500];
-        assert_eq!(plan_rw(&g, 2, 120, 3, None), plan_rw(&g, 2, 120, 3, None));
+        assert_eq!(
+            plan_rw(&g, 2, 120.0, 3, None),
+            plan_rw(&g, 2, 120.0, 3, None)
+        );
     }
 
     #[test]
     fn plan_stops_at_target_and_truncates() {
         let g = [0, 500, 1000, 1500];
         // Divider 2: three windows, each emitting ceil(500 / 120) = 5 grains of 120 ms.
-        let full = plan_rw(&g, 2, 120, 1, None);
+        let full = plan_rw(&g, 2, 120.0, 1, None);
         assert_eq!(full.output_ms, 3 * 5 * 120);
         // 600 ms after window 0 is short of 700, so window 1 runs and the output is cut to 700.
-        let cut = plan_rw(&g, 2, 120, 1, Some(700));
+        let cut = plan_rw(&g, 2, 120.0, 1, Some(700));
         assert_eq!(cut.output_ms, 700);
         assert_eq!(cut.grains.len(), 10);
         assert!(cut.grains.iter().all(|x| x.window < 2));
@@ -440,7 +451,7 @@ mod tests {
 
     #[test]
     fn empty_grid_or_zero_length_is_empty() {
-        assert_eq!(plan_rw(&[], 4, 120, 1, None).grains.len(), 0);
-        assert_eq!(plan_rw(&[0, 500], 1, 0, 1, None).output_ms, 0);
+        assert_eq!(plan_rw(&[], 4, 120.0, 1, None).grains.len(), 0);
+        assert_eq!(plan_rw(&[0, 500], 1, 0.0, 1, None).output_ms, 0);
     }
 }

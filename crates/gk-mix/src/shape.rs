@@ -209,7 +209,8 @@ pub fn render_rw_shaped(
     for grain in &plan.grains {
         let slot_frames = ms_to_frames(grain.length_ms, rate);
         let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
-        let src_end = ms_to_frames(grain.start_ms + grain.cut_ms, rate).min(src_frames);
+        let src_end =
+            crate::cut_end_frames(grain.start_ms, grain.cut_exact_ms, rate).min(src_frames);
         let mut piece = Audio {
             samples: source.samples[src_begin * ch..src_end.max(src_begin) * ch].to_vec(),
             channels: source.channels,

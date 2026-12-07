@@ -35,6 +35,19 @@ fn band_filter(piece: Audio, band: Option<(f64, f64)>) -> Result<Audio, &'static
     }
 }
 
+/// Frame index of a source cut end `start_ms + cut_ms` as pydub's slice takes it: the float end is
+/// floored in float (`int(frame_count(ms=end))`). A whole-ms cut keeps the integer path bit-exact.
+pub fn cut_end_frames(start_ms: i64, cut_ms: f64, rate: u32) -> usize {
+    if cut_ms.fract() == 0.0 {
+        return ms_to_frames(start_ms + cut_ms as i64, rate);
+    }
+    let end_ms = start_ms as f64 + cut_ms;
+    if end_ms <= 0.0 {
+        return 0;
+    }
+    (end_ms / 1000.0 * f64::from(rate)) as usize
+}
+
 /// Frames for `ms` at `rate` Hz, floored.
 pub fn ms_to_frames(ms: i64, rate: u32) -> usize {
     if ms <= 0 {
@@ -94,7 +107,7 @@ pub fn render_rw_snap(
         let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
         // pydub slices [start_ms, start_ms + cut_ms): the end is floor((start + cut) ms), not
         // start frame + floor(cut ms), so the two can differ by one frame.
-        let src_end = ms_to_frames(grain.start_ms + grain.cut_ms, rate).min(src_frames);
+        let src_end = cut_end_frames(grain.start_ms, grain.cut_exact_ms, rate).min(src_frames);
         let n = (src_end - src_begin) * ch;
         if n == 0 {
             samples.resize(samples.len() + slot_frames * ch, 0.0);
@@ -193,7 +206,11 @@ fn render_unity(
         }
         let slot_frames = ms_to_frames(grain.length_ms, rate);
         let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
-        let src_end = (src_begin + slot_frames).min(src_frames);
+        // pydub slices [start, start + sample_length): the float end, capped at the slot.
+        let src_end = cut_end_frames(grain.start_ms, grain.cut_exact_ms, rate)
+            .min(src_begin + slot_frames)
+            .min(src_frames)
+            .max(src_begin);
         let copy_frames = (src_end - src_begin).min(out_frames - slot_start);
         let src_from = src_begin * ch;
         let dst_from = slot_start * ch;
@@ -241,6 +258,7 @@ mod tests {
                     start_ms,
                     length_ms,
                     cut_ms: length_ms,
+                    cut_exact_ms: length_ms as f64,
                     reversed: false,
                 })
                 .collect(),
@@ -259,6 +277,7 @@ mod tests {
                 start_ms: 100,
                 length_ms: 120,
                 cut_ms: 80,
+                cut_exact_ms: 80.0,
                 reversed: false,
             },
             gk_grains::Grain {
@@ -266,6 +285,7 @@ mod tests {
                 start_ms: 500,
                 length_ms: 120,
                 cut_ms: 150,
+                cut_exact_ms: 150.0,
                 reversed: false,
             },
             gk_grains::Grain {
@@ -273,6 +293,7 @@ mod tests {
                 start_ms: 990,
                 length_ms: 120,
                 cut_ms: 120,
+                cut_exact_ms: 120.0,
                 reversed: false,
             },
         ];

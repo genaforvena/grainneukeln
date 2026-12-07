@@ -26,7 +26,7 @@ fn every_grain_start_is_a_grid_entry_on_all_fixtures() {
             .collect();
         for divider in [1usize, 2, 4, 8] {
             for seed in 0u64..3 {
-                let plan = plan_rw(&grid, divider, 120, seed, None);
+                let plan = plan_rw(&grid, divider, 120.0, seed, None);
                 if grid.is_empty() {
                     assert!(
                         plan.grains.is_empty(),

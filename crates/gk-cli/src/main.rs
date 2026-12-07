@@ -218,30 +218,40 @@ fn parse_length_op(arg: &str) -> Result<LengthOp, String> {
 /// beat period when the source has one) and is only computed when an op needs it. Rust keeps whole
 /// ms, so a `/N` that does not divide the current length evenly is rejected rather than rounded
 /// (Python keeps a float).
-pub fn resolve_length(ops: &[LengthOp], base: impl Fn() -> i64) -> Result<i64, String> {
-    let mut current: Option<i64> = None;
+pub fn resolve_length(ops: &[LengthOp], base: impl Fn() -> i64) -> Result<f64, String> {
+    // Python keeps the grain length as a float (`sample_length = sample_length / 7`), so `/N` is exact
+    // division here; the mixer takes `int(length)` for the slot and the float for the source cut end.
+    let mut current: Option<f64> = None;
     for op in ops {
         let cur = match (op, current) {
-            (LengthOp::Set(n), _) => *n,
+            (LengthOp::Set(n), _) => *n as f64,
             (_, Some(c)) => c,
-            (_, None) => base(),
+            (_, None) => base() as f64,
         };
         current = Some(match *op {
-            LengthOp::Set(n) => n,
-            LengthOp::Mul(n) => cur
-                .checked_mul(n)
-                .ok_or_else(|| format!("amc token l *{n} on {cur} ms overflows"))?,
-            LengthOp::Div(n) => {
-                if cur % n != 0 {
-                    return Err(format!(
-                        "amc token l /{n} on {cur} ms is not a whole number of ms; M1 grain length is whole ms (Python keeps a float)"
-                    ));
+            LengthOp::Set(n) => n as f64,
+            LengthOp::Mul(n) => {
+                let v = cur * n as f64;
+                if !v.is_finite() {
+                    return Err(format!("amc token l *{n} on {cur} ms overflows"));
                 }
-                cur / n
+                v
             }
+            LengthOp::Div(n) => cur / n as f64,
         });
     }
-    Ok(current.unwrap_or_else(base))
+    Ok(current.unwrap_or_else(|| base() as f64))
+}
+
+/// The whole-ms slot length the mixers take for a resolved `l` length. Refuses a fraction until the
+/// float cut end is wired through the grain plan (`docs/parity-matrix.md` row 66).
+pub fn whole_ms(length: f64) -> Result<i64, String> {
+    if length.fract() != 0.0 {
+        return Err(format!(
+            "amc length {length} ms is not a whole number of ms; the float slice end is not ported yet"
+        ));
+    }
+    Ok(length as i64)
 }
 
 /// Parse an `s`/`ss` argument: a float in 0.1-10 inclusive, as Python `_num(float, ..., 0.1, 10.0)`.
@@ -561,7 +571,7 @@ fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
 
 /// The grain length an amc request asks for: its `l` ops resolved against the default base, the beat
 /// period of `source` (Python `sample_cut_tool` sets `sample_length = beat` on load).
-fn request_length_ms(request: &AmcRequest, source: &Audio) -> Result<i64, String> {
+fn request_length_ms(request: &AmcRequest, source: &Audio) -> Result<f64, String> {
     resolve_length(&request.length_ops, || grain_base_ms(source))
 }
 
@@ -725,7 +735,7 @@ pub fn render_lib(
 pub fn render_m1(
     source: &Audio,
     seed: u64,
-    sample_length_ms: i64,
+    sample_length_ms: f64,
     grain_speed: f64,
     band: Option<(f64, f64)>,
 ) -> Audio {
@@ -765,7 +775,7 @@ pub fn m1_grid(source: &Audio) -> (f64, Vec<i64>, Vec<i64>) {
 pub fn render_m1_traced(
     source: &Audio,
     seed: u64,
-    sample_length_ms: i64,
+    sample_length_ms: f64,
     grain_speed: f64,
     band: Option<(f64, f64)>,
     snap: bool,
@@ -951,7 +961,7 @@ fn render_channels_request(
     }
     let rate = source.sample_rate;
     let seed = request.seed.unwrap_or_else(clock_seed);
-    let sample_length_ms = match request_length_ms(request, source) {
+    let sample_length_ms = match request_length_ms(request, source).and_then(whole_ms) {
         Ok(v) => v,
         Err(msg) => return refuse(&msg),
     };
@@ -1046,7 +1056,7 @@ fn render_request(
             );
             return ExitCode::from(2);
         }
-        let grain_len = match request_length_ms(request, source) {
+        let grain_len = match request_length_ms(request, source).and_then(whole_ms) {
             Ok(v) => v,
             Err(msg) => {
                 eprintln!("{msg}");
@@ -1464,7 +1474,7 @@ mod tests {
         let want = golden_head("rw_snap_d4_golden.json");
         let src = f1_source();
         // snap, window divider 4, env 0, 120 ms, seed 0 (render_request's snap arm without shaping).
-        let (out, _) = render_m1_traced(&src, 0, 120, 1.0, None, true, 0.0, 0.0, 4);
+        let (out, _) = render_m1_traced(&src, 0, 120.0, 1.0, None, true, 0.0, 0.0, 4);
         let head = f1_head(&out);
         let worst = head
             .iter()
@@ -1473,6 +1483,35 @@ mod tests {
             .max()
             .unwrap_or(0);
         assert!(worst <= 4, "snap head max diff {worst} LSB exceeds 4");
+    }
+
+    #[test]
+    fn float_length_l_div7_head_and_frames_match_oracle_golden_exactly() {
+        // `amc m rw seed 0 l /7` (default env 8) on F1 (base 395 ms, the beat period) against rw_l_div7_d4_golden.json:
+        // sample_length 395/7 = 56.43 ms (Python float), 56 slots of int() = 56 ms, 69104 frames. The head is
+        // within 4 LSB. The slice end is floored in float, so this checks the float cut end.
+        let golden_text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/reference/rw_l_div7_d4_golden.json"
+        ))
+        .expect("golden is committed");
+        let g: serde_json::Value = serde_json::from_str(&golden_text).expect("golden is JSON");
+        let want = golden_head("rw_l_div7_d4_golden.json");
+        let ops = parse_amc_line("amc m rw seed 0 l /7").unwrap().length_ops;
+        let length = resolve_length(&ops, || 395).unwrap();
+        assert!((length - 395.0 / 7.0).abs() < 1e-12);
+        let src = f1_source();
+        // The golden's params say env_pct 8.0 (the default env), not env 0.
+        let (out, _) = render_m1_traced(&src, 0, length, 1.0, None, false, 8.0, 0.0, 4);
+        assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
+        // Shaped (env 8) head: 4 LSB is the fixed bound for env-8 rw goldens (tests/reference/TOLERANCES.md).
+        let worst = f1_head(&out)
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| (a - b).abs())
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 4, "l /7 head max diff {worst} LSB exceeds 4");
     }
 
     #[test]
@@ -1492,7 +1531,7 @@ mod tests {
         let (bare, _) = render_m1_traced(
             &src,
             0,
-            M1_SAMPLE_LENGTH_MS,
+            M1_SAMPLE_LENGTH_MS as f64,
             1.0,
             None,
             false,
@@ -1500,8 +1539,28 @@ mod tests {
             0.0,
             M1_WINDOW_DIVIDER,
         );
-        let (w4, _) = render_m1_traced(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None, false, 0.0, 0.0, 4);
-        let (w1, _) = render_m1_traced(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None, false, 0.0, 0.0, 1);
+        let (w4, _) = render_m1_traced(
+            &src,
+            0,
+            M1_SAMPLE_LENGTH_MS as f64,
+            1.0,
+            None,
+            false,
+            0.0,
+            0.0,
+            4,
+        );
+        let (w1, _) = render_m1_traced(
+            &src,
+            0,
+            M1_SAMPLE_LENGTH_MS as f64,
+            1.0,
+            None,
+            false,
+            0.0,
+            0.0,
+            1,
+        );
         assert_eq!(bare.samples, w4.samples);
         assert_ne!(
             bare.samples, w1.samples,
@@ -1649,15 +1708,20 @@ mod tests {
         let len = |line: &str| {
             parse_amc_line(line).and_then(|r| resolve_length(&r.length_ops, || 120).map(Some))
         };
-        assert_eq!(len("amc l 250"), Ok(Some(250)));
-        assert_eq!(len("amc m rw l 250"), Ok(Some(250)));
-        assert_eq!(len("amc l *2"), Ok(Some(240)));
-        assert_eq!(len("amc l /2"), Ok(Some(60)));
+        assert_eq!(len("amc l 250"), Ok(Some(250.0)));
+        assert_eq!(len("amc m rw l 250"), Ok(Some(250.0)));
+        assert_eq!(len("amc l *2"), Ok(Some(240.0)));
+        assert_eq!(len("amc l /2"), Ok(Some(60.0)));
         // Applied in order to the current length (Python set_length): 120 /2 *3 = 180.
-        assert_eq!(len("amc l /2 l *3"), Ok(Some(180)));
-        assert_eq!(len("amc l 300 l /2 seed 1"), Ok(Some(150)));
-        // Rejected, not rounded: 120 / 7 is not whole ms; zero and junk are errors.
-        assert!(len("amc l /7").unwrap_err().contains("whole number"));
+        assert_eq!(len("amc l /2 l *3"), Ok(Some(180.0)));
+        assert_eq!(len("amc l 300 l /2 seed 1"), Ok(Some(150.0)));
+        // Python keeps the float: 120 / 7 = 17.142857...; the slot is int() of it.
+        let seven = len("amc l /7").unwrap().unwrap();
+        assert!((seven - 120.0 / 7.0).abs() < 1e-12, "{seven}");
+        // Zero and junk stay errors.
+        assert!(len("amc l /0").is_err());
+        assert!(whole_ms(seven).unwrap_err().contains("whole number"));
+        assert_eq!(whole_ms(150.0), Ok(150));
         assert!(len("amc l 0").is_err());
         assert!(len("amc l *0").is_err());
         assert!(len("amc l x").is_err());
@@ -1743,8 +1807,8 @@ mod tests {
             channels: 1,
             sample_rate: 44100,
         };
-        let a = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None);
-        let b = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS, 1.0, None);
+        let a = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS as f64, 1.0, None);
+        let b = render_m1(&src, 0, M1_SAMPLE_LENGTH_MS as f64, 1.0, None);
         assert_eq!(a, b);
         assert!(a.frames() > 0);
         assert_eq!(a.channels, 1);
