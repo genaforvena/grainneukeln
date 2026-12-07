@@ -15,6 +15,23 @@ pub fn tick_numbers(ticks: i64, stride: i64, start: i64) -> Vec<i64> {
     (0..n).map(|k| b + k * s).collect()
 }
 
+/// The param lines the ROM emits for each tick of a run (Python `preview_uxn_sequence` without the
+/// closed-loop feedback: open-loop, feedback byte 0). `ticks` comes from [`tick_numbers`]. Each tick
+/// gets the four argv tokens `uxncli` reads in order: feedback, tick, tick // 256, tick // 4.
+pub fn param_lines(rom: &[u8], ticks: &[i64]) -> Result<Vec<String>, vm::VmError> {
+    ticks
+        .iter()
+        .map(|&t| {
+            let feedback = "0".to_string();
+            let tick = t.to_string();
+            let macro_tick = (t / 256).to_string();
+            let mode_tick = (t / 4).to_string();
+            let out = vm::run_with_args(rom, &[&feedback, &tick, &macro_tick, &mode_tick])?;
+            Ok(String::from_utf8_lossy(&out).trim_end().to_string())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::tick_numbers;

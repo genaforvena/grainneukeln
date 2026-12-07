@@ -46,3 +46,23 @@ fn feedback_is_read_before_the_tick_and_changes_the_c_band() {
     assert!(open.contains("c 0,0;1000,15000"), "{open}");
     assert!(closed.contains("c 0,120;700,7000"), "{closed}");
 }
+
+#[test]
+fn param_lines_follow_the_tick_stream() {
+    let rom = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../uxn_ctrl/paramgen.rom"
+    ))
+    .unwrap();
+    let ticks = gk_uxn::tick_numbers(3, 461, 0);
+    let lines = gk_uxn::param_lines(&rom, &ticks).unwrap();
+    assert_eq!(lines[0], "l 120 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q");
+    assert_eq!(
+        lines[1],
+        "l 450 w 12 s 0.55 c 0,1500;5000,18000 ss 0.9 m poly"
+    );
+    assert_eq!(
+        lines[2],
+        "l 1100 w 7 s 0.85 c 0,600;2500,11000 ss 1.8 m lib"
+    );
+}
