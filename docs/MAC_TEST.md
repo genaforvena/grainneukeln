@@ -57,15 +57,16 @@ Expect: a screen listing panels (source, params, mixer, bands, run, uxn, outputs
 
 Type `beat.wav`, press `Return`, wait for `Loaded`, then press `Ctrl+R`.
 
-Expect: `Done: output/...wav`.
+Expect: `Done: .../output/grain_cut<number>_<date>.wav`, where the number is the clip's beat in milliseconds
+(a few hundred, not 0 or 1). `./gk beat.wav out --tui` does the loading for you and writes into `out`.
 
 **8. Move around**
 
-Try `Ctrl+1` to `Ctrl+6` and `Ctrl+O`, and `Tab` inside a panel. Write down which keys change the panel.
+Press `F2` to `F8` (on a laptop, `fn`+the key): source, params, mixer, bands, run, uxn, outputs.
 
-Known problem: Terminal does not send `Ctrl+1`, `Ctrl+2` and `Ctrl+3`, so the params and mixer panels may be
-unreachable. `Ctrl+L` goes to the source, and `Ctrl+E` opens the command line where the same settings can be
-typed (for example `amc l 200`, then `Return`).
+Expect: the highlighted line moves to that panel. `Tab` moves between fields inside a panel. Terminal does not
+send `Ctrl+1` to `Ctrl+3`, which is why the function keys exist. If a function key does something else (volume,
+brightness), hold `fn`.
 
 **9. Quit**
 

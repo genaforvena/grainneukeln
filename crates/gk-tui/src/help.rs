@@ -10,6 +10,7 @@ THE FIVE-SECOND VERSION
 KEYS (no mouse needed)
   Ctrl+1 source    Ctrl+2 params    Ctrl+3 mixer     Ctrl+4 bands
   Ctrl+5 run       Ctrl+6 uxn       Ctrl+O outputs   Ctrl+E amc bar
+  F2..F8 are the same panels in this order, for terminals that cannot send Ctrl+1..3.
   Ctrl+R run grind      i info          F1 / ? this help
   Ctrl+T crash log      Ctrl+L jump to source     q quit    (Tab also cycles)
 

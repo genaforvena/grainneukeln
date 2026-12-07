@@ -30,8 +30,8 @@ fn accept_line(line: &str) -> Result<String, String> {
     Ok(line.to_string())
 }
 
-fn accept_source(path: &str) -> Result<String, String> {
-    Ok(path.to_string())
+fn accept_source(path: &str) -> Result<(String, i64), String> {
+    Ok((path.to_string(), 0))
 }
 
 #[test]

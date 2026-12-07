@@ -203,10 +203,11 @@ fn no_renderer(_: &str, _: &[String], _: &str, _: Option<&str>) -> Result<String
 }
 
 /// Loads a local source file on Enter in the source panel (the caller's decoder, injected because gk-tui does not
-/// depend on gk-audio). `Ok` carries a short summary for the status line; `Err` carries why the file did not load.
-pub type SourceLoader = fn(&str) -> Result<String, String>;
+/// depend on gk-audio). `Ok` carries a short summary for the status line and the source's base grain length in ms
+/// (Python: the beat period, else the navigation step); `Err` carries why the file did not load.
+pub type SourceLoader = fn(&str) -> Result<(String, i64), String>;
 
-fn no_loader(_: &str) -> Result<String, String> {
+fn no_loader(_: &str) -> Result<(String, i64), String> {
     Err("no source loader is wired into this TUI".to_string())
 }
 
@@ -507,6 +508,18 @@ pub fn classify_source(text: &str) -> SourceKind {
     } else {
         SourceKind::Search
     }
+}
+
+/// The `--tui` command line (Python `run_tui`'s arguments).
+#[derive(Debug, Default)]
+pub struct Launch {
+    pub source: Option<String>,
+    pub output_dir: std::path::PathBuf,
+    pub seed: Option<i64>,
+    pub low_memory: bool,
+    pub uxn_rom: Option<String>,
+    pub uxn_ticks: Option<i64>,
+    pub uxn_feedback: bool,
 }
 
 impl Default for App {
@@ -874,7 +887,12 @@ impl App {
             _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
             SourceKind::Url => format!("URL: {text}"),
             SourceKind::Path => match (self.loader)(&text) {
-                Ok(summary) => {
+                Ok((summary, base_ms)) => {
+                    // Python `on_source_panel_loaded`: the grain length starts at the source's beat.
+                    if base_ms > 0 {
+                        self.params.sample_length_ms = base_ms;
+                        self.params_text[SAMPLE_LENGTH] = base_ms.to_string();
+                    }
                     self.source_loaded = true;
                     self.source_path = text.clone();
                     // Python saves the session when a source finishes loading, so a restart recovers the path.
@@ -1482,6 +1500,38 @@ impl App {
         self.source_text = s.source_path.clone();
     }
 
+    /// Apply the `--tui` command line over the restored session, as Python `run_tui` does: what was typed just now
+    /// wins. A named source is loaded at once; a restored one only fills the input.
+    pub fn apply_launch(&mut self, launch: &Launch) {
+        self.output_dir = launch.output_dir.clone();
+        if let Some(seed) = launch.seed {
+            self.params.seed = Some(seed);
+            self.params_text[6] = seed.to_string();
+        }
+        if launch.low_memory {
+            self.run_options[3] = true;
+        }
+        if let Some(rom) = &launch.uxn_rom {
+            self.uxn_enabled = true;
+            self.uxn_rom_text = if rom == "__default__" {
+                String::new()
+            } else {
+                rom.clone()
+            };
+        }
+        if let Some(ticks) = launch.uxn_ticks {
+            self.uxn_ticks = ticks;
+            self.uxn_ticks_text = ticks.to_string();
+        }
+        if launch.uxn_feedback {
+            self.uxn_feedback = true;
+        }
+        if let Some(source) = &launch.source {
+            self.source_text = source.clone();
+            self.submit_source();
+        }
+    }
+
     /// Python `SessionState.save()` at the checkpoints (before each grind, on quit): the panels' values, the applied
     /// mixer values and the loaded source path. Best-effort, as `save` is: a failed write never stops the TUI.
     pub fn checkpoint(&self) {
@@ -1533,6 +1583,7 @@ impl App {
             low_memory: self.run_options[3],
             env_pct: self.params.env_pct,
             reverse_prob: self.params.reverse_prob,
+            output_dir: self.output_dir.to_string_lossy().into_owned(),
             seed: match self.params.seed {
                 Some(n) => serde_json::Value::from(n),
                 None => serde_json::Value::Null,
@@ -1751,12 +1802,28 @@ mod tests {
     }
 
     /// A stand-in loader: a path containing "missing" fails the way a missing file does, any other path loads.
-    fn fake_loader(path: &str) -> Result<String, String> {
+    fn fake_loader(path: &str) -> Result<(String, i64), String> {
         if path.contains("missing") {
             Err(format!("{path}: No such file or directory"))
         } else {
-            Ok("44100 frames · 44100 Hz".to_string())
+            Ok(("44100 frames · 44100 Hz".to_string(), 395))
         }
+    }
+
+    #[test]
+    fn the_command_line_preloads_the_source_and_its_beat_sets_the_grain_length() {
+        let mut app = App::with_wiring(accept_only_amc, fake_loader);
+        app.apply_launch(&Launch {
+            source: Some("./take.wav".into()),
+            output_dir: "/tmp/tout".into(),
+            seed: Some(5),
+            ..Launch::default()
+        });
+        assert!(app.source_loaded);
+        assert_eq!(app.params.sample_length_ms, 395);
+        let session = app.session_view();
+        assert_eq!(session.output_dir, "/tmp/tout");
+        assert_eq!(session.seed.as_i64(), Some(5));
     }
 
     #[test]
@@ -2702,8 +2769,8 @@ mod run_panel_tests {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
 
-    fn fake_loader(_: &str) -> Result<String, String> {
-        Ok("1 frames · 44100 Hz".to_string())
+    fn fake_loader(_: &str) -> Result<(String, i64), String> {
+        Ok(("1 frames · 44100 Hz".to_string(), 0))
     }
 
     /// The engine stand-in: reports the amc words it was asked to render, as the path it "wrote".

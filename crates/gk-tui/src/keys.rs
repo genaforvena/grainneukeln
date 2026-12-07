@@ -130,11 +130,25 @@ pub const BINDINGS: &[Binding] = &[
 /// The action for a key event, if a binding matches. Only Control chords and the plain bindings are
 /// matched here; the App decides whether a plain letter is a binding or amc-bar text.
 pub fn lookup(key: &KeyEvent) -> Option<Action> {
+    if let Some(panel) = function_key_panel(key) {
+        return Some(Action::FocusPanel(panel));
+    }
     let want = chord_name(key)?;
     BINDINGS
         .iter()
         .find(|b| b.key.split(',').any(|k| k == want))
         .map(|b| b.action)
+}
+
+/// F2..F7 are the panels 1..6 and F8 is Outputs. Python has Ctrl+number only, but a terminal without the kitty
+/// keyboard protocol (macOS Terminal.app) cannot send Ctrl+1..3, so Params and Mixer would be out of reach.
+fn function_key_panel(key: &KeyEvent) -> Option<char> {
+    match key.code {
+        KeyCode::F(n @ 2..=8) if key.modifiers.is_empty() => ['1', '2', '3', '4', '5', '6', 'o']
+            .get(usize::from(n - 2))
+            .copied(),
+        _ => None,
+    }
 }
 
 /// Textual's name for a key event: `ctrl+e`, `i`, `f1`, `question` (for `?`). `None` for keys with no name.
@@ -152,6 +166,18 @@ pub fn chord_name(key: &KeyEvent) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f2_to_f8_reach_every_panel() {
+        let panels: Vec<_> = (2..=8)
+            .map(|n| lookup(&KeyEvent::new(KeyCode::F(n), KeyModifiers::NONE)))
+            .collect();
+        let want: Vec<_> = "123456o"
+            .chars()
+            .map(|c| Some(Action::FocusPanel(c)))
+            .collect();
+        assert_eq!(panels, want);
+    }
 
     #[test]
     fn q_and_ctrl_q_both_quit() {

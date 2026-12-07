@@ -106,6 +106,23 @@ fn parecord_with_device_at_44100_mono_matches_the_golden() {
     );
 }
 
+// The golden is Python's Linux argv. On macOS the planner records through AVFoundation instead.
+#[cfg(target_os = "macos")]
+#[test]
+fn ffmpeg_with_device_on_macos_records_through_avfoundation() {
+    let argv = pinned_argv("ffmpeg");
+    assert_eq!(
+        argv[5..9],
+        [
+            "-f",
+            "avfoundation",
+            "-i",
+            ":alsa_input.usb-camera.analog-mono"
+        ]
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn ffmpeg_with_device_at_44100_mono_matches_the_golden() {
     let argv = pinned_argv("ffmpeg");

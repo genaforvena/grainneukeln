@@ -9,19 +9,21 @@ use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::app::{AmcParser, App, RenderRunner, SourceLoader};
+use crate::app::{AmcParser, App, Launch, RenderRunner, SourceLoader};
 use crate::render::draw;
 use crate::session::SessionState;
 
 /// Run the TUI until `q`. `parse_amc` checks the amc line on Enter; `load_source` loads a local file typed in the
 /// source panel; `render` is the engine Run calls. The session file at `session_path` is restored first (a missing
-/// or corrupt file keeps the defaults) and checkpointed before each grind and on quit. Returns the first terminal
+/// or corrupt file keeps the defaults) and checkpointed before each grind and on quit; `launch` (the command line)
+/// is applied over it. Returns the first terminal
 /// error; the terminal is restored either way.
 pub fn run(
     parse_amc: AmcParser,
     load_source: SourceLoader,
     render: RenderRunner,
     session_path: PathBuf,
+    launch: Launch,
 ) -> io::Result<()> {
     let previous_hook = std::panic::take_hook();
     let mut terminal = ratatui::try_init()?;
@@ -40,6 +42,7 @@ pub fn run(
         app.params_text = crate::params::mount_text_from_values(&app.params);
     }
     app.session_path = Some(session_path);
+    app.apply_launch(&launch);
     let result = event_loop(&mut terminal, app);
     ratatui::restore();
     result

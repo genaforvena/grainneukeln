@@ -63,7 +63,7 @@ chmod +x grainneukeln-cli grainneukeln-cutter
 
 Linux: the same without the `xattr` line. Windows: unzip, then run `grainneukeln-cli.exe --tui` in a terminal.
 
-Quit the TUI with `q`, `Ctrl+Q` or `Ctrl+C`; `F1` shows the keys. Renders are WAV files, written to `output/`
+Quit the TUI with `q`, `Ctrl+Q` or `Ctrl+C`; `F1` shows the keys and `F2` to `F8` pick the panels. Renders are WAV files, written to `output/`
 under the folder you started it from. From the command line:
 `./grainneukeln-cli song.mp3 output amc l /2` (`--help` lists the flags). One known gap: per-grain
 speed `ss` in the default `rw` mode needs `env 0` for now.

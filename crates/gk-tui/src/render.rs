@@ -34,7 +34,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     .split(frame.area());
 
     frame.render_widget(
-        Paragraph::new("grainneukeln TUI  ·  F1 help  ·  Ctrl+R run  ·  q quit"),
+        Paragraph::new("grainneukeln TUI  ·  F1 help  ·  F2-F8 panels  ·  Ctrl+R run  ·  q quit"),
         rows[0],
     );
 

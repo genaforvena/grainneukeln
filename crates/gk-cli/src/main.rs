@@ -682,16 +682,18 @@ fn parse_amc_for_tui(line: &str) -> Result<String, String> {
 
 /// Enter on a local file in the TUI source panel: the Set source chain (decode, beat track, floor, step),
 /// and the summary the Python `SampleCutter` panel shows (`tui/widgets/source_panel.py::_finish`).
-fn load_source_for_tui(path: &str) -> Result<String, String> {
+fn load_source_for_tui(path: &str) -> Result<(String, i64), String> {
     let cutter = gk_cutter::load::load_cutter(path)?;
     if cutter.beats.is_empty() {
-        return Ok("Loaded, but 0 beats — source too steady/silent to latch a pulse".to_string());
+        let note = "0 beats — source too steady/silent to latch a pulse";
+        return Ok((note.to_string(), cutter.sample_length));
     }
-    Ok(format!(
-        "✓ Loaded: {} beats · default cut {} ms · ready to grind",
+    let summary = format!(
+        "{} beats · default cut {} ms · ready to grind",
         cutter.beats.len(),
         cutter.step
-    ))
+    );
+    Ok((summary, cutter.sample_length))
 }
 
 /// Run on the TUI's Run panel: the same `grainneukeln-cli` binary, next to this one, renders the WAV.
@@ -784,12 +786,32 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     if cli.tui {
+        // Python `main.py`: a named destination must exist, and the TUI gets it as an absolute path.
+        let dest = cli.dest_dir.clone();
+        if dest.as_deref().is_some_and(|d| !d.is_dir()) {
+            println!("Destination path doesn't exist");
+            return ExitCode::from(1);
+        }
+        let dest = dest.unwrap_or_else(|| PathBuf::from("output"));
+        let launch = gk_tui::app::Launch {
+            source: cli
+                .source
+                .as_ref()
+                .map(|s| s.to_string_lossy().into_owned()),
+            output_dir: std::path::absolute(&dest).unwrap_or(dest),
+            seed: cli.seed.and_then(|s| i64::try_from(s).ok()),
+            low_memory: cli.low_memory,
+            uxn_rom: cli.uxn_ctrl.clone(),
+            uxn_ticks: cli.uxn_ticks,
+            uxn_feedback: cli.uxn_feedback,
+        };
         let session = gk_tui::session::default_session_path();
         return match gk_tui::run(
             parse_amc_for_tui,
             load_source_for_tui,
             render_for_tui,
             session,
+            launch,
         ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
@@ -1761,7 +1783,8 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/reference/m1/m1_F1_canonical.wav"
         );
-        let summary = load_source_for_tui(wav).expect("the reference wav loads");
+        let (summary, base_ms) = load_source_for_tui(wav).expect("the reference wav loads");
+        assert!(base_ms > 0, "the grain length starts at the beat");
         assert!(
             summary.contains(" beats · default cut "),
             "summary: {summary}"
