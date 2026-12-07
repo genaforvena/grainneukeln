@@ -624,6 +624,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gk-pult"
+version = "0.0.1"
+dependencies = [
+ "gk-tui",
+ "serde_json",
+]
+
+[[package]]
 name = "gk-query"
 version = "0.0.1"
 dependencies = [

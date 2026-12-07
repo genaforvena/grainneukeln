@@ -1,0 +1,411 @@
+//! The LAN pult of the Rust port (Python `pult/server.py`).
+//!
+//! Split as in Python: `Pult` holds the state and the read models and no HTTP; `route` is the pure request
+//! dispatch (token gate, routes, refusals) and is testable without a socket; `serve` speaks HTTP/1.1 over
+//! `std::net`. No crate beyond `serde_json` and the workspace's own crates.
+//!
+//! Not wired yet (answer 501, named in `not_ported` on `/api/state`): record start/stop/cancel, set source,
+//! apply amc, run grind, and the device list. A 501 is never a silent no-op.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::UNIX_EPOCH;
+
+use gk_tui::session::SessionState;
+use serde_json::{json, Value};
+
+pub const DEFAULT_PORT: u16 = 8731;
+/// The phone page, the same file the Python pult serves. Compiled in, so the binary carries it.
+pub const PAGE: &[u8] = include_bytes!("../../../pult/index.html");
+/// Largest request body the pult reads. The POST bodies are a few words; anything bigger is refused.
+pub const MAX_BODY: usize = 64 * 1024;
+/// The POST routes the Python pult has. Rust answers each with 501 until it is wired.
+pub const POST_ROUTES: [&str; 6] = [
+    "/api/record/start",
+    "/api/record/stop",
+    "/api/record/cancel",
+    "/api/source",
+    "/api/amc",
+    "/api/run",
+];
+/// What `/api/state` names as not ported, so the phone never reads a missing feature as a working one.
+pub const NOT_PORTED: [&str; 4] = ["record", "source-load", "amc-apply", "run-grind"];
+
+/// Python `safe_join`: resolve `rel` under `root` by REALPATH, never by prefix. `None` when the target does not
+/// exist, is the root itself, or resolves outside the root (through `..` or a symlink).
+pub fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
+    let root_real = fs::canonicalize(root).ok()?;
+    let target = fs::canonicalize(root.join(rel)).ok()?;
+    if target == root_real || !target.starts_with(&root_real) {
+        return None;
+    }
+    Some(target)
+}
+
+/// Constant-time token comparison (Python `secrets.compare_digest`): no early exit on the first differing byte.
+pub fn token_matches(supplied: &str, expected: &str) -> bool {
+    let (a, b) = (supplied.as_bytes(), expected.as_bytes());
+    if a.len() != b.len() {
+        // Length is not secret here (Python compare_digest also returns False early on a length mismatch).
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Python `_address_rank`: lower sorts first. RFC1918 is what a phone on the Wi-Fi reaches; CGNAT (100.64/10,
+/// Tailscale) is real but offered last; link-local means DHCP failed.
+pub fn address_rank(ip: &str) -> u8 {
+    if ip.starts_with("192.168.") {
+        return 0;
+    }
+    if ip.starts_with("10.") {
+        return 1;
+    }
+    let second: Option<u8> = ip.split('.').nth(1).and_then(|s| s.parse().ok());
+    if ip.starts_with("172.") && matches!(second, Some(16..=31)) {
+        return 1;
+    }
+    if ip.starts_with("100.") && matches!(second, Some(64..=127)) {
+        return 4;
+    }
+    if ip.starts_with("169.254.") {
+        return 6;
+    }
+    if second.is_none() {
+        return 5;
+    }
+    3
+}
+
+/// The addresses ordered best-for-a-phone first (a stable sort, so equal ranks keep the host's order).
+pub fn sort_for_phone(mut addrs: Vec<String>) -> Vec<String> {
+    addrs.sort_by_key(|a| address_rank(a));
+    addrs
+}
+
+/// The pult's own state and read models. Holds no HTTP.
+pub struct Pult {
+    pub output_dir: PathBuf,
+    pub session_path: PathBuf,
+    pub state: SessionState,
+    pub message: String,
+    pub error: Option<String>,
+}
+
+impl Pult {
+    /// Python `Pult.__init__`: load the shared TUI checkpoint (or the defaults), point it at this output dir, and
+    /// never carry a loaded cutter over (`loaded` is false until a source loads).
+    pub fn new(output_dir: &Path, session_path: &Path) -> Self {
+        let mut state = SessionState::load(session_path).unwrap_or_default();
+        let output_dir = output_dir.to_path_buf();
+        state.output_dir = output_dir.to_string_lossy().into_owned();
+        state.loaded = false;
+        Self {
+            output_dir,
+            session_path: session_path.to_path_buf(),
+            state,
+            message: "ready".into(),
+            error: None,
+        }
+    }
+
+    /// Python `_listing`: regular files with the extension, newest first, capped at `limit`.
+    pub fn listing(root: &Path, exts: &[&str], limit: usize) -> Vec<Value> {
+        let Ok(entries) = fs::read_dir(root) else {
+            return Vec::new();
+        };
+        let mut rows: Vec<(i64, Value)> = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let lower = name.to_ascii_lowercase();
+            if !exts.iter().any(|e| lower.ends_with(e)) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            if !meta.is_file() {
+                continue;
+            }
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            rows.push((
+                mtime,
+                json!({"name": name, "size": meta.len(), "mtime": mtime}),
+            ));
+        }
+        rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+        rows.into_iter().take(limit).map(|(_, v)| v).collect()
+    }
+
+    pub fn outputs(&self) -> Vec<Value> {
+        Self::listing(&self.output_dir, &[".mp3", ".wav"], 30)
+    }
+
+    pub fn takes(&self) -> Vec<Value> {
+        Self::listing(&self.output_dir.join("recordings"), &[".wav"], 15)
+    }
+
+    /// Python `Pult.snapshot()` for the fields this port can read. `not_ported` names what it cannot yet.
+    pub fn snapshot(&self) -> Value {
+        let source = Path::new(&self.state.source_path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned());
+        json!({
+            "recording": false,
+            "elapsed": 0.0,
+            "backend": null,
+            "busy": null,
+            "progress": 0.0,
+            "message": self.message,
+            "error": self.error,
+            "source": source,
+            "source_loaded": false,
+            "sample_length_ms": self.state.sample_length_ms,
+            "mode": self.state.mode,
+            "last_output": null,
+            "last_take": null,
+            "outputs": self.outputs(),
+            "takes": self.takes(),
+            "devices": [],
+            "not_ported": NOT_PORTED,
+        })
+    }
+}
+
+/// One parsed request. `query_token` is the `t=` parameter, `header_token` the `X-Pult-Token` header.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    pub method: String,
+    pub path: String,
+    pub query_token: Option<String>,
+    pub header_token: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// A response body: bytes, or a file the server streams (audio).
+#[derive(Debug)]
+pub enum Body {
+    Bytes(Vec<u8>),
+    File(PathBuf),
+}
+
+#[derive(Debug)]
+pub struct Response {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Body,
+}
+
+impl Response {
+    fn json(status: u16, value: &Value) -> Self {
+        Response {
+            status,
+            content_type: "application/json",
+            body: Body::Bytes(value.to_string().into_bytes()),
+        }
+    }
+}
+
+fn authed(req: &Request, expected: &str) -> bool {
+    let supplied = req
+        .header_token
+        .clone()
+        .or_else(|| req.query_token.clone())
+        .unwrap_or_default();
+    token_matches(&supplied, expected)
+}
+
+/// The pure dispatch: the same order as Python's `do_GET` / `do_POST`. The page is open; everything else needs the
+/// token first, so an unauthenticated probe learns nothing about routes.
+pub fn route(pult: &Pult, token: &str, req: &Request) -> Response {
+    let path = req.path.as_str();
+    if req.method == "GET" && (path == "/" || path == "/index.html") {
+        return Response {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: Body::Bytes(PAGE.to_vec()),
+        };
+    }
+    let deny = || Response::json(403, &json!({"error": "bad or missing token"}));
+    if !authed(req, token) {
+        return deny();
+    }
+    match req.method.as_str() {
+        "GET" => {
+            if path == "/api/state" {
+                return Response::json(200, &pult.snapshot());
+            }
+            if let Some(name) = path.strip_prefix("/audio/") {
+                return audio(pult, name);
+            }
+            Response::json(404, &json!({"error": "no such route"}))
+        }
+        "POST" => {
+            if !POST_ROUTES.contains(&path) {
+                return Response::json(404, &json!({"error": "no such route"}));
+            }
+            if serde_json::from_slice::<Value>(if req.body.is_empty() {
+                b"{}"
+            } else {
+                &req.body
+            })
+            .is_err()
+            {
+                return Response::json(400, &json!({"error": "bad json"}));
+            }
+            Response::json(
+                501,
+                &json!({
+                    "ok": false,
+                    "error": format!("{path} is not wired in the Rust pult yet; use the Python pult until it is"),
+                    "state": pult.snapshot(),
+                }),
+            )
+        }
+        _ => Response::json(405, &json!({"error": "method not allowed"})),
+    }
+}
+
+fn audio(pult: &Pult, name: &str) -> Response {
+    let Some(target) = safe_join(&pult.output_dir, name).filter(|t| t.is_file()) else {
+        return Response::json(404, &json!({"error": "not found"}));
+    };
+    let lower = target.to_string_lossy().to_ascii_lowercase();
+    let content_type = if lower.ends_with(".mp3") {
+        "audio/mpeg"
+    } else {
+        "audio/wav"
+    };
+    Response {
+        status: 200,
+        content_type,
+        body: Body::File(target),
+    }
+}
+
+/// Read one HTTP/1.1 request. Headers are case-insensitive; only `Content-Length` and the two token carriers matter.
+pub fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request>> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    if reader.read_line(&mut line)? == 0 {
+        return Ok(None);
+    }
+    let mut parts = line.split_whitespace();
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        return Ok(None);
+    };
+    let (path, query) = match target.split_once('?') {
+        Some((p, q)) => (p.to_string(), q),
+        None => (target.to_string(), ""),
+    };
+    let query_token = query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("t=").map(|v| v.to_string()));
+    let mut header_token = None;
+    let mut length = 0usize;
+    loop {
+        let mut h = String::new();
+        if reader.read_line(&mut h)? == 0 {
+            break;
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            let v = v.trim();
+            match k.trim().to_ascii_lowercase().as_str() {
+                "x-pult-token" => header_token = Some(v.to_string()),
+                "content-length" => length = v.parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    if length > MAX_BODY {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "body too large",
+        ));
+    }
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body)?;
+    Ok(Some(Request {
+        method: method.to_string(),
+        path,
+        query_token,
+        header_token,
+        body,
+    }))
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        413 => "Payload Too Large",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        501 => "Not Implemented",
+        _ => "Status",
+    }
+}
+
+fn write_response(stream: &mut TcpStream, resp: Response) -> std::io::Result<()> {
+    let len = match &resp.body {
+        Body::Bytes(b) => b.len() as u64,
+        Body::File(p) => fs::metadata(p)?.len(),
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        resp.status,
+        reason(resp.status),
+        resp.content_type,
+        len
+    )?;
+    match resp.body {
+        Body::Bytes(b) => stream.write_all(&b)?,
+        Body::File(p) => {
+            // A phone that navigates away mid-stream is not an error (Python swallows BrokenPipe the same way).
+            let mut fh = fs::File::open(p)?;
+            let _ = std::io::copy(&mut fh, stream);
+        }
+    }
+    stream.flush()
+}
+
+fn handle(pult: &Pult, token: &str, mut stream: TcpStream) {
+    let resp = match read_request(&stream) {
+        Ok(Some(req)) => {
+            // The log names the path, never the token (Python strips the query for the same reason).
+            let resp = route(pult, token, &req);
+            eprintln!("[pult] {} {} {}", req.method, req.path, resp.status);
+            resp
+        }
+        Ok(None) => return,
+        Err(_) => Response::json(413, &json!({"error": "request too large or unreadable"})),
+    };
+    let _ = write_response(&mut stream, resp);
+}
+
+/// Serve on a bound listener, one thread per connection. The pult's state is read-only in this slice, so an `Arc`
+/// is enough; the write routes arrive with their locks.
+pub fn serve_listener(listener: TcpListener, pult: Pult, token: String) {
+    let pult = Arc::new(pult);
+    let token = Arc::new(token);
+    for stream in listener.incoming().flatten() {
+        let (pult, token) = (Arc::clone(&pult), Arc::clone(&token));
+        thread::spawn(move || handle(&pult, &token, stream));
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,11 @@
+[package]
+name = "gk-pult"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "The LAN pult of the Rust port (Python pult/server.py): a std-only HTTP server with the token gate, the realpath jail and the state read model. Record, source load and grind are not wired yet and answer 501."
+
+[dependencies]
+# Pure Rust. The HTTP layer is std::net (no crate); the session file is the TUI's own checkpoint.
+gk-tui = { path = "../gk-tui" }
+serde_json = "1"

@@ -1,0 +1,211 @@
+//! The pult driven two ways: the pure `route` (every refusal and route) and a real socket (the bytes a phone sees).
+//! Python's `pult/test_server.py` is the reference; these checks use std only, so they add no dependency.
+
+use super::*;
+use std::net::Shutdown;
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("gk-pult-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn pult_in(dir: &Path) -> Pult {
+    Pult::new(dir, &dir.join("no-session.json"))
+}
+
+fn get(path: &str, header: Option<&str>, query: Option<&str>) -> Request {
+    Request {
+        method: "GET".into(),
+        path: path.into(),
+        query_token: query.map(str::to_string),
+        header_token: header.map(str::to_string),
+        body: Vec::new(),
+    }
+}
+
+fn body_text(resp: &Response) -> String {
+    match &resp.body {
+        Body::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
+        Body::File(p) => format!("<file {}>", p.display()),
+    }
+}
+
+#[test]
+fn safe_join_resolves_inside_and_refuses_escapes() {
+    let root = scratch("jail");
+    fs::create_dir_all(root.join("recordings")).unwrap();
+    fs::write(root.join("recordings/take.wav"), b"x").unwrap();
+    let outside = scratch("jail-outside");
+    fs::write(outside.join("secret.wav"), b"s").unwrap();
+
+    assert!(safe_join(&root, "recordings/take.wav").is_some());
+    assert!(
+        safe_join(&root, "../jail-outside/secret.wav").is_none(),
+        "dot-dot escape"
+    );
+    assert!(safe_join(&root, "").is_none(), "the root itself");
+    assert!(safe_join(&root, "missing.wav").is_none(), "absent target");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.join("secret.wav"), root.join("link.wav")).unwrap();
+        assert!(
+            safe_join(&root, "link.wav").is_none(),
+            "symlink pointing out of the tree"
+        );
+    }
+}
+
+#[test]
+fn token_compare_is_exact() {
+    assert!(token_matches("abc-123_x", "abc-123_x"));
+    assert!(!token_matches("abc-123_y", "abc-123_x"));
+    assert!(
+        !token_matches("abc", "abc-123_x"),
+        "a prefix is not the token"
+    );
+    assert!(!token_matches("", "abc-123_x"));
+}
+
+#[test]
+fn addresses_rank_for_a_phone() {
+    let sorted = sort_for_phone(vec![
+        "100.81.222.19".into(),
+        "169.254.3.3".into(),
+        "10.0.0.5".into(),
+        "192.168.8.20".into(),
+        "172.20.1.1".into(),
+        "8.8.8.8".into(),
+    ]);
+    assert_eq!(sorted[0], "192.168.8.20");
+    assert_eq!(sorted[1], "10.0.0.5");
+    assert_eq!(sorted[2], "172.20.1.1");
+    assert_eq!(sorted[3], "8.8.8.8");
+    assert_eq!(
+        sorted[4], "100.81.222.19",
+        "Tailscale CGNAT is offered after public"
+    );
+    assert_eq!(sorted[5], "169.254.3.3", "link-local last");
+}
+
+#[test]
+fn page_is_open_and_state_needs_the_token() {
+    let dir = scratch("route-page");
+    let pult = pult_in(&dir);
+    let page = route(&pult, "tok", &get("/", None, None));
+    assert_eq!(page.status, 200);
+    assert_eq!(page.content_type, "text/html; charset=utf-8");
+
+    let denied = route(&pult, "tok", &get("/api/state", None, None));
+    assert_eq!(denied.status, 403);
+    let wrong = route(&pult, "tok", &get("/api/state", Some("nope"), None));
+    assert_eq!(
+        wrong.status, 403,
+        "a wrong header is refused, not read as anonymous"
+    );
+}
+
+#[test]
+fn state_read_model_names_what_is_not_ported() {
+    let dir = scratch("route-state");
+    fs::write(dir.join("render-1.mp3"), b"id3").unwrap();
+    fs::write(dir.join("notes.txt"), b"no").unwrap();
+    let pult = pult_in(&dir);
+    for resp in [
+        route(&pult, "tok", &get("/api/state", Some("tok"), None)),
+        route(&pult, "tok", &get("/api/state", None, Some("tok"))),
+    ] {
+        assert_eq!(resp.status, 200);
+        let v: Value = serde_json::from_str(&body_text(&resp)).unwrap();
+        assert_eq!(v["outputs"][0]["name"], "render-1.mp3");
+        assert_eq!(
+            v["outputs"].as_array().unwrap().len(),
+            1,
+            "txt is not an output"
+        );
+        assert_eq!(v["source_loaded"], false);
+        assert_eq!(v["not_ported"], json!(NOT_PORTED));
+    }
+}
+
+#[test]
+fn posts_are_gated_then_refused_with_501_never_silent() {
+    let dir = scratch("route-post");
+    let pult = pult_in(&dir);
+    let post = |path: &str, token: Option<&str>, body: &[u8]| Request {
+        method: "POST".into(),
+        path: path.into(),
+        query_token: None,
+        header_token: token.map(str::to_string),
+        body: body.to_vec(),
+    };
+    assert_eq!(
+        route(&pult, "tok", &post("/api/run", None, b"{}")).status,
+        403
+    );
+    assert_eq!(
+        route(&pult, "tok", &post("/api/nope", Some("tok"), b"{}")).status,
+        404
+    );
+    assert_eq!(
+        route(&pult, "tok", &post("/api/run", Some("tok"), b"{not json")).status,
+        400
+    );
+    let refused = route(&pult, "tok", &post("/api/record/start", Some("tok"), b"{}"));
+    assert_eq!(refused.status, 501);
+    assert!(body_text(&refused).contains("not wired in the Rust pult yet"));
+}
+
+#[test]
+fn audio_is_jailed_and_streamed_from_the_output_dir() {
+    let dir = scratch("route-audio");
+    fs::write(dir.join("a.mp3"), b"id3").unwrap();
+    let pult = pult_in(&dir);
+    let ok = route(&pult, "tok", &get("/audio/a.mp3", Some("tok"), None));
+    assert_eq!(ok.status, 200);
+    assert_eq!(ok.content_type, "audio/mpeg");
+    assert!(matches!(ok.body, Body::File(_)));
+    assert_eq!(
+        route(&pult, "tok", &get("/audio/../x.mp3", Some("tok"), None)).status,
+        404
+    );
+}
+
+#[test]
+fn a_real_socket_gets_the_same_answer_a_phone_would() {
+    let dir = scratch("socket");
+    fs::write(dir.join("take.wav"), b"RIFF").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let pult = pult_in(&dir);
+    thread::spawn(move || serve_listener(listener, pult, "s3cret".into()));
+
+    let exchange = |raw: &str| -> String {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.write_all(raw.as_bytes()).unwrap();
+        s.shutdown(Shutdown::Write).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    };
+
+    let state = exchange("GET /api/state?t=s3cret HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert!(state.starts_with("HTTP/1.1 200 OK"), "{state}");
+    assert!(state.contains("\"not_ported\""), "{state}");
+
+    let denied = exchange("GET /api/state HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert!(denied.starts_with("HTTP/1.1 403 Forbidden"), "{denied}");
+
+    let audio = exchange("GET /audio/take.wav HTTP/1.1\r\nX-Pult-Token: s3cret\r\n\r\n");
+    assert!(audio.starts_with("HTTP/1.1 200 OK"), "{audio}");
+    assert!(audio.contains("Content-Type: audio/wav"), "{audio}");
+    assert!(audio.ends_with("RIFF"), "{audio}");
+
+    let big = format!(
+        "POST /api/source HTTP/1.1\r\nX-Pult-Token: s3cret\r\nContent-Length: {}\r\n\r\n",
+        MAX_BODY + 1
+    );
+    let too_big = exchange(&big);
+    assert!(too_big.starts_with("HTTP/1.1 413"), "{too_big}");
+}
