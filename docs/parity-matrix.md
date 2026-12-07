@@ -50,7 +50,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Outputs panel | `tui/widgets/output_panel.py` | `Ctrl+O`; `space` play/pause, `s` stop, `.` FF 10s, `,` back 10s, `g` refresh | none (Seam 7) | `tui/test_output_panel.py` | todo |
 | amc command bar | `tui/widgets/command_bar.py` | `Ctrl+E`; `up`/`down` history | none (Seam 6, 7) | `tui/test_command_bar.py` | todo |
 | Help screen | `tui/screens.py` | `F1` or `?`; `Esc` or `q` close | none (Seam 7) | `tui/test_app.py` | todo |
-| Crash log | `tui/` | `Ctrl+T` | none (Seam 7) | `tui/test_engine_crash.py` | todo |
+| Crash log | `tui/` | `Ctrl+T` | none (Seam 7) | `tui/test_engine_crash.py`; record golden `tests/reference/crash_record_golden.json` (oracle 2026-12-07 06:12Z: recipe line for 9 configs, record lines with stamp and traceback reduced; generator `make_crash_record_reference.py`; Rust not yet checked) | todo |
 | Jump to source | `tui/app.py` | `Ctrl+L` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |
 | Quit | `tui/app.py` | `q` or `ctrl+q` | none (Seam 7) | `tui/test_app.py` | todo |
 | Tab cycles panels | `tui/app.py` | `Tab` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |

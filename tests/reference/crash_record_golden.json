@@ -1,0 +1,44 @@
+{
+ "command": ".venv/bin/python -I tests/reference/make_crash_record_reference.py",
+ "generator": "tests/reference/make_crash_record_reference.py",
+ "recipes": {
+  "lib_policy": "m-lib l250 w2 pol-contrast clu4",
+  "poly_streams": "m-poly l250 w2 st2,2,3",
+  "q_euclid": "m-q l250 w2 k5 n12 no-fill filldb-3.0",
+  "q_pattern_cycle_acc": "m-q l250 w2 pat-clave32 cyc2 acc",
+  "q_pattern_no_label": "m-q l250 w2 pat-x..x",
+  "rw_default": "m-rw l250 w2",
+  "rw_named_band_and_seed": "m-rw l250 w2 c200-4000 seed7",
+  "rw_window_and_speed": "m-rw l250 ss0.5 s2.0",
+  "snap_swing": "m-rw l250 w2 snap sw66.0"
+ },
+ "records": {
+  "no_source": [
+   "[<STAMP>] CRASH",
+   "  recipe: m-rw l250 w2",
+   "  source: /music/a.wav",
+   "  audio_samples: 0",
+   "  beats: 0",
+   "  exception: ValueError: golden exception text",
+   "  traceback:",
+   "Traceback (most recent call last):",
+   "ValueError: golden exception text",
+   "[<STAMP>] CRASH",
+   "  traceback:",
+   "Traceback (most recent call last):",
+   "ValueError: golden exception text"
+  ],
+  "rw_default_source": [
+   "[<STAMP>] CRASH",
+   "  recipe: m-rw l250 w2",
+   "  source: /music/a.wav",
+   "  audio_samples: 0",
+   "  beats: 0",
+   "  exception: ValueError: golden exception text",
+   "  traceback:",
+   "Traceback (most recent call last):",
+   "ValueError: golden exception text"
+  ]
+ },
+ "tolerance": "exact equality of every field"
+}
