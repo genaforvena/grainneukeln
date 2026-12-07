@@ -369,7 +369,8 @@ pub struct App {
     pub uxn_rom_text: String,
     pub uxn_ticks: i64,
     pub uxn_ticks_text: String,
-    /// Which Uxn control has focus: 0 the ROM path, 1 the ticks, 2 Drive from ROM, 3 Closed-loop (Tab cycles).
+    /// Which Uxn control has focus: 0 the ROM path, 1 the ticks, 2 Drive from ROM, 3 Closed-loop, 4 Preview.
+    /// Tab cycles them in the Python panel's DOM order (see `uxn_key`).
     pub uxn_cursor: usize,
     /// The Uxn panel log (Python `UxnPanel` RichLog): preview plans, appended one line at a time.
     pub uxn_plan: Vec<String>,
@@ -967,7 +968,16 @@ impl App {
     /// ticks, typed text and Backspace edit the field (the ticks keep their last valid value, as Python does).
     fn uxn_key(&mut self, code: KeyCode) {
         match (self.uxn_cursor, code) {
-            (_, KeyCode::Tab) => self.uxn_cursor = (self.uxn_cursor + 1) % 5,
+            // Tab follows the Python panel's DOM order: Drive -> Closed-loop -> ROM -> Ticks -> Preview -> Drive.
+            (_, KeyCode::Tab) => {
+                self.uxn_cursor = match self.uxn_cursor {
+                    2 => 3,
+                    3 => 0,
+                    0 => 1,
+                    1 => 4,
+                    _ => 2,
+                }
+            }
             (4, KeyCode::Enter | KeyCode::Char(' ')) => self.uxn_preview(),
             (2, KeyCode::Char(' ')) => self.uxn_enabled = !self.uxn_enabled,
             (3, KeyCode::Char(' ')) => self.uxn_feedback = !self.uxn_feedback,
@@ -2944,6 +2954,8 @@ mod uxn_panel_tests {
     fn tab_cycles_the_uxn_controls_and_space_flips_the_toggles() {
         let mut app = App::new();
         app.handle_key(ctrl('6'));
+        // Rust starts on the ROM path (0): Tab 0 -> 1 -> 4 -> 2 (Drive), as Python's DOM order.
+        app.handle_key(key(KeyCode::Tab));
         app.handle_key(key(KeyCode::Tab));
         app.handle_key(key(KeyCode::Tab));
         app.handle_key(key(KeyCode::Char(' ')));
@@ -2951,6 +2963,20 @@ mod uxn_panel_tests {
         app.handle_key(key(KeyCode::Tab));
         app.handle_key(key(KeyCode::Char(' ')));
         assert!(app.uxn_feedback);
+    }
+
+    #[test]
+    fn uxn_tab_order_matches_the_python_panel_dom() {
+        // Python: Drive -> Closed-loop -> ROM -> Ticks -> Preview -> Drive (cursor 2, 3, 0, 1, 4).
+        let mut app = App::new();
+        app.handle_key(ctrl('6'));
+        app.uxn_cursor = 2;
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            app.handle_key(key(KeyCode::Tab));
+            seen.push(app.uxn_cursor);
+        }
+        assert_eq!(seen, vec![3, 0, 1, 4, 2]);
     }
 
     #[test]
@@ -2978,7 +3004,8 @@ mod uxn_panel_tests {
         app.uxn_rom_text =
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../uxn_ctrl/paramgen.rom").to_string();
         app.uxn_ticks = 8;
-        for _ in 0..4 {
+        // ROM (0) -> ticks (1) -> Preview (4) in the Python DOM order.
+        for _ in 0..2 {
             app.handle_key(key(KeyCode::Tab));
         }
         app.handle_key(key(KeyCode::Enter));
