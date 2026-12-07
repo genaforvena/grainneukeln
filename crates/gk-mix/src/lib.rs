@@ -13,6 +13,7 @@ use gk_audio::Audio;
 use gk_grains::Plan;
 
 pub mod calibrate;
+pub mod channels;
 pub mod cluster;
 pub mod features;
 pub mod lib_plan;

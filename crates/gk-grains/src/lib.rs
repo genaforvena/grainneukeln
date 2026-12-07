@@ -214,6 +214,50 @@ pub fn plan_rw_shaped(
     )
 }
 
+/// `rw` plan for several channels (Python `_create_chunk` with a `c` band list, no snap, no speed). Each
+/// grain draws `random.choice(window)` once PER CHANNEL, in channel order, so the RNG stream is the one
+/// the Python mixer consumes. Returns one row of start positions (ms) per grain, one entry per channel,
+/// with the same window loop, grain count and `target_ms` cut as `plan_rw`. Every grain is `sample_length`
+/// ms long. Reverse and snap draws are not part of this plan.
+pub fn plan_rw_channels(
+    grid: &[i64],
+    divider: usize,
+    sample_length_ms: i64,
+    seed: u64,
+    target_ms: Option<i64>,
+    channels: usize,
+) -> Vec<Vec<i64>> {
+    let mut grains: Vec<Vec<i64>> = Vec::new();
+    if sample_length_ms <= 0 || channels == 0 {
+        return grains;
+    }
+    let windows = rolling_windows(grid, divider);
+    let step = calculate_step(grid);
+    let target = target_ms.filter(|t| *t > 0);
+    let mut emitted = 0i64;
+    let mut rng = Rng::new(seed);
+    for window in windows.iter() {
+        let mut filled = 0i64;
+        loop {
+            let row: Vec<i64> = (0..channels)
+                .map(|_| window[rng.below(window.len())])
+                .collect();
+            grains.push(row);
+            filled += sample_length_ms;
+            emitted += sample_length_ms;
+            if filled >= step {
+                break;
+            }
+        }
+        if let Some(t) = target {
+            if emitted >= t {
+                break;
+            }
+        }
+    }
+    grains
+}
+
 #[allow(clippy::too_many_arguments)]
 fn plan_rw_core(
     grid: &[i64],
@@ -294,6 +338,21 @@ mod tests {
         let plain = plan_rw(&g, 2, 120, 5, None);
         assert_eq!(snap.grains.len(), plain.grains.len());
         assert_eq!(snap.output_ms, plain.output_ms);
+    }
+
+    #[test]
+    fn channel_plan_with_one_channel_draws_like_plan_rw() {
+        // One channel draws one start per grain, the same stream as `plan_rw` with no reverse or snap.
+        let g: Vec<i64> = (0..40).map(|k| k * 300).collect();
+        let rows = plan_rw_channels(&g, 2, 120, 7, None, 1);
+        let plain = plan_rw(&g, 2, 120, 7, None);
+        let starts: Vec<i64> = rows.iter().map(|r| r[0]).collect();
+        let want: Vec<i64> = plain.grains.iter().map(|x| x.start_ms).collect();
+        assert_eq!(starts, want);
+        // Two channels draw two starts per grain, in channel order.
+        let two = plan_rw_channels(&g, 2, 120, 7, None, 2);
+        assert_eq!(two.len(), rows.len());
+        assert!(two.iter().all(|r| r.len() == 2));
     }
 
     #[test]

@@ -5,7 +5,8 @@
 //! Parameters follow `tests/reference/make_m1_reference.py`: sample length 120 ms, window
 //! divider 4, no target cut. Whole-track speed `s` is applied to the mix (Python runner.py); per-grain
 //! speed `ss` is applied per grain slot (Python `_create_chunk`); `c <low> <high>` applies the band-pass to each
-//! grain slice before the overlay (one band channel; multi-channel start order is not wired yet).
+//! grain slice before the overlay. A `c <low>,<high>;2:<low>,<high>` band list with `src2 <path>` runs the
+//! multi-channel start order (`rw` only, mono, no speed, snap or reverse).
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -59,6 +60,11 @@ pub struct AmcRequest {
     pub grain_speed: Option<f64>,
     /// Band filter of the `c <low> <high>` token (Python `band_pass_filer`, Hz). `None` is no band.
     pub band: Option<(f64, f64)>,
+    /// `c <low>,<high>;2:<low>,<high>` (Python cutter band list): one entry per channel, in order. `2:` reads
+    /// `src2`. Set only by this form; the TUI `c <low> <high>` form stays in `band`.
+    pub channels: Option<Vec<gk_mix::channels::Channel>>,
+    /// `src2 <path>` (Python `src2`): the second source that `2:` channels read.
+    pub src2: Option<PathBuf>,
     /// `m q` (quantized euclid mixer): `true` selects it; the rest of the `q` fields default to k=3, n=8, fill.
     pub quantized: bool,
     /// `m poly` (polyrhythm mixer): `true` selects it.
@@ -170,6 +176,18 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         if let ["c", "raw", after @ ..] = tail {
             // Python `c raw` (tui/amc.py parse_bands): one bypass band 0..15000, the same as no `c` at all.
             req.band = None;
+            tail = after;
+            continue;
+        }
+        if let ["c", spec, after @ ..] = tail {
+            if spec.contains(',') || spec.contains(';') {
+                req.channels = Some(parse_channels(spec)?);
+                tail = after;
+                continue;
+            }
+        }
+        if let ["src2", path, after @ ..] = tail {
+            req.src2 = Some(PathBuf::from(path));
             tail = after;
             continue;
         }
@@ -319,6 +337,32 @@ fn parse_streams(spec: &str) -> Result<Vec<gk_mix::poly_plan::PolyStream>, Strin
         return Err(bad());
     }
     Ok(streams)
+}
+
+/// The Python cutter band list `low,high;2:low,high` (`cutter/sample_cut_tool.py`): whole Hz edges, `2:` marks
+/// a channel that reads `src2`. An edge of 0 becomes 1 Hz, as Python's `ChannelConfig` does.
+fn parse_channels(spec: &str) -> Result<Vec<gk_mix::channels::Channel>, String> {
+    let bad = || format!("amc token c takes <low>,<high> bands separated by \";\", got {spec:?}");
+    let edge = |s: &str| -> Result<f64, String> {
+        let v: i64 = s.trim().parse().map_err(|_| bad())?;
+        if v < 0 {
+            return Err(bad());
+        }
+        Ok(v.max(1) as f64)
+    };
+    spec.split(';')
+        .map(|seg| {
+            let (source2, body) = match seg.strip_prefix("2:") {
+                Some(rest) => (true, rest),
+                None => (false, seg),
+            };
+            let (low, high) = body.split_once(',').ok_or_else(bad)?;
+            Ok(gk_mix::channels::Channel {
+                band: Some((edge(low)?, edge(high)?)),
+                source2,
+            })
+        })
+        .collect()
 }
 
 /// A band edge in Hz for the `c` token: a positive finite number.
@@ -568,6 +612,23 @@ pub fn render_m1(
     .0
 }
 
+/// The M1 beat tracking on the mono mix: `(tempo_bpm, beat_times_ms, grid_ms)`. Python's `beat_track` with the
+/// M1 tightness, then the grid from the beats and the duration in ms.
+pub fn m1_grid(source: &Audio) -> (f64, Vec<i64>, Vec<i64>) {
+    let mono = gk_onset::mono(&source.samples, source.channels);
+    let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
+    let (tempo, frames) = gk_onset::beat_track(&env, source.sample_rate, M1_TIGHTNESS, true);
+    let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, source.sample_rate)
+        .iter()
+        .map(|t| (t * 1000.0) as i64)
+        .collect();
+    // Duration in ms as the Python reference: int(round(len * 1000 / SR)).
+    let duration_ms =
+        (mono.len() as f64 * 1000.0 / f64::from(source.sample_rate)).round_ties_even();
+    let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
+    (tempo, beats_ms, grid)
+}
+
 /// Run the M1 pipeline and also return its trace (tempo, beats, grid, grain plan).
 #[allow(clippy::too_many_arguments)]
 pub fn render_m1_traced(
@@ -581,17 +642,7 @@ pub fn render_m1_traced(
     reverse_prob: f64,
     window_divider: usize,
 ) -> (Audio, M1Trace) {
-    let mono = gk_onset::mono(&source.samples, source.channels);
-    let env = gk_onset::beat_onset_envelope(&mono, source.sample_rate);
-    let (tempo, frames) = gk_onset::beat_track(&env, source.sample_rate, M1_TIGHTNESS, true);
-    let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, source.sample_rate)
-        .iter()
-        .map(|t| (t * 1000.0) as i64)
-        .collect();
-    // Duration in ms as the Python reference: int(round(len * 1000 / SR)).
-    let duration_ms =
-        (mono.len() as f64 * 1000.0 / f64::from(source.sample_rate)).round_ties_even();
-    let grid = gk_grid::grid_ms(&beats_ms, duration_ms);
+    let (tempo, beats_ms, grid) = m1_grid(source);
     let stretched_ms =
         |length_ms: i64| gk_mix::stretched_grain_ms(length_ms, source.sample_rate, grain_speed);
     let (plan, rendered) = if env_pct > 0.0 || reverse_prob > 0.0 {
@@ -735,6 +786,89 @@ fn main() -> ExitCode {
 }
 
 /// Render one checked amc request from the already-decoded source and write it.
+/// `rw` with a `c` band list and/or `src2` (Python `default_mixer` with several channels): each grain draws a
+/// start per channel, cuts it from the primary or from `src2`, bands it and overlays. Only mono `rw`, with
+/// no speed, snap or reverse, is ported.
+fn render_channels_request(
+    cli: &Cli,
+    source: &Audio,
+    request: &AmcRequest,
+    label: Option<&str>,
+) -> ExitCode {
+    let refuse = |msg: &str| {
+        eprintln!("UNSUPPORTED: {msg} (docs/parity-matrix.md)");
+        ExitCode::from(2)
+    };
+    if request.lib || request.poly || request.quantized {
+        return refuse("amc c band lists and src2 are only ported with m rw");
+    }
+    if request.speed.is_some() || request.grain_speed.is_some() || request.snap {
+        return refuse("amc c band lists and src2 with s, ss or snap are not ported yet");
+    }
+    if request.reverse_prob.unwrap_or(0.0) > 0.0 {
+        return refuse("amc c band lists and src2 with rv are not ported yet");
+    }
+    let Some(channels) = request.channels.as_ref() else {
+        return refuse("amc src2 needs a c band list naming the 2: channels");
+    };
+    if source.channels != 1 {
+        return refuse("amc c band lists and src2 render mono sources only so far");
+    }
+    let rate = source.sample_rate;
+    let seed = request.seed.unwrap_or_else(clock_seed);
+    let sample_length_ms = request.sample_length_ms.unwrap_or(M1_SAMPLE_LENGTH_MS);
+    let env_pct = request.env_pct.unwrap_or(8.0);
+    let divider = request.window_divider.unwrap_or(M1_WINDOW_DIVIDER);
+    let src2_audio = match request.src2.as_deref() {
+        None => None,
+        Some(path) => match gk_audio::read_wav(path) {
+            Ok(a) => Some(a),
+            Err(e) => {
+                eprintln!("UNKNOWN: cannot decode {}: {e:?}", path.display());
+                return ExitCode::from(3);
+            }
+        },
+    };
+    if let Some(a) = &src2_audio {
+        if a.channels != 1 || a.sample_rate != rate {
+            return refuse("amc src2 must be mono at the primary's sample rate so far");
+        }
+    }
+    let to_i16 = |a: &Audio| -> Vec<i16> {
+        a.samples
+            .iter()
+            .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+            .collect()
+    };
+    let primary = to_i16(source);
+    let src2 = src2_audio.as_ref().map(to_i16);
+    let (_, _, grid) = m1_grid(source);
+    let rows =
+        gk_grains::plan_rw_channels(&grid, divider, sample_length_ms, seed, None, channels.len());
+    let out = match gk_mix::channels::render_rw_channels(
+        &primary,
+        src2.as_deref(),
+        rate,
+        channels,
+        &rows,
+        sample_length_ms,
+        env_pct,
+        None,
+    ) {
+        Ok(v) => v,
+        Err(msg) => {
+            eprintln!("band filter: {msg}");
+            return ExitCode::from(2);
+        }
+    };
+    let rendered = Audio {
+        samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
+        channels: 1,
+        sample_rate: rate,
+    };
+    write_output(cli, &rendered, seed, label)
+}
+
 fn render_request(
     cli: &Cli,
     source: &Audio,
@@ -749,6 +883,9 @@ fn render_request(
     if request.window_divider.is_some() && (request.lib || request.poly || request.quantized) {
         eprintln!("UNSUPPORTED: amc w is only ported with m rw (docs/parity-matrix.md)");
         return ExitCode::from(2);
+    }
+    if request.channels.is_some() || request.src2.is_some() {
+        return render_channels_request(cli, source, request, label);
     }
     if request.lib {
         if request.band.is_some()
@@ -1197,6 +1334,61 @@ mod tests {
         assert!(parse_amc_line("amc m zz").unwrap_err().contains("\"m\""));
         assert_eq!(parse_amc_line("amc ss 4").unwrap().grain_speed, Some(4.0));
         assert!(parse_amc_line("xyz").is_err());
+    }
+
+    #[test]
+    fn channel_list_token_parses_bands_src2_and_zero_edges() {
+        let req = parse_amc_line("amc src2 a.wav c 0,250;2:250,15000 seed 0 env 0").unwrap();
+        assert_eq!(req.src2, Some(PathBuf::from("a.wav")));
+        let chans = req.channels.unwrap();
+        assert_eq!(chans.len(), 2);
+        // Python ChannelConfig turns a 0 edge into 1 Hz; channel 1 reads source2.
+        assert_eq!(chans[0].band, Some((1.0, 250.0)));
+        assert!(!chans[0].source2);
+        assert_eq!(chans[1].band, Some((250.0, 15000.0)));
+        assert!(chans[1].source2);
+        // A single `c <low> <high>` stays the TUI band, not a channel list.
+        let single = parse_amc_line("amc c 200 3000").unwrap();
+        assert!(single.channels.is_none());
+        assert_eq!(single.band, Some((200.0, 3000.0)));
+        assert!(parse_amc_line("amc c 0,x").is_err());
+        assert!(parse_amc_line("amc c -5,10").is_err());
+    }
+
+    #[test]
+    fn src2_head_matches_oracle_golden() {
+        // Oracle golden src2_band_golden.json: `amc src2 ... c 0,250;2:250,15000 seed 0 env 0`, rw, window
+        // divider 2 (the Python AutoMixerConfig default the generator used). Frames exact, head 4096 samples.
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let src2 = gk_audio::read_wav(format!(
+            "{root}/tests/reference/src2/src2_sine440_22050.wav"
+        ))
+        .expect("src2 fixture decodes");
+        let primary = f1_source();
+        let to_i16 = |a: &Audio| -> Vec<i16> {
+            a.samples
+                .iter()
+                .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+                .collect()
+        };
+        let (_, _, grid) = m1_grid(&primary);
+        let channels = parse_channels("0,250;2:250,15000").unwrap();
+        let rows = gk_grains::plan_rw_channels(&grid, 2, 120, 0, None, channels.len());
+        let out = gk_mix::channels::render_rw_channels(
+            &to_i16(&primary),
+            Some(&to_i16(&src2)),
+            primary.sample_rate,
+            &channels,
+            &rows,
+            120,
+            0.0,
+            None,
+        )
+        .unwrap();
+        let golden = golden_head("src2_band_golden.json");
+        assert_eq!(out.len(), 52920);
+        let head: Vec<i64> = out[..4096].iter().map(|&v| i64::from(v)).collect();
+        assert_eq!(head, golden);
     }
 
     #[test]

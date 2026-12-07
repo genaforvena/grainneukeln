@@ -121,6 +121,25 @@ pub fn apply_envelope_i16(samples: &[i16], rate: u32, length_ms: i64, pct: f64) 
         .collect()
 }
 
+/// Python `band_pass_filer` on a mono int16 chunk (`high_pass` then `low_pass`, both in Hz). The filter output
+/// sits on the int16 grid. An empty chunk stays empty.
+pub fn band_i16(piece: &[i16], rate: u32, band: (f64, f64)) -> Result<Vec<i16>, &'static str> {
+    if piece.is_empty() {
+        return Ok(Vec::new());
+    }
+    let audio = Audio {
+        samples: piece.iter().map(|&v| f32::from(v) / 32768.0).collect(),
+        channels: 1,
+        sample_rate: rate,
+    };
+    let filtered = gk_filter::band_pass(&audio, band.0, band.1)?;
+    Ok(filtered
+        .samples
+        .iter()
+        .map(|&v| (f64::from(v) * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
+        .collect())
+}
+
 /// One grain of an int16 mono plan (the audio side of Python `_create_grain` after the cut): the source
 /// slice `[start, start + len)` truncated at the source end, reversed when `reverse`, laid at the start of
 /// a silent slot of `len` frames, then the envelope when `shaped`. `shaped` is false when the source is no
@@ -148,21 +167,8 @@ pub fn cut_grain_i16(
     if reverse {
         piece.reverse();
     }
-    if let Some((low, high)) = band {
-        if !piece.is_empty() {
-            // Python `band_pass_filer` on the int16 chunk; the filter output sits on the int16 grid.
-            let audio = Audio {
-                samples: piece.iter().map(|&v| f32::from(v) / 32768.0).collect(),
-                channels: 1,
-                sample_rate: rate,
-            };
-            let filtered = gk_filter::band_pass(&audio, low, high)?;
-            piece = filtered
-                .samples
-                .iter()
-                .map(|&v| (f64::from(v) * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
-                .collect();
-        }
+    if let Some(band) = band {
+        piece = band_i16(&piece, rate, band)?;
     }
     piece.truncate(slot);
     piece.resize(slot, 0);
