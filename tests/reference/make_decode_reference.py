@@ -52,9 +52,16 @@ def encode_inputs():
 
 
 def decode(path, fmt):
+    """Decode with pydub. pydub's ogg path yields 32-bit samples (sample_width 4) while mp3 and flac yield 16-bit;
+    the golden is 16-bit for all three, so a 32-bit decode is converted with pydub's set_sample_width(2) (a
+    right shift by 16 bits, i.e. truncation). Casting the 32-bit array to int16 directly would wrap and corrupt
+    the reference, which an earlier version of this generator did; the original width is recorded."""
     seg = AudioSegment.from_file(path, fmt)
+    original_width = seg.sample_width
+    if seg.sample_width != 2:
+        seg = seg.set_sample_width(2)
     samples = np.array(seg.get_array_of_samples(), dtype="<i2")
-    return seg, samples
+    return seg, samples, original_width
 
 
 def main():
@@ -67,7 +74,7 @@ def main():
         "files": {},
     }
     for name in ENCODES:
-        seg, samples = decode(os.path.join(DIR, name), FORMAT[name])
+        seg, samples, original_width = decode(os.path.join(DIR, name), FORMAT[name])
         if not np.any(samples):
             raise RuntimeError(f"{name}: decoded silence; the golden would be meaningless")
         head = samples[:HEAD]
@@ -76,6 +83,7 @@ def main():
             "frame_rate": seg.frame_rate,
             "channels": seg.channels,
             "sample_width": seg.sample_width,
+            "decoded_sample_width": original_width,
             "frames": int(len(samples) // seg.channels),
             "head_sha256_i16le": hashlib.sha256(head.tobytes()).hexdigest(),
             "full_sha256_i16le": hashlib.sha256(samples.tobytes()).hexdigest(),

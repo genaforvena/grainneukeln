@@ -1,0 +1,32 @@
+//! Oracle decode check (tests/reference/decode_golden.json, section "Decode mp3, ogg, flac" in
+//! TOLERANCES.md). Decodes the committed F1 encodings with `read_mp3`, `read_ogg` and `read_flac`
+//! and dumps each as int16 little-endian (round(x * 32768), clipped) to $GK_DECODE_DUMP_DIR/<file>.i16.
+//! The comparison is done by tests/reference/compare_decode.py. Skips when the env var is unset.
+
+use gk_audio::{read_flac, read_mp3, read_ogg, Audio};
+use std::path::PathBuf;
+
+fn dump(audio: &Audio, path: PathBuf) {
+    let mut bytes = Vec::with_capacity(audio.samples.len() * 2);
+    for s in &audio.samples {
+        let v = (s * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(path, &bytes).expect("write dump");
+}
+
+#[test]
+fn dump_decode_fixtures() {
+    let Ok(dump_dir) = std::env::var("GK_DECODE_DUMP_DIR") else {
+        eprintln!("GK_DECODE_DUMP_DIR unset; skipping decode dump");
+        return;
+    };
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode");
+    let out = PathBuf::from(&dump_dir);
+    let mp3 = read_mp3(root.join("F1.mp3")).expect("F1.mp3 decodes");
+    dump(&mp3, out.join("F1.mp3.i16"));
+    let ogg = read_ogg(root.join("F1.ogg")).expect("F1.ogg decodes");
+    dump(&ogg, out.join("F1.ogg.i16"));
+    let flac = read_flac(root.join("F1.flac")).expect("F1.flac decodes");
+    dump(&flac, out.join("F1.flac.i16"));
+}
