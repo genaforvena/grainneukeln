@@ -10,6 +10,7 @@ use crate::params::{self, ParamsFields, ParamsValues};
 use crate::run_panel::{self, RunPanel, Start};
 use crate::session::SessionState;
 use crate::tracks::TracksPanel;
+use crate::uxn;
 
 /// The params panel's inputs in the Python Grid order (`tui/widgets/params_panel.py` compose).
 pub const PARAMS_FIELDS: [&str; 7] = [
@@ -63,6 +64,11 @@ fn no_parser(_: &str) -> Result<String, String> {
 /// Renders one grind through the CLI's engine (the caller's, injected because gk-cli depends on gk-tui): the
 /// source path, the amc words, the output directory. `Ok` carries the written file, `Err` the reason.
 pub type RenderRunner = fn(&str, &[String], &str) -> Result<String, String>;
+
+/// The ROM check the Run gate asks for a non-blank path: a plain file test.
+fn rom_is_file(path: &str) -> bool {
+    std::path::Path::new(path).is_file()
+}
 
 fn no_renderer(_: &str, _: &[String], _: &str) -> Result<String, String> {
     Err("no render engine is wired into this TUI".to_string())
@@ -121,6 +127,14 @@ pub struct App {
     pub series_text: String,
     /// The Run panel: its log and the start gate's decisions.
     pub run: RunPanel,
+    /// The Uxn panel (Ctrl+6): the two toggles, the ROM path as typed, and the ticks as typed and as parsed.
+    pub uxn_enabled: bool,
+    pub uxn_feedback: bool,
+    pub uxn_rom_text: String,
+    pub uxn_ticks: i64,
+    pub uxn_ticks_text: String,
+    /// Which Uxn control has focus: 0 the ROM path, 1 the ticks, 2 Drive from ROM, 3 Closed-loop (Tab cycles).
+    pub uxn_cursor: usize,
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -223,6 +237,12 @@ impl App {
             source_loaded: false,
             series_text: String::new(),
             run: RunPanel::new(),
+            uxn_enabled: false,
+            uxn_feedback: false,
+            uxn_rom_text: String::new(),
+            uxn_ticks: 8,
+            uxn_ticks_text: "8".to_string(),
+            uxn_cursor: 0,
         }
     }
 
@@ -282,7 +302,12 @@ impl App {
         let text_focus = bands_input
             || matches!(
                 self.focus,
-                Focus::Amc | Focus::Panel('1') | Focus::Panel('2') | Focus::Panel('3')
+                Focus::Amc
+                    | Focus::Panel('1')
+                    | Focus::Panel('2')
+                    | Focus::Panel('3')
+                    | Focus::Panel('5')
+                    | Focus::Panel('6')
             );
         if let Some(action) = keys::lookup(&key) {
             let typing = text_focus && plain && matches!(key.code, KeyCode::Char(_));
@@ -297,6 +322,10 @@ impl App {
         }
         if self.focus == Focus::Panel('5') && plain {
             self.series_key(key.code);
+            return;
+        }
+        if self.focus == Focus::Panel('6') && plain {
+            self.uxn_key(key.code);
             return;
         }
         if text_focus && plain {
@@ -370,6 +399,29 @@ impl App {
 
     /// A key on the mixer panel: typed text and Backspace edit the input under the cursor, Tab moves to the next one.
     /// Enter does nothing here, as in Python's mode panel, which has no submit handler.
+    /// A key on the Uxn panel: Tab cycles the four controls; on a toggle, Space flips it; on the ROM path and the
+    /// ticks, typed text and Backspace edit the field (the ticks keep their last valid value, as Python does).
+    fn uxn_key(&mut self, code: KeyCode) {
+        match (self.uxn_cursor, code) {
+            (_, KeyCode::Tab) => self.uxn_cursor = (self.uxn_cursor + 1) % 4,
+            (2, KeyCode::Char(' ')) => self.uxn_enabled = !self.uxn_enabled,
+            (3, KeyCode::Char(' ')) => self.uxn_feedback = !self.uxn_feedback,
+            (0, KeyCode::Char(c)) => self.uxn_rom_text.push(c),
+            (0, KeyCode::Backspace) => {
+                self.uxn_rom_text.pop();
+            }
+            (1, KeyCode::Char(c)) => {
+                self.uxn_ticks_text.push(c);
+                self.uxn_ticks = uxn::parse_ticks(&self.uxn_ticks_text, self.uxn_ticks);
+            }
+            (1, KeyCode::Backspace) => {
+                self.uxn_ticks_text.pop();
+                self.uxn_ticks = uxn::parse_ticks(&self.uxn_ticks_text, self.uxn_ticks);
+            }
+            _ => {}
+        }
+    }
+
     /// A key on the Run panel: typed text and Backspace edit the series input (Python `on_input_changed`).
     fn series_key(&mut self, code: KeyCode) {
         match code {
@@ -489,11 +541,16 @@ impl App {
     pub fn run_grind(&mut self) {
         self.apply_params();
         let session = self.session_view();
-        // No Uxn control in the model yet, so no ROM is checked; the answer is never read while it is off.
-        let combinations = match self.run.start(&session, |_| false) {
+        let combinations = match self.run.start(&session, rom_is_file) {
             Start::Refused => return,
             Start::Go { combinations } => combinations,
         };
+        if session.uxn_enabled {
+            self.run
+                .log
+                .push("Uxn control is not rendered by the TUI yet: nothing written.".to_string());
+            return;
+        }
         if combinations > 1 {
             self.run
                 .log
@@ -522,6 +579,10 @@ impl App {
             window_divider: self.params.window_divider,
             sample_length_ms: self.params.sample_length_ms,
             tracks: self.tracks.tracks().to_vec(),
+            uxn_enabled: self.uxn_enabled,
+            uxn_feedback: self.uxn_feedback,
+            uxn_rom_path: self.uxn_rom_text.clone(),
+            uxn_ticks: self.uxn_ticks,
             mode: self.mixer.mode.clone(),
             series_spec: self.series_text.clone(),
             env_pct: self.params.env_pct,
@@ -587,8 +648,9 @@ mod tests {
 
     #[test]
     fn q_quits_outside_the_text_inputs() {
+        // Panel 4's table takes no text, so q quits there; panels 5 and 6 hold text inputs and type q.
         let mut app = App::new();
-        app.handle_key(ctrl('5'));
+        app.handle_key(ctrl('4'));
         app.handle_key(ch('q'));
         assert!(app.quit);
     }
@@ -1056,5 +1118,64 @@ mod run_panel_tests {
         assert_eq!(s.series_spec, "s [0.8:1.2:0.2]");
         assert_eq!(s.mode, "rw");
         assert_eq!(app.run.start(&s, |_| false), Start::Go { combinations: 3 });
+    }
+}
+
+#[cfg(test)]
+mod uxn_panel_tests {
+    use super::*;
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn tab_cycles_the_uxn_controls_and_space_flips_the_toggles() {
+        let mut app = App::new();
+        app.handle_key(ctrl('6'));
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert!(app.uxn_enabled);
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert!(app.uxn_feedback);
+    }
+
+    #[test]
+    fn typed_ticks_keep_the_last_valid_value_and_the_rom_path_is_live() {
+        let mut app = App::new();
+        app.handle_key(ctrl('6'));
+        for c in "a.rom".chars() {
+            app.handle_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(app.uxn_rom_text, "a.rom");
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Backspace));
+        app.handle_key(key(KeyCode::Char('1')));
+        app.handle_key(key(KeyCode::Char('2')));
+        assert_eq!((app.uxn_ticks_text.as_str(), app.uxn_ticks), ("12", 12));
+        app.handle_key(key(KeyCode::Char('x')));
+        assert_eq!((app.uxn_ticks_text.as_str(), app.uxn_ticks), ("12x", 12));
+    }
+
+    #[test]
+    fn a_uxn_run_is_refused_not_rendered_as_a_plain_grind() {
+        let mut app = App::with_engine(no_parser, no_loader, |_, _, _| {
+            Err("must not be called for a Uxn run".to_string())
+        });
+        app.source_loaded = true;
+        app.source_path = "clip.wav".to_string();
+        app.params_text[3] = "300".to_string();
+        app.uxn_enabled = true;
+        app.run_grind();
+        assert_eq!(
+            app.run.log.last().map(String::as_str),
+            Some("Uxn control is not rendered by the TUI yet: nothing written.")
+        );
     }
 }

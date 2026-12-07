@@ -13,6 +13,7 @@ pub mod run;
 pub mod run_panel;
 pub mod session;
 pub mod tracks;
+pub mod uxn;
 
 pub use app::{App, Focus, Screen};
 pub use keys::Action;

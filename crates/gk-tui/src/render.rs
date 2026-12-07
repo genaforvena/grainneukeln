@@ -83,6 +83,19 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     app.series_text,
                     crate::run_panel::button_label(ready)
                 )
+            } else if *id == '6' {
+                let rom = crate::uxn::resolved_rom(&app.uxn_rom_text, "uxn_ctrl/paramgen.rom");
+                let status = crate::uxn::status_line(&crate::uxn::readiness(
+                    &rom,
+                    std::path::Path::new(&rom).is_file(),
+                ));
+                format!(
+                    "Ctrl+{id}  {name}: rom {}  ticks {}  drive {}  closed-loop {}  {status}",
+                    app.uxn_rom_text,
+                    app.uxn_ticks_text,
+                    if app.uxn_enabled { "on" } else { "off" },
+                    if app.uxn_feedback { "on" } else { "off" }
+                )
             } else if *id == '3' {
                 let field = crate::app::MIXER_FIELDS[app.mixer_cursor];
                 format!(
