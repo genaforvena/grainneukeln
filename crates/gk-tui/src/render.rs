@@ -49,6 +49,13 @@ pub fn draw(frame: &mut Frame, app: &App) {
             let line = if *id == '1' {
                 let status = app.source_status.as_deref().unwrap_or("");
                 format!("Ctrl+{id}  {name}: {}  {status}", app.source_text)
+            } else if *id == '2' {
+                let field = crate::app::PARAMS_FIELDS[app.params_cursor];
+                let status = app.params_status.as_deref().unwrap_or("");
+                format!(
+                    "Ctrl+{id}  {name}: {field} = {}  {status}",
+                    app.params_text[app.params_cursor]
+                )
             } else {
                 format!("Ctrl+{id}  {name}")
             };

@@ -5,6 +5,20 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::keys::{self, Action};
+use crate::params::{self, ParamsFields, ParamsValues};
+
+/// The params panel's inputs in the Python Grid order (`tui/widgets/params_panel.py` compose).
+pub const PARAMS_FIELDS: [&str; 7] = [
+    "speed",
+    "sample_speed",
+    "window_divider",
+    "sample_length",
+    "env_pct",
+    "reverse_prob",
+    "seed",
+];
+/// Index of `sample_length` in `PARAMS_FIELDS`: the one field that resolves `/N` and `*N` on Enter.
+const SAMPLE_LENGTH: usize = 3;
 
 /// The screen on top of the stack. `Main` is the base screen; `Help` is the modal `?` / F1 overlay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +66,40 @@ pub struct App {
     pub source_status: Option<String>,
     parser: AmcParser,
     loader: SourceLoader,
+    /// The params the session runs with (Python `state.py` defaults until a value is typed and Run applies it).
+    pub params: ParamsValues,
+    /// The seven params inputs as typed, in `PARAMS_FIELDS` order.
+    pub params_text: [String; 7],
+    /// Which params input receives typed text (Tab moves it, as Textual's focus does).
+    pub params_cursor: usize,
+    /// What Run made of the params: the refusal reasons, or `applied`. `None` until Run.
+    pub params_status: Option<String>,
+}
+
+/// The params as `tui/state.py` initialises them (the TUI's `AutomixState` defaults).
+pub fn default_params() -> ParamsValues {
+    ParamsValues {
+        speed: 1.0,
+        sample_speed: 1.0,
+        window_divider: 2,
+        sample_length_ms: 0,
+        env_pct: 8.0,
+        reverse_prob: 0.0,
+        seed: None,
+    }
+}
+
+/// The params inputs as Python's `str(...)` shows them on a fresh session.
+fn default_params_text() -> [String; 7] {
+    [
+        "1.0".into(),
+        "1.0".into(),
+        "2".into(),
+        "0".into(),
+        "8.0".into(),
+        "0.0".into(),
+        String::new(),
+    ]
 }
 
 /// The three kinds of source the Python source panel tells apart on submit (`tui/widgets/source_panel.py`).
@@ -93,6 +141,10 @@ impl App {
             source_status: None,
             parser: no_parser,
             loader: no_loader,
+            params: default_params(),
+            params_text: default_params_text(),
+            params_cursor: 0,
+            params_status: None,
         }
     }
 
@@ -137,7 +189,10 @@ impl App {
             return;
         }
         let plain = !key.modifiers.contains(KeyModifiers::CONTROL);
-        let text_focus = matches!(self.focus, Focus::Amc | Focus::Panel('1'));
+        let text_focus = matches!(
+            self.focus,
+            Focus::Amc | Focus::Panel('1') | Focus::Panel('2')
+        );
         if let Some(action) = keys::lookup(&key) {
             let typing = text_focus && plain && matches!(key.code, KeyCode::Char(_));
             if !typing {
@@ -146,6 +201,10 @@ impl App {
             }
         }
         if text_focus && plain {
+            if self.focus == Focus::Panel('2') {
+                self.params_key(key.code);
+                return;
+            }
             let (text, submit): (&mut String, fn(&mut App)) = if self.focus == Focus::Amc {
                 (&mut self.amc_line, App::apply_amc)
             } else {
@@ -178,6 +237,50 @@ impl App {
         });
     }
 
+    /// A key on the params panel: Tab moves to the next input, Enter on sample length resolves `/N` `*N` in place
+    /// (Python `ParamsPanel.on_input_submitted`), and typed text and Backspace edit the input under the cursor.
+    fn params_key(&mut self, code: KeyCode) {
+        let text = &mut self.params_text[self.params_cursor];
+        match code {
+            KeyCode::Char(c) => text.push(c),
+            KeyCode::Backspace => {
+                text.pop();
+            }
+            KeyCode::Tab => self.params_cursor = (self.params_cursor + 1) % PARAMS_FIELDS.len(),
+            KeyCode::Enter if self.params_cursor == SAMPLE_LENGTH => {
+                match params::resolve_length(text, self.params.sample_length_ms) {
+                    Ok(v) => {
+                        self.params.sample_length_ms = v;
+                        *text = v.to_string();
+                        self.params_status = None;
+                    }
+                    Err(reason) => self.params_status = Some(reason),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Run (Ctrl+R): apply the params inputs to the session, as Python `action_run` does first. Refusals are kept
+    /// for the panel to show; a refused field keeps its old value. The grind itself is a later slice.
+    pub fn apply_params(&mut self) {
+        let fields = ParamsFields {
+            speed: &self.params_text[0],
+            sample_speed: &self.params_text[1],
+            window_divider: &self.params_text[2],
+            sample_length: &self.params_text[3],
+            env_pct: &self.params_text[4],
+            reverse_prob: &self.params_text[5],
+            seed: &self.params_text[6],
+        };
+        let errors = params::apply(&mut self.params, &fields);
+        self.params_status = Some(if errors.is_empty() {
+            "applied".to_string()
+        } else {
+            errors.join("; ")
+        });
+    }
+
     pub fn dispatch(&mut self, action: Action) {
         self.last_action = Some(action);
         match action {
@@ -186,7 +289,8 @@ impl App {
             Action::FocusPanel(c) => self.focus = Focus::Panel(c),
             Action::Help => self.screens.push(Screen::Help),
             Action::Quit => self.quit = true,
-            Action::Run | Action::Record | Action::Info | Action::OpenCrashLog => {}
+            Action::Run => self.apply_params(),
+            Action::Record | Action::Info | Action::OpenCrashLog => {}
         }
     }
 }
@@ -310,14 +414,94 @@ mod tests {
     }
 
     #[test]
+    fn params_inputs_take_typed_text_and_tab_moves_between_them() {
+        let mut app = App::new();
+        app.handle_key(ctrl('2'));
+        assert_eq!(app.focus, Focus::Panel('2'));
+        // Speed is the first input: "1.0" + "5" typed after a Backspace.
+        app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        app.handle_key(ch('5'));
+        assert_eq!(app.params_text[0], "1.5");
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.params_cursor, 1);
+        assert_eq!(
+            app.params_text[1], "1.0",
+            "Tab leaves the other inputs alone"
+        );
+    }
+
+    #[test]
+    fn enter_on_sample_length_resolves_slash_and_star_in_place() {
+        let mut app = App::new();
+        app.handle_key(ctrl('2'));
+        for _ in 0..3 {
+            app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        }
+        assert_eq!(app.params_cursor, 3);
+        app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        for c in "500".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.params.sample_length_ms, 500);
+        assert_eq!(app.params_text[3], "500");
+
+        // /2 then /2 is /4: the field is reflected back as concrete ms, as the Python Enter handler does.
+        for _ in 0..3 {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        for c in "/2".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.params.sample_length_ms, 250);
+        assert_eq!(app.params_text[3], "250");
+
+        for _ in 0..3 {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        for c in "/0".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.params.sample_length_ms, 250,
+            "a refused entry keeps the old length"
+        );
+        assert_eq!(
+            app.params_status.as_deref(),
+            Some("Sample length: cannot */÷ by 0")
+        );
+    }
+
+    #[test]
+    fn run_applies_the_params_and_reports_refusals_per_field() {
+        let mut app = App::new();
+        app.params_text[0] = "2.5".to_string();
+        app.handle_key(ctrl('r'));
+        assert_eq!(app.params.speed, 2.5);
+        assert_eq!(app.params_status.as_deref(), Some("applied"));
+
+        app.params_text[0] = "11".to_string();
+        app.params_text[2] = "3".to_string();
+        app.handle_key(ctrl('r'));
+        assert_eq!(app.params.speed, 2.5, "refused speed keeps the old value");
+        assert_eq!(app.params.window_divider, 3, "valid divider still applies");
+        assert_eq!(
+            app.params_status.as_deref(),
+            Some("Speed: 11.0 out of range 0.1-10.0")
+        );
+    }
+
+    #[test]
     fn help_opens_on_f1_and_question_and_closes_on_esc() {
         let mut app = App::new();
         app.handle_key(press(KeyCode::F(1), KeyModifiers::NONE));
         assert_eq!(app.top(), Screen::Help);
         app.handle_key(press(KeyCode::Esc, KeyModifiers::NONE));
         assert_eq!(app.top(), Screen::Main);
-        // `?` is a bare-letter binding: it opens help only where no text input has focus (panel 1 is one).
-        app.handle_key(ctrl('2'));
+        // `?` is a bare-letter binding: it opens help only where no text input has focus (panels 1 and 2 are).
+        app.handle_key(ctrl('3'));
         app.handle_key(press(KeyCode::Char('?'), KeyModifiers::SHIFT));
         assert_eq!(app.top(), Screen::Help);
         app.handle_key(press(KeyCode::Char('?'), KeyModifiers::SHIFT));
