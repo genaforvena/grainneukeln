@@ -1404,6 +1404,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn run_wrapper_argv_from_the_python_golden_parses_in_the_rust_cli() {
+        // Parity row 185 (run.sh, run_tui.sh, run_with_params.sh). The Python argv is oracle's golden
+        // tests/reference/run_wrappers_golden.tsv. Each `python main.py ...` line must parse as the same words
+        // given to grainneukeln-cli, except --gui, which the owner dropped (parity-matrix.md, 2026-12-06).
+        let tsv = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/reference/run_wrappers_golden.tsv"
+        ))
+        .unwrap();
+        let mut checked = 0;
+        for line in tsv.lines().skip(1) {
+            let cols: Vec<&str> = line.split('\t').collect();
+            let (tool, argv) = (cols[2], cols[3]);
+            if tool != "python" && tool != "python3" {
+                continue;
+            }
+            let words: Vec<&str> = argv.split_whitespace().collect();
+            assert_eq!(words[0], "main.py", "{argv}");
+            let rest = &words[1..];
+            let parsed = Cli::try_parse_from(
+                std::iter::once("grainneukeln-cli").chain(rest.iter().copied()),
+            );
+            match rest {
+                ["--gui"] => assert!(parsed.is_err(), "--gui is dropped and must not parse"),
+                ["--tui"] => {
+                    let cli = parsed.unwrap();
+                    assert!(cli.tui);
+                    assert_eq!(unported_flag(&cli), None);
+                }
+                ["assets/test_audio.wav", "output/"] => {
+                    let cli = parsed.unwrap();
+                    assert_eq!(cli.source(), Path::new("assets/test_audio.wav"));
+                    assert_eq!(cli.dest_dir(), Path::new("output/"));
+                    assert_eq!(cli.command_line(), "");
+                }
+                [url, "output", "amc", rest_cmd @ ..] => {
+                    let cli = parsed.unwrap();
+                    assert_eq!(cli.source(), Path::new(url));
+                    assert_eq!(cli.dest_dir(), Path::new("output"));
+                    assert_eq!(cli.command_line(), format!("amc {}", rest_cmd.join(" ")));
+                    assert_eq!(cli.command_line(), "amc ss 1.2 s 0.8 l /3 d 60");
+                }
+                other => panic!("golden argv not covered by the row 185 check: {other:?}"),
+            }
+            checked += 1;
+        }
+        assert_eq!(
+            checked, 4,
+            "run.sh 1 + run_tui.sh 1 + run_with_params.sh 2 python lines"
+        );
+    }
+
+    #[test]
     fn a_failed_render_appends_one_crash_record_and_a_port_gap_does_not() {
         // Python test_engine_crash.py: a failure on the grind path appends one record; a refusal is not a crash here.
         let dir = std::env::temp_dir().join(format!("gk-crash-record-{}", std::process::id()));
