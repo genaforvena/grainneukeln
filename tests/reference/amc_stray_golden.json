@@ -1,0 +1,84 @@
+[
+  {
+    "base_length_ms": 240,
+    "errors": [
+      "unknown token '/7' — known: acc c cyc ek en env fg fill l lib lk m nofill nosnap pat pr rot rv s seed snap src2 ss sw w"
+    ],
+    "line": "amc l 120 /7",
+    "updates": {
+      "sample_length_ms": 120
+    }
+  },
+  {
+    "base_length_ms": 240,
+    "errors": [],
+    "line": "amc l /7",
+    "updates": {
+      "sample_length_ms": 34
+    }
+  },
+  {
+    "base_length_ms": 240,
+    "errors": [
+      "unknown token '/7' — known: acc c cyc ek en env fg fill l lib lk m nofill nosnap pat pr rot rv s seed snap src2 ss sw w"
+    ],
+    "line": "amc l 120 /7 env 8 w 4",
+    "updates": {
+      "env_pct": 8.0,
+      "sample_length_ms": 120,
+      "window_divider": 4
+    }
+  },
+  {
+    "base_length_ms": 240,
+    "errors": [
+      "unknown token 'bogus' — known: acc c cyc ek en env fg fill l lib lk m nofill nosnap pat pr rot rv s seed snap src2 ss sw w"
+    ],
+    "line": "amc l 120 bogus",
+    "updates": {
+      "sample_length_ms": 120
+    }
+  },
+  {
+    "base_length_ms": 240,
+    "errors": [
+      "unknown token 'zzz' — known: acc c cyc ek en env fg fill l lib lk m nofill nosnap pat pr rot rv s seed snap src2 ss sw w"
+    ],
+    "line": "amc l 120 zzz 1",
+    "updates": {
+      "sample_length_ms": 120
+    }
+  },
+  {
+    "base_length_ms": 240,
+    "errors": [
+      "l: missing value"
+    ],
+    "line": "amc l 120 l",
+    "updates": {
+      "sample_length_ms": 120
+    }
+  },
+  {
+    "base_length_ms": 240,
+    "errors": [
+      "unknown token '/7' — known: acc c cyc ek en env fg fill l lib lk m nofill nosnap pat pr rot rv s seed snap src2 ss sw w"
+    ],
+    "line": "amc s 2 /7",
+    "updates": {
+      "speed": 2.0
+    }
+  },
+  {
+    "base_length_ms": 240,
+    "errors": [
+      "unknown token '/7' — known: acc c cyc ek en env fg fill l lib lk m nofill nosnap pat pr rot rv s seed snap src2 ss sw w"
+    ],
+    "line": "amc env 8 w 4 /7 snap",
+    "updates": {
+      "env_pct": 8.0,
+      "snap": true,
+      "window_divider": 4
+    }
+  }
+]
