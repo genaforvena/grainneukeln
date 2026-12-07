@@ -27,6 +27,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let rows = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
+        Constraint::Length(1),
         Constraint::Length(3),
         Constraint::Length(1),
     ])
@@ -181,16 +182,19 @@ pub fn draw(frame: &mut Frame, app: &App) {
         (None, true) => " amc (Ctrl+E) · typing ".to_string(),
         (None, false) => " amc (Ctrl+E) ".to_string(),
     };
+    // The live recipe (Python `CommandBar` `#recipe_line`): what Run will render, repainted from the panels.
+    let recipe = crate::amc_line::format_amc(&app.full_session());
+    frame.render_widget(Paragraph::new(recipe), rows[2]);
     frame.render_widget(
         Paragraph::new(app.amc_line.as_str()).block(Block::bordered().title(amc_title.as_str())),
-        rows[2],
+        rows[3],
     );
 
     let status = match &app.crash_notice {
         Some(notice) => format!("focus: {} · {notice}", describe_focus(app.focus)),
         None => format!("focus: {}", describe_focus(app.focus)),
     };
-    frame.render_widget(Paragraph::new(status), rows[3]);
+    frame.render_widget(Paragraph::new(status), rows[4]);
 
     if app.top() == Screen::Crash {
         let area = frame.area();
@@ -273,6 +277,24 @@ mod tests {
         app.handle_key(key(KeyCode::Char('r'), KeyModifiers::CONTROL));
         assert!(screen_text(&app).contains("Ctrl+5  run"));
         assert!(app.run.log[0].starts_with("Cannot run: "));
+    }
+
+    #[test]
+    fn the_recipe_row_above_the_amc_bar_tracks_the_session() {
+        // Python `test_recipe_line_tracks_the_state`: the recipe is what Run will render, and a panel edit repaints it.
+        let mut app = App::new();
+        app.mixer.mode = "poly".into();
+        app.mixer.streams_spec = "4;3".into();
+        app.params.sample_length_ms = 300;
+        let screen = screen_text(&app);
+        assert!(screen.contains("amc m poly l 300"), "recipe drawn");
+        assert!(screen.contains("pr 4;3"), "streams in the recipe");
+        assert!(!screen.contains(" c "), "no band yet");
+        app.tracks.add_track();
+        assert!(
+            screen_text(&app).contains(" c "),
+            "a panel edit repaints the recipe"
+        );
     }
 
     #[test]
