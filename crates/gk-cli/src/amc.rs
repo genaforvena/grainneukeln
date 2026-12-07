@@ -328,8 +328,10 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     if !req.quantized && has_pattern_tokens {
         return Err("amc tokens pat, cyc, rot and acc are only for \"amc m q\"".to_string());
     }
-    if req.pattern.is_none() && (req.cycle_beats.is_some() || req.rotation != 0) {
-        return Err("amc tokens cyc and rot need pat".to_string());
+    // `cyc` without `pat` sets the cycle length of the euclid pattern (Python golden
+    // cyc_render_golden.json); `rot` rotates a named pattern only.
+    if req.pattern.is_none() && req.rotation != 0 {
+        return Err("amc token rot needs pat".to_string());
     }
     if req.pattern.is_some() && (req.euclid_k.is_some() || req.euclid_n.is_some()) {
         return Err("amc tokens ek and en cannot be combined with pat".to_string());
@@ -419,7 +421,7 @@ mod pattern_token_tests {
     #[test]
     fn pattern_tokens_need_m_q_and_pat() {
         assert!(parse_amc_line("amc pat clave32").is_err());
-        assert!(parse_amc_line("amc m q cyc 2").is_err());
+        assert!(parse_amc_line("amc m q rot 2 ek 3 en 8").is_err());
         assert!(parse_amc_line("amc m q pat clave32 ek 3").is_err());
         assert!(parse_amc_line("amc m q pat clave32 cyc 0").is_err());
     }
@@ -439,6 +441,14 @@ mod pattern_token_tests {
         let r = parse_amc_line("amc m q ek 3 en 8 fill acc -4,0 seed 24204").expect("parses");
         assert_eq!(r.accents.as_deref(), Some("-4,0"));
         assert!(r.pattern.is_none());
-        assert!(parse_amc_line("amc m q cyc 2 seed 7").is_err());
+        assert!(parse_amc_line("amc m q rot 2 seed 7").is_err());
+    }
+
+    #[test]
+    fn cyc_parses_on_the_euclid_path_without_pat() {
+        // Python accepts `cyc` on the E(k, n) path (oracle golden cyc_render_golden.json).
+        let r = parse_amc_line("amc m q ek 3 en 8 cyc 4 seed 24204").expect("parses");
+        assert_eq!(r.cycle_beats, Some(4.0));
+        assert!(r.pattern.is_none());
     }
 }

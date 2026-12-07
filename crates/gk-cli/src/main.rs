@@ -279,6 +279,7 @@ pub fn render_q(
     seed: u64,
     k: i64,
     n: i64,
+    cycle_beats: f64,
     fill: bool,
     swing_pct: f64,
     env_pct: f64,
@@ -303,7 +304,7 @@ pub fn render_q(
         source,
         seed,
         &pattern,
-        1.0,
+        cycle_beats,
         fill,
         swing_pct,
         env_pct,
@@ -961,6 +962,7 @@ fn render_request(
                 seed,
                 k,
                 n,
+                request.cycle_beats.unwrap_or(1.0),
                 fill,
                 swing,
                 env_pct,
@@ -1517,10 +1519,10 @@ mod tests {
     fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
-        let fill =
-            render_q(&src, 0, 3, 8, true, 0.0, 0.0, 0.0, None, None).expect("mono fixture renders");
+        let fill = render_q(&src, 0, 3, 8, 1.0, true, 0.0, 0.0, 0.0, None, None)
+            .expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill = render_q(&src, 0, 3, 8, false, 0.0, 0.0, 0.0, None, None)
+        let nofill = render_q(&src, 0, 3, 8, 1.0, false, 0.0, 0.0, 0.0, None, None)
             .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
         let poly = render_poly(
