@@ -129,6 +129,13 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   key), so the Python test that calls `action_focus_amc()` directly never saw it. The Rust port deliberately
   differs: Ctrl+E works from every focus. Oracle records this as the contract.
 - Plain letters (`q`, `i`, `?`) type into the amc bar while it has focus; control chords always run.
+- Enter on the amc bar checks the line with the CLI's `parse_amc_line`, passed into `gk_tui::run` as a function
+  (gk-tui cannot depend on gk-cli). The bar shows `ok: …` or `error: …`. Applying the line to panels comes with
+  the panels seam.
+- Tab order: Python is Textual's default, which is DOM order: source, params (left column), mode, tracks (middle),
+  run, uxn, outputs (right), then the amc bar. Rust keeps that order when the panels land; no reordering.
+- Bare `--tui` parses with no positionals (`source`, `dest_dir` and `commands` are optional to clap; the amc run
+  refuses a missing one with a usage line, exit 2). A terminal that cannot start exits 1 with the error, not a panic.
 
 ## Current state
 
