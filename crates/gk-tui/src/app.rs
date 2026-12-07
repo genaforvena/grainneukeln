@@ -1381,6 +1381,7 @@ mod tests {
     /// The dead-source refusal: a recorder stub that writes a silent WAV is probed before the take, the take never
     /// starts (no `rec-*.wav`), and the status names the source, its peak and the refusal. The stub is found through
     /// `take_which`, so PATH is not touched; it copies a silent WAV onto its last argument and then sleeps.
+    #[cfg(unix)]
     fn silent_stub_which(name: &str) -> Option<String> {
         (name == "pw-record").then(|| {
             std::env::temp_dir()
