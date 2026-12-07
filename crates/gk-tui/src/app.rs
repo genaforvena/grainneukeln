@@ -5,6 +5,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::keys::{self, Action};
+use crate::mixer::{self, MixerFields, MixerValues};
 use crate::params::{self, ParamsFields, ParamsValues};
 
 /// The params panel's inputs in the Python Grid order (`tui/widgets/params_panel.py` compose).
@@ -16,6 +17,20 @@ pub const PARAMS_FIELDS: [&str; 7] = [
     "env_pct",
     "reverse_prob",
     "seed",
+];
+/// The mixer panel's text inputs, in the Python Grid order (`tui/widgets/mode_panel.py`); the two selects and the
+/// two checkboxes have no key path yet and keep the value the session holds.
+pub const MIXER_FIELDS: [&str; 10] = [
+    "euclid_k",
+    "euclid_n",
+    "lib_clusters",
+    "swing",
+    "fill_gain_db",
+    "streams_spec",
+    "pattern_spec",
+    "cycle_beats",
+    "pattern_rot",
+    "accents_spec",
 ];
 /// Index of `sample_length` in `PARAMS_FIELDS`: the one field that resolves `/N` and `*N` on Enter.
 const SAMPLE_LENGTH: usize = 3;
@@ -74,6 +89,32 @@ pub struct App {
     pub params_cursor: usize,
     /// What Run made of the params: the refusal reasons, or `applied`. `None` until Run.
     pub params_status: Option<String>,
+    /// The mixer knobs the session runs with (Python `SessionState` defaults until Run applies typed values).
+    pub mixer: MixerValues,
+    /// The ten mixer text inputs as typed, in `MIXER_FIELDS` order.
+    pub mixer_text: [String; 10],
+    /// Which mixer input receives typed text.
+    pub mixer_cursor: usize,
+}
+
+/// The mixer knobs as `tui/state.py` initialises them.
+pub fn default_mixer() -> MixerValues {
+    MixerValues {
+        mode: "rw".to_string(),
+        lib_policy: "similarity".to_string(),
+        euclid_k: 3,
+        euclid_n: 8,
+        lib_clusters: 6,
+        swing: 0.0,
+        fill_gain_db: -6.0,
+        streams_spec: String::new(),
+        pattern_spec: String::new(),
+        accents_spec: String::new(),
+        cycle_beats: None,
+        pattern_rot: 0,
+        snap: false,
+        fill: true,
+    }
 }
 
 /// The params as `tui/state.py` initialises them (the TUI's `AutomixState` defaults).
@@ -145,6 +186,9 @@ impl App {
             params_text: default_params_text(),
             params_cursor: 0,
             params_status: None,
+            mixer: default_mixer(),
+            mixer_text: mixer::text_from_values(&default_mixer()),
+            mixer_cursor: 0,
         }
     }
 
@@ -191,7 +235,7 @@ impl App {
         let plain = !key.modifiers.contains(KeyModifiers::CONTROL);
         let text_focus = matches!(
             self.focus,
-            Focus::Amc | Focus::Panel('1') | Focus::Panel('2')
+            Focus::Amc | Focus::Panel('1') | Focus::Panel('2') | Focus::Panel('3')
         );
         if let Some(action) = keys::lookup(&key) {
             let typing = text_focus && plain && matches!(key.code, KeyCode::Char(_));
@@ -203,6 +247,10 @@ impl App {
         if text_focus && plain {
             if self.focus == Focus::Panel('2') {
                 self.params_key(key.code);
+                return;
+            }
+            if self.focus == Focus::Panel('3') {
+                self.mixer_key(key.code);
                 return;
             }
             let (text, submit): (&mut String, fn(&mut App)) = if self.focus == Focus::Amc {
@@ -261,8 +309,23 @@ impl App {
         }
     }
 
-    /// Run (Ctrl+R): apply the params inputs to the session, as Python `action_run` does first. Refusals are kept
-    /// for the panel to show; a refused field keeps its old value. The grind itself is a later slice.
+    /// A key on the mixer panel: typed text and Backspace edit the input under the cursor, Tab moves to the next one.
+    /// Enter does nothing here, as in Python's mode panel, which has no submit handler.
+    fn mixer_key(&mut self, code: KeyCode) {
+        let text = &mut self.mixer_text[self.mixer_cursor];
+        match code {
+            KeyCode::Char(c) => text.push(c),
+            KeyCode::Backspace => {
+                text.pop();
+            }
+            KeyCode::Tab => self.mixer_cursor = (self.mixer_cursor + 1) % MIXER_FIELDS.len(),
+            _ => {}
+        }
+    }
+
+    /// Run (Ctrl+R): apply the params and then the mixer inputs to the session, as Python `action_run` does first.
+    /// Both panels apply every field that validates, and the reasons for the rest are kept for the panel to show.
+    /// The grind itself is a later slice.
     pub fn apply_params(&mut self) {
         let fields = ParamsFields {
             speed: &self.params_text[0],
@@ -273,7 +336,30 @@ impl App {
             reverse_prob: &self.params_text[5],
             seed: &self.params_text[6],
         };
-        let errors = params::apply(&mut self.params, &fields);
+        let mut errors = params::apply(&mut self.params, &fields);
+        let t = &self.mixer_text;
+        let mode = self.mixer.mode.clone();
+        let lib_policy = self.mixer.lib_policy.clone();
+        let (snap, fill) = (self.mixer.snap, self.mixer.fill);
+        errors.extend(mixer::apply(
+            &mut self.mixer,
+            &MixerFields {
+                mode: &mode,
+                lib_policy: &lib_policy,
+                euclid_k: &t[0],
+                euclid_n: &t[1],
+                lib_clusters: &t[2],
+                swing: &t[3],
+                fill_gain_db: &t[4],
+                streams_spec: &t[5],
+                pattern_spec: &t[6],
+                accents_spec: &t[9],
+                cycle_beats: &t[7],
+                pattern_rot: &t[8],
+                snap,
+                fill,
+            },
+        ));
         self.params_status = Some(if errors.is_empty() {
             "applied".to_string()
         } else {
@@ -453,6 +539,37 @@ mod tests {
     }
 
     #[test]
+    fn mixer_inputs_take_typed_text_and_run_applies_them() {
+        let mut app = App::new();
+        app.handle_key(ctrl('3'));
+        assert_eq!(app.focus, Focus::Panel('3'));
+        // Euclid k: "3" -> "5". Typing 'q' here must type, not quit.
+        app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        app.handle_key(ch('5'));
+        app.handle_key(ch('q'));
+        assert_eq!(app.mixer_text[0], "5q");
+        assert!(!app.quit);
+        app.mixer_text[0] = "5".to_string();
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.mixer_text[1] = "13".to_string();
+        app.apply_params();
+        assert_eq!((app.mixer.euclid_k, app.mixer.euclid_n), (5, 13));
+        assert_eq!(app.params_status.as_deref(), Some("applied"));
+    }
+
+    #[test]
+    fn run_reports_a_refused_mixer_field_and_keeps_the_old_value() {
+        let mut app = App::new();
+        app.mixer_text[0] = "9".to_string(); // k 9 > n 8
+        app.apply_params();
+        assert_eq!(app.mixer.euclid_k, 3);
+        assert_eq!(
+            app.params_status.as_deref(),
+            Some("Euclid: k (9) must be <= n (8)")
+        );
+    }
+
+    #[test]
     fn enter_on_sample_length_resolves_slash_and_star_in_place() {
         let mut app = App::new();
         app.handle_key(ctrl('2'));
@@ -522,8 +639,8 @@ mod tests {
         assert_eq!(app.top(), Screen::Help);
         app.handle_key(press(KeyCode::Esc, KeyModifiers::NONE));
         assert_eq!(app.top(), Screen::Main);
-        // `?` is a bare-letter binding: it opens help only where no text input has focus (panels 1 and 2 are).
-        app.handle_key(ctrl('3'));
+        // `?` is a bare-letter binding: it opens help only where no text input has focus (panels 1, 2 and 3 are).
+        app.handle_key(ctrl('4'));
         app.handle_key(press(KeyCode::Char('?'), KeyModifiers::SHIFT));
         assert_eq!(app.top(), Screen::Help);
         app.handle_key(press(KeyCode::Char('?'), KeyModifiers::SHIFT));

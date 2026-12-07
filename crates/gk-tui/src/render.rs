@@ -56,6 +56,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     "Ctrl+{id}  {name}: {field} = {}  {status}",
                     app.params_text[app.params_cursor]
                 )
+            } else if *id == '3' {
+                let field = crate::app::MIXER_FIELDS[app.mixer_cursor];
+                format!(
+                    "Ctrl+{id}  {name}: {field} = {}",
+                    app.mixer_text[app.mixer_cursor]
+                )
             } else {
                 format!("Ctrl+{id}  {name}")
             };
