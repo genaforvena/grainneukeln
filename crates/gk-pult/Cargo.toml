@@ -9,6 +9,7 @@ description = "The LAN pult of the Rust port (Python pult/server.py): a std-only
 # Pure Rust. The HTTP layer is std::net (no crate); the session file is the TUI's own checkpoint.
 gk-tui = { path = "../gk-tui" }
 gk-cutter = { path = "../gk-cutter" }
+gk-capture = { path = "../gk-capture" }
 serde_json = "1"
 # OS randomness for the per-launch pult token. Pure Rust (no C toolchain); already resolved in Cargo.lock.
 getrandom = "0.3"

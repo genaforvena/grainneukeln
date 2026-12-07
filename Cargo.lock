@@ -637,6 +637,7 @@ name = "gk-pult"
 version = "0.0.1"
 dependencies = [
  "getrandom 0.3.4",
+ "gk-capture",
  "gk-cutter",
  "gk-tui",
  "serde_json",

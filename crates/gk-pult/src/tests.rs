@@ -162,13 +162,16 @@ fn posts_are_gated_then_refused_with_501_never_silent() {
         .status,
         400
     );
+    // No recorder on PATH: the start is refused with the Python CaptureError text, never a silent no-op.
+    pult.which = |_| None;
     let refused = route(
         &mut pult,
         "tok",
         &post("/api/record/start", Some("tok"), b"{}"),
     );
-    assert_eq!(refused.status, 501);
-    assert!(body_text(&refused).contains("not wired in the Rust pult yet"));
+    assert_eq!(refused.status, 400);
+    assert!(body_text(&refused).contains("CaptureError: no capture backend found"));
+    pult.which = super::record::which_on_path;
 
     // The Python refusals a phone can read: stop and cancel while idle, and a run with no source.
     for path in ["/api/record/stop", "/api/record/cancel"] {

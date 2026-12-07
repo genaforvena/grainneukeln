@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::UNIX_EPOCH;
 
+pub mod record;
 use gk_tui::app::RenderRunner;
 use gk_tui::run_panel;
 use gk_tui::session::SessionState;
@@ -193,6 +194,12 @@ pub struct Pult {
     /// Renders one WAV for `POST /api/run` (the grainneukeln-cli binary beside this one, as the TUI's Ctrl+R uses).
     /// `None` leaves the route at 501 (or the 409 refusals), so a pult without an engine says so.
     pub runner: Option<RenderRunner>,
+    /// The take in progress (Python `self.recorder`); `None` when idle.
+    pub take: Option<gk_capture::Take>,
+    /// When the take started, for `elapsed` in the state.
+    pub record_started: Option<std::time::Instant>,
+    /// Finds a binary on PATH for the capture ladder. Injected so a test can say "no recorder installed".
+    pub which: fn(&str) -> Option<String>,
 }
 
 /// What `POST /api/run` hands the worker thread: the render's inputs, taken from the state under the lock.
@@ -218,6 +225,9 @@ impl Pult {
             error: None,
             busy: None,
             runner: None,
+            take: None,
+            record_started: None,
+            which: record::which_on_path,
         }
     }
 
@@ -399,16 +409,15 @@ impl Pult {
         self.busy = None;
     }
 
-    /// Python `Pult.snapshot()`, key for key. Recording is not in this port, so its fields carry the idle values; a POST
-    /// that needs it answers 501 (or 409 for the idle refusals) instead.
+    /// Python `Pult.snapshot()`, key for key. `recording`, `elapsed` and `backend` follow the take in progress.
     pub fn snapshot(&self) -> Value {
         let source = Path::new(&self.state.source_path)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned());
         json!({
-            "recording": false,
-            "elapsed": 0.0,
-            "backend": null,
+            "recording": self.take.is_some(),
+            "elapsed": self.record_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0),
+            "backend": self.take.as_ref().map(|t| t.backend),
             "busy": self.busy,
             "progress": 0.0,
             "message": self.message,
@@ -507,13 +516,8 @@ pub fn route(pult: &mut Pult, token: &str, req: &Request) -> Response {
                 Ok(v) => v,
                 Err(_) => return Response::json(400, &json!({"error": "bad json"})),
             };
-            // Idle refusals: this port never starts a take, so stop and cancel always find nothing to stop, and a
-            // run with no source is refused as the Python pult refuses it (`Pult.run` -> `is_runnable`).
-            if path == "/api/record/stop" || path == "/api/record/cancel" {
-                return Response::json(
-                    409,
-                    &json!({"ok": false, "error": "not recording", "state": pult.snapshot()}),
-                );
+            if let Some((status, body)) = record::record_post(pult, path, &payload) {
+                return Response::json(status, &body);
             }
             if path == "/api/run" && !pult.state.loaded {
                 return Response::json(
