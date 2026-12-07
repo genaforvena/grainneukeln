@@ -111,6 +111,10 @@ pub fn apply_envelope_i16(samples: &[i16], rate: u32, length_ms: i64, pct: f64) 
     if taper <= 0 {
         return samples.to_vec();
     }
+    // `length_ms` is pydub's `len`, rounded, so it can end past or before the last frame (a tempo-changed
+    // grain). pydub's slices then pad with silence or drop the extra frames; do the same before the gains.
+    let mut samples = samples.to_vec();
+    samples.resize(ms_to_frames(length_ms, rate), 0);
     let mut gain = vec![1.0f64; samples.len()];
     fade_in_gains(&mut gain, rate, taper);
     let kept = fade_out_gains(&mut gain, rate, length_ms, taper).min(samples.len());
@@ -398,6 +402,18 @@ mod tests {
             .collect();
         assert_eq!(both, expected);
         assert_eq!(both.len(), plain.len());
+    }
+
+    /// `l 1100 ss 0.6 m q` panicked: the stretched grain's rounded length ends past its last frame.
+    #[test]
+    fn envelope_pads_or_drops_to_the_rounded_length() {
+        // 2352 frames at 22050 Hz round to 107 ms = 2359 frames; the fine fade keeps int + int of them.
+        let short = apply_envelope_i16(&[1000i16; 2352], 22050, 107, 8.0);
+        assert_eq!(short.len(), 2358);
+        assert_eq!(short[1000], 1000);
+        // 2360 frames at 22050 Hz round to 107 ms: the coarse fade (taper > 100 ms) drops the extra frame.
+        let long = apply_envelope_i16(&[1000i16; 22061], 22050, 1000, 20.0);
+        assert_eq!(long.len(), 22050);
     }
 
     #[test]
