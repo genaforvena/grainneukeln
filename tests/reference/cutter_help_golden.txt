@@ -1,0 +1,23 @@
+Usage:
+  p: play current audio sample
+  set_wav_enabled: enable exporting samples as WAV files
+  set_wav_disabled: disable exporting samples as WAV files
+  set_verbose_enabled: enable verbose mode
+  set_verbose_disabled: disable verbose mode
+  b <position>: set the beginning position of the sample (in milliseconds)
+  l <length>: set the length of the sample (in milliseconds)
+  s <step>: set the step size (in milliseconds) for autocut
+  f: fast forward (step size times number of 'f's)
+  r: rewind (step size times number of 'r's)
+  help: display this help message
+  load <file>: load a new audio file
+  plot: plot the amplitude of the current sample
+  info: display information about the current sample
+  autocut: cut samples automatically
+  cut: cut a sample at the current position with the current length
+  am: generate an automixed sample
+  amc: configure the auto mixer
+  am N: after a series `amc ...`, render only combination #N (1-based)
+  amchelp: display the auto mixer help
+  aminf: toggle automix self-feed mode
+  q: quit the program
