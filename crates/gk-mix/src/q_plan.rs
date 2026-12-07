@@ -204,14 +204,15 @@ pub fn render_q_mono_i16(
     grain_len: i64,
     fill_gain_db: f64,
     env_pct: f64,
-) -> Vec<i16> {
+    band: Option<(f64, f64)>,
+) -> Result<Vec<i16>, &'static str> {
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate)];
     for g in plan {
-        // Python order per grain: cut, reverse, envelope (in `_create_grain`), then the fill gain.
+        // Python order per grain: cut, reverse, band (`c`), envelope (in `_create_grain`), then the fill gain.
         let piece = cut_grain_i16(
-            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct,
-        );
+            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, band,
+        )?;
         let at = frames_of(g.place_ms, rate);
         for (k, &s) in piece.iter().enumerate() {
             let v = if g.fill {
@@ -224,7 +225,7 @@ pub fn render_q_mono_i16(
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn euclidean_hits(pattern: &[u8]) -> Vec<bool> {
@@ -349,7 +350,7 @@ mod render_tests {
                 shaped: true,
             },
         ];
-        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0);
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0, None).unwrap();
         assert_eq!(out[0], 30000);
         assert_eq!(out[1], i16::MAX); // 30000 + 30000 saturates
         assert_eq!(out[2], 30000);
@@ -368,7 +369,7 @@ mod render_tests {
             reverse: false,
             shaped: true,
         }];
-        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0);
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0, None).unwrap();
         assert_eq!(out[0], apply_gain_i16(10000, -6.0));
     }
 }

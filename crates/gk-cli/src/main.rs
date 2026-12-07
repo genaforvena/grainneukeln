@@ -461,6 +461,7 @@ pub fn render_q(
     swing_pct: f64,
     env_pct: f64,
     reverse_prob: f64,
+    band: Option<(f64, f64)>,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -492,8 +493,9 @@ pub fn render_q(
         .collect();
     let fill_db = if fill { -6.0 } else { 0.0 };
     let out = gk_mix::q_plan::render_q_mono_i16(
-        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db, env_pct,
-    );
+        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db, env_pct, band,
+    )
+    .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
         channels: 1,
@@ -798,9 +800,9 @@ fn render_request(
         return ExitCode::from(2);
     }
     if request.quantized {
-        if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
+        if request.speed.is_some() || request.grain_speed.is_some() {
             eprintln!(
-                "UNSUPPORTED: amc m q with c, s or ss is not ported yet (docs/parity-matrix.md)"
+                "UNSUPPORTED: amc m q with s or ss is not ported yet (docs/parity-matrix.md)"
             );
             return ExitCode::from(2);
         }
@@ -812,7 +814,17 @@ fn render_request(
         let n = request.euclid_n.unwrap_or(8);
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
-        let rendered = match render_q(source, seed, k, n, fill, swing, env_pct, reverse_prob) {
+        let rendered = match render_q(
+            source,
+            seed,
+            k,
+            n,
+            fill,
+            swing,
+            env_pct,
+            reverse_prob,
+            request.band,
+        ) {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
@@ -1101,9 +1113,11 @@ mod tests {
     fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
-        let fill = render_q(&src, 0, 3, 8, true, 0.0, 0.0, 0.0).expect("mono fixture renders");
+        let fill =
+            render_q(&src, 0, 3, 8, true, 0.0, 0.0, 0.0, None).expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill = render_q(&src, 0, 3, 8, false, 0.0, 0.0, 0.0).expect("mono fixture renders");
+        let nofill =
+            render_q(&src, 0, 3, 8, false, 0.0, 0.0, 0.0, None).expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
         let poly = render_poly(&src, 0, &gk_mix::poly_plan::default_streams(), 0.0, 0.0)
             .expect("mono fixture renders");

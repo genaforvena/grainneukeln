@@ -125,6 +125,7 @@ pub fn apply_envelope_i16(samples: &[i16], rate: u32, length_ms: i64, pct: f64) 
 /// slice `[start, start + len)` truncated at the source end, reversed when `reverse`, laid at the start of
 /// a silent slot of `len` frames, then the envelope when `shaped`. `shaped` is false when the source is no
 /// longer than one grain: Python returns `audio[:grain_len]` there, with neither reverse nor envelope.
+#[allow(clippy::too_many_arguments)]
 pub fn cut_grain_i16(
     source: &[i16],
     rate: u32,
@@ -133,11 +134,12 @@ pub fn cut_grain_i16(
     reverse: bool,
     shaped: bool,
     env_pct: f64,
-) -> Vec<i16> {
+    band: Option<(f64, f64)>,
+) -> Result<Vec<i16>, &'static str> {
     let slot = ms_to_frames(len_ms, rate);
     // pydub cuts `audio[start:start+len]` as floor(start) .. floor(start + len), which can be one frame
     // longer than the slot. Python reverses that whole chunk and overlays it on the slot, keeping the
-    // slot's first frames, so the reverse must run over the full chunk (not over the first `slot` frames).
+    // slot's first frames, so the reverse (and the band, which runs on the chunk) must cover the full chunk.
     let begin = ms_to_frames(start_ms, rate).min(source.len());
     let end = ms_to_frames(start_ms + len_ms, rate)
         .min(source.len())
@@ -146,13 +148,29 @@ pub fn cut_grain_i16(
     if reverse {
         piece.reverse();
     }
+    if let Some((low, high)) = band {
+        if !piece.is_empty() {
+            // Python `band_pass_filer` on the int16 chunk; the filter output sits on the int16 grid.
+            let audio = Audio {
+                samples: piece.iter().map(|&v| f32::from(v) / 32768.0).collect(),
+                channels: 1,
+                sample_rate: rate,
+            };
+            let filtered = gk_filter::band_pass(&audio, low, high)?;
+            piece = filtered
+                .samples
+                .iter()
+                .map(|&v| (f64::from(v) * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
+                .collect();
+        }
+    }
     piece.truncate(slot);
     piece.resize(slot, 0);
-    if shaped {
+    Ok(if shaped {
         apply_envelope_i16(&piece, rate, len_ms, env_pct)
     } else {
         piece
-    }
+    })
 }
 
 /// Reverse the frames of an interleaved slice in place.
@@ -230,12 +248,12 @@ mod tests {
         // floor(62048.7)..floor(63129.15) = 1081 frames. Python reverses the chunk, then keeps the slot's
         // first 1080 frames: out[0] is source frame 63128, out[1079] is source frame 62049.
         let src: Vec<i16> = (0..64000).map(|i| (i % 30000) as i16).collect();
-        let out = cut_grain_i16(&src, 22050, 2814, 49, true, false, 0.0);
+        let out = cut_grain_i16(&src, 22050, 2814, 49, true, false, 0.0, None).unwrap();
         assert_eq!(out.len(), 1080);
         assert_eq!(out[0], 3128);
         assert_eq!(out[1079], 2049);
         // Forward keeps the first slot frames of the same chunk.
-        let fwd = cut_grain_i16(&src, 22050, 2814, 49, false, false, 0.0);
+        let fwd = cut_grain_i16(&src, 22050, 2814, 49, false, false, 0.0, None).unwrap();
         assert_eq!(fwd[0], 2048);
         assert_eq!(fwd[1079], 3127);
     }

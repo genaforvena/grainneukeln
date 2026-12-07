@@ -123,8 +123,9 @@ pub fn render_poly_mono_i16(
     let mut streams = vec![vec![0i16; frames]; n_streams];
     for g in plan {
         let piece = cut_grain_i16(
-            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct,
-        );
+            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, None,
+        )
+        .expect("an unbanded grain cut cannot fail");
         let at = crate::ms_to_frames(g.place_ms, rate);
         let canvas = &mut streams[g.stream];
         for (k, &v) in piece.iter().enumerate() {
