@@ -197,7 +197,9 @@ mod tests {
     #[test]
     fn the_source_panel_line_shows_the_typed_source_its_status_and_source_b() {
         let mut app = App::new();
-        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        for _ in 0..3 {
+            app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        }
         app.handle_key(key(KeyCode::Char('x'), KeyModifiers::NONE));
         app.handle_key(key(KeyCode::Enter, KeyModifiers::NONE));
         let screen = screen_text(&app);

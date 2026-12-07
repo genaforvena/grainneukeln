@@ -56,6 +56,15 @@ pub enum Focus {
     Amc,
 }
 
+/// The source-panel stops that Tab passes, in Python's order, before Source B. The REC button and the device
+/// picker take no typed text; their own keys (Enter, Space, the picker's arrows) are not ported yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceStop {
+    Input,
+    RecordButton,
+    RecordDevice,
+}
+
 /// Checks one amc line (the CLI's grammar, injected by the caller because gk-tui cannot depend on gk-cli).
 /// `Ok` carries a short status for the amc bar; `Err` carries the reason the line was refused.
 pub type AmcParser = fn(&str) -> Result<String, String>;
@@ -155,6 +164,9 @@ pub struct App {
     /// Source B (optional) as typed, and whether Tab has put the focus on it (Python `source2_path` input).
     pub source2_text: String,
     pub source2_focus: bool,
+    /// Which source-panel widget Tab has reached before Source B: the source input, then the REC button, then the
+    /// device picker (Python `source_panel.py` order: source_input, record_btn, record_device, source2_path).
+    pub source_stop: SourceStop,
     /// What Enter on Source B last said (Python `_set_status` for the B input). `None` until Enter.
     pub source2_status: Option<String>,
 }
@@ -274,6 +286,7 @@ impl App {
             searcher: source_picker::no_searcher,
             source2_text: String::new(),
             source2_focus: false,
+            source_stop: SourceStop::Input,
             source2_status: None,
         }
     }
@@ -415,7 +428,17 @@ impl App {
             return;
         }
         if self.focus == Focus::Panel('1') && key.code == KeyCode::Tab {
-            self.source2_focus = true;
+            match self.source_stop {
+                SourceStop::Input => self.source_stop = SourceStop::RecordButton,
+                SourceStop::RecordButton => self.source_stop = SourceStop::RecordDevice,
+                SourceStop::RecordDevice => {
+                    self.source_stop = SourceStop::Input;
+                    self.source2_focus = true;
+                }
+            }
+            return;
+        }
+        if self.focus == Focus::Panel('1') && self.source_stop != SourceStop::Input {
             return;
         }
         if self.focus == Focus::Panel('o') && plain {
@@ -543,6 +566,12 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Focusing the source panel puts the focus on its input again (Python `focus_source` / Ctrl+1).
+    fn reset_source_focus(&mut self) {
+        self.source_stop = SourceStop::Input;
+        self.source2_focus = false;
     }
 
     /// A key on Source B (Python `source2_path`): typed text and Backspace edit it, Tab gives the focus back to Source A,
@@ -799,8 +828,16 @@ impl App {
         self.last_action = Some(action);
         match action {
             Action::FocusAmc => self.focus = Focus::Amc,
-            Action::FocusSource => self.focus = Focus::Panel('1'),
-            Action::FocusPanel(c) => self.focus = Focus::Panel(c),
+            Action::FocusSource => {
+                self.focus = Focus::Panel('1');
+                self.reset_source_focus();
+            }
+            Action::FocusPanel(c) => {
+                self.focus = Focus::Panel(c);
+                if c == '1' {
+                    self.reset_source_focus();
+                }
+            }
             Action::Help => self.screens.push(Screen::Help),
             Action::Quit => self.quit = true,
             Action::Run => self.run_grind(),
@@ -915,6 +952,12 @@ mod tests {
     #[test]
     fn source_b_tab_focus_checks_the_path_on_enter_and_tab_returns_to_source_a() {
         let mut app = App::new();
+        // Python order: source input, REC button, device picker, then Source B.
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.source_stop, SourceStop::RecordButton);
+        assert!(!app.source2_focus);
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.source_stop, SourceStop::RecordDevice);
         app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
         assert!(app.source2_focus);
         for c in "/no/such/b.wav".chars() {
@@ -929,6 +972,8 @@ mod tests {
         app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
         assert!(!app.source2_focus);
         app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
         assert!(app.source2_focus);
         for _ in 0.."/no/such/b.wav".len() {
             app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
@@ -939,6 +984,21 @@ mod tests {
             app.source2_status.as_deref(),
             Some("Source B cleared — single-source grinding")
         );
+    }
+
+    #[test]
+    fn tab_from_the_source_input_matches_the_python_golden_focus() {
+        // tests/reference/tui_scenarios_golden.json: tab_once -> record_btn, tab_twice -> record_device,
+        // tab_from_panel_1 (ctrl+1, tab) -> record_btn.
+        let mut app = App::new();
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.source_stop, SourceStop::RecordButton);
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.source_stop, SourceStop::RecordDevice);
+        app.handle_key(ctrl('1'));
+        assert_eq!(app.source_stop, SourceStop::Input);
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.source_stop, SourceStop::RecordButton);
     }
 
     fn fake_search(query: &str, n: usize) -> Result<Vec<gk_youtube::Ranked>, String> {

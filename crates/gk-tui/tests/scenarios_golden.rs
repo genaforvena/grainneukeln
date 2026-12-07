@@ -16,7 +16,7 @@
 //!
 //! It prints one verdict line per scenario and fails if any scenario differs.
 
-use gk_tui::app::{App, Focus, Screen};
+use gk_tui::app::{App, Focus, Screen, SourceStop};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::Value;
 
@@ -65,7 +65,12 @@ fn rust_focused_id(app: &App) -> Option<&'static str> {
     }
     Some(match app.focus {
         Focus::Amc => "amc_input",
-        Focus::Panel('1') => "source_input",
+        Focus::Panel('1') if app.source2_focus => "source2_path",
+        Focus::Panel('1') => match app.source_stop {
+            SourceStop::Input => "source_input",
+            SourceStop::RecordButton => "record_btn",
+            SourceStop::RecordDevice => "record_device",
+        },
         Focus::Panel('2') => "speed",
         Focus::Panel('6') => "opt_uxn_enabled",
         Focus::Panel('o') => "output_list",
