@@ -87,6 +87,12 @@ pub fn feedback_bytes(audio: &Audio, ticks: &[i64]) -> Vec<u8> {
         .collect()
 }
 
+/// `feedback_bytes` of the source file at `path` (the TUI's loaded source; decode errors come back as text for its log).
+pub fn feedback_bytes_of_file(path: &str, ticks: &[i64]) -> Result<Vec<u8>, String> {
+    let audio = gk_audio::read_source(path).map_err(|e| format!("cannot decode {path}: {e:?}"))?;
+    Ok(feedback_bytes(&audio, ticks))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

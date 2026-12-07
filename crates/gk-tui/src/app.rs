@@ -1032,7 +1032,26 @@ impl App {
             }
         };
         let numbers = gk_uxn::tick_numbers(ticks, 1, 0);
-        let lines = match gk_uxn::param_lines(&bytes, &numbers) {
+        // Closed loop measures each tick's feedback byte from the loaded source (Python `_preview_worker`); with no
+        // source loaded there is nothing to measure, so the preview stays open loop and says so.
+        let lines = if self.uxn_feedback && self.source_loaded {
+            match gk_feedback::uxn_feedback::feedback_bytes_of_file(&self.source_path, &numbers) {
+                Ok(feedback) => gk_uxn::param_lines_with_feedback(&bytes, &numbers, &feedback),
+                Err(e) => {
+                    self.uxn_plan.push(format!("Preview failed: {e}"));
+                    return;
+                }
+            }
+        } else {
+            if self.uxn_feedback {
+                self.uxn_plan.push(
+                    "(open-loop preview — closed-loop needs a loaded source to measure)"
+                        .to_string(),
+                );
+            }
+            gk_uxn::param_lines(&bytes, &numbers)
+        };
+        let lines = match lines {
             Ok(lines) => lines,
             Err(e) => {
                 self.uxn_plan.push(format!("Preview failed: {e:?}"));
@@ -3098,6 +3117,76 @@ mod uxn_panel_tests {
         assert_eq!((app.uxn_ticks_text.as_str(), app.uxn_ticks), ("12", 12));
         app.handle_key(key(KeyCode::Char('x')));
         assert_eq!((app.uxn_ticks_text.as_str(), app.uxn_ticks), ("12x", 12));
+    }
+
+    #[test]
+    fn closed_loop_preview_without_a_source_is_open_loop_and_says_so() {
+        let mut app = App::new();
+        app.handle_key(ctrl('6'));
+        app.uxn_rom_text =
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../uxn_ctrl/paramgen.rom").to_string();
+        app.uxn_ticks = 4;
+        app.uxn_feedback = true;
+        for _ in 0..2 {
+            app.handle_key(key(KeyCode::Tab));
+        }
+        app.handle_key(key(KeyCode::Enter));
+        assert!(
+            app.uxn_plan.iter().any(|l| l.contains("open-loop preview")),
+            "{:?}",
+            app.uxn_plan
+        );
+        assert_eq!(
+            app.uxn_plan.iter().filter(|l| l.starts_with('[')).count(),
+            4
+        );
+    }
+
+    #[test]
+    fn closed_loop_preview_measures_the_loaded_source() {
+        let mut app = App::new();
+        app.handle_key(ctrl('6'));
+        app.uxn_rom_text =
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../uxn_ctrl/paramgen.rom").to_string();
+        app.uxn_ticks = 4;
+        app.uxn_feedback = true;
+        app.source_loaded = true;
+        app.source_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/reference/seam2_click_120bpm_22050.wav"
+        )
+        .to_string();
+        for _ in 0..2 {
+            app.handle_key(key(KeyCode::Tab));
+        }
+        app.handle_key(key(KeyCode::Enter));
+        assert!(
+            !app.uxn_plan.iter().any(|l| l.contains("open-loop")),
+            "{:?}",
+            app.uxn_plan
+        );
+        let ticks: Vec<i64> = (0..4).collect();
+        let audio =
+            gk_feedback::uxn_feedback::feedback_bytes_of_file(&app.source_path, &ticks).unwrap();
+        let expect = gk_uxn::param_lines_with_feedback(
+            &std::fs::read(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../uxn_ctrl/paramgen.rom"
+            ))
+            .unwrap(),
+            &gk_uxn::tick_numbers(4, 1, 0),
+            &audio,
+        )
+        .unwrap();
+        for (i, line) in expect.iter().enumerate() {
+            assert!(
+                app.uxn_plan
+                    .iter()
+                    .any(|l| l.contains(line.as_str()) && l.starts_with(&format!("[{i:2}]"))),
+                "tick {i}: {line} not in {:?}",
+                app.uxn_plan
+            );
+        }
     }
 
     #[test]
