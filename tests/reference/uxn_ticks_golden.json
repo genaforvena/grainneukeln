@@ -1,0 +1,233 @@
+{
+  "rom": "uxn_ctrl/paramgen.rom",
+  "tolerance": "exact string equality per line; exact integer equality per tick number",
+  "tick_numbers": [
+    {
+      "ticks": 12,
+      "stride": 1,
+      "start": 0,
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    {
+      "ticks": 12,
+      "stride": 461,
+      "start": 0,
+      "values": [
+        0,
+        461,
+        922,
+        1383,
+        1844,
+        2305,
+        2766,
+        3227,
+        3688,
+        4149,
+        4610,
+        5071
+      ]
+    },
+    {
+      "ticks": 12,
+      "stride": 461,
+      "start": 5,
+      "values": [
+        5,
+        466,
+        927,
+        1388,
+        1849,
+        2310,
+        2771,
+        3232,
+        3693,
+        4154,
+        4615,
+        5076
+      ]
+    }
+  ],
+  "lines": [
+    {
+      "tick": 0,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 120 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q"
+    },
+    {
+      "tick": 1,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 450 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q"
+    },
+    {
+      "tick": 2,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 1100 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q"
+    },
+    {
+      "tick": 3,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 2000 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q"
+    },
+    {
+      "tick": 4,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 120 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly"
+    },
+    {
+      "tick": 5,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 450 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly"
+    },
+    {
+      "tick": 6,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 1100 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly"
+    },
+    {
+      "tick": 7,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 2000 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly"
+    },
+    {
+      "tick": 8,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 120 w 7 s 0.55 c 0,0;1000,15000 ss 0.6 m lib"
+    },
+    {
+      "tick": 9,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 450 w 7 s 0.55 c 0,0;1000,15000 ss 0.6 m lib"
+    },
+    {
+      "tick": 10,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 1100 w 7 s 0.55 c 0,0;1000,15000 ss 0.6 m lib"
+    },
+    {
+      "tick": 11,
+      "feedback": 0,
+      "stride": 1,
+      "line": "l 2000 w 7 s 0.55 c 0,0;1000,15000 ss 0.6 m lib"
+    },
+    {
+      "tick": 0,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 120 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q"
+    },
+    {
+      "tick": 461,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 450 w 12 s 0.55 c 0,1500;5000,18000 ss 0.9 m poly"
+    },
+    {
+      "tick": 922,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 1100 w 7 s 0.85 c 0,600;2500,11000 ss 1.8 m lib"
+    },
+    {
+      "tick": 1383,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 2000 w 4 s 1.35 c 0,120;700,7000 ss 0.9 m lib"
+    },
+    {
+      "tick": 1844,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 120 w 4 s 2.1 c 0,0;1000,15000 ss 1.8 m poly"
+    },
+    {
+      "tick": 2305,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 450 w 2 s 0.55 c 0,0;1000,15000 ss 0.9 m poly"
+    },
+    {
+      "tick": 2766,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 1100 w 12 s 0.55 c 0,1500;5000,18000 ss 1.3 m lib"
+    },
+    {
+      "tick": 3227,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 2000 w 7 s 0.85 c 0,600;2500,11000 ss 0.6 m lib"
+    },
+    {
+      "tick": 3688,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 120 w 7 s 1.35 c 0,120;700,7000 ss 1.3 m poly"
+    },
+    {
+      "tick": 4149,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 450 w 4 s 2.1 c 0,0;1000,15000 ss 0.6 m poly"
+    },
+    {
+      "tick": 4610,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 1100 w 2 s 0.55 c 0,0;1000,15000 ss 1.3 m lib"
+    },
+    {
+      "tick": 5071,
+      "feedback": 0,
+      "stride": 461,
+      "line": "l 2000 w 12 s 0.55 c 0,1500;5000,18000 ss 1.8 m q"
+    },
+    {
+      "tick": 0,
+      "feedback": 7,
+      "stride": 1,
+      "line": "l 120 w 2 s 0.55 c 0,1500;5000,18000 ss 0.6 m q"
+    },
+    {
+      "tick": 1,
+      "feedback": 7,
+      "stride": 1,
+      "line": "l 450 w 2 s 0.55 c 0,1500;5000,18000 ss 0.6 m q"
+    },
+    {
+      "tick": 2,
+      "feedback": 7,
+      "stride": 1,
+      "line": "l 1100 w 2 s 0.55 c 0,1500;5000,18000 ss 0.6 m q"
+    },
+    {
+      "tick": 3,
+      "feedback": 7,
+      "stride": 1,
+      "line": "l 2000 w 2 s 0.55 c 0,1500;5000,18000 ss 0.6 m q"
+    }
+  ]
+}
