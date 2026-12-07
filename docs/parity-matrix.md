@@ -21,7 +21,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Record device pick | `capture/mic.py` | `--record-device DEV` | none (Seam 8) | stub recorder: command line and WAV from a stub recorder, not a live mic (owner 2026-12-06, docs/rust-port.md: shell-out to platform recorder) | todo |
 | Record backend pin | `capture/mic.py` | `--record-backend pw-record\|parecord\|ffmpeg\|arecord` | none (Seam 8) | stub recorder: command line and WAV from a stub recorder, not a live mic (owner 2026-12-06, docs/rust-port.md: shell-out to platform recorder) | todo |
 | List capture sources and holders | `capture/mic.py` | `--list-inputs` | none (Seam 8) | `capture/test_mic.py`; argv golden `tests/reference/capture_argv_golden.json` (oracle 2026-12-07 06:12Z: 4 backend argv builders, ladder order, device list and default from a fixed pactl transcript through an injected runner; generator `make_capture_argv_reference.py`; holders not covered; Rust not yet checked) | todo |
-| Serve LAN pult | `pult/server.py` | `--pult [PORT]` (default 8731) | none (Seam 9) | `pult/test_server.py`; route golden `tests/reference/pult_routes_golden.json` (oracle 378a627: 14 cases over a real socket, status, content type, key shape, token refusals; generator `make_pult_routes_reference.py`; Rust comparator `tests/reference/compare_pult_routes.py` run 07:29Z on 5a846e5: RED, 6 of 14 differ: state lacks `amc` key and has `not_ported`; record stop/cancel and run answer 501 where Python answers 409; the 8 cases for the page, token refusals, unknown routes, missing audio, record start without token and amc bad JSON match) | todo |
+| Serve LAN pult | `pult/server.py` | `--pult [PORT]` (default 8731) | none (Seam 9) | `pult/test_server.py`; route golden `tests/reference/pult_routes_golden.json` (oracle 378a627: 14 cases over a real socket, status, content type, key shape, token refusals; generator `make_pult_routes_reference.py`; Rust comparator `tests/reference/compare_pult_routes.py` run 07:29Z on 5a846e5: RED, 6 of 14 differ: state lacks `amc` key and has `not_ported`; record stop/cancel and run answer 501 where Python answers 409; the 8 cases for the page, token refusals, unknown routes, missing audio, record start without token and amc bad JSON match) ; oracle 07:39Z, rebuilt CLI from HEAD 57471ec: `python3 -I tests/reference/compare_pult_routes.py` GREEN, 14 of 14 equal the golden; banner: Rust `--pult 0` and Python `pult.server.serve()` print identical lines after normalising IP, port, token and output path | verified |
 | Pult bind address | `pult/server.py` | `--pult-bind ADDR` (default 0.0.0.0) | none (Seam 9) | `pult/test_server.py` | todo |
 | Low-memory mode | `main.py`, `cutter/` | `--low-memory` | `crates/gk-cli` `--low-memory` accepted; output bytes identical with or without it (checked 2026-12-07: F1.flac `amc m rw seed 0 env 0 l 250` sha256 819769d0… both ways). Rust has one render path | `tests/test_low_memory_bit_identity.py` (Python contract); oracle 2026-12-07 00:47Z on ff75212: F1.flac `amc m rw seed 0 env 0 l 250` sha256 819769d0… with and without `--low-memory` | verified |
 | CLI flag surface (`--help`) | `main.py` argparse | `--help` | `crates/gk-cli` clap flags (`--gui` dropped; `--dump-grains` extra, see its row) | `crates/gk-cli/tests/help_flags_golden.rs` against `tests/reference/cli_help_python.json` (oracle 2026-12-07 02:47Z: exact flag-name set, two named divergences only) | verified |
@@ -133,15 +133,15 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 
 | Capability | Python entry point | Route | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
-| Phone control page | `pult/index.html` | `GET /` | none (Seam 9) | `pult/test_server.py` | todo |
-| State | `pult/server.py` | `GET /api/state` | none (Seam 9) | `pult/test_server.py` | todo |
+| Phone control page | `pult/index.html` | `GET /` | none (Seam 9) | `pult/test_server.py` ; GET / case GREEN in the same comparator run | verified |
+| State | `pult/server.py` | `GET /api/state` | none (Seam 9) | `pult/test_server.py` ; GET /api/state (no token, bad, header, query) GREEN in the same comparator run | verified |
 | Record start | `pult/server.py` | `POST /api/record/start` (optional `device`) | none (Seam 9) | `pult/test_server.py`, `capture/test_mic.py` | todo |
-| Record stop | `pult/server.py` | `POST /api/record/stop` | none (Seam 9) | `pult/test_server.py` | todo |
-| Record cancel | `pult/server.py` | `POST /api/record/cancel` | none (Seam 9) | `pult/test_server.py` | todo |
+| Record stop | `pult/server.py` | `POST /api/record/stop` | none (Seam 9) | `pult/test_server.py` ; idle 409 case GREEN in the same comparator run | verified |
+| Record cancel | `pult/server.py` | `POST /api/record/cancel` | none (Seam 9) | `pult/test_server.py` ; idle 409 case GREEN in the same comparator run | verified |
 | Set source | `pult/server.py` | `POST /api/source` (`value`) | none (Seam 9) | `pult/test_server.py` | todo |
 | Apply amc line | `pult/server.py` | `POST /api/amc` (`line`) | none (Seam 9) | `pult/test_server.py` | todo |
 | Run grind | `pult/server.py` | `POST /api/run` | none (Seam 9) | `pult/test_server.py` | todo |
-| Access token and LAN-only policy | `pult/server.py` | token printed at start | none (Seam 9) | `pult/test_server.py` | todo |
+| Access token and LAN-only policy | `pult/server.py` | token printed at start | none (Seam 9) | `pult/test_server.py` ; banner: Rust `--pult 0` and Python `pult.server.serve()` print identical lines after normalising IP, port, token and output path; token refusals GREEN in the same comparator run | verified |
 
 ## F. YouTube and media input (`youtube/`)
 
