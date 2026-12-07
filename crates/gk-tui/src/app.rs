@@ -2355,6 +2355,39 @@ mod tests {
     }
 
     #[test]
+    fn a_recipe_from_one_session_reproduces_in_another() {
+        // Python `test_recipe_from_one_session_reproduces_in_another`: copy the recipe line out of one session,
+        // paste it into a fresh one, and the second session's recipe is the same line.
+        let mut first = App::with_amc_parser(accept_only_amc);
+        first.focus = Focus::Amc;
+        for c in "amc m poly l 300 pr 4;3 c 200,3000 snap sw 66 env 12".chars() {
+            first.handle_key(ch(c));
+        }
+        first.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        let recipe = crate::amc::format_amc(&first.full_session(), false);
+        assert!(
+            recipe.contains("pr 4;3") && recipe.contains("c 200,3000"),
+            "{recipe}"
+        );
+
+        let mut second = App::with_amc_parser(accept_only_amc);
+        second.focus = Focus::Amc;
+        for c in recipe.chars() {
+            second.handle_key(ch(c));
+        }
+        second.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            second.amc_status.as_deref().map(|s| s.starts_with("ok")),
+            Some(true)
+        );
+        assert_eq!(
+            crate::amc::format_amc(&second.full_session(), false),
+            recipe,
+            "the second session prints the first session's recipe"
+        );
+    }
+
+    #[test]
     fn an_amc_line_lands_in_the_panels_and_a_bad_token_keeps_the_good_half() {
         let mut app = App::with_amc_parser(accept_only_amc);
         app.focus = Focus::Amc;
