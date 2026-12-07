@@ -16,7 +16,7 @@
    "name": "disk-floor",
    "command": [
     "{python}",
-    "{repo}/checks/disk-floor.py"
+    "{home}/../checks/disk-floor.py"
    ],
    "every": 600,
    "timeout": 600,
@@ -39,7 +39,7 @@
    "name": "push-lag",
    "command": [
     "{python}",
-    "{repo}/checks/push-lag.py",
+    "{home}/../checks/push-lag.py",
     "--repo",
     "{home}/.."
    ],
@@ -127,7 +127,7 @@
    "name": "signal-coverage",
    "command": [
     "{python}",
-    "{repo}/checks/signal-coverage.py",
+    "{home}/../checks/signal-coverage.py",
     "--home",
     "{home}"
    ],
@@ -154,7 +154,7 @@
    "name": "repo-tidy",
    "command": [
     "{python}",
-    "{repo}/checks/repo-tidy.py",
+    "{home}/../checks/repo-tidy.py",
     "--repo",
     "{home}/.."
    ],
@@ -180,7 +180,7 @@
    "name": "cross-target",
    "command": [
     "{python}",
-    "{repo}/checks/cross-target.py"
+    "{home}/../checks/cross-target.py"
    ],
    "every": 3600,
    "timeout": 1500,
@@ -204,7 +204,7 @@
    "name": "series-counts",
    "command": [
     "{python}",
-    "{repo}/checks/series-counts.py"
+    "{home}/../checks/series-counts.py"
    ],
    "every": 1800,
    "timeout": 300,
@@ -227,7 +227,7 @@
    "name": "rust-ci",
    "command": [
     "{python}",
-    "{repo}/checks/rust-ci.py",
+    "{home}/../checks/rust-ci.py",
     "--limit",
     "20"
    ],
