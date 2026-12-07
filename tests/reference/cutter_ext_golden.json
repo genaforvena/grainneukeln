@@ -1,0 +1,230 @@
+[
+  {
+    "input": [
+      "r"
+    ],
+    "output": "",
+    "state": {
+      "begin": -4,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "rr"
+    ],
+    "output": "",
+    "state": {
+      "begin": -8,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "rrr",
+      "b 300"
+    ],
+    "output": "",
+    "state": {
+      "begin": 300,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "b 20",
+      "r",
+      "r",
+      "r",
+      "r",
+      "r",
+      "r"
+    ],
+    "output": "",
+    "state": {
+      "begin": -4,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "s 8",
+      "b 2",
+      "r"
+    ],
+    "output": "Step: 8\n",
+    "state": {
+      "begin": -6,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 8,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "r x"
+    ],
+    "output": "",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "rf"
+    ],
+    "output": "",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "r",
+      "f",
+      "f"
+    ],
+    "output": "",
+    "state": {
+      "begin": 4,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "help"
+    ],
+    "output": "Usage:\n  p: play current audio sample\n  set_wav_enabled: enable exporting samples as WAV files\n  set_wav_disabled: disable exporting samples as WAV files\n  set_verbose_enabled: enable verbose mode\n  set_verbose_disabled: disable verbose mode\n  b <position>: set the beginning position of the sample (in milliseconds)\n  l <length>: set the length of the sample (in milliseconds)\n  s <step>: set the step size (in milliseconds) for autocut\n  f: fast forward (step size times number of 'f's)\n  r: rewind (step size times number of 'r's)\n  help: display this help message\n  load <file>: load a new audio file\n  plot: plot the amplitude of the current sample\n  info: display information about the current sample\n  autocut: cut samples automatically\n  cut: cut a sample at the current position with the current length\n  am: generate an automixed sample\n  amc: configure the auto mixer\n  am N: after a series `amc ...`, render only combination #N (1-based)\n  amchelp: display the auto mixer help\n  aminf: toggle automix self-feed mode\n  q: quit the program\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "help extra"
+    ],
+    "output": "Usage:\n  p: play current audio sample\n  set_wav_enabled: enable exporting samples as WAV files\n  set_wav_disabled: disable exporting samples as WAV files\n  set_verbose_enabled: enable verbose mode\n  set_verbose_disabled: disable verbose mode\n  b <position>: set the beginning position of the sample (in milliseconds)\n  l <length>: set the length of the sample (in milliseconds)\n  s <step>: set the step size (in milliseconds) for autocut\n  f: fast forward (step size times number of 'f's)\n  r: rewind (step size times number of 'r's)\n  help: display this help message\n  load <file>: load a new audio file\n  plot: plot the amplitude of the current sample\n  info: display information about the current sample\n  autocut: cut samples automatically\n  cut: cut a sample at the current position with the current length\n  am: generate an automixed sample\n  amc: configure the auto mixer\n  am N: after a series `amc ...`, render only combination #N (1-based)\n  amchelp: display the auto mixer help\n  aminf: toggle automix self-feed mode\n  q: quit the program\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "info"
+    ],
+    "output": "File path: fixture.wav\nCurrent position: 0 ms\nSample length: 240.0\nStep: 4\nWav export enabled: False\nVerbose mode enabled: False\nSelf feed enabled: False\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "b 40",
+      "s *2",
+      "info"
+    ],
+    "output": "Step: 8\nFile path: fixture.wav\nCurrent position: 40 ms\nSample length: 240.0\nStep: 8\nWav export enabled: False\nVerbose mode enabled: False\nSelf feed enabled: False\n",
+    "state": {
+      "begin": 40,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 8,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "set_wav_enabled"
+    ],
+    "output": "Wav export enabled\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": true
+    }
+  },
+  {
+    "input": [
+      "set_wav_enabled",
+      "set_wav_disabled",
+      "info"
+    ],
+    "output": "Wav export enabled\nWav export disabled\nFile path: fixture.wav\nCurrent position: 0 ms\nSample length: 240.0\nStep: 4\nWav export enabled: False\nVerbose mode enabled: False\nSelf feed enabled: False\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": false
+    }
+  },
+  {
+    "input": [
+      "set_wav_disabled",
+      "info",
+      "set_wav_enabled",
+      "info"
+    ],
+    "output": "Wav export disabled\nFile path: fixture.wav\nCurrent position: 0 ms\nSample length: 240.0\nStep: 4\nWav export enabled: False\nVerbose mode enabled: False\nSelf feed enabled: False\nWav export enabled\nFile path: fixture.wav\nCurrent position: 0 ms\nSample length: 240.0\nStep: 4\nWav export enabled: True\nVerbose mode enabled: False\nSelf feed enabled: False\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false,
+      "wav": true
+    }
+  }
+]
