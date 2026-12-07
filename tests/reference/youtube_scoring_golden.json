@@ -1,0 +1,922 @@
+{
+  "tolerance": {
+    "score_abs": 1e-09
+  },
+  "norm": [
+    {
+      "input": "Radiohead - Karma Police",
+      "output": "radiohead karma police"
+    },
+    {
+      "input": "  Karma   Police  ",
+      "output": "karma police"
+    },
+    {
+      "input": "Karma-Police!!",
+      "output": "karma police"
+    },
+    {
+      "input": "",
+      "output": ""
+    },
+    {
+      "input": null,
+      "output": ""
+    },
+    {
+      "input": "\u00c0\u00c9\u00ce  \u00dcn\u00efcode",
+      "output": "n code"
+    },
+    {
+      "input": "Track 01 (Official Audio)",
+      "output": "track 01 official audio"
+    },
+    {
+      "input": "a",
+      "output": "a"
+    },
+    {
+      "input": "A_B_C",
+      "output": "a b c"
+    },
+    {
+      "input": "tab\tnew\nline",
+      "output": "tab new line"
+    },
+    {
+      "input": "1234",
+      "output": "1234"
+    },
+    {
+      "input": "!!!",
+      "output": ""
+    },
+    {
+      "input": "Beyonc\u00e9 - Halo (Live)",
+      "output": "beyonc halo live"
+    },
+    {
+      "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  ],
+  "similarity": [
+    {
+      "input": [
+        "Radiohead Karma Police",
+        "radiohead karma police"
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        "Radiohead Karma Police",
+        "Karma Police Radiohead"
+      ],
+      "output": 0.5454545454545454
+    },
+    {
+      "input": [
+        "abc",
+        "abd"
+      ],
+      "output": 0.6666666666666666
+    },
+    {
+      "input": [
+        "abc",
+        ""
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        "",
+        ""
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        null,
+        "x"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        "same",
+        "same"
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        "Karma Police (Official Audio)",
+        "Radiohead - Karma Police"
+      ],
+      "output": 0.4897959183673469
+    },
+    {
+      "input": [
+        "!!!",
+        "???"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick ",
+        "the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox "
+      ],
+      "output": 0.13537117903930132
+    },
+    {
+      "input": [
+        "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick ",
+        "completely unrelated text with other words completely unrelated text with other words completely unrelated text with other words completely unrelated text with other words completely unrelated text with other words completely unre"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick ",
+        "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick "
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        "the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox jumps over a lazy dog the quick brown fox ",
+        "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick "
+      ],
+      "output": 0.13537117903930132
+    },
+    {
+      "input": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyyyyyyyyyy"
+      ],
+      "output": 0.96
+    }
+  ],
+  "title_score": [
+    {
+      "input": [
+        "Radiohead - Karma Police",
+        "Radiohead",
+        "Karma Police"
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        "Karma Police",
+        "Radiohead",
+        "Karma Police"
+      ],
+      "output": 0.75
+    },
+    {
+      "input": [
+        "Karma Police (Official Audio)",
+        "Radiohead",
+        "Karma Police"
+      ],
+      "output": 0.4897959183673469
+    },
+    {
+      "input": [
+        "Radiohead - Karma Police (Live)",
+        "Radiohead",
+        "Karma Police"
+      ],
+      "output": 0.8979591836734694
+    },
+    {
+      "input": [
+        "Karma Police cover by someone",
+        "Radiohead",
+        "Karma Police"
+      ],
+      "output": 0.47058823529411764
+    },
+    {
+      "input": [
+        "Totally different",
+        "Radiohead",
+        "Karma Police"
+      ],
+      "output": 0.3076923076923077
+    },
+    {
+      "input": [
+        "Anything",
+        "",
+        null
+      ],
+      "output": 0.4
+    },
+    {
+      "input": [
+        "Karma Police",
+        "",
+        "Karma Police"
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        "Karma Police",
+        null,
+        "Karma Police"
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        "",
+        "Radiohead",
+        "Karma Police"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        "Radiohead - Karma Police",
+        "Radiohead",
+        ""
+      ],
+      "output": 0.4
+    }
+  ],
+  "channel_score": [
+    {
+      "input": [
+        {
+          "channel": "Radiohead - Topic",
+          "uploader": ""
+        },
+        "Radiohead"
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        {
+          "channel": "Radiohead Topic",
+          "uploader": ""
+        },
+        "Radiohead"
+      ],
+      "output": 1.0
+    },
+    {
+      "input": [
+        {
+          "channel": "RadioheadVEVO",
+          "uploader": ""
+        },
+        "Radiohead"
+      ],
+      "output": 0.95
+    },
+    {
+      "input": [
+        {
+          "channel": "Some Channel",
+          "uploader": "RadioheadVEVO"
+        },
+        "Radiohead"
+      ],
+      "output": 0.95
+    },
+    {
+      "input": [
+        {
+          "channel": "Radiohead",
+          "uploader": ""
+        },
+        "Radiohead"
+      ],
+      "output": 0.9
+    },
+    {
+      "input": [
+        {
+          "channel": "",
+          "uploader": "Radiohead"
+        },
+        "Radiohead"
+      ],
+      "output": 0.9
+    },
+    {
+      "input": [
+        {
+          "channel": "RadioheadOfficial",
+          "uploader": ""
+        },
+        "Radiohead"
+      ],
+      "output": 0.35
+    },
+    {
+      "input": [
+        {
+          "channel": "The Radiohead Fans",
+          "uploader": ""
+        },
+        "Radiohead"
+      ],
+      "output": 0.55
+    },
+    {
+      "input": [
+        {
+          "channel": "Fan Radiohead Stuff",
+          "uploader": "x"
+        },
+        "Radiohead"
+      ],
+      "output": 0.55
+    },
+    {
+      "input": [
+        {
+          "channel": "Random",
+          "uploader": "Other"
+        },
+        "Radiohead"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        {
+          "channel": "Radiohead - Topic"
+        },
+        ""
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        {
+          "channel": "Radiohead - Topic"
+        },
+        null
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        {},
+        "Radiohead"
+      ],
+      "output": 0.0
+    }
+  ],
+  "duration_score": [
+    {
+      "input": null,
+      "output": 0.3
+    },
+    {
+      "input": 0,
+      "output": 0.0
+    },
+    {
+      "input": 10,
+      "output": 0.0
+    },
+    {
+      "input": 29,
+      "output": 0.0
+    },
+    {
+      "input": 29.9,
+      "output": 0.0
+    },
+    {
+      "input": 30,
+      "output": 0.2
+    },
+    {
+      "input": 60,
+      "output": 0.2
+    },
+    {
+      "input": 89,
+      "output": 0.2
+    },
+    {
+      "input": 89.9,
+      "output": 0.2
+    },
+    {
+      "input": 90,
+      "output": 0.7
+    },
+    {
+      "input": 100,
+      "output": 0.7
+    },
+    {
+      "input": 119.9,
+      "output": 0.7
+    },
+    {
+      "input": 120,
+      "output": 1.0
+    },
+    {
+      "input": 200,
+      "output": 1.0
+    },
+    {
+      "input": 360,
+      "output": 1.0
+    },
+    {
+      "input": 360.1,
+      "output": 0.7
+    },
+    {
+      "input": 361,
+      "output": 0.7
+    },
+    {
+      "input": 500,
+      "output": 0.7
+    },
+    {
+      "input": 600,
+      "output": 0.7
+    },
+    {
+      "input": 600.5,
+      "output": 0.4
+    },
+    {
+      "input": 700,
+      "output": 0.4
+    },
+    {
+      "input": 900,
+      "output": 0.4
+    },
+    {
+      "input": 900.1,
+      "output": 0.1
+    },
+    {
+      "input": 1000,
+      "output": 0.1
+    },
+    {
+      "input": 3600,
+      "output": 0.1
+    }
+  ],
+  "variant_adjustment": [
+    {
+      "input": [
+        "Karma Police",
+        "karma police"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        "Karma Police (Cover)",
+        "karma police"
+      ],
+      "output": -0.5
+    },
+    {
+      "input": [
+        "Karma Police (Cover)",
+        "karma police cover"
+      ],
+      "output": 1.5
+    },
+    {
+      "input": [
+        "Karma Police Remix",
+        "karma police"
+      ],
+      "output": -0.5
+    },
+    {
+      "input": [
+        "Karma Police Remix",
+        "karma police remix"
+      ],
+      "output": 1.5
+    },
+    {
+      "input": [
+        "Karma Police Live",
+        "karma police"
+      ],
+      "output": -0.4
+    },
+    {
+      "input": [
+        "Karma Police Live",
+        "karma police live"
+      ],
+      "output": 1.2
+    },
+    {
+      "input": [
+        "Karma Police acoustic",
+        "karma police"
+      ],
+      "output": -0.4
+    },
+    {
+      "input": [
+        "Karma Police reaction",
+        "karma police reaction"
+      ],
+      "output": 1.5
+    },
+    {
+      "input": [
+        "Karma Police lyric video",
+        "karma police"
+      ],
+      "output": -0.4
+    },
+    {
+      "input": [
+        "Karma Police Lyric Video",
+        "karma police lyric video"
+      ],
+      "output": 1.2
+    },
+    {
+      "input": [
+        "Karma Police (Lyrics)",
+        "karma police"
+      ],
+      "output": -0.4
+    },
+    {
+      "input": [
+        "Karma Police slowed",
+        "karma police"
+      ],
+      "output": -0.3
+    },
+    {
+      "input": [
+        "Karma Police 8d audio",
+        "karma police"
+      ],
+      "output": -0.3
+    },
+    {
+      "input": [
+        "Cover Remix Live Acoustic",
+        "karma police"
+      ],
+      "output": -1.8
+    },
+    {
+      "input": [
+        "Karma Police mashup live",
+        "karma police"
+      ],
+      "output": -0.9
+    },
+    {
+      "input": [
+        "Karma Police (instrumental karaoke)",
+        "karma police"
+      ],
+      "output": -0.8
+    },
+    {
+      "input": [
+        "",
+        "karma police"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        null,
+        "karma police"
+      ],
+      "output": 0.0
+    },
+    {
+      "input": [
+        "Karma Police covers",
+        "karma police covers"
+      ],
+      "output": 1.5
+    }
+  ],
+  "entry_score": [
+    {
+      "input": {
+        "entry": {
+          "title": "Radiohead - Karma Police",
+          "channel": "Radiohead - Topic",
+          "duration": 262,
+          "view_count": 50000000
+        },
+        "artist": "Radiohead",
+        "title": "Karma Police",
+        "query": "Radiohead - Karma Police",
+        "rank": 3
+      },
+      "output": 5.384815254236812
+    },
+    {
+      "input": {
+        "entry": {
+          "title": "Karma Police cover",
+          "channel": "fan",
+          "duration": 240,
+          "view_count": 312
+        },
+        "artist": "Radiohead",
+        "title": "Karma Police",
+        "query": "Radiohead - Karma Police",
+        "rank": 0
+      },
+      "output": 1.7748663301263934
+    },
+    {
+      "input": {
+        "entry": {
+          "title": "Karma Police live",
+          "channel": "Radiohead",
+          "duration": 300,
+          "view_count": 1000
+        },
+        "artist": "Radiohead",
+        "title": "Karma Police",
+        "query": "Radiohead Karma Police live",
+        "rank": 1
+      },
+      "output": 5.323555342073596
+    },
+    {
+      "input": {
+        "entry": {
+          "title": "Karma Police",
+          "channel": "x"
+        },
+        "artist": "",
+        "title": null,
+        "query": "karma police",
+        "rank": 10
+      },
+      "output": 1.25
+    }
+  ],
+  "rank_entries": [
+    {
+      "name": "official_vs_cover",
+      "query": "Radiohead - Karma Police",
+      "entries": [
+        {
+          "id": "aaa111",
+          "url": "https://www.youtube.com/watch?v=aaa111",
+          "title": "Karma Police cover by fan",
+          "channel": "FanChannel",
+          "duration": 262,
+          "view_count": 312
+        },
+        {
+          "id": "bbb222",
+          "url": "https://www.youtube.com/watch?v=bbb222",
+          "title": "Radiohead - Karma Police",
+          "channel": "Radiohead - Topic",
+          "duration": 262,
+          "view_count": 80000000
+        },
+        {
+          "id": "ccc333",
+          "url": "https://www.youtube.com/watch?v=ccc333",
+          "title": "Radiohead - Karma Police (Live at Glastonbury)",
+          "channel": "Radiohead",
+          "duration": 420,
+          "view_count": 2000000
+        },
+        {
+          "id": "ddd444",
+          "url": "https://www.youtube.com/watch?v=ddd444",
+          "title": "Karma Police",
+          "channel": "RadioheadVEVO",
+          "duration": null,
+          "view_count": null
+        },
+        {
+          "id": "bbb222",
+          "url": "https://www.youtube.com/watch?v=bbb222",
+          "title": "dup of bbb222",
+          "channel": "Radiohead - Topic",
+          "duration": 262,
+          "view_count": 80000000
+        },
+        {
+          "id": "eee555",
+          "url": "",
+          "title": "no url",
+          "channel": "x",
+          "duration": 100
+        },
+        null,
+        {
+          "id": "fff666",
+          "url": "fff666",
+          "title": "Karma Police - Radiohead Remix",
+          "channel": "DJ",
+          "duration": 25,
+          "view_count": 999999
+        }
+      ],
+      "output": [
+        {
+          "url": "https://www.youtube.com/watch?v=bbb222",
+          "title": "Radiohead - Karma Police",
+          "channel": "Radiohead - Topic",
+          "duration": 262,
+          "view_count": 80000000,
+          "score": 5.418910881590801,
+          "_rank": 1
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=ddd444",
+          "title": "Karma Police",
+          "channel": "RadioheadVEVO",
+          "duration": null,
+          "view_count": null,
+          "score": 4.078846153846154,
+          "_rank": 3
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=ccc333",
+          "title": "Radiohead - Karma Police (Live at Glastonbury)",
+          "channel": "Radiohead",
+          "duration": 420,
+          "view_count": 2000000,
+          "score": 3.8244475730510015,
+          "_rank": 2
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=aaa111",
+          "title": "Karma Police cover by fan",
+          "channel": "FanChannel",
+          "duration": 262,
+          "view_count": 312,
+          "score": 1.5514620748072443,
+          "_rank": 0
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=eee555",
+          "title": "no url",
+          "channel": "x",
+          "duration": 100,
+          "view_count": null,
+          "score": 1.1976190476190474,
+          "_rank": 5
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=fff666",
+          "title": "Karma Police - Radiohead Remix",
+          "channel": "DJ",
+          "duration": 25,
+          "view_count": 999999,
+          "score": 0.9976470588235293,
+          "_rank": 7
+        }
+      ]
+    },
+    {
+      "name": "noise_query",
+      "query": "noise",
+      "entries": [
+        {
+          "id": "g1",
+          "url": "https://www.youtube.com/watch?v=g1",
+          "title": "Random Noise 10 min",
+          "channel": "Noise",
+          "duration": 600,
+          "view_count": 5
+        },
+        {
+          "id": "g2",
+          "url": "https://www.youtube.com/watch?v=g2",
+          "title": "White noise sleep",
+          "channel": "Sleep",
+          "duration": 3600,
+          "view_count": 100000
+        },
+        {
+          "id": "g3",
+          "url": "https://www.youtube.com/watch?v=g3",
+          "title": "Brown noise reaction",
+          "channel": "Rx",
+          "duration": 150,
+          "view_count": 20
+        }
+      ],
+      "output": [
+        {
+          "url": "https://www.youtube.com/watch?v=g1",
+          "title": "Random Noise 10 min",
+          "channel": "Noise",
+          "duration": 600,
+          "view_count": 5,
+          "score": 1.615011204178176,
+          "_rank": 0
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=g2",
+          "title": "White noise sleep",
+          "channel": "Sleep",
+          "duration": 3600,
+          "view_count": 100000,
+          "score": 1.5181819484695114,
+          "_rank": 1
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=g3",
+          "title": "Brown noise reaction",
+          "channel": "Rx",
+          "duration": 150,
+          "view_count": 20,
+          "score": 1.2063332455086844,
+          "_rank": 2
+        }
+      ]
+    },
+    {
+      "name": "topic_no_duration",
+      "query": "Artist Track Title",
+      "entries": [
+        {
+          "id": "h1",
+          "url": "https://youtu.be/h1",
+          "title": "Track Title",
+          "channel": "Artist - Topic",
+          "duration": null,
+          "view_count": 1200
+        },
+        {
+          "id": "h2",
+          "url": "https://youtu.be/h2",
+          "title": "Artist - Track Title (Official Video)",
+          "channel": "ArtistVEVO",
+          "duration": 200,
+          "view_count": 900000
+        },
+        {
+          "id": "h3",
+          "url": "https://youtu.be/h3",
+          "title": "Artist Track Title lyrics",
+          "channel": "Fan",
+          "duration": 200,
+          "view_count": 50
+        }
+      ],
+      "output": [
+        {
+          "url": "https://youtu.be/h2",
+          "title": "Artist - Track Title (Official Video)",
+          "channel": "ArtistVEVO",
+          "duration": 200,
+          "view_count": 900000,
+          "score": 2.6251513539307774,
+          "_rank": 1
+        },
+        {
+          "url": "https://youtu.be/h3",
+          "title": "Artist Track Title lyrics",
+          "channel": "Fan",
+          "duration": 200,
+          "view_count": 50,
+          "score": 2.4109170277635585,
+          "_rank": 2
+        },
+        {
+          "url": "https://youtu.be/h1",
+          "title": "Track Title",
+          "channel": "Artist - Topic",
+          "duration": null,
+          "view_count": 1200,
+          "score": 2.3389380143600182,
+          "_rank": 0
+        }
+      ]
+    }
+  ]
+}
