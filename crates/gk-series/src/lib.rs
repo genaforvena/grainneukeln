@@ -426,6 +426,25 @@ mod tests {
     }
 
     #[test]
+    fn describe_combination_matches_oracle_golden() {
+        // tests/reference/series_label_golden.tsv, written by make_series_label_reference.py
+        // (oracle). Each line: space-separated tokens, a tab, the Python label. Exact equality.
+        let golden = include_str!("../../../tests/reference/series_label_golden.tsv");
+        let mut checked = 0;
+        for line in golden.lines().filter(|l| !l.starts_with('#')) {
+            let (tokens, want) = line.split_once('\t').expect("tab-separated golden line");
+            let tokens: Vec<String> = if tokens.is_empty() {
+                Vec::new()
+            } else {
+                tokens.split(' ').map(str::to_string).collect()
+            };
+            assert_eq!(describe_combination(&tokens), want, "tokens {tokens:?}");
+            checked += 1;
+        }
+        assert_eq!(checked, 22, "golden case count changed");
+    }
+
+    #[test]
     fn unknown_key_passes_through() {
         // A typo'd key is not an error: nothing downstream reads it (Python test contract).
         assert_eq!(

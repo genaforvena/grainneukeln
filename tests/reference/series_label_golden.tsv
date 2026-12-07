@@ -1,0 +1,25 @@
+# generator: tests/reference/make_series_label_reference.py
+# command: .venv/bin/python -I tests/reference/make_series_label_reference.py
+# tokens (space-separated) \t label; exact string equality
+amc l 120 w 4 s 0.9	l120_w4_s0.9
+amc	single
+amc m rw l 250 env 8	mrw_l250_env8
+l 1/2	l1/2
+amc seed 3 l 250 l *2	seed3_l250_l*2
+amc c raw w 4	w4
+amc l w 4	lw
+w 1e3 s 0.5	w1e3_s0.5
+amc l 120 sw 2.0	l120_sw2.0
+amc seed	single
+l	single
+amc pat +2;2;3 cyc 4 rot 1	pat+2;2;3_cyc4_rot1
+amc lib sim lk 6	libsim_lk6
+amc lib con	libcon
+amc ek 0.1 en 0.2 fg 3 ss 1.5	ek0.1_en0.2_fg3_ss1.5
+amc rv 0.5 env 0.25 seed 42	rv0.5_env0.25_seed42
+amc s 0.8 l 100 s 1.0	s0.8_l100_s1.0
+amc src2 a.wav l 200	l200
+amc l	single
+amc w 4 w 8	w4_w8
+amc w w w	ww
+	single
