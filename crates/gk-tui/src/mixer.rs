@@ -213,7 +213,7 @@ pub fn text_from_values(v: &MixerValues) -> [String; 10] {
 
 /// Validate the poly `pr` spec: segments split by `;`, each `ratio[@length][:low-high]` (Python
 /// `parse_stream_spec`). Returns the reason Python's exception would give, for the panel to show.
-fn parse_stream_spec(spec: &str) -> Result<(), String> {
+pub(crate) fn parse_stream_spec(spec: &str) -> Result<(), String> {
     for seg in spec.split(';') {
         let seg = seg.trim();
         if seg.is_empty() {

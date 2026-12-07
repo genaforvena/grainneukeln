@@ -4,14 +4,15 @@
 //! dispatch (token gate, routes, refusals) and is testable without a socket; `serve` speaks HTTP/1.1 over
 //! `std::net`. No crate beyond `serde_json` and the workspace's own crates.
 //!
-//! Not wired yet (answer 501, named in `not_ported` on `/api/state`): record start/stop/cancel, set source,
-//! apply amc, run grind, and the device list. A 501 is never a silent no-op.
+//! Wired: `POST /api/amc` (the amc grammar in `gk_tui::amc`, saved to the shared checkpoint). Not wired yet (answer
+//! 501, named in `not_ported` on `/api/state`): record start/stop/cancel, set source, run grind. A 501 is never a
+//! silent no-op.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::UNIX_EPOCH;
 
@@ -33,7 +34,7 @@ pub const POST_ROUTES: [&str; 6] = [
     "/api/run",
 ];
 /// What `/api/state` names as not ported, so the phone never reads a missing feature as a working one.
-pub const NOT_PORTED: [&str; 4] = ["record", "source-load", "amc-apply", "run-grind"];
+pub const NOT_PORTED: [&str; 3] = ["record", "source-load", "run-grind"];
 
 /// Python `safe_join`: resolve `rel` under `root` by REALPATH, never by prefix. `None` when the target does not
 /// exist, is the root itself, or resolves outside the root (through `..` or a symlink).
@@ -152,6 +153,23 @@ impl Pult {
         Self::listing(&self.output_dir.join("recordings"), &[".wav"], 15)
     }
 
+    /// Python `Pult.apply_amc`: parse the line onto the state, save the shared checkpoint, and report the errors in
+    /// the status line the phone polls, so a typo cannot look like an applied setting. Partial apply is the amc
+    /// grammar's own (`gk_tui::amc::apply_amc`).
+    pub fn apply_amc(&mut self, line: &str) -> Value {
+        let errors = gk_tui::amc::apply_amc(&mut self.state, line);
+        self.state.save(&self.session_path);
+        if errors.is_empty() {
+            self.error = None;
+            self.message = format!("amc {}", gk_tui::amc::format_amc(&self.state, false));
+        } else {
+            let joined = errors.join("; ");
+            self.message = format!("amc: {joined}");
+            self.error = Some(joined);
+        }
+        json!({"amc": gk_tui::amc::format_amc(&self.state, false), "errors": errors})
+    }
+
     /// Python `Pult.snapshot()` for the fields this port can read. `not_ported` names what it cannot yet.
     pub fn snapshot(&self) -> Value {
         let source = Path::new(&self.state.source_path)
@@ -224,7 +242,7 @@ fn authed(req: &Request, expected: &str) -> bool {
 
 /// The pure dispatch: the same order as Python's `do_GET` / `do_POST`. The page is open; everything else needs the
 /// token first, so an unauthenticated probe learns nothing about routes.
-pub fn route(pult: &Pult, token: &str, req: &Request) -> Response {
+pub fn route(pult: &mut Pult, token: &str, req: &Request) -> Response {
     let path = req.path.as_str();
     if req.method == "GET" && (path == "/" || path == "/index.html") {
         return Response {
@@ -251,14 +269,25 @@ pub fn route(pult: &Pult, token: &str, req: &Request) -> Response {
             if !POST_ROUTES.contains(&path) {
                 return Response::json(404, &json!({"error": "no such route"}));
             }
-            if serde_json::from_slice::<Value>(if req.body.is_empty() {
+            let payload: Value = match serde_json::from_slice(if req.body.is_empty() {
                 b"{}"
             } else {
                 &req.body
-            })
-            .is_err()
-            {
-                return Response::json(400, &json!({"error": "bad json"}));
+            }) {
+                Ok(v) => v,
+                Err(_) => return Response::json(400, &json!({"error": "bad json"})),
+            };
+            if path == "/api/amc" {
+                let line = payload
+                    .get("line")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let result = pult.apply_amc(&line);
+                return Response::json(
+                    200,
+                    &json!({"ok": true, "result": result, "state": pult.snapshot()}),
+                );
             }
             Response::json(
                 501,
@@ -382,11 +411,14 @@ fn write_response(stream: &mut TcpStream, resp: Response) -> std::io::Result<()>
     stream.flush()
 }
 
-fn handle(pult: &Pult, token: &str, mut stream: TcpStream) {
+fn handle(pult: &Mutex<Pult>, token: &str, mut stream: TcpStream) {
     let resp = match read_request(&stream) {
         Ok(Some(req)) => {
             // The log names the path, never the token (Python strips the query for the same reason).
-            let resp = route(pult, token, &req);
+            let resp = match pult.lock() {
+                Ok(mut pult) => route(&mut pult, token, &req),
+                Err(_) => Response::json(500, &json!({"error": "pult state is poisoned"})),
+            };
             eprintln!("[pult] {} {} {}", req.method, req.path, resp.status);
             resp
         }
@@ -396,10 +428,10 @@ fn handle(pult: &Pult, token: &str, mut stream: TcpStream) {
     let _ = write_response(&mut stream, resp);
 }
 
-/// Serve on a bound listener, one thread per connection. The pult's state is read-only in this slice, so an `Arc`
-/// is enough; the write routes arrive with their locks.
+/// Serve on a bound listener, one thread per connection. The state sits behind a mutex: each request takes it for
+/// its own route, so writes (amc now; the others as they are wired) are serialised.
 pub fn serve_listener(listener: TcpListener, pult: Pult, token: String) {
-    let pult = Arc::new(pult);
+    let pult = Arc::new(Mutex::new(pult));
     let token = Arc::new(token);
     for stream in listener.incoming().flatten() {
         let (pult, token) = (Arc::clone(&pult), Arc::clone(&token));

@@ -2,6 +2,7 @@
 //! terminal state; `render` draws it with ratatui; `keys` is the binding table ported from `tui/app.py`.
 //! The app model takes `KeyEvent`s, so a test can script keys headless with ratatui's `TestBackend`.
 
+pub mod amc;
 pub mod app;
 pub mod help;
 pub mod keys;

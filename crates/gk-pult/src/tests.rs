@@ -92,14 +92,14 @@ fn addresses_rank_for_a_phone() {
 #[test]
 fn page_is_open_and_state_needs_the_token() {
     let dir = scratch("route-page");
-    let pult = pult_in(&dir);
-    let page = route(&pult, "tok", &get("/", None, None));
+    let mut pult = pult_in(&dir);
+    let page = route(&mut pult, "tok", &get("/", None, None));
     assert_eq!(page.status, 200);
     assert_eq!(page.content_type, "text/html; charset=utf-8");
 
-    let denied = route(&pult, "tok", &get("/api/state", None, None));
+    let denied = route(&mut pult, "tok", &get("/api/state", None, None));
     assert_eq!(denied.status, 403);
-    let wrong = route(&pult, "tok", &get("/api/state", Some("nope"), None));
+    let wrong = route(&mut pult, "tok", &get("/api/state", Some("nope"), None));
     assert_eq!(
         wrong.status, 403,
         "a wrong header is refused, not read as anonymous"
@@ -111,10 +111,10 @@ fn state_read_model_names_what_is_not_ported() {
     let dir = scratch("route-state");
     fs::write(dir.join("render-1.mp3"), b"id3").unwrap();
     fs::write(dir.join("notes.txt"), b"no").unwrap();
-    let pult = pult_in(&dir);
+    let mut pult = pult_in(&dir);
     for resp in [
-        route(&pult, "tok", &get("/api/state", Some("tok"), None)),
-        route(&pult, "tok", &get("/api/state", None, Some("tok"))),
+        route(&mut pult, "tok", &get("/api/state", Some("tok"), None)),
+        route(&mut pult, "tok", &get("/api/state", None, Some("tok"))),
     ] {
         assert_eq!(resp.status, 200);
         let v: Value = serde_json::from_str(&body_text(&resp)).unwrap();
@@ -132,7 +132,7 @@ fn state_read_model_names_what_is_not_ported() {
 #[test]
 fn posts_are_gated_then_refused_with_501_never_silent() {
     let dir = scratch("route-post");
-    let pult = pult_in(&dir);
+    let mut pult = pult_in(&dir);
     let post = |path: &str, token: Option<&str>, body: &[u8]| Request {
         method: "POST".into(),
         path: path.into(),
@@ -141,18 +141,27 @@ fn posts_are_gated_then_refused_with_501_never_silent() {
         body: body.to_vec(),
     };
     assert_eq!(
-        route(&pult, "tok", &post("/api/run", None, b"{}")).status,
+        route(&mut pult, "tok", &post("/api/run", None, b"{}")).status,
         403
     );
     assert_eq!(
-        route(&pult, "tok", &post("/api/nope", Some("tok"), b"{}")).status,
+        route(&mut pult, "tok", &post("/api/nope", Some("tok"), b"{}")).status,
         404
     );
     assert_eq!(
-        route(&pult, "tok", &post("/api/run", Some("tok"), b"{not json")).status,
+        route(
+            &mut pult,
+            "tok",
+            &post("/api/run", Some("tok"), b"{not json")
+        )
+        .status,
         400
     );
-    let refused = route(&pult, "tok", &post("/api/record/start", Some("tok"), b"{}"));
+    let refused = route(
+        &mut pult,
+        "tok",
+        &post("/api/record/start", Some("tok"), b"{}"),
+    );
     assert_eq!(refused.status, 501);
     assert!(body_text(&refused).contains("not wired in the Rust pult yet"));
 }
@@ -161,13 +170,13 @@ fn posts_are_gated_then_refused_with_501_never_silent() {
 fn audio_is_jailed_and_streamed_from_the_output_dir() {
     let dir = scratch("route-audio");
     fs::write(dir.join("a.mp3"), b"id3").unwrap();
-    let pult = pult_in(&dir);
-    let ok = route(&pult, "tok", &get("/audio/a.mp3", Some("tok"), None));
+    let mut pult = pult_in(&dir);
+    let ok = route(&mut pult, "tok", &get("/audio/a.mp3", Some("tok"), None));
     assert_eq!(ok.status, 200);
     assert_eq!(ok.content_type, "audio/mpeg");
     assert!(matches!(ok.body, Body::File(_)));
     assert_eq!(
-        route(&pult, "tok", &get("/audio/../x.mp3", Some("tok"), None)).status,
+        route(&mut pult, "tok", &get("/audio/../x.mp3", Some("tok"), None)).status,
         404
     );
 }
@@ -208,4 +217,46 @@ fn a_real_socket_gets_the_same_answer_a_phone_would() {
     );
     let too_big = exchange(&big);
     assert!(too_big.starts_with("HTTP/1.1 413"), "{too_big}");
+}
+
+#[test]
+fn amc_post_applies_the_line_saves_the_checkpoint_and_reports_errors() {
+    let dir = scratch("route-amc");
+    let mut pult = pult_in(&dir);
+    let body = br#"{"line": "amc w 3 s 99 zzz 1 snap"}"#;
+    let resp = route(
+        &mut pult,
+        "tok",
+        &Request {
+            method: "POST".into(),
+            path: "/api/amc".into(),
+            query_token: None,
+            header_token: Some("tok".into()),
+            body: body.to_vec(),
+        },
+    );
+    assert_eq!(resp.status, 200, "{}", body_text(&resp));
+    let v: Value = serde_json::from_str(&body_text(&resp)).expect("json");
+    assert_eq!(v["ok"], json!(true));
+    assert_eq!(
+        v["result"]["errors"].as_array().map(Vec::len),
+        Some(2),
+        "{v}"
+    );
+    assert!(
+        v["result"]["amc"]
+            .as_str()
+            .unwrap()
+            .starts_with("amc m rw l 0 w 3"),
+        "{v}"
+    );
+    assert_eq!(pult.state.window_divider, 3, "the good half is applied");
+    assert!(pult.state.snap);
+    assert!(
+        pult.error.as_deref().unwrap_or("").contains("s: 99"),
+        "{:?}",
+        pult.error
+    );
+    let saved = SessionState::load(&dir.join("no-session.json")).expect("checkpoint written");
+    assert_eq!(saved.window_divider, 3);
 }
