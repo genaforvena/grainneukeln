@@ -68,7 +68,9 @@ fn load_resets_the_session_and_reports_like_python() {
 fn unported_commands_are_reported_on_stderr_not_dropped() {
     let dir = std::env::temp_dir().join(format!("gk-cutter-unported-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let (_stdout, stderr, ok) = run_session("am\np\nq\n", &dir);
+    let (stdout, stderr, ok) = run_session("aminf\naminf\nam\np\nq\n", &dir);
+    // Python flip_self_feed: toggles and prints the new value.
+    assert!(stdout.contains("Self feed: True\nSelf feed: False\n"));
     assert!(ok);
     assert!(stderr.contains("UNSUPPORTED: `am` is not ported yet"));
     assert!(stderr.contains("UNSUPPORTED: `p` is not ported yet"));
