@@ -111,8 +111,8 @@ pub const SASHA_VNOV_B: &[(&str, &str)] = &[
 mod tests {
     use super::*;
 
-    /// Shape only. The amc grammar is still M1 (`parse_amc_line` rejects `d`, `lk`, `sim`, `lib`,
-    /// `pat`, `pr` in the rows above), so these lines cannot run on the Rust CLI yet. The
+    /// Shape only. The amc grammar is still M1 (`parse_amc_line` rejects `lk`, `sim`, `lib`,
+    /// `pr` in the rows above), so these lines cannot run on the Rust CLI yet. The
     /// parity-matrix grammar rows gate that, not this table.
     #[test]
     fn sasha_vnov_table_is_the_25_python_rows_with_seeds() {
