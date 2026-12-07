@@ -525,8 +525,44 @@ fn clock_seed() -> u64 {
         .unwrap_or(0)
 }
 
+/// Python `youtube/search.py` `DEFAULT_N`: how many results a free-text search asks yt-dlp for.
+const SEARCH_N: usize = 12;
+
+/// Python `main.py` source handling. A URL is downloaded; free text is searched on YouTube and its
+/// first result is downloaded (`--pick` is not ported, so the pick is always 1); a local path is
+/// returned unchanged. Downloads land in `<dest_dir>/downloads/` as Python `download_video` does.
+fn resolve_source(source: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
+    resolve_source_with(&gk_youtube::ytdlp::program(), source, dest_dir)
+}
+
+/// `resolve_source` with an explicit yt-dlp program path (tests run a fake one).
+fn resolve_source_with(program: &str, source: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
+    let text = source.to_string_lossy();
+    let text = text.trim();
+    if gk_youtube::is_url(text) {
+        println!("Downloading audio from {}", url_host(text));
+        return gk_youtube::ytdlp::download_with(program, text, dest_dir, &mut |_| {});
+    }
+    if gk_youtube::is_local_path(text) {
+        return Ok(source.to_path_buf());
+    }
+    println!("Searching YouTube for “{text}”…");
+    let results = gk_youtube::ytdlp::search_with(program, text, SEARCH_N)?;
+    let Some(first) = results.first() else {
+        return Err(format!("No results for “{text}”."));
+    };
+    println!("Loading #1: {}", first.title);
+    gk_youtube::ytdlp::download_with(program, &first.url, dest_dir, &mut |_| {})
+}
+
+/// The host part of a URL for the "Downloading audio from" line (Python `urlparse(...).netloc`).
+fn url_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
     if let Some(flag) = unported_flag(&cli) {
         eprintln!("UNSUPPORTED: {flag} is not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
@@ -563,6 +599,13 @@ fn main() -> ExitCode {
     {
         eprintln!("UNSUPPORTED: a series amc line needs a directory destination, not a .wav file");
         return ExitCode::from(2);
+    }
+    match resolve_source(&cli.source, &cli.dest_dir) {
+        Ok(path) => cli.source = path,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(1);
+        }
     }
     let source = match gk_audio::read_source(&cli.source) {
         Ok(a) => a,
@@ -867,6 +910,86 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, label: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake `yt-dlp` that answers a `ytsearchN:` call with one result line and any other call
+    /// (a download) by writing and printing `file`. Unix only, like the gk-youtube fake tests.
+    #[cfg(unix)]
+    fn fake_ytdlp(name: &str, search_line: &str, file: &Path) -> (PathBuf, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("gk-cli-src-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = format!(
+            "case \"$*\" in\n*ytsearch12:*) printf '{search_line}\\n'; exit 0;;\n*) mkdir -p '{d}'; : > '{f}'; echo '{f}'; exit 0;;\nesac\n",
+            d = file.parent().unwrap().display(),
+            f = file.display(),
+        );
+        let prog = dir.join("yt-dlp");
+        std::fs::write(&prog, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, prog.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn local_path_is_used_as_given() {
+        let got = resolve_source_with("/nonexistent/yt-dlp", Path::new("in.wav"), Path::new("out"));
+        assert_eq!(got, Ok(PathBuf::from("in.wav")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn url_is_downloaded_into_downloads_dir() {
+        let file = std::env::temp_dir()
+            .join(format!("gk-cli-url-{}", std::process::id()))
+            .join("downloads")
+            .join("clip.mp3");
+        let (_dir, prog) = fake_ytdlp("url", "", &file);
+        let got = resolve_source_with(
+            &prog,
+            Path::new("https://example.com/a.wav"),
+            file.parent().unwrap().parent().unwrap(),
+        );
+        assert_eq!(got, Ok(file));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn free_text_is_searched_and_first_result_downloaded() {
+        let file = std::env::temp_dir()
+            .join(format!("gk-cli-search-{}", std::process::id()))
+            .join("downloads")
+            .join("karma.mp3");
+        let (_dir, prog) = fake_ytdlp(
+            "search",
+            "top1\\x1fKarma\\x1fTopic\\x1fTopic\\x1f200\\x1f1",
+            &file,
+        );
+        let dest = file.parent().unwrap().parent().unwrap();
+        let got = resolve_source_with(&prog, Path::new("Radiohead - Karma Police"), dest);
+        assert_eq!(got, Ok(file));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn free_text_with_no_results_is_an_error() {
+        let file = std::env::temp_dir()
+            .join("gk-cli-none")
+            .join("downloads")
+            .join("x.mp3");
+        let (_dir, prog) = fake_ytdlp("none", "", &file);
+        let err =
+            resolve_source_with(&prog, Path::new("nothing here"), Path::new("out")).unwrap_err();
+        assert_eq!(err, "No results for “nothing here”.");
+    }
+
+    #[test]
+    fn url_host_is_the_netloc() {
+        assert_eq!(
+            url_host("https://www.youtube.com/watch?v=x"),
+            "www.youtube.com"
+        );
+        assert_eq!(url_host("http://h.example:8080/a"), "h.example:8080");
+    }
 
     #[test]
     fn parses_positional_grammar_and_seed() {

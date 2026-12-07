@@ -26,6 +26,7 @@ gk-grid = { path = "../gk-grid" }
 gk-grains = { path = "../gk-grains" }
 gk-mix = { path = "../gk-mix" }
 gk-stretch = { path = "../gk-stretch" }
+gk-youtube = { path = "../gk-youtube" }
 
 [dev-dependencies]
 serde_json = "1"
