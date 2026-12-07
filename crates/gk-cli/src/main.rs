@@ -406,6 +406,7 @@ pub fn render_poly(
     streams: &[gk_mix::poly_plan::PolyStream],
     env_pct: f64,
     reverse_prob: f64,
+    band: Option<(f64, f64)>,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -440,7 +441,9 @@ pub fn render_poly(
         streams.len(),
         total_ms,
         env_pct,
-    );
+        band,
+    )
+    .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
         channels: 1,
@@ -778,15 +781,16 @@ fn render_request(
         return write_output(cli, &rendered, seed, label);
     }
     if request.poly {
-        if request.band.is_some() || request.speed.is_some() || request.grain_speed.is_some() {
+        if request.speed.is_some() || request.grain_speed.is_some() {
             eprintln!(
-                "UNSUPPORTED: amc m poly with c, s or ss is not ported yet (docs/parity-matrix.md)"
+                "UNSUPPORTED: amc m poly with s or ss is not ported yet (docs/parity-matrix.md)"
             );
             return ExitCode::from(2);
         }
         let default = gk_mix::poly_plan::default_streams();
         let streams = request.streams.as_deref().unwrap_or(&default);
-        let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob) {
+        let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob, request.band)
+        {
             Ok(a) => a,
             Err(msg) => {
                 eprintln!("{msg}");
@@ -1119,8 +1123,15 @@ mod tests {
         let nofill =
             render_q(&src, 0, 3, 8, false, 0.0, 0.0, 0.0, None).expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
-        let poly = render_poly(&src, 0, &gk_mix::poly_plan::default_streams(), 0.0, 0.0)
-            .expect("mono fixture renders");
+        let poly = render_poly(
+            &src,
+            0,
+            &gk_mix::poly_plan::default_streams(),
+            0.0,
+            0.0,
+            None,
+        )
+        .expect("mono fixture renders");
         assert_eq!(f1_head(&poly), golden_head("poly_golden.json"));
     }
 
