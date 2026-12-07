@@ -75,6 +75,14 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     }
                     None => format!("Ctrl+{id}  {name}"),
                 }
+            } else if *id == '5' {
+                let ready = app.session_view().is_runnable(|_| false);
+                let last = app.run.log.last().map(String::as_str).unwrap_or("");
+                format!(
+                    "Ctrl+{id}  {name}: series {}  [{}]  {last}",
+                    app.series_text,
+                    crate::run_panel::button_label(ready)
+                )
             } else if *id == '3' {
                 let field = crate::app::MIXER_FIELDS[app.mixer_cursor];
                 format!(
@@ -153,6 +161,15 @@ mod tests {
         assert!(text.contains("Ctrl+o  outputs"), "outputs panel drawn");
         assert!(text.contains("amc (Ctrl+E)"));
         assert!(!text.contains("KEYS"), "help is closed on the main screen");
+    }
+
+    #[test]
+    fn the_run_panel_line_shows_the_gate_and_the_last_log_line() {
+        let mut app = App::new();
+        assert!(screen_text(&app).contains("Run grind — No source loaded"));
+        app.handle_key(key(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        assert!(screen_text(&app).contains("Ctrl+5  run"));
+        assert!(app.run.log[0].starts_with("Cannot run: "));
     }
 
     #[test]
