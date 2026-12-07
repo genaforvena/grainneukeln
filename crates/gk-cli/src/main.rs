@@ -188,7 +188,9 @@ pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, 
 
 /// The beat period (ms) the M1 beat pipeline gives the source (on the mono mix, as librosa), and the source length (ms). Falls back to the
 /// 120 ms sample length when the grid has no beat interval, as Python does.
-fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
+/// Python `_detect_beats` on decoded audio: librosa `beat_track` (default tightness) in ms, then
+/// `beat_grid_floor` (fewer than 4 beats become the 500 ms grid). This is the list `autocut N` picks from.
+pub fn beats_ms(source: &Audio) -> Vec<i64> {
     let rate = source.sample_rate;
     let mono = gk_onset::mono(&source.samples, source.channels);
     let env = gk_onset::beat_onset_envelope(&mono, rate);
@@ -198,7 +200,13 @@ fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
         .map(|t| (t * 1000.0) as i64)
         .collect();
     let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
-    let grid = gk_grid::grid_ms(&beats_ms, total_ms as f64);
+    gk_grid::grid_ms(&beats_ms, total_ms as f64)
+}
+
+fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
+    let rate = source.sample_rate;
+    let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
+    let grid = beats_ms(source);
     let beat_period = gk_grains::beat_interval(&grid);
     let beat_period = if beat_period > 0 {
         beat_period as f64

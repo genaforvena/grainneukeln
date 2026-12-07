@@ -85,7 +85,7 @@ fn autocut_starts_match_python_autocut_without_count() {
 #[test]
 fn session_cut_line_writes_and_prints_like_python() {
     use gk_audio::Audio;
-    use gk_cutter::{handle_audio_line, CutterState};
+    use gk_cutter::{handle_audio_line, CutterState, Picks};
     let dir = std::env::temp_dir().join(format!("gk-cut-session-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 1000 ms stereo 22050 Hz, one spike at interleaved index 4000 (frame 2000, left).
@@ -99,7 +99,13 @@ fn session_cut_line_writes_and_prints_like_python() {
     let mut state = CutterState::new(1000, 300, 240.0);
     state.file_path = "my.song.wav".to_string();
     state.begin = Num::Int(0);
-    let out = handle_audio_line(&state, &audio, &dir, "cut -a")
+    let beats: Vec<i64> = vec![0];
+    let mut pick = |n: usize| n - 1;
+    let mut picks = Picks {
+        beats: &beats,
+        pick: &mut pick,
+    };
+    let out = handle_audio_line(&state, &audio, &mut picks, &dir, "cut -a")
         .unwrap()
         .unwrap();
     let dest = dir.display();
@@ -108,12 +114,67 @@ fn session_cut_line_writes_and_prints_like_python() {
         format!("Adjusted cut position from 0 to 3880.0\nSaved my_3880.0_240.0.wav to {dest}\n")
     );
     assert!(dir.join("my_3880.0_240.0.wav").exists());
-    let plain = handle_audio_line(&state, &audio, &dir, "cut")
+    let plain = handle_audio_line(&state, &audio, &mut picks, &dir, "cut")
         .unwrap()
         .unwrap();
     assert_eq!(plain, format!("Saved my_0_240.0.wav to {dest}\n"));
-    assert!(handle_audio_line(&state, &audio, &dir, "b 100").is_none());
-    let err = handle_audio_line(&state, &audio, &dir, "autocut 5").unwrap();
+    assert!(handle_audio_line(&state, &audio, &mut picks, &dir, "b 100").is_none());
+    let empty: Vec<i64> = Vec::new();
+    let mut none = |_: usize| 0;
+    let mut empty_picks = Picks {
+        beats: &empty,
+        pick: &mut none,
+    };
+    let err = handle_audio_line(&state, &audio, &mut empty_picks, &dir, "autocut 5").unwrap();
     assert!(err.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn session_autocut_count_picks_from_beats_and_skips_past_the_end() {
+    use gk_audio::Audio;
+    use gk_cutter::{autocut_picked, CutterState, Num, Picks};
+    let dir = std::env::temp_dir().join(format!("gk-autocut-n-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let audio = Audio {
+        samples: vec![0.0f32; 22050 * 2],
+        channels: 2,
+        sample_rate: 22050,
+    };
+    let state = CutterState::new(1000, 300, 240.0);
+    let beats = [0i64, 250, 500];
+    // Last beat each time: start 500. Step 300 keeps 500 + 300 <= 1000, so both cuts are written.
+    let mut last = |n: usize| n - 1;
+    let mut picks = Picks {
+        beats: &beats,
+        pick: &mut last,
+    };
+    let out = autocut_picked(
+        &audio,
+        "my.song.wav",
+        &mut picks,
+        state.step,
+        Num::Float(240.0),
+        2,
+        &dir,
+    )
+    .unwrap();
+    let dest = dir.display();
+    assert_eq!(
+        out,
+        format!("Saved my_500_240.0.wav to {dest}\nSaved my_500_240.0.wav to {dest}\n")
+    );
+    // Step 600: 500 + 600 > 1000, so the cut is skipped and nothing is printed.
+    let out = autocut_picked(
+        &audio,
+        "my.song.wav",
+        &mut picks,
+        Num::Int(600),
+        Num::Float(240.0),
+        3,
+        &dir,
+    )
+    .unwrap();
+    assert_eq!(out, "");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -422,7 +422,7 @@ pub fn autocut_starts(audio_ms: i64, step: Num, length: Num) -> Vec<Num> {
 }
 
 /// Python `autocut` with no count: one `cut_track` (no adjust) per start from `autocut_starts`. Returns the
-/// printed lines in order. The `autocut N` form (random starts from the beats) is not here yet.
+/// printed lines in order. The `autocut N` form is `autocut_picked`.
 pub fn autocut(
     audio: &Audio,
     audio_file_path: &str,
@@ -444,14 +444,59 @@ pub fn autocut(
     Ok(stdout)
 }
 
+/// The beat list `autocut N` picks from (Python `self.beats`) and the index chooser (`pick(n)` in `0..n`,
+/// Python `random.choice`).
+pub struct Picks<'a> {
+    pub beats: &'a [i64],
+    pub pick: &'a mut dyn FnMut(usize) -> usize,
+}
+
+/// Python `autocut N`: `count` times, pick a start from `beats` (ms) with `pick`, skip the cut when
+/// `start + step > len(audio)` (Python checks the step, not the length), else `cut_track(start, length)`.
+/// `pick(n)` returns an index in `0..n`; Python's `random.choice` is unseeded there, so only membership in
+/// `beats` is a checkable property. Empty `beats` is an error (Python raises IndexError).
+pub fn autocut_picked(
+    audio: &Audio,
+    audio_file_path: &str,
+    picks: &mut Picks,
+    step: Num,
+    length: Num,
+    count: usize,
+    destination: &Path,
+) -> Result<String, AudioError> {
+    let mut stdout = String::new();
+    for _ in 0..count {
+        let beats = picks.beats;
+        if beats.is_empty() {
+            return Err(AudioError::Unsupported(
+                "autocut N: no beats to pick a start from".to_string(),
+            ));
+        }
+        let index = (picks.pick)(beats.len()).min(beats.len() - 1);
+        let start = Num::Int(beats[index]);
+        if start.plus(step).value() > audio_ms(audio) as f64 {
+            continue;
+        }
+        stdout.push_str(&cut_track(
+            audio,
+            audio_file_path,
+            start,
+            length,
+            false,
+            destination,
+        )?);
+    }
+    Ok(stdout)
+}
+
 /// The session lines that need the audio: `cut` (with or without ` -a`) and `autocut` with no count.
 /// Python `run()` takes the first word; `cut` cuts at the current begin with the current length, `autocut`
 /// steps through the track. Returns `None` for every other line, so the caller falls back to
-/// `CutterState::handle_line`. `autocut N` (random starts from the beats) is not ported yet and is an
-/// explicit error here, never a silent skip.
+/// `CutterState::handle_line`. `autocut N` picks starts from `beats` through `pick` (see `autocut_picked`).
 pub fn handle_audio_line(
     state: &CutterState,
     audio: &Audio,
+    picks: &mut Picks,
     dest: &Path,
     line: &str,
 ) -> Option<Result<String, AudioError>> {
@@ -473,9 +518,16 @@ pub fn handle_audio_line(
         "autocut" => {
             let word = line.split(' ').nth(1).unwrap_or("");
             if is_digits(word) {
-                Some(Err(AudioError::Unsupported(
-                    "autocut N (random starts from the beats) is not ported yet".to_string(),
-                )))
+                let count = word.parse::<usize>().unwrap_or(usize::MAX);
+                Some(autocut_picked(
+                    audio,
+                    &state.file_path,
+                    picks,
+                    state.step,
+                    length,
+                    count,
+                    dest,
+                ))
             } else {
                 Some(autocut(audio, &state.file_path, state.step, length, dest))
             }
