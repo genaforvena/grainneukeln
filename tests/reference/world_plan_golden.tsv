@@ -1,0 +1,8 @@
+gnawa-a1	gnawa	aksak7	false		GRIND	gnawa	m q pat gnawa snap s 0.95 env 12 seed 3699
+fado-b2	fado	aksak7	false	music	GRIND	habanera	m q pat habanera snap s 0.95 env 12 seed 5208
+joik-c3	joik	euclid	false		GRIND	euclid	m q snap s 0.95 env 12 seed 2094
+mbira-f6	mbira	bembe	false		GRIND	bembe	m q pat bembe snap s 0.95 env 12 seed 1325
+lecture-g7	lecture-tradition	aksak7	false		GRIND	aksak7	m q pat aksak7 snap s 0.95 env 12 seed 4491
+samba-h8	samba	bembe	false	music	GRIND	surdo	m q pat surdo snap s 0.95 env 12 seed 6619
+hula-d4	hula	euclid	true		EXCLUDED		
+kora-e5	kora	bembe	false	speech	EXCLUDED		
