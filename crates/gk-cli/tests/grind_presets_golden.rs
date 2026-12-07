@@ -150,3 +150,34 @@ fn obscura_treatments_match_the_oracle_golden() {
         );
     }
 }
+
+#[test]
+fn yycz_segments_and_recipes_match_the_oracle_golden() {
+    use gk_cli::grind_presets::{YYCZ_FULL_RECIPES, YYCZ_SEGMENTS};
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let read = |f: &str| -> serde_json::Value {
+        let text = std::fs::read_to_string(format!("{root}/tests/reference/{f}"))
+            .expect("golden is committed");
+        serde_json::from_str(&text).expect("golden is JSON")
+    };
+    let seg = read("yycz_closed_loop_segments_golden.json");
+    let segs = seg["segments"].as_array().expect("segments");
+    assert_eq!(YYCZ_SEGMENTS.len(), segs.len(), "yyCZ segments count");
+    for (i, (got, want)) in YYCZ_SEGMENTS.iter().zip(segs).enumerate() {
+        assert_eq!(
+            (got.0, got.1),
+            (
+                want["start_s"].as_i64().unwrap(),
+                want["len_s"].as_i64().unwrap()
+            ),
+            "segment {i}"
+        );
+    }
+    let rec = read("yycz_full_closed_loop_recipes_golden.json");
+    let recs = rec["recipes"].as_array().expect("recipes");
+    assert_eq!(YYCZ_FULL_RECIPES.len(), recs.len(), "yyCZ recipes count");
+    for (i, (got, want)) in YYCZ_FULL_RECIPES.iter().zip(recs).enumerate() {
+        assert_eq!(got.0, want["tick"].as_i64().unwrap(), "recipe {i} tick");
+        assert_eq!(got.1, want["line"].as_str().unwrap(), "recipe {i} line");
+    }
+}

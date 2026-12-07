@@ -627,6 +627,122 @@ pub const SC_OBSCURA_GRIND: &[(&str, &str)] = &[
     ),
 ];
 
+/// `(start_s, len_s)` for `scripts/grinds/yyCZ_closed_loop.sh` (8 segments), from the oracle golden.
+pub const YYCZ_SEGMENTS: &[(i64, i64)] = &[
+    (4, 60),
+    (50, 95),
+    (120, 75),
+    (160, 130),
+    (215, 65),
+    (250, 110),
+    (300, 85),
+    (330, 64),
+];
+
+/// `(tick, line)` for `scripts/grinds/yyCZ_full_closed_loop.sh` (25 recipes, open loop), from the oracle golden.
+pub const YYCZ_FULL_RECIPES: &[(i64, &str)] = &[
+    (
+        0,
+        "l 150 w 2 s 0.5 c 0,0;1000,15000 ss 0.7 m q ek 3 en 8 fg -3",
+    ),
+    (
+        461,
+        "l 600 w 16 s 0.5 c 0,2000;6000,16000 ss 1.0 m poly pr 5;4;3",
+    ),
+    (
+        922,
+        "l 1400 w 9 s 0.8 c 0,200;1200,6000 ss 2.4 m lib con lk 8",
+    ),
+    (
+        1383,
+        "l 2000 w 5 s 1.25 c 0,80;300,2500 ss 1.0 m lib sim lk 5",
+    ),
+    (
+        1844,
+        "l 150 w 5 s 2.0 c 0,0;1000,15000 ss 2.4 m poly pr 3;2",
+    ),
+    (
+        2305,
+        "l 600 w 2 s 0.5 c 0,0;1000,15000 ss 1.0 m q ek 7 en 16 snap sw 66",
+    ),
+    (
+        2766,
+        "l 1400 w 16 s 0.5 c 0,2000;6000,16000 ss 1.5 m poly pr 3:1-900;2:4000-16000",
+    ),
+    (
+        3227,
+        "l 2000 w 9 s 0.8 c 0,200;1200,6000 ss 0.7 m poly pr 5;4;3",
+    ),
+    (
+        3688,
+        "l 150 w 9 s 1.25 c 0,80;300,2500 ss 1.5 m q ek 3 en 8 fg -3",
+    ),
+    (
+        4149,
+        "l 600 w 5 s 2.0 c 0,0;1000,15000 ss 0.7 m lib con lk 8",
+    ),
+    (
+        4610,
+        "l 1400 w 2 s 0.5 c 0,0;1000,15000 ss 1.5 m poly pr 3;2",
+    ),
+    (
+        5071,
+        "l 2000 w 16 s 0.5 c 0,2000;6000,16000 ss 2.4 m lib sim lk 5",
+    ),
+    (
+        5532,
+        "l 150 w 16 s 0.8 c 0,200;1200,6000 ss 1.0 m lib sim lk 5",
+    ),
+    (
+        5993,
+        "l 600 w 9 s 1.25 c 0,80;300,2500 ss 2.4 m q ek 7 en 16 snap sw 66",
+    ),
+    (
+        6454,
+        "l 1400 w 5 s 2.0 c 0,0;1000,15000 ss 1.0 m q ek 3 en 8 fg -3",
+    ),
+    (
+        6915,
+        "l 2000 w 2 s 0.5 c 0,0;1000,15000 ss 2.4 m poly pr 5;4;3",
+    ),
+    (
+        7376,
+        "l 150 w 2 s 0.8 c 0,2000;6000,16000 ss 0.7 m poly pr 5;4;3",
+    ),
+    (
+        7837,
+        "l 600 w 16 s 0.8 c 0,200;1200,6000 ss 1.5 m lib con lk 8",
+    ),
+    (
+        8298,
+        "l 1400 w 9 s 1.25 c 0,80;300,2500 ss 0.7 m lib sim lk 5",
+    ),
+    (
+        8759,
+        "l 2000 w 5 s 2.0 c 0,0;1000,15000 ss 1.5 m q ek 7 en 16 snap sw 66",
+    ),
+    (
+        9220,
+        "l 150 w 5 s 0.5 c 0,0;1000,15000 ss 0.7 m q ek 7 en 16 snap sw 66",
+    ),
+    (
+        9681,
+        "l 600 w 2 s 0.8 c 0,2000;6000,16000 ss 1.0 m poly pr 3:1-900;2:4000-16000",
+    ),
+    (
+        10142,
+        "l 1400 w 16 s 0.8 c 0,200;1200,6000 ss 2.4 m q ek 3 en 8 fg -3",
+    ),
+    (
+        10603,
+        "l 2000 w 9 s 1.25 c 0,80;300,2500 ss 1.0 m lib con lk 8",
+    ),
+    (
+        11064,
+        "l 150 w 9 s 2.0 c 0,0;1000,15000 ss 2.4 m poly pr 5;4;3",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
