@@ -163,3 +163,199 @@ mod tests {
         }
     }
 }
+
+/// Python `NEGATIVE_KEYWORDS`, in source order.
+const NEGATIVE_KEYWORDS: &[&str] = &[
+    "cover",
+    "covers",
+    "remix",
+    "remixes",
+    "remixed",
+    "live",
+    "acoustic",
+    "reaction",
+    "reacts",
+    "instrumental",
+    "karaoke",
+    "8d",
+    "slowed",
+    "sped up",
+    "reverb",
+    "mashup",
+    "mash up",
+    "tutorial",
+    "guitar lesson",
+    "piano tutorial",
+    "teaser",
+    "snippet",
+    "preview",
+    "lyric video",
+    "lyrics video",
+    "with lyrics",
+    "lyrics",
+];
+
+/// Python `HEAVY_NEGATIVE`.
+const HEAVY_NEGATIVE: &[&str] = &[
+    "cover", "covers", "remix", "remixes", "remixed", "reaction", "reacts", "mashup",
+];
+
+/// Python `MEDIUM_NEGATIVE`.
+const MEDIUM_NEGATIVE: &[&str] = &[
+    "live",
+    "acoustic",
+    "instrumental",
+    "karaoke",
+    "lyric video",
+    "lyrics video",
+    "with lyrics",
+    "lyrics",
+];
+
+/// Python `\w` for str: Unicode alphanumerics and underscore.
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Match `words` in `s` at its start, separated by one or more whitespace characters (Python
+/// `re.escape(word).replace(r"\ ", r"\s+")`). Returns the end offset of the match.
+fn match_words_at(s: &str, words: &[&str]) -> Option<usize> {
+    let mut rest = s;
+    let mut pos = 0;
+    for (i, w) in words.iter().enumerate() {
+        if i > 0 {
+            let trimmed = rest.trim_start_matches(char::is_whitespace);
+            let gap = rest.len() - trimmed.len();
+            if gap == 0 {
+                return None;
+            }
+            pos += gap;
+            rest = trimmed;
+        }
+        if !rest.starts_with(w) {
+            return None;
+        }
+        pos += w.len();
+        rest = &rest[w.len()..];
+    }
+    Some(pos)
+}
+
+/// Python `re.search(r"\b" + phrase + r"\b", s)` where the phrase is `words` joined by `\s+`.
+fn phrase_in(s: &str, words: &[&str]) -> bool {
+    for (i, _) in s.char_indices() {
+        if s[..i].chars().next_back().is_some_and(is_word) {
+            continue;
+        }
+        if let Some(end) = match_words_at(&s[i..], words) {
+            if !s[i + end..].chars().next().is_some_and(is_word) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Python `_variant_adjustment`: signed adjustment for variant keywords in the title. `query_lc`
+/// is the normalized query (Python `_norm(query)`). Matched keywords are summed in sorted order;
+/// Python sums them in set order, which varies per process, so last-bit differences are expected.
+pub fn variant_adjustment(entry_title: &str, query_lc: &str) -> f64 {
+    if entry_title.is_empty() {
+        return 0.0;
+    }
+    let title_lc = entry_title.to_lowercase();
+    let mut matched: Vec<&str> = Vec::new();
+    for kw in NEGATIVE_KEYWORDS {
+        let hit = if kw.contains(' ') {
+            // Multi-word negatives are plain substring checks in Python.
+            title_lc.contains(kw)
+        } else {
+            phrase_in(&title_lc, &[kw])
+        };
+        if hit {
+            matched.push(kw);
+        }
+    }
+    matched.sort_unstable();
+    let mut adj = 0.0;
+    for word in matched {
+        let words: Vec<&str> = word.split(' ').collect();
+        let in_query = phrase_in(query_lc, &words);
+        let heavy = HEAVY_NEGATIVE.contains(&word);
+        let medium = MEDIUM_NEGATIVE.contains(&word);
+        adj += match (in_query, heavy, medium) {
+            (true, true, _) => 1.5,
+            (true, false, true) => 1.2,
+            (true, false, false) => 0.8,
+            (false, true, _) => -0.5,
+            (false, false, true) => -0.4,
+            (false, false, false) => -0.3,
+        };
+    }
+    adj
+}
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    /// Goldens from Python `youtube.search._variant_adjustment` (yt_dlp stubbed), args
+    /// `(title, _norm(query))`. Sums with more than one keyword are order-sensitive in the last
+    /// bit only, so they are compared with a tolerance.
+    #[test]
+    fn variant_adjustment_matches_python() {
+        let cases: &[(&str, &str, f64)] = &[
+            ("Karma Police", "karma police", 0.0),
+            ("Karma Police (Cover)", "karma police", -0.5),
+            ("Karma Police (Cover)", "karma police cover", 1.5),
+            ("Karma Police Live at Glastonbury", "karma police", -0.4),
+            ("Karma Police Live at Glastonbury", "karma police live", 1.2),
+            ("Creep Remixed by X", "creep", -0.5),
+            ("Creep Remixed by X", "creep remix", -0.5),
+            ("Song (Acoustic Version)", "song acoustic", 1.2),
+            ("Song (Acoustic Version)", "song", -0.4),
+            ("Song sped up", "song", -0.3),
+            ("Song  Sped   Up", "song sped up", 0.0),
+            ("Mash Up", "mash up", 0.8),
+            ("mash up of things", "things", -0.3),
+            ("Guitar Lesson: song", "song", -0.3),
+            ("Piano Tutorial song", "song piano tutorial", 1.6),
+            ("Song (Lyric Video)", "song", -0.4),
+            ("Song lyrics", "song lyrics", 1.2),
+            ("Song with lyrics", "song", -0.8),
+            ("Song Lyrics Video", "song lyrics video", 2.4),
+            ("Song 8D audio", "song 8d", 0.8),
+            ("Song slowed + reverb", "song", -0.6),
+            ("Song reverb", "song reverb", 0.8),
+            ("livelihood", "song", 0.0),
+            ("lives", "live", 0.0),
+            ("Reaction to song", "song", -0.5),
+            ("Song Karaoke", "song karaoke", 1.2),
+            ("Song instrumental", "song", -0.4),
+            ("Teaser of song", "song", -0.3),
+            ("Preview snippet", "song", -0.6),
+            ("Song TUTORIAL", "song tutorial", 0.8),
+            ("covers band", "covers", 1.5),
+            ("Cover Song", "song cover", 1.5),
+            ("Cover", "", -0.5),
+            ("Remix Remix", "remix", 1.5),
+            ("live cover acoustic karaoke", "live", -0.1),
+            ("", "song", 0.0),
+            ("Song - reacts", "song reacts", 1.5),
+            ("Song live at x", "song lives", -0.4),
+            ("Song tutorial guitar lesson", "guitar lesson", 0.5),
+            ("Song  Mash-Up", "mash up", 0.0),
+        ];
+        for (title, query, want) in cases {
+            let got = variant_adjustment(title, query);
+            assert!(
+                close(got, *want),
+                "{title:?} / {query:?}: got {got}, want {want}"
+            );
+        }
+    }
+}
