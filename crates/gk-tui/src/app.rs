@@ -156,30 +156,41 @@ pub type RenderRunner = fn(&str, &[String], &str, Option<&str>) -> Result<String
 /// A series on a worker thread: the log lines it sends, in order. The worker drops its sender when the series ends
 /// (done, or stopped by a failed render), which is how `poll_series` knows it is over.
 pub struct SeriesRun {
-    lines: std::sync::mpsc::Receiver<String>,
+    events: std::sync::mpsc::Receiver<SeriesEvent>,
+}
+
+/// What the series worker sends: log lines in order, then once at the end the last path it rendered (Python
+/// `_run_series` returns `last_path_holder["path"]`, which is the last successful render even after a failure).
+pub enum SeriesEvent {
+    Line(String),
+    Finished(Option<String>),
 }
 
 /// The worker's body: one render per job, in order. A failed render logs its reason and stops the series.
+/// Ends with `Finished` carrying the last path that rendered, if any.
 fn render_series(
     renderer: RenderRunner,
     source: &str,
     output_dir: &str,
     jobs: &[(Vec<String>, String)],
-    lines: &std::sync::mpsc::Sender<String>,
+    events: &std::sync::mpsc::Sender<SeriesEvent>,
 ) {
     let n = jobs.len();
+    let mut last = None;
     for (i, (tokens, label)) in jobs.iter().enumerate() {
-        let _ = lines.send(format!("[{}/{n}] {label}", i + 1));
+        let _ = events.send(SeriesEvent::Line(format!("[{}/{n}] {label}", i + 1)));
         match renderer(source, tokens, output_dir, Some(label)) {
             Ok(path) => {
-                let _ = lines.send(format!("[{}/{n}] done → {path}", i + 1));
+                let _ = events.send(SeriesEvent::Line(format!("[{}/{n}] done → {path}", i + 1)));
+                last = Some(path);
             }
             Err(reason) => {
-                let _ = lines.send(format!("Run failed: {reason}"));
-                return;
+                let _ = events.send(SeriesEvent::Line(format!("Run failed: {reason}")));
+                break;
             }
         }
     }
+    let _ = events.send(SeriesEvent::Finished(last));
 }
 
 /// The ROM check the Run gate asks for a non-blank path: a plain file test.
@@ -1328,19 +1339,7 @@ impl App {
         match (self.renderer)(&self.source_path, &tokens, &session.output_dir, None) {
             Ok(path) => {
                 self.run.log.push(format!("Done: {path}"));
-                // Python `on_run_panel_finished` + `_self_feed_from`: with Self-feed on, the finished grind
-                // becomes the next source, loaded through the same path as typing it into Source.
-                if self.run_options[2] {
-                    let name = std::path::Path::new(&path)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.clone());
-                    self.run
-                        .log
-                        .push(format!("Self-feed → reloading {name} as source…"));
-                    self.source_text = path;
-                    self.submit_source();
-                }
+                self.finish_grind(path);
             }
             Err(reason) => self.run.log.push(format!("Run failed: {reason}")),
         }
@@ -1368,33 +1367,57 @@ impl App {
                 (full, gk_series::describe_combination(&combo[1..]))
             })
             .collect();
-        let (tx, lines) = std::sync::mpsc::channel();
+        let (tx, events) = std::sync::mpsc::channel();
         let renderer = self.renderer;
         let source = self.source_path.clone();
         let output_dir = session.output_dir.clone();
         std::thread::spawn(move || {
             render_series(renderer, &source, &output_dir, &jobs, &tx);
         });
-        self.series = Some(SeriesRun { lines });
+        self.series = Some(SeriesRun { events });
     }
 
     /// Move the series' log lines into the run log, in the order the worker sent them. Called on every key and
-    /// every pass of the event loop, as `poll_take` is for RECORD. A finished series (its sender dropped) is cleared.
+    /// every pass of the event loop, as `poll_take` is for RECORD. A finished series is cleared; with Self-feed on
+    /// its last rendered path becomes the next source, as Python's `on_worker_state_changed` → `_on_finished` does.
     pub fn poll_series(&mut self) {
         let Some(series) = &self.series else { return };
-        let mut finished = false;
+        let mut finished = None;
         loop {
-            match series.lines.try_recv() {
-                Ok(line) => self.run.log.push(line),
+            match series.events.try_recv() {
+                Ok(SeriesEvent::Line(line)) => self.run.log.push(line),
+                Ok(SeriesEvent::Finished(last)) => {
+                    finished = Some(last);
+                    break;
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    finished = true;
+                    finished = Some(None);
                     break;
                 }
             }
         }
-        if finished {
+        if let Some(last) = finished {
             self.series = None;
+            if let Some(path) = last {
+                self.finish_grind(path);
+            }
+        }
+    }
+
+    /// Python `on_run_panel_finished` + `_self_feed_from`: with Self-feed on, a finished grind becomes the next
+    /// source, loaded through the same path as typing it into Source.
+    fn finish_grind(&mut self, path: String) {
+        if self.run_options[2] {
+            let name = std::path::Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone());
+            self.run
+                .log
+                .push(format!("Self-feed → reloading {name} as source…"));
+            self.source_text = path;
+            self.submit_source();
         }
     }
 
@@ -2752,6 +2775,34 @@ mod run_panel_tests {
         app.params_text[3] = "300".to_string();
         app.run_options[2] = true;
         app.handle_key(ctrl('r'));
+        assert_eq!(app.source_path, "out/grind.wav");
+        assert!(app
+            .run
+            .log
+            .iter()
+            .any(|l| l == "Self-feed → reloading grind.wav as source…"));
+    }
+
+    #[test]
+    fn self_feed_reloads_the_last_series_render_as_the_source() {
+        // Python _run_series returns its last path; _on_finished then self-feeds it when Self-feed is on.
+        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _| {
+            Ok("out/grind.wav".to_string())
+        });
+        app.focus = Focus::Panel('1');
+        app.source_text = "clip.wav".to_string();
+        app.submit_source();
+        app.run_options[2] = true;
+        app.series_text = "w [2,4]".to_string();
+        app.handle_key(ctrl('r'));
+        for _ in 0..200 {
+            app.poll_series();
+            if app.series.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(app.series.is_none());
         assert_eq!(app.source_path, "out/grind.wav");
         assert!(app
             .run
