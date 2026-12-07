@@ -14,6 +14,7 @@ use crate::session::SessionState;
 use crate::source_picker::{self, SourcePicker, SourceSearcher};
 use crate::tracks::TracksPanel;
 use crate::uxn;
+use std::path::PathBuf;
 
 /// The params panel's inputs in the Python Grid order (`tui/widgets/params_panel.py` compose).
 pub const PARAMS_FIELDS: [&str; 7] = [
@@ -206,6 +207,9 @@ pub struct App {
     pub mixer_mode_highlight: Option<String>,
     /// The lib policy select's overlay while it is open (the same keys as the mode select).
     pub mixer_lib_highlight: Option<String>,
+    /// The session file (Python `SESSION_PATH`): restored on start, written before each grind and on quit. `None`
+    /// (the model default) touches no file, so a test model never writes to disk.
+    pub session_path: Option<PathBuf>,
     /// The bands panel (Ctrl+4): the tracks and the selected row. Its keys are a, d, t and b.
     pub tracks: TracksPanel,
     /// Which bands control has focus: 0 the table, 1 the low input, 2 the high input (Tab cycles them).
@@ -382,6 +386,7 @@ impl App {
             mixer_cursor: 0,
             mixer_mode_highlight: None,
             mixer_lib_highlight: None,
+            session_path: None,
             tracks: TracksPanel::new(crate::session::SessionState::default().tracks),
             tracks_focus: 0,
             track_text: ["0".to_string(), "15000".to_string()],
@@ -1011,6 +1016,7 @@ impl App {
     /// runs and the Uxn control are not rendered yet; the log says so instead of rendering something else.
     pub fn run_grind(&mut self) {
         self.apply_params();
+        self.checkpoint();
         let session = self.session_view();
         let combinations = match self.run.start(&session, rom_is_file) {
             Start::Refused => return,
@@ -1039,6 +1045,71 @@ impl App {
             Ok(path) => self.run.log.push(format!("Done: {path}")),
             Err(reason) => self.run.log.push(format!("Run failed: {reason}")),
         }
+    }
+
+    /// Python `SessionState` restore on start: the params, bands, mixer, series, Uxn fields, and the source path
+    /// pre-filled in the input (not loaded: a crash during a grind of that source may want it edited first).
+    pub fn restore_session(&mut self, s: &SessionState) {
+        self.params = ParamsValues {
+            speed: s.speed,
+            sample_speed: s.sample_speed,
+            window_divider: s.window_divider,
+            sample_length_ms: s.sample_length_ms,
+            env_pct: s.env_pct,
+            reverse_prob: s.reverse_prob,
+            seed: s.seed.as_i64(),
+        };
+        self.params_text = params::text_from_values(&self.params);
+        self.tracks = TracksPanel::new(s.tracks.clone());
+        self.mixer = MixerValues {
+            mode: s.mode.clone(),
+            lib_policy: s.lib_policy.clone(),
+            euclid_k: s.euclid_k,
+            euclid_n: s.euclid_n,
+            lib_clusters: s.lib_clusters,
+            swing: s.swing,
+            fill_gain_db: s.fill_gain_db,
+            streams_spec: s.streams_spec.clone(),
+            pattern_spec: s.pattern_spec.clone(),
+            accents_spec: s.accents_spec.clone(),
+            cycle_beats: s.cycle_beats,
+            pattern_rot: s.pattern_rot,
+            snap: s.snap,
+            fill: s.fill,
+        };
+        self.mixer_pick = MixerPick::from_values(&self.mixer);
+        self.mixer_text = mixer::text_from_values(&self.mixer);
+        self.series_text = s.series_spec.clone();
+        self.uxn_enabled = s.uxn_enabled;
+        self.uxn_feedback = s.uxn_feedback;
+        self.uxn_rom_text = s.uxn_rom_path.clone();
+        self.uxn_ticks = s.uxn_ticks;
+        self.uxn_ticks_text = s.uxn_ticks.to_string();
+        self.source_text = s.source_path.clone();
+    }
+
+    /// Python `SessionState.save()` at the checkpoints (before each grind, on quit): the panels' values, the applied
+    /// mixer values and the loaded source path. Best-effort, as `save` is: a failed write never stops the TUI.
+    pub fn checkpoint(&self) {
+        let Some(path) = &self.session_path else {
+            return;
+        };
+        let mut s = self.session_view();
+        s.source_path = self.source_path.clone();
+        s.lib_policy = self.mixer.lib_policy.clone();
+        s.euclid_k = self.mixer.euclid_k;
+        s.euclid_n = self.mixer.euclid_n;
+        s.lib_clusters = self.mixer.lib_clusters;
+        s.swing = self.mixer.swing;
+        s.fill_gain_db = self.mixer.fill_gain_db;
+        s.streams_spec = self.mixer.streams_spec.clone();
+        s.pattern_spec = self.mixer.pattern_spec.clone();
+        s.accents_spec = self.mixer.accents_spec.clone();
+        s.cycle_beats = self.mixer.cycle_beats;
+        s.pattern_rot = self.mixer.pattern_rot;
+        s.snap = self.mixer.snap;
+        s.fill = self.mixer.fill;
+        s.save(path);
     }
 
     /// The session the Run gate reads, built from the panels' values.
@@ -1511,6 +1582,55 @@ mod tests {
         assert!(app.mixer.snap);
         assert!(!app.mixer.fill);
         assert_eq!(app.params_status.as_deref(), Some("applied"));
+    }
+
+    #[test]
+    fn a_checkpoint_before_run_is_restored_on_the_next_start() {
+        let dir = std::env::temp_dir().join(format!("gk-session-test-{}", std::process::id()));
+        let path = dir.join("session.json");
+        let _ = std::fs::remove_file(&path);
+        let mut app = App::new();
+        app.session_path = Some(path.clone());
+        app.params_text[0] = "3.5".to_string();
+        app.mixer_text[0] = "5".to_string();
+        app.source_path = "/tmp/previous.wav".to_string();
+        app.handle_key(ctrl('3'));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.mode, "q");
+        app.run_grind();
+        assert!(
+            path.exists(),
+            "Run checkpoints the session before the grind starts"
+        );
+        let prior = SessionState::load(&path).expect("the checkpoint is readable");
+        assert_eq!(prior.speed, 3.5);
+        assert_eq!(prior.mode, "q");
+        assert_eq!(prior.euclid_k, 5);
+        assert_eq!(prior.source_path, "/tmp/previous.wav");
+
+        let mut next = App::new();
+        next.restore_session(&prior);
+        assert_eq!(next.params.speed, 3.5);
+        assert_eq!(next.params_text[0], "3.5");
+        assert_eq!(next.mixer.mode, "q");
+        assert_eq!(next.mixer_pick.mode, "q");
+        assert_eq!(next.mixer_text[0], "5");
+        assert_eq!(
+            next.source_text, "/tmp/previous.wav",
+            "the source path is pre-filled, not loaded"
+        );
+        assert!(!next.source_loaded);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_model_without_a_session_path_writes_nothing() {
+        let mut app = App::new();
+        app.params_text[0] = "2".to_string();
+        app.checkpoint();
+        assert!(app.session_path.is_none());
     }
 
     #[test]

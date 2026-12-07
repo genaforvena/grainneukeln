@@ -747,7 +747,13 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     if cli.tui {
-        return match gk_tui::run(parse_amc_for_tui, load_source_for_tui, render_for_tui) {
+        let session = gk_tui::session::default_session_path();
+        return match gk_tui::run(
+            parse_amc_for_tui,
+            load_source_for_tui,
+            render_for_tui,
+            session,
+        ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("TUI: {e}");
