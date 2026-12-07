@@ -2,12 +2,12 @@
 """Detector: the Rust workspace builds for every delivery target with no C or system dependency.
 
 Runs `cargo check --workspace --target T` for each target in TARGETS (Linux musl, Windows, macOS on
-x86_64 and aarch64), and reads Cargo.lock for C-backed crates (`*-sys` other than the pure-Rust
+x86_64 and aarch64), and reads the build graph (`cargo tree --target all`) for C-backed crates (`*-sys` other than the pure-Rust
 windows-sys / linux-raw-sys, and `cc` / `cmake`). `cargo check` type-checks without linking, so it
 proves the code compiles for the target, not that a binary links; the producer says so in its output.
 
 Exit 0 GREEN (every target checks and no C dependency), 2 RED (a target fails or a C-backed crate is
-in the lock), 3 UNKNOWN (cargo or a target's std is missing, or Cargo.lock is unreadable).
+in the build graph), 3 UNKNOWN (cargo or a target's std is missing, or the build graph is unreadable).
 Build output goes to CARGO_TARGET_DIR (default: /mnt/mishe-scratch/grainneukeln/target), never the repo.
 """
 from __future__ import annotations
@@ -41,31 +41,63 @@ def installed_targets(rustup: str) -> set[str] | None:
     return {line.strip() for line in out.splitlines() if line.strip()}
 
 
-def c_dependencies() -> list[str] | None:
-    lock = ROOT / "Cargo.lock"
+def built_crates(cargo: str) -> set[str] | None:
+    """Crates in the build graph of any delivery target (normal and build deps, all platforms)."""
     try:
-        text = lock.read_text()
+        out = subprocess.run([cargo, "tree", "--workspace", "--target", "all", "-e", "normal,build",
+                              "--prefix", "none", "--format", "{p}"],
+                             cwd=ROOT, capture_output=True, text=True, timeout=120, check=True).stdout
+    except (subprocess.SubprocessError, OSError):
+        return None
+    names = {line.split()[0] for line in out.splitlines() if line.strip()}
+    return names or None
+
+
+def lock_crates() -> list[str] | None:
+    try:
+        text = (ROOT / "Cargo.lock").read_text()
     except OSError:
         return None
-    names = re.findall(r'^name = "([^"]+)"', text, flags=re.M)
-    bad = [n for n in names if (n.endswith("-sys") and n not in PURE_RUST_SYS) or n in C_BACKED]
-    return sorted(set(bad))
+    return re.findall(r'^name = "([^"]+)"', text, flags=re.M)
+
+
+def c_backed(names) -> list[str]:
+    return sorted({n for n in names if (n.endswith("-sys") and n not in PURE_RUST_SYS) or n in C_BACKED})
+
+
+def _tool(name: str) -> str | None:
+    """PATH first, then the rustup home: the engine's PATH may omit ~/.cargo/bin."""
+    found = shutil.which(name)
+    if found:
+        return found
+    fallback = Path.home() / ".cargo" / "bin" / name
+    return str(fallback) if fallback.is_file() else None
 
 
 def main() -> int:
-    cargo = shutil.which("cargo")
-    rustup = shutil.which("rustup")
+    cargo = _tool("cargo")
+    rustup = _tool("rustup")
     if cargo is None or rustup is None:
-        print("UNKNOWN: cargo or rustup not on PATH")
+        print("UNKNOWN: cargo or rustup not on PATH or in ~/.cargo/bin")
         return 3
     have = installed_targets(rustup)
     if have is None:
         print("UNKNOWN: rustup target list unreadable")
         return 3
-    c_bad = c_dependencies()
-    if c_bad is None:
+    built = built_crates(cargo)
+    if built is None:
+        print("UNKNOWN: cargo tree over the build graph failed")
+        return 3
+    c_bad = c_backed(built)
+    # Cargo.lock keeps crates that no target builds (feature combinations never enabled);
+    # they are reported, not counted, so the verdict is about what the delivery actually compiles.
+    lock = lock_crates()
+    if lock is None:
         print("UNKNOWN: Cargo.lock unreadable")
         return 3
+    unbuilt = c_backed(set(lock) - built)
+    if unbuilt:
+        print("note: C-backed names in Cargo.lock but not in any target build graph: " + ", ".join(unbuilt))
 
     env = dict(os.environ)
     env.setdefault("CARGO_TARGET_DIR", "/mnt/mishe-scratch/grainneukeln/target")
@@ -93,9 +125,9 @@ def main() -> int:
                 print("    " + line)
 
     if c_bad:
-        print("RED C-backed crates in Cargo.lock: " + ", ".join(c_bad))
+        print("RED C-backed crates in the build graph: " + ", ".join(c_bad))
     else:
-        print("ok no C-backed crate in Cargo.lock (no *-sys except windows-sys, linux-raw-sys; no cc/cmake)")
+        print("ok no C-backed crate in the build graph (no *-sys except windows-sys, linux-raw-sys; no cc/cmake)")
 
     if failed or c_bad:
         print(f"RED: failed targets {failed or 'none'}; C dependencies {c_bad or 'none'}")
