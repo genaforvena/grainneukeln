@@ -36,17 +36,28 @@ pub const M1_WINDOW_DIVIDER: usize = 4;
 #[derive(Parser, Debug, PartialEq)]
 #[command(
     name = "grainneukeln-cli",
-    about = "Render one source file to one WAV (M1)"
+    about = "Granular rhythm-driven resynthesis: slice audio on its beat and stitch it into a new WAV",
+    after_help = "Examples:
+  grainneukeln-cli --tui
+  grainneukeln-cli song.mp3 output amc
+  grainneukeln-cli song.mp3 output amc l /2 s 0.9
+  grainneukeln-cli song.mp3 output amc m q pat bembe
+  grainneukeln-cli --record 15 --seed 1 \"\" output amc
+
+amc keys: l grain length, s mix speed, ss grain speed, m mode (rw, q, poly, lib), c bands,
+w window divider, seed. A [a,b,c] value renders one file per combination.
+
+Optional tools, looked up on PATH: yt-dlp (URLs and search), afplay/ffplay/paplay/aplay (playback),
+ffmpeg/pw-record/parecord/arecord (recording)."
 )]
 pub struct Cli {
-    /// Source audio file (WAV for now; mp3/ogg/flac decode via gk-audio). Not needed with --tui.
+    /// Audio file (WAV, MP3, FLAC, Ogg, M4A), YouTube URL or search text. Not needed with --tui.
     pub source: Option<PathBuf>,
     /// Directory where the rendered WAV is written. Not needed with --tui.
     pub dest_dir: Option<PathBuf>,
-    /// Command list, as Python's positional `commands...`: the words are joined with spaces into one amc
-    /// line, so `amc l 250 m rw` and `"amc l 250 m rw"` are the same. M1 accepts `amc` and `amc m rw`
-    /// (see `parse_amc_line`). `allow_negative_numbers` lets a negative value such as `fg -9` reach the
-    /// amc parser (clap otherwise reads `-9` as a flag); real flags like `--seed` still parse.
+    /// The amc line, quoted or not: `amc`, then key and value pairs.
+    // The words are joined with spaces, as Python's positional `commands...`. `allow_negative_numbers` lets a value
+    // such as `fg -9` reach the amc parser; clap would otherwise read `-9` as a flag.
     #[arg(allow_negative_numbers = true)]
     pub commands: Vec<String>,
     /// Seed for the random generator (default: taken from the clock).
@@ -59,13 +70,10 @@ pub struct Cli {
     /// Run panel does for each render of a series. Written as Python's `name_suffix`: `grain_cut<ms>_<label>_<stamp>.wav`.
     #[arg(long, value_name = "LABEL", hide = true)]
     pub series_label: Option<String>,
-    /// Low-memory mode, as in main.py. Accepted for parity; the output bytes are the same with or
-    /// without it (Python's contract, `tests/test_low_memory_bit_identity.py`), so it changes nothing here.
+    /// Accepted for compatibility; the output is the same with or without it.
     #[arg(long)]
     pub low_memory: bool,
-    // Python flags whose Rust seam has not landed (docs/parity-matrix.md). They are listed in
-    // `--help` so the flag surface matches main.py; `unported_flag` refuses any that is set.
-    /// Launch the terminal UI (gk-tui: main screen, amc bar, F1 help; the panels are next).
+    /// Open the terminal UI (F1 shows the keys; q, Ctrl+Q or Ctrl+C quits).
     #[arg(long)]
     pub tui: bool,
     /// Record SECONDS of live mic audio as the source (default 10).
@@ -77,10 +85,10 @@ pub struct Cli {
     /// Pin the capture backend: pw-record | parecord | ffmpeg | arecord.
     #[arg(long, value_name = "BACKEND")]
     pub record_backend: Option<String>,
-    /// List capture backends and sources, then exit. Not ported yet (Seam 8).
+    /// List capture backends and sources, then exit.
     #[arg(long)]
     pub list_inputs: bool,
-    /// Serve the LAN pult on PORT (default 8731). Python `main.py --pult`.
+    /// Serve the phone remote ("pult") on the LAN at PORT (default 8731).
     #[arg(long, value_name = "PORT", num_args = 0..=1, default_missing_value = "8731")]
     pub pult: Option<u16>,
     /// Interface for --pult (default 0.0.0.0).
@@ -89,19 +97,19 @@ pub struct Cli {
     /// When the source is a search query, pick result N (1-based; default 1).
     #[arg(long, value_name = "N")]
     pub pick: Option<usize>,
-    /// Drive renders from a Uxn param-sequencer ROM (default: the vendored paramgen.rom, compiled in).
+    /// Render a sequence whose parameters come from a Uxn ROM (default: the built-in one).
     #[arg(long, value_name = "ROM_PATH", num_args = 0..=1, default_missing_value = "__default__")]
     pub uxn_ctrl: Option<String>,
-    /// Number of Uxn ticks (default 8; 0 also means 8, as Python's `args.uxn_ticks or 8`).
+    /// Number of Uxn ticks (default 8; 0 also means 8).
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub uxn_ticks: Option<i64>,
-    /// Step between Uxn tick numbers (default 1; values below 1 are clamped to 1).
+    /// Step between Uxn tick numbers (default 1, the minimum).
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub uxn_stride: Option<i64>,
-    /// First Uxn tick number (default 0; negative values are clamped to 0).
+    /// First Uxn tick number (default 0, the minimum).
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub uxn_start: Option<i64>,
-    /// Closed-loop Uxn control: each tick's feedback byte is measured from the source's rhythm density.
+    /// With --uxn-ctrl: feed the source's measured rhythm density back into each tick.
     #[arg(long)]
     pub uxn_feedback: bool,
 }
@@ -695,7 +703,8 @@ fn render_for_tui(
 ) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let cli = exe.with_file_name(format!("grainneukeln-cli{}", std::env::consts::EXE_SUFFIX));
-    gk_cli::tui_render::render_with_cli(&cli, source, tokens, dest_dir, label)
+    // An empty label names the file `grain_cut<ms>_<stamp>.wav`, as Python's TUI does, so a Run keeps earlier renders.
+    gk_cli::tui_render::render_with_cli(&cli, source, tokens, dest_dir, label.or(Some("")))
 }
 
 /// Python `pult.server.serve`: bind, print the banner (where the phone opens the pult), then serve until killed.
@@ -1173,7 +1182,7 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    for line in &lines {
+    for (i, line) in lines.iter().enumerate() {
         let request = match check_m1_scope_line(&format!("amc {line}"), None) {
             Ok(r) => r,
             Err(msg) => {
@@ -1181,7 +1190,8 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
                 return ExitCode::from(2);
             }
         };
-        let code = render_request(cli, &source, &request, None);
+        // Each tick gets its own file name; the fixed `<stem>_rw.wav` would keep only the last tick.
+        let code = render_request(cli, &source, &request, Some(&format!("tick{i}")));
         if code != ExitCode::SUCCESS {
             return code;
         }

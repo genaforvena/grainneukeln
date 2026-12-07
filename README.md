@@ -38,7 +38,49 @@ grid is what lets you grind a rainstorm or a room's silence into something that 
 
 ---
 
-## Install (Python 3.12+, no Conda)
+## Install the Rust release (macOS, Linux, Windows)
+
+Download the archive for your machine from the [Releases page](https://github.com/genaforvena/grainneukeln/releases)
+(pre-releases while the port is being finished). Each holds one self-contained program, `grainneukeln-cli`
+(also named `gk`), and `grainneukeln-cutter`. Nothing has to be installed first.
+
+| machine | archive |
+|---------|---------|
+| Intel Mac, macOS 10.13 or newer | `grainneukeln-macos-x64.tar.gz` |
+| Apple Silicon Mac, macOS 11 or newer | `grainneukeln-macos-arm64.tar.gz` |
+| Linux x86_64 / arm64 | `grainneukeln-linux-x64.tar.gz` / `grainneukeln-linux-arm64.tar.gz` |
+| Windows x86_64 | `grainneukeln-windows-x64.zip` |
+
+macOS, in Terminal, in the folder with the download (`xattr` removes the "unidentified developer" block):
+
+```bash
+tar xzf grainneukeln-macos-x64.tar.gz
+xattr -dr com.apple.quarantine grainneukeln-macos-x64
+cd grainneukeln-macos-x64
+chmod +x grainneukeln-cli grainneukeln-cutter
+./grainneukeln-cli --tui
+```
+
+Linux: the same without the `xattr` line. Windows: unzip, then run `grainneukeln-cli.exe --tui` in a terminal.
+
+Quit the TUI with `q`, `Ctrl+Q` or `Ctrl+C`; `F1` shows the keys. Renders are WAV files, written to `output/`
+under the folder you started it from. From the command line:
+`./grainneukeln-cli song.mp3 output amc l /2` (`--help` lists the flags). One known gap: per-grain
+speed `ss` in the default `rw` mode needs `env 0` for now.
+
+### Optional tools
+
+The program grinds files on its own. These add playback, recording and YouTube; each is looked up on `PATH`.
+
+| for | macOS | Linux | without it |
+|-----|-------|-------|------------|
+| playing a render in Outputs | `afplay` (comes with macOS); `ffplay` is used first if installed | `ffplay`, `paplay` or `aplay` | space says no player was found; the file is still on disk |
+| recording the mic | `ffmpeg` (records the default input through AVFoundation) | `pw-record`, `parecord`, `ffmpeg` or `arecord` | recording reports that no capture backend was found |
+| YouTube URL or search | `yt-dlp` | `yt-dlp` | the load fails with a message; local files are not affected |
+
+`GK_YTDLP=/path/to/yt-dlp` points at a copy that is not on `PATH`.
+
+## Run the Python reference (Python 3.12+, no Conda)
 
 ```bash
 uv venv .venv && . .venv/bin/activate     # or: python3 -m venv .venv && . .venv/bin/activate
