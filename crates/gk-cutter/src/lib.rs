@@ -5,8 +5,9 @@
 //! state commands `b`, `l`, `s`, `f` and the verbose toggles, checked by `tests/state_golden.rs` against
 //! `tests/reference/cutter_state_golden.json` (oracle, from Python `SampleCutter.run()`).
 //!
-//! Not yet here: `r` (rewind), `help` dispatch, `p`, `wav`, `load`, `plot`, `info`, `autocut`, `cut`,
-//! `am`, `amc`, `q`. A line whose first word is not one of the handled commands is ignored, as Python
+//! `r` (rewind), `help`, and the WAV toggles are ported from the Python source but have no oracle golden
+//! yet (the golden covers `b`, `l`, `s`, `f` and the verbose toggles). Not yet here: `p`, `load`, `plot`,
+//! `info`, `autocut`, `cut`, `am`, `amc`, `aminf`, `q`. A line whose first word is not one of the handled commands is ignored, as Python
 //! ignores an unknown word.
 
 /// The cutter's `help` output (Python `print_help`), exact bytes.
@@ -50,6 +51,14 @@ impl Num {
         Num::Float(self.value() / k as f64)
     }
 
+    /// Python `self - other`.
+    fn minus(self, other: Num) -> Num {
+        match (self, other) {
+            (Num::Int(a), Num::Int(b)) => Num::Int(a - b),
+            _ => Num::Float(self.value() - other.value()),
+        }
+    }
+
     /// Python `self + other`.
     fn plus(self, other: Num) -> Num {
         match (self, other) {
@@ -89,6 +98,8 @@ pub struct CutterState {
     pub step: Num,
     /// `self.is_verbose_mode_enabled`.
     pub verbose: bool,
+    /// `self.is_wav_export_enabled` (`set_wav_enabled` / `set_wav_disabled`).
+    pub wav: bool,
 }
 
 impl CutterState {
@@ -101,6 +112,7 @@ impl CutterState {
             config_length: length,
             step: Num::Int(step),
             verbose: false,
+            wav: false,
         }
     }
 
@@ -113,8 +125,11 @@ impl CutterState {
     /// That traceback text is not reproduced here: such a line changes no state and prints nothing.
     pub fn handle_line(&mut self, line: &str) -> String {
         let first = line.split(' ').next().unwrap_or("");
+        // Python: a word that starts and ends with `f` (or `r`) is the `f` (or `r`) command.
         let key = if first.starts_with('f') && first.ends_with('f') {
             "f"
+        } else if first.starts_with('r') && first.ends_with('r') {
+            "r"
         } else {
             first
         };
@@ -127,6 +142,15 @@ impl CutterState {
                 self.verbose = false;
                 "Verbose mode disabled\n".to_string()
             }
+            "set_wav_enabled" => {
+                self.wav = true;
+                "Wav export enabled\n".to_string()
+            }
+            "set_wav_disabled" => {
+                self.wav = false;
+                "Wav export disabled\n".to_string()
+            }
+            "help" => HELP_TEXT.to_string(),
             "b" => {
                 self.set_beginning(line);
                 String::new()
@@ -135,6 +159,10 @@ impl CutterState {
             "s" => self.set_step(line),
             "f" => {
                 self.fast_forward(line);
+                String::new()
+            }
+            "r" => {
+                self.rewind(line);
                 String::new()
             }
             _ => String::new(),
@@ -200,6 +228,14 @@ impl CutterState {
         format!("Step: {}\n", step.py_str())
     }
 
+    /// Python `rewind`: one step back per `r` in the line, no clamp at the start (the position may go negative).
+    fn rewind(&mut self, line: &str) {
+        if line.chars().all(|c| c == 'r') {
+            let n = line.chars().count() as i64;
+            self.begin = self.begin.minus(self.step.times(n));
+        }
+    }
+
     /// Python `fast_forward`: one step per `f` in the line, each skipped once it would pass the audio end.
     /// Lines with any character other than `f` do nothing.
     fn fast_forward(&mut self, line: &str) {
@@ -244,6 +280,27 @@ mod tests {
         s.handle_line("f");
         s.handle_line("f");
         assert_eq!(s.begin, Num::Int(998));
+    }
+
+    #[test]
+    fn rewind_steps_back_per_r_without_clamp() {
+        let mut s = fixture();
+        s.handle_line("b 20");
+        s.handle_line("rr");
+        assert_eq!(s.begin, Num::Int(12));
+        s.handle_line("r");
+        s.handle_line("rrr");
+        assert_eq!(s.begin, Num::Int(-4));
+    }
+
+    #[test]
+    fn help_and_wav_toggles_print_like_python() {
+        let mut s = fixture();
+        assert_eq!(s.handle_line("help"), HELP_TEXT);
+        assert_eq!(s.handle_line("set_wav_enabled"), "Wav export enabled\n");
+        assert!(s.wav);
+        assert_eq!(s.handle_line("set_wav_disabled"), "Wav export disabled\n");
+        assert!(!s.wav);
     }
 
     #[test]
