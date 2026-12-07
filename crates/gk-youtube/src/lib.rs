@@ -1,9 +1,17 @@
 //! Input classification, query parsing and the small formatters of Python `youtube/search.py`
-//! (seam 9). Pure Rust, no dependencies. The yt-dlp `ytsearch` call, the ranking and the download
-//! are not here yet.
+//! (seam 9). Pure Rust, no dependencies. The ranking (`score`: `rank_entries`, `format_result_line`)
+//! and `difflib` (the `SequenceMatcher` ratio it uses) are here. The yt-dlp `ytsearch` call and the
+//! download are not here yet.
 //!
 //! Each function is the Python function of the same name. The unit tests carry the cases of
 //! `youtube/test_search.py` that pin them, so the expectations come from Python, not from this code.
+
+pub mod difflib;
+pub mod score;
+pub use score::{
+    channel_score, duration_score, entry_score, format_result_line, norm, rank_entries, similarity,
+    title_score, variant_adjustment, Entry, Ranked,
+};
 
 /// Audio extensions that make a bare name a local path (Python `AUDIO_EXTS`).
 pub const AUDIO_EXTS: &[&str] = &[
