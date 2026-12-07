@@ -1362,7 +1362,8 @@ fn render_request(
     }
     if request.quantized {
         // Whole-track `s` is applied to the finished mix below (Python `AutoMixerRunner.run`, for every mode).
-        // Per-grain `ss` is not ported on this path yet (Python `quantized_mixer` stretches each grain).
+        // Per-grain `ss` is applied inside the quantized render (Python `quantized_mixer` stretches each grain);
+        // the golden is `mq_ss2_env{0,8}` (`mod mq_ss_golden` below), GREEN by porter 2026-12-07.
         if request.snap {
             eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
             return ExitCode::from(2);
