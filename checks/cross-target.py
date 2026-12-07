@@ -29,6 +29,13 @@ TARGETS = [
 ]
 PURE_RUST_SYS = {"windows-sys", "linux-raw-sys"}
 C_BACKED = {"cc", "cmake", "pkg-config"}
+# Owner decision (2026-12-07, oracle DM #580, commit 17a8bac): LAME is the single C exception,
+# and cc is the build driver that compiles it. Any other C-backed crate is still RED.
+C_EXCEPTION = {"mp3lame-sys", "cc"}
+# A target whose C compiler is absent on this host fails in cc-rs before any Rust compile error.
+# That is a host toolchain gap (UNKNOWN per the charter), not a code failure. CI cross-check
+# builds these targets with their toolchains and is the authority for them.
+HOST_TOOLCHAIN_GAP = ("failed to find tool", "error occurred in cc-rs")
 TIMEOUT_S = 900
 
 
@@ -62,7 +69,9 @@ def lock_crates() -> list[str] | None:
 
 
 def c_backed(names) -> list[str]:
-    return sorted({n for n in names if (n.endswith("-sys") and n not in PURE_RUST_SYS) or n in C_BACKED})
+    return sorted({n for n in names
+                   if ((n.endswith("-sys") and n not in PURE_RUST_SYS) or n in C_BACKED)
+                   and n not in C_EXCEPTION})
 
 
 def _tool(name: str) -> str | None:
@@ -103,6 +112,7 @@ def main() -> int:
     env.setdefault("CARGO_TARGET_DIR", "/mnt/mishe-scratch/grainneukeln/target")
     failed: list[str] = []
     missing: list[str] = []
+    host_gap: list[str] = []
     for t in TARGETS:
         if t not in have:
             missing.append(t)
@@ -118,8 +128,15 @@ def main() -> int:
         if proc.returncode == 0:
             print(f"ok target {t}: cargo check --workspace (type-check, no link)")
         else:
+            output = (proc.stderr or "") + (proc.stdout or "")
+            tail = output.strip().splitlines()[-6:]
+            if any(marker in output for marker in HOST_TOOLCHAIN_GAP):
+                host_gap.append(t)
+                print(f"UNKNOWN target {t}: host C cross toolchain missing (CI cross-check is the authority)")
+                for line in tail:
+                    print("    " + line)
+                continue
             failed.append(t)
-            tail = (proc.stderr or proc.stdout).strip().splitlines()[-6:]
             print(f"FAIL target {t}: exit {proc.returncode}")
             for line in tail:
                 print("    " + line)
@@ -127,13 +144,15 @@ def main() -> int:
     if c_bad:
         print("RED C-backed crates in the build graph: " + ", ".join(c_bad))
     else:
-        print("ok no C-backed crate in the build graph (no *-sys except windows-sys, linux-raw-sys; no cc/cmake)")
+        print("ok no C-backed crate beyond the owner LAME exception (mp3lame-sys, cc); "
+              "no other *-sys except windows-sys, linux-raw-sys; no cmake/pkg-config")
 
     if failed or c_bad:
         print(f"RED: failed targets {failed or 'none'}; C dependencies {c_bad or 'none'}")
         return 2
-    if missing:
-        print(f"UNKNOWN: {len(missing)} of {len(TARGETS)} targets not checked: {', '.join(missing)}")
+    if missing or host_gap:
+        print(f"UNKNOWN: {len(missing) + len(host_gap)} of {len(TARGETS)} targets not checked here: "
+              f"{', '.join(missing + host_gap)}")
         return 3
     print(f"GREEN: all {len(TARGETS)} targets type-check with no C dependency")
     return 0
