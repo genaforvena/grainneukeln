@@ -142,6 +142,9 @@ dependencies = [
 [[package]]
 name = "gk-cutter"
 version = "0.0.1"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "gk-filter"

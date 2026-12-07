@@ -1,17 +1,255 @@
-//! Cutter for the grainneukeln Rust port (Python `cutter/sample_cut_tool.py`). Seam 9 skeleton.
+//! Cutter for the grainneukeln Rust port (Python `cutter/sample_cut_tool.py`). Seam 9.
 //!
-//! So far: the `help` text, byte for byte as Python's `print_help` prints it. `src/help.txt` is a
-//! copy of `tests/reference/cutter_help_golden.txt`; `tests/help_golden.rs` fails if the two drift.
+//! So far: the `help` text, byte for byte as Python's `print_help` prints it (`src/help.txt` is a copy of
+//! `tests/reference/cutter_help_golden.txt`; `tests/help_golden.rs` fails if the two drift), and the
+//! state commands `b`, `l`, `s`, `f` and the verbose toggles, checked by `tests/state_golden.rs` against
+//! `tests/reference/cutter_state_golden.json` (oracle, from Python `SampleCutter.run()`).
+//!
+//! Not yet here: `r` (rewind), `help` dispatch, `p`, `wav`, `load`, `plot`, `info`, `autocut`, `cut`,
+//! `am`, `amc`, `q`. A line whose first word is not one of the handled commands is ignored, as Python
+//! ignores an unknown word.
 
 /// The cutter's `help` output (Python `print_help`), exact bytes.
 pub const HELP_TEXT: &str = include_str!("help.txt");
 
+/// A Python number as the cutter keeps it: `int` until a division or a float operand makes it `float`.
+/// Python prints `int` as `4` and `float` as `1.3333333333333333` or `12.0`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Num {
+    Int(i64),
+    Float(f64),
+}
+
+impl Num {
+    /// Value as f64 (only used for comparisons and for float results).
+    pub fn value(self) -> f64 {
+        match self {
+            Num::Int(i) => i as f64,
+            Num::Float(f) => f,
+        }
+    }
+
+    /// Python `str()` of the number.
+    pub fn py_str(self) -> String {
+        match self {
+            Num::Int(i) => i.to_string(),
+            Num::Float(f) => float_repr(f),
+        }
+    }
+
+    /// Python `self * k` for an int `k`: int stays int, float stays float.
+    fn times(self, k: i64) -> Num {
+        match self {
+            Num::Int(i) => Num::Int(i * k),
+            Num::Float(f) => Num::Float(f * k as f64),
+        }
+    }
+
+    /// Python `self / k` (true division): always float.
+    fn over(self, k: i64) -> Num {
+        Num::Float(self.value() / k as f64)
+    }
+
+    /// Python `self + other`.
+    fn plus(self, other: Num) -> Num {
+        match (self, other) {
+            (Num::Int(a), Num::Int(b)) => Num::Int(a + b),
+            _ => Num::Float(self.value() + other.value()),
+        }
+    }
+}
+
+/// Python `str(float)` for the magnitudes the cutter prints: shortest round-trip digits, always a `.`.
+fn float_repr(f: f64) -> String {
+    format!("{f:?}")
+}
+
+/// Python `str.isdigit()` for the ASCII inputs the cutter sees.
+fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Python `int(s)` for the tokens the state commands feed it; `None` where Python would raise.
+fn py_int(s: &str) -> Option<i64> {
+    s.trim().parse::<i64>().ok()
+}
+
+/// The state the state commands read and write (Python `SampleCutter` attributes of the same names).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CutterState {
+    /// `len(self.audio)` in milliseconds: the fast-forward stop.
+    pub audio_ms: i64,
+    /// `self.current_position` (`b`, `f`).
+    pub begin: Num,
+    /// `self.sample_length` (`l`).
+    pub length: f64,
+    /// `self.auto_mixer_config.sample_length` (`l` also writes it).
+    pub config_length: f64,
+    /// `self.step` (`s`, `f`).
+    pub step: Num,
+    /// `self.is_verbose_mode_enabled`.
+    pub verbose: bool,
+}
+
+impl CutterState {
+    /// A fresh state: position 0, the given step and length, verbose off.
+    pub fn new(audio_ms: i64, step: i64, length: f64) -> Self {
+        CutterState {
+            audio_ms,
+            begin: Num::Int(0),
+            length,
+            config_length: length,
+            step: Num::Int(step),
+            verbose: false,
+        }
+    }
+
+    /// Run one input line through the state commands and return what Python printed for it.
+    ///
+    /// Python's `run()` takes the first space-separated word; a word made only of `f`s (`f`, `ff`, `fff`)
+    /// is the `f` command with the whole line as its argument.
+    ///
+    /// Where Python raises (for example `l *abc`, or `l /0`) Python prints a traceback and changes nothing.
+    /// That traceback text is not reproduced here: such a line changes no state and prints nothing.
+    pub fn handle_line(&mut self, line: &str) -> String {
+        let first = line.split(' ').next().unwrap_or("");
+        let key = if first.starts_with('f') && first.ends_with('f') {
+            "f"
+        } else {
+            first
+        };
+        match key {
+            "set_verbose_enabled" => {
+                self.verbose = true;
+                "Verbose mode enabled\n".to_string()
+            }
+            "set_verbose_disabled" => {
+                self.verbose = false;
+                "Verbose mode disabled\n".to_string()
+            }
+            "b" => {
+                self.set_beginning(line);
+                String::new()
+            }
+            "l" => self.set_length(line),
+            "s" => self.set_step(line),
+            "f" => {
+                self.fast_forward(line);
+                String::new()
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Python `set_beginning`: the second word, if it is all digits, becomes the position.
+    fn set_beginning(&mut self, line: &str) {
+        let parts: Vec<&str> = line.split(' ').collect();
+        if parts.len() > 1 && is_digits(parts[1]) {
+            if let Some(v) = py_int(parts[1]) {
+                self.begin = Num::Int(v);
+            }
+        }
+    }
+
+    /// Python `set_length`: `*k` and `/k` apply to the current length, a lone digit word sets it.
+    fn set_length(&mut self, line: &str) -> String {
+        let mut len = self.length;
+        if line.contains('*') {
+            match line.split('*').nth(1).and_then(py_int) {
+                Some(k) => len *= k as f64,
+                None => return String::new(),
+            }
+        }
+        if line.contains('/') {
+            match line.split('/').nth(1).and_then(py_int) {
+                Some(k) if k != 0 => len /= k as f64,
+                _ => return String::new(),
+            }
+        }
+        let parts: Vec<&str> = line.split(' ').collect();
+        if parts.len() == 2 && is_digits(parts[1]) {
+            len = parts[1].parse::<f64>().unwrap_or(len);
+        }
+        self.length = len;
+        self.config_length = len;
+        format!("Sample length: {}\n", float_repr(len))
+    }
+
+    /// Python `set_step`: `*k` and `/k` apply to the current step, a lone digit word sets it as an int.
+    fn set_step(&mut self, line: &str) -> String {
+        let mut step = self.step;
+        if line.contains('*') {
+            match line.split('*').nth(1).and_then(py_int) {
+                Some(k) => step = step.times(k),
+                None => return String::new(),
+            }
+        }
+        if line.contains('/') {
+            match line.split('/').nth(1).and_then(py_int) {
+                Some(k) if k != 0 => step = step.over(k),
+                _ => return String::new(),
+            }
+        }
+        let parts: Vec<&str> = line.split(' ').collect();
+        if parts.len() == 2 && is_digits(parts[1]) {
+            if let Some(v) = py_int(parts[1]) {
+                step = Num::Int(v);
+            }
+        }
+        self.step = step;
+        format!("Step: {}\n", step.py_str())
+    }
+
+    /// Python `fast_forward`: one step per `f` in the line, each skipped once it would pass the audio end.
+    /// Lines with any character other than `f` do nothing.
+    fn fast_forward(&mut self, line: &str) {
+        if line.chars().all(|c| c == 'f') {
+            for _ in 0..line.chars().count() {
+                if self.begin.value() + self.step.value() > self.audio_ms as f64 {
+                    break;
+                }
+                self.begin = self.begin.plus(self.step);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::HELP_TEXT;
+    use super::{CutterState, Num, HELP_TEXT};
 
     #[test]
     fn help_text_starts_with_usage_header() {
         assert!(HELP_TEXT.starts_with("Usage:\n"));
+    }
+
+    fn fixture() -> CutterState {
+        CutterState::new(1000, 4, 240.0)
+    }
+
+    #[test]
+    fn float_prints_like_python() {
+        let mut s = fixture();
+        assert_eq!(s.handle_line("l 120"), "Sample length: 120.0\n");
+        assert_eq!(s.handle_line("l /7"), "Sample length: 17.142857142857142\n");
+        assert_eq!(s.handle_line("s /3"), "Step: 1.3333333333333333\n");
+    }
+
+    #[test]
+    fn fast_forward_clamps_at_audio_end() {
+        let mut s = fixture();
+        s.handle_line("s 4");
+        s.handle_line("b 990");
+        s.handle_line("f");
+        s.handle_line("f");
+        s.handle_line("f");
+        assert_eq!(s.begin, Num::Int(998));
+    }
+
+    #[test]
+    fn step_stays_int_under_multiply() {
+        let mut s = fixture();
+        s.handle_line("s *3");
+        assert_eq!(s.step, Num::Int(12));
     }
 }

@@ -6,3 +6,6 @@ license = "MIT"
 description = "Cutter (Python cutter/sample_cut_tool.py) for the grainneukeln Rust port. Seam 9 skeleton: the static help text so far; the interactive session and batch commands land on top of it. Pure Rust, no dependencies."
 
 [dependencies]
+
+[dev-dependencies]
+serde_json = "1"

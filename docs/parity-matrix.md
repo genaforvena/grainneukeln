@@ -104,9 +104,9 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Batch commands then automix | `cutter/sample_cut_tool.py` `handle_input` | positional `commands...` | none (Seam 9) | `cutter/test_series_cli.py` | todo |
 | Play sample | `cutter/sample_cut_tool.py` | `p` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
 | WAV export toggle | `cutter/sample_cut_tool.py` | `set_wav_enabled`, `set_wav_disabled` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
-| Verbose toggle | `cutter/sample_cut_tool.py` | `set_verbose_enabled`, `set_verbose_disabled` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
-| Set begin / length / step | `cutter/sample_cut_tool.py` | `b <ms>`, `l <ms>`, `s <ms>` | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
-| Fast forward / step | `cutter/sample_cut_tool.py` | `f` (step × count) | none (Seam 9) | `cutter/test_sample_cut_tool.py` | todo |
+| Verbose toggle | `cutter/sample_cut_tool.py` | `set_verbose_enabled`, `set_verbose_disabled` | `crates/gk-cutter` `CutterState::handle_line` (state golden `tests/state_golden.rs` GREEN 2026-12-07) | `cutter/test_sample_cut_tool.py` | todo |
+| Set begin / length / step | `cutter/sample_cut_tool.py` | `b <ms>`, `l <ms>`, `s <ms>` | `crates/gk-cutter` `CutterState::handle_line` (state golden `tests/state_golden.rs` GREEN 2026-12-07) | `cutter/test_sample_cut_tool.py` | todo |
+| Fast forward / step | `cutter/sample_cut_tool.py` | `f` (step × count) | `crates/gk-cutter` `CutterState::handle_line` (state golden `tests/state_golden.rs` GREEN 2026-12-07) | `cutter/test_sample_cut_tool.py` | todo |
 | Loudness normalisation on export | `cutter/sample_cut_tool.py` | none (export path) | none (Seam 1, 9) | `cutter/test_normalize_loudness.py` | todo |
 | Filename length cap | `cutter/sample_cut_tool.py` | none (export path) | `crates/gk-names` `clamp_file_name` (inline SHA-1; no cutter consumer yet) | `crates/gk-names/tests/cutter_clamp_golden.rs` against `tests/reference/cutter_clamp_golden.tsv` (oracle 2026-12-07 02:46Z: 11 cases pass, exact bytes); export-path consumer not yet ported | todo |
 | Help text | `cutter/sample_cut_tool.py` `print_help` | `help` | `crates/gk-cutter` `HELP_TEXT` (exact bytes, copy of the golden; `tests/help_golden.rs` GREEN 2026-12-07; no `help` command loop yet) | golden `tests/reference/cutter_help_golden.txt` (exact bytes, `make_cutter_help_reference.py`); Rust compare pending Seam 9 | todo |
