@@ -646,6 +646,7 @@ name = "gk-tui"
 version = "0.0.1"
 dependencies = [
  "gk-mix",
+ "gk-series",
  "gk-youtube",
  "ratatui",
  "serde_json",

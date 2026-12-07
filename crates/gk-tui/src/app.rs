@@ -7,6 +7,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::keys::{self, Action};
 use crate::mixer::{self, MixerFields, MixerValues};
 use crate::params::{self, ParamsFields, ParamsValues};
+use crate::run_panel::RunPanel;
+use crate::session::SessionState;
 use crate::tracks::TracksPanel;
 
 /// The params panel's inputs in the Python Grid order (`tui/widgets/params_panel.py` compose).
@@ -102,6 +104,12 @@ pub struct App {
     pub tracks_focus: usize,
     /// The low and high band inputs as typed. Each follows the selected row when the selection moves.
     pub track_text: [String; 2],
+    /// Whether a local source loaded (Python `cutter is not None`). The Run gate reads it.
+    pub source_loaded: bool,
+    /// The Run panel's series input as typed (Python `series_spec`); blank means one render.
+    pub series_text: String,
+    /// The Run panel: its log and the start gate's decisions.
+    pub run: RunPanel,
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -199,6 +207,9 @@ impl App {
             tracks: TracksPanel::new(crate::session::SessionState::default().tracks),
             tracks_focus: 0,
             track_text: ["0".to_string(), "15000".to_string()],
+            source_loaded: false,
+            series_text: String::new(),
+            run: RunPanel::new(),
         }
     }
 
@@ -261,6 +272,10 @@ impl App {
             self.bands_key(key.code);
             return;
         }
+        if self.focus == Focus::Panel('5') && plain {
+            self.series_key(key.code);
+            return;
+        }
         if text_focus && plain {
             if self.focus == Focus::Panel('2') {
                 self.params_key(key.code);
@@ -295,7 +310,10 @@ impl App {
             _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
             SourceKind::Url => format!("URL: {text}"),
             SourceKind::Path => match (self.loader)(&text) {
-                Ok(summary) => format!("✓ Loaded: {summary}"),
+                Ok(summary) => {
+                    self.source_loaded = true;
+                    format!("✓ Loaded: {summary}")
+                }
                 Err(reason) => format!("Load failed: {reason}"),
             },
             SourceKind::Search => format!("YouTube search: {text}"),
@@ -328,6 +346,17 @@ impl App {
 
     /// A key on the mixer panel: typed text and Backspace edit the input under the cursor, Tab moves to the next one.
     /// Enter does nothing here, as in Python's mode panel, which has no submit handler.
+    /// A key on the Run panel: typed text and Backspace edit the series input (Python `on_input_changed`).
+    fn series_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Char(c) => self.series_text.push(c),
+            KeyCode::Backspace => {
+                self.series_text.pop();
+            }
+            _ => {}
+        }
+    }
+
     fn mixer_key(&mut self, code: KeyCode) {
         let text = &mut self.mixer_text[self.mixer_cursor];
         match code {
@@ -430,6 +459,36 @@ impl App {
         self.params_text = params::text_from_values(&self.params);
     }
 
+    /// Ctrl+R, as Python `action_run`: apply the params and the mixer, then the Run panel's start gate. The engine
+    /// render that follows a passed gate is not wired yet; the log stops at "Running...".
+    pub fn run_grind(&mut self) {
+        self.apply_params();
+        let session = self.session_view();
+        // No Uxn control in the model yet, so no ROM is checked; the answer is never read while it is off.
+        let _ = self.run.start(&session, |_| false);
+    }
+
+    /// The session the Run gate reads, built from the panels' values.
+    pub fn session_view(&self) -> SessionState {
+        SessionState {
+            loaded: self.source_loaded,
+            speed: self.params.speed,
+            sample_speed: self.params.sample_speed,
+            window_divider: self.params.window_divider,
+            sample_length_ms: self.params.sample_length_ms,
+            tracks: self.tracks.tracks().to_vec(),
+            mode: self.mixer.mode.clone(),
+            series_spec: self.series_text.clone(),
+            env_pct: self.params.env_pct,
+            reverse_prob: self.params.reverse_prob,
+            seed: match self.params.seed {
+                Some(n) => serde_json::Value::from(n),
+                None => serde_json::Value::Null,
+            },
+            ..SessionState::default()
+        }
+    }
+
     pub fn dispatch(&mut self, action: Action) {
         self.last_action = Some(action);
         match action {
@@ -438,7 +497,7 @@ impl App {
             Action::FocusPanel(c) => self.focus = Focus::Panel(c),
             Action::Help => self.screens.push(Screen::Help),
             Action::Quit => self.quit = true,
-            Action::Run => self.apply_params(),
+            Action::Run => self.run_grind(),
             Action::Record | Action::Info | Action::OpenCrashLog => {}
         }
     }
@@ -829,5 +888,95 @@ mod tests {
         let mut app = App::with_amc_parser(accept_only_amc);
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.amc_status, None);
+    }
+}
+
+#[cfg(test)]
+mod run_panel_tests {
+    use super::*;
+    use crate::run_panel::Start;
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        for c in text.chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+    }
+
+    fn fake_loader(_: &str) -> Result<String, String> {
+        Ok("1 frames · 44100 Hz".to_string())
+    }
+
+    /// A model with a loaded source and a sample length, as a user gets by typing a file and Run's params.
+    fn loaded_app() -> App {
+        let mut app = App::with_wiring(no_parser, fake_loader);
+        app.focus = Focus::Panel('1');
+        app.source_text = "clip.wav".to_string();
+        app.submit_source();
+        app.params_text[3] = "300".to_string();
+        app
+    }
+
+    #[test]
+    fn ctrl_r_without_a_source_logs_the_refusal_and_starts_nothing() {
+        let mut app = App::new();
+        app.handle_key(ctrl('r'));
+        assert_eq!(
+            app.run.log,
+            vec!["Cannot run: No source loaded — enter a file/URL in Source and press Enter"]
+        );
+    }
+
+    #[test]
+    fn ctrl_r_with_a_loaded_source_passes_the_gate() {
+        let mut app = loaded_app();
+        app.handle_key(ctrl('r'));
+        assert!(app.source_loaded);
+        assert_eq!(app.run.log, vec!["Running...".to_string()]);
+    }
+
+    #[test]
+    fn typed_series_on_the_run_panel_is_counted_by_ctrl_r() {
+        let mut app = loaded_app();
+        app.handle_key(ctrl('5'));
+        type_text(&mut app, "l [120,250]");
+        assert_eq!(app.series_text, "l [120,250]");
+        app.handle_key(ctrl('r'));
+        assert_eq!(
+            app.run.log,
+            vec!["Series armed: 2 combinations queued.", "Running..."]
+        );
+    }
+
+    #[test]
+    fn a_malformed_series_is_refused_on_ctrl_r_and_backspace_edits_it() {
+        let mut app = loaded_app();
+        app.handle_key(ctrl('5'));
+        type_text(&mut app, "l [100:200:0]x");
+        app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+        assert_eq!(app.series_text, "l [100:200:0]");
+        app.handle_key(ctrl('r'));
+        assert_eq!(app.run.log.len(), 1);
+        assert!(
+            app.run.log[0].starts_with("Series error: "),
+            "{:?}",
+            app.run.log
+        );
+    }
+
+    #[test]
+    fn the_session_view_carries_the_gate_inputs() {
+        let mut app = loaded_app();
+        app.series_text = "s [0.8:1.2:0.2]".to_string();
+        app.apply_params();
+        let s = app.session_view();
+        assert!(s.loaded);
+        assert_eq!(s.sample_length_ms, 300);
+        assert_eq!(s.series_spec, "s [0.8:1.2:0.2]");
+        assert_eq!(s.mode, "rw");
+        assert_eq!(app.run.start(&s, |_| false), Start::Go { combinations: 3 });
     }
 }

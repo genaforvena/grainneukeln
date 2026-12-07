@@ -10,6 +10,7 @@ pub mod params;
 pub mod recipe;
 pub mod render;
 pub mod run;
+pub mod run_panel;
 pub mod session;
 pub mod tracks;
 
