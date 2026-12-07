@@ -2,8 +2,8 @@
 //!
 //! Pure gain: the mix is scaled so its RMS sits at `TARGET_DBFS`, then the gain is capped so the
 //! peak stays at or under `PEAK_DBFS`. Silence is returned untouched. Levels are dBFS with full scale
-//! 1.0 (pydub's `dBFS` on float input). The integer-sample rounding of pydub's `apply_gain` is NOT
-//! modelled here; the oracle golden for this seam (pending) decides whether that matters.
+//! 1.0 (= int16 32768). The RMS is pydub's integer `audioop.rms` (see `rms_dbfs`). The integer-sample
+//! rounding of pydub's `apply_gain` is NOT modelled: the golden checks the gain decision only.
 
 /// Python `TARGET_DBFS` default (env `GRAINNEUKELN_TARGET_DBFS` in the Python, not read here).
 pub const TARGET_DBFS: f64 = -16.0;
@@ -11,13 +11,27 @@ pub const TARGET_DBFS: f64 = -16.0;
 pub const PEAK_DBFS: f64 = -1.0;
 
 /// RMS level in dBFS over all samples (interleaved, every channel), `-inf` for silence or empty input.
+///
+/// Models pydub's `dBFS` on 16-bit input: `audioop.rms` is the integer floor of
+/// `sqrt(mean(x^2))` over the int16 samples, not a float RMS. The samples are quantised back to
+/// int16 (`s * 32768`, the inverse of the `/ 32768` used by the decoder), so a float RMS would be
+/// off by up to ~0.02 dB on quiet input (oracle golden `quiet_sine_0.01`).
 pub fn rms_dbfs(samples: &[f32]) -> f64 {
     if samples.is_empty() {
         return f64::NEG_INFINITY;
     }
-    let sum_sq: f64 = samples.iter().map(|&s| (s as f64) * (s as f64)).sum();
-    let rms = (sum_sq / samples.len() as f64).sqrt();
-    20.0 * rms.log10()
+    let sum_sq: f64 = samples
+        .iter()
+        .map(|&s| {
+            let q = (s as f64 * 32768.0).round().clamp(-32768.0, 32767.0);
+            q * q
+        })
+        .sum();
+    let rms = (sum_sq / samples.len() as f64).sqrt().floor();
+    if rms == 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    20.0 * (rms / 32768.0).log10()
 }
 
 /// Peak level in dBFS (largest absolute sample), `-inf` for silence or empty input.
