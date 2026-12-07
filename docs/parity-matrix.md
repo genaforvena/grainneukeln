@@ -177,7 +177,7 @@ Rows are grouped; the Rust port must reproduce the same CLI surface before the s
 | Sasha Vnov grind batches (3 scripts) | `scripts/grinds/sasha_vnov_grind.sh`, `scripts/grinds/sasha_vnov_c_grind.sh`, `scripts/grinds/sasha_dontbesad_grind.sh` | `main.py <wav> <out>/ amc ...` | none | TBD (oracle) | todo |
 | Operator batch (ole 25) | `scripts/grinds/operator_ole_25.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
 | Obscura grinds and redeliver | `scripts/grinds/obscura_grind.sh`, `scripts/grinds/sc_obscura_grind.sh`, `scripts/grinds/sc_obscura_redeliver.sh` | `main.py ... amc ...` | none | TBD (oracle) | todo |
-| Gong grinds and closed loop | `scripts/grinds/gong_grind.sh`, `scripts/grinds/gong_closed_loop.sh` | `main.py ... --uxn-ctrl --uxn-feedback` | none | TBD (oracle) | todo |
+| Gong grinds and closed loop | `scripts/grinds/gong_grind.sh`, `scripts/grinds/gong_closed_loop.sh` | `main.py ... --uxn-ctrl --uxn-feedback` | none | preset golden `tests/reference/gong_grind_presets_golden.json` (oracle 2026-12-07 10:05Z: the 15 RECIPES of gong_grind.sh as slug, source basename, amc tokens with `$FULL` resolved; generator `make_gong_grind_presets_reference.py`, count cross-checked against quoted lines). Closed-loop script not yet covered | todo |
 | yyCZ closed loops | `scripts/grinds/yyCZ_closed_loop.sh`, `scripts/grinds/yyCZ_full_closed_loop.sh` | `main.py ... --uxn-ctrl` | none | TBD (oracle) | todo |
 | YouTube grind batches (≈12 scripts) | `yt_*_grind.sh`, `scripts/grinds/yt15_grind.sh` | `main.py <url> <out>/ amc ...` | none | TBD (oracle) | todo |
 | World grind | `scripts/grinds/world_grind.sh`, `scripts/world_harvest.py` | `main.py ... amc ...` | none | TBD (oracle) | todo |
