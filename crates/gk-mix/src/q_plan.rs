@@ -268,34 +268,99 @@ pub fn render_q_mono_i16_speed(
     grain_speed: f64,
     accents: Option<&[f64]>,
 ) -> Result<Vec<i16>, &'static str> {
+    render_q_channels_i16_speed(
+        &[source],
+        rate,
+        plan,
+        total_ms,
+        slot_ms,
+        grain_len,
+        fill_gain_db,
+        env_pct,
+        bands,
+        grain_speed,
+        accents,
+    )
+}
+
+/// [`render_q_mono_i16_speed`] for interleaved multi-channel sources, one int16 slice per channel of equal length.
+/// Python's `_create_grain` draws the start and the reverse once and cuts every channel from them. A reversed
+/// grain is `audioop.reverse` on the interleaved bytes (pydub `reverse`), which swaps the channels as well as
+/// reversing time: output channel `c` takes the reversed cut of source channel `N-1-c`. The canvas is one flat
+/// interleaved buffer and each grain lands at flat index `floor(place * N * rate / 1000)` (Python
+/// `overlay_bit_identical`: `p = ms * channels * rate // 1000`), so an odd index starts a grain on the second
+/// channel of a frame. Stretching (`ss`) is mono only and refuses with more than one channel.
+#[allow(clippy::too_many_arguments)]
+pub fn render_q_channels_i16_speed(
+    sources: &[&[i16]],
+    rate: u32,
+    plan: &[QGrain],
+    total_ms: i64,
+    slot_ms: f64,
+    grain_len: i64,
+    fill_gain_db: f64,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
+    accents: Option<&[f64]>,
+) -> Result<Vec<i16>, &'static str> {
+    let ch = sources.len();
+    if ch == 0 {
+        return Err("no source channel");
+    }
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
-    let mut out = vec![0i16; frames_of(canvas_ms, rate)];
+    let mut out = vec![0i16; frames_of(canvas_ms, rate) * ch];
     let stretch = grain_speed != 1.0;
+    if stretch && ch > 1 {
+        return Err("ss with more than one channel is not ported");
+    }
     for g in plan {
         // Python order per grain: cut, reverse, band (`c`), tempo change (`ss`), envelope (in `_create_grain`),
         // then the fill gain. A grain that is not shaped is returned uncut-by-stretch (Python `audio[:grain_len]`).
-        let piece = cut_grain_channels_i16(
-            source,
-            rate,
-            g.start_ms,
-            g.len_ms,
-            g.reverse,
-            g.shaped && !stretch,
-            env_pct,
-            bands,
-        )?;
-        let piece = if stretch && g.shaped {
-            stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
+        let mut flat: Vec<i16> = Vec::new();
+        if ch == 1 {
+            let piece = cut_grain_channels_i16(
+                sources[0],
+                rate,
+                g.start_ms,
+                g.len_ms,
+                g.reverse,
+                g.shaped && !stretch,
+                env_pct,
+                bands,
+            )?;
+            flat = if stretch && g.shaped {
+                stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
+            } else {
+                piece
+            };
         } else {
-            piece
-        };
-        let at = frames_of(g.place_ms, rate);
+            let mut cuts = Vec::with_capacity(ch);
+            for c in 0..ch {
+                let src = if g.reverse {
+                    sources[ch - 1 - c]
+                } else {
+                    sources[c]
+                };
+                cuts.push(cut_grain_channels_i16(
+                    src, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, bands,
+                )?);
+            }
+            let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
+            flat.reserve(frames * ch);
+            for k in 0..frames {
+                for cut in &cuts {
+                    flat.push(cut[k]);
+                }
+            }
+        }
+        let at = (g.place_ms.max(0) as u128 * ch as u128 * rate as u128 / 1000) as usize;
         // Python `_accent` (per slot, 0 dB untouched) rides before the fill gain: two gain steps, as in Python.
         let accent_db = accents
             .filter(|a| !a.is_empty())
             .map(|a| a[g.slot % a.len()])
             .filter(|&db| db != 0.0);
-        for (k, &s) in piece.iter().enumerate() {
+        for (k, &s) in flat.iter().enumerate() {
             let s = match accent_db {
                 Some(db) => apply_gain_i16(s, db),
                 None => s,
@@ -564,5 +629,130 @@ mod render_tests {
         assert_eq!(out[0], apply_gain_i16(apply_gain_i16(10000, -6.0), -6.0));
         let out = render_q_mono_i16(&src, 1000, &[fill], 4, 2.0, 2, -6.0, 0.0, None, None).unwrap();
         assert_eq!(out[0], apply_gain_i16(10000, -6.0));
+    }
+}
+
+#[cfg(test)]
+mod stereo_tests {
+    use super::*;
+
+    fn grain(place_ms: i64, start_ms: i64, reverse: bool) -> QGrain {
+        QGrain {
+            place_ms,
+            start_ms,
+            len_ms: 2,
+            fill: false,
+            reverse,
+            shaped: false,
+            slot: 0,
+        }
+    }
+
+    /// Rate 1000: one frame per ms, so a 2 ms grain is 2 frames. Left is 1, 2, ...; right is 10, 20, ...
+    fn stereo_1khz() -> (Vec<i16>, Vec<i16>) {
+        ((1..=8).collect(), (1..=8).map(|v| v * 10).collect())
+    }
+
+    #[test]
+    fn forward_grain_interleaves_left_then_right() {
+        let (l, r) = stereo_1khz();
+        let out = render_q_channels_i16_speed(
+            &[&l, &r],
+            1000,
+            &[grain(0, 0, false)],
+            2,
+            2.0,
+            2,
+            0.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(&out[..4], &[1, 10, 2, 20]);
+    }
+
+    /// Python `reverse()` is `audioop.reverse` on the interleaved bytes: time reverses and the channels swap.
+    #[test]
+    fn reversed_grain_swaps_channels_and_reverses_time() {
+        let (l, r) = stereo_1khz();
+        let out = render_q_channels_i16_speed(
+            &[&l, &r],
+            1000,
+            &[grain(0, 0, true)],
+            2,
+            2.0,
+            2,
+            0.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(&out[..4], &[20, 2, 10, 1]);
+    }
+
+    /// Python places a grain at `p = ms * channels * rate // 1000` on the interleaved canvas. At 22050 Hz a 250 ms
+    /// grain lands on index 11025, the second channel of frame 5512.
+    #[test]
+    fn odd_flat_index_starts_on_the_second_channel() {
+        let l: Vec<i16> = (0..6615).map(|k| (k % 1000) as i16 + 1).collect();
+        let r: Vec<i16> = l.iter().map(|v| -v).collect();
+        let out = render_q_channels_i16_speed(
+            &[&l, &r],
+            22050,
+            &[grain(250, 0, false)],
+            250,
+            2.0,
+            2,
+            0.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(out[11024], 0, "frame 5512 channel 0 is untouched");
+        assert_eq!(
+            out[11025], l[0],
+            "first left sample lands on frame 5512 channel 1"
+        );
+        assert_eq!(out[11026], r[0]);
+    }
+
+    #[test]
+    fn mono_matches_the_single_channel_renderer() {
+        let (l, _) = stereo_1khz();
+        let a = render_q_mono_i16_speed(
+            &l,
+            1000,
+            &[grain(0, 0, true)],
+            2,
+            2.0,
+            2,
+            0.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
+        )
+        .unwrap();
+        let b = render_q_channels_i16_speed(
+            &[&l],
+            1000,
+            &[grain(0, 0, true)],
+            2,
+            2.0,
+            2,
+            0.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(a, b);
     }
 }

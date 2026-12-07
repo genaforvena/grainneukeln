@@ -322,6 +322,23 @@ pub fn render_q(
     )
 }
 
+/// Split interleaved f32 source samples into one int16 vector per channel (the round-and-clamp Python's
+/// int16 AudioSegment samples come from).
+fn per_channel_i16(source: &Audio) -> Vec<Vec<i16>> {
+    let ch = usize::from(source.channels.max(1));
+    (0..ch)
+        .map(|c| {
+            source
+                .samples
+                .iter()
+                .skip(c)
+                .step_by(ch)
+                .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+                .collect()
+        })
+        .collect()
+}
+
 /// `m q` over any hit/rest pattern (Python `pat`/`cyc`): `pattern` is one cycle of `cycle_beats` beats.
 /// `render_q` is this with the euclid pattern and a one-beat cycle.
 #[allow(clippy::too_many_arguments)]
@@ -339,10 +356,8 @@ pub fn render_q_pattern(
     grain_speed: f64,
     accents: Option<&[f64]>,
 ) -> Result<Audio, String> {
-    if source.channels != 1 {
-        return Err(
-            "UNSUPPORTED: amc m q renders mono sources only so far (docs/parity-matrix.md)".into(),
-        );
+    if source.channels > 1 && grain_speed != 1.0 {
+        return Err("UNSUPPORTED: amc m q with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
     }
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
@@ -362,14 +377,13 @@ pub fn render_q_pattern(
         reverse_prob,
         &mut rng,
     );
-    let mono_i16: Vec<i16> = source
-        .samples
-        .iter()
-        .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
-        .collect();
+    // Python cuts every channel of the stereo AudioSegment from the same grain starts and reverses
+    // (`_create_grain`), so one plan (drawn on the mono mix, as onsets are) renders all channels.
     let fill_db = if fill { fill_gain_db } else { 0.0 };
-    let out = gk_mix::q_plan::render_q_mono_i16_speed(
-        &mono_i16,
+    let chans = per_channel_i16(source);
+    let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
+    let out = gk_mix::q_plan::render_q_channels_i16_speed(
+        &refs,
         rate,
         &plan,
         total_ms,
@@ -384,7 +398,7 @@ pub fn render_q_pattern(
     .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
-        channels: 1,
+        channels: chans.len() as u16,
         sample_rate: rate,
     })
 }

@@ -62,8 +62,13 @@ out, or snaps to the true tempo more cleverly than the original is a regression,
 
 What the Python does, and so what the Rust must do, in order:
 
-1. **Mono, source rate, no resampling.** Stereo is averaged to mono; samples are int16/32768 float32 at the
-   file's own rate (`cutter/sample_cut_tool.py`, `beat_track(y=y, sr=sr, units="frames")`).
+1. **Mono, source rate, no resampling.** Stereo is averaged to mono for beats and onsets only; samples are
+   int16/32768 float32 at the file's own rate (`cutter/sample_cut_tool.py`, `beat_track(y=y, sr=sr, units="frames")`).
+   The `m q` mixer keeps the source's channels: one plan on the mono mix, every channel cut from the same starts,
+   a reversed grain swapping channels (pydub `reverse` is `audioop.reverse` on the interleaved bytes), and grains
+   placed on the flat interleaved canvas at `floor(ms * channels * rate / 1000)`. Checked bit-exact against Python
+   for stereo at env 0 and with `rv 0.5` (porter 2026-12-07, probe outside the repo). `ss` on stereo is refused
+   until ported. `m poly` and `m lib` still refuse stereo.
 2. **`librosa.beat.beat_track` with its defaults:** mel-spectrogram onset strength (hop 512), tempo estimate
    from the onset autocorrelation weighted by the **log-normal prior centred on 120 BPM (`start_bpm=120`)**,
    dynamic-programming beat tracking with `tightness=100`, then `trim=True`. Port this faithfully, including
