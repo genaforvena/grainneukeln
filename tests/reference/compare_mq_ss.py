@@ -1,7 +1,9 @@
 """Compare a Rust `amc m q ... ss` render with the Python golden (oracle, parity row "amc m q with ss").
 
 Owned by oracle. Golden: tests/reference/<case>_golden.json from make_mq_ss_reference.py (cases mq_ss2_env0,
-mq_ss2_env8). Checks on the WAV the Rust CLI writes:
+mq_ss2_env8). The CLI WAV is the LEVELLED mix (Python _save_mix calls normalize_loudness before export), so the checker
+compares it with the cli_* fields (cli_frames, cli_head_i16le). The raw fields (frames, head_i16le) are for the
+raw render_q check (cargo test mq_ss_golden), not for a CLI WAV. Checks on the WAV the Rust CLI writes:
   - frame_rate, channel count and frame count equal the golden (exact),
   - the first `head_samples` int16 samples are within 4 LSB of the golden (tests/reference/TOLERANCES.md).
 Prints one verdict line. The full-length max absolute difference is printed for information.
@@ -44,14 +46,15 @@ def main(argv):
         print(f"UNKNOWN unreadable WAV {wav_path}: {e}")
         return 3
     samples = np.frombuffer(raw, dtype="<i2").astype(np.int32)
-    gold_head = np.array(gold["head_i16le"], dtype=np.int32)
+    gold_head = np.array(gold["cli_head_i16le"], dtype=np.int32)
+    gold_frames = gold["cli_frames"]
     problems = []
     if rate != gold["frame_rate"]:
         problems.append(f"frame_rate {rate} != {gold['frame_rate']}")
     if ch != gold["channel_count"]:
         problems.append(f"channels {ch} != {gold['channel_count']}")
-    if frames != gold["frames"]:
-        problems.append(f"frames {frames} != {gold['frames']}")
+    if frames != gold_frames:
+        problems.append(f"frames {frames} != {gold_frames}")
     head = samples[: gold["head_samples"]]
     if head.shape != gold_head.shape:
         problems.append(f"head length {head.shape[0]} != {gold_head.shape[0]}")

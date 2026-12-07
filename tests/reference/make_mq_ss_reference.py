@@ -47,6 +47,7 @@ import librosa  # noqa: E402
 from pydub import AudioSegment  # noqa: E402
 
 import automixer.mixers.quantized_mixer as qm  # noqa: E402
+from cutter.sample_cut_tool import normalize_loudness  # noqa: E402
 from automixer.config import AutoMixerConfig  # noqa: E402
 from automixer.runner import AutoMixerRunner  # noqa: E402
 from automixer.utils import beat_interval  # noqa: E402
@@ -115,6 +116,11 @@ def run_case(name, params, src, beats):
         raise RuntimeError(f"{name}: render is silent; the golden would be meaningless")
     frames = int(mix.frame_count())
     head = all_samples[:HEAD]
+    # The CLI WAV is the levelled mix: _save_mix calls normalize_loudness before export. The raw
+    # head above is for the render_q check; the CLI golden is the levelled one (porter #437).
+    cli_mix = normalize_loudness(mix)
+    cli_samples = np.array(cli_mix.get_array_of_samples(), dtype="<i2")
+    cli_head = cli_samples[:HEAD]
     os.makedirs(OUT, exist_ok=True)
     mix.export(os.path.join(OUT, f"{name}_F1_seed{SEED}.wav"), format="wav")
     golden = {
@@ -139,6 +145,10 @@ def run_case(name, params, src, beats):
         "head_i16le": head.tolist(),
         "head_sha256_i16le": hashlib.sha256(head.tobytes()).hexdigest(),
         "full_sha256_i16le": hashlib.sha256(all_samples.tobytes()).hexdigest(),
+        "cli_frames": int(cli_mix.frame_count()),
+        "cli_head_i16le": cli_head.tolist(),
+        "cli_head_sha256_i16le": hashlib.sha256(cli_head.tobytes()).hexdigest(),
+        "cli_full_sha256_i16le": hashlib.sha256(cli_samples.tobytes()).hexdigest(),
     }
     with open(os.path.join(HERE, f"{name}_golden.json"), "w") as f:
         json.dump(golden, f, indent=1)
