@@ -1,0 +1,269 @@
+{
+  "script": "scripts/grinds/gong_grind.sh",
+  "count": 15,
+  "recipes": [
+    {
+      "slug": "besakih-colotomic",
+      "source": "gonggede-besakih",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "env",
+        "16",
+        "s",
+        "0.95",
+        "seed",
+        "901"
+      ]
+    },
+    {
+      "slug": "pura-colo-rot8",
+      "source": "gonggede-pura",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "rot",
+        "8",
+        "ss",
+        "1.1",
+        "s",
+        "0.92",
+        "seed",
+        "902"
+      ]
+    },
+    {
+      "slug": "javanese-colotomic",
+      "source": "javanese-bronze",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "snap",
+        "env",
+        "14",
+        "seed",
+        "903"
+      ]
+    },
+    {
+      "slug": "kulintang-colotomic",
+      "source": "kulintang-chime",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "snap",
+        "ss",
+        "1.15",
+        "seed",
+        "904"
+      ]
+    },
+    {
+      "slug": "kulintangph-binalig",
+      "source": "kulintang-ph",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "xx.xx.x.",
+        "cyc",
+        "2",
+        "acc",
+        "0,-13,-13,-6,-13,-13",
+        "c",
+        "300,14000",
+        "seed",
+        "905"
+      ]
+    },
+    {
+      "slug": "hsaingwaing-siwa",
+      "source": "hsaingwaing",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "xxxxxxxx",
+        "cyc",
+        "4",
+        "acc",
+        "0,-12,-6,-12,-3,-12,-6,-12",
+        "snap",
+        "seed",
+        "906"
+      ]
+    },
+    {
+      "slug": "natpwe-siwa-rot4",
+      "source": "natpwe-kyiwaing",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "xxxxxxxx",
+        "cyc",
+        "4",
+        "rot",
+        "4",
+        "acc",
+        "0,-12,-6,-12,-3,-12,-6,-12",
+        "ss",
+        "1.2",
+        "seed",
+        "907"
+      ]
+    },
+    {
+      "slug": "vietnam-hocket",
+      "source": "vietnam-gong",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "xx.xx.",
+        "cyc",
+        "2",
+        "acc",
+        "0,-10,-5",
+        "snap",
+        "seed",
+        "908"
+      ]
+    },
+    {
+      "slug": "bidayuh-hocket-rot2",
+      "source": "bidayuh-gongs",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "xx.xx.",
+        "cyc",
+        "2",
+        "rot",
+        "2",
+        "acc",
+        "0,-10,-5",
+        "s",
+        "0.9",
+        "env",
+        "18",
+        "seed",
+        "909"
+      ]
+    },
+    {
+      "slug": "besakih-slow-r8",
+      "source": "gonggede-besakih",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "rot",
+        "8",
+        "s",
+        "0.75",
+        "ss",
+        "0.7",
+        "rv",
+        "0.35",
+        "env",
+        "22",
+        "seed",
+        "921"
+      ]
+    },
+    {
+      "slug": "kulintang-aksak9",
+      "source": "kulintang-chime",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "aksak9",
+        "snap",
+        "sw",
+        "58",
+        "seed",
+        "922"
+      ]
+    },
+    {
+      "slug": "hsaingwaing-jaji",
+      "source": "hsaingwaing",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "jajinmori",
+        "snap",
+        "s",
+        "0.88",
+        "env",
+        "16",
+        "seed",
+        "923"
+      ]
+    },
+    {
+      "slug": "graft-bali-x-burma",
+      "source": "gonggede-besakih",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "src2",
+        "downloads/ethnic/gong/full/hsaingwaing.wav",
+        "c",
+        "1,900;2:900,14000",
+        "snap",
+        "seed",
+        "931"
+      ]
+    },
+    {
+      "slug": "graft-kulintang-x-viet",
+      "source": "kulintang-chime",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "src2",
+        "downloads/ethnic/gong/full/vietnam-gong.wav",
+        "c",
+        "1,800;2:800,13000",
+        "seed",
+        "932"
+      ]
+    },
+    {
+      "slug": "graft-java-x-bidayuh",
+      "source": "javanese-bronze",
+      "amc_tokens": [
+        "m",
+        "q",
+        "pat",
+        "colotomic",
+        "src2",
+        "downloads/ethnic/gong/full/bidayuh-gongs.wav",
+        "c",
+        "2:1,700;700,12000",
+        "s",
+        "0.9",
+        "seed",
+        "933"
+      ]
+    }
+  ]
+}
