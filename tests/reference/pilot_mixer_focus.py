@@ -86,7 +86,48 @@ async def python_focus_sequence(n):
     return seq, wrap
 
 
+async def python_key_probe():
+    """Probe, printed only (not gated): the Rust key test's steps on the Python widget."""
+    app = _Host(SessionState())
+    out = {}
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        panel = app.query_one(ModePanel)
+        app.set_focus(panel.query_one("#mode"))
+        await pilot.pause()
+        out["mode_before_down"] = panel.query_one("#mode").value
+        await pilot.press("down")
+        await pilot.pause()
+        out["mode_after_down"] = panel.query_one("#mode").value
+        out["mode_expanded_after_down"] = panel.query_one("#mode").expanded
+        await pilot.press("down")
+        await pilot.press("enter")
+        await pilot.pause()
+        out["mode_after_down_down_enter"] = panel.query_one("#mode").value
+        for _ in range(12):
+            await pilot.press("tab")
+        await pilot.pause()
+        out["focus_at_12_tabs"] = app.focused.id if app.focused is not None else None
+        out["snap_before_space"] = panel.query_one("#snap").value
+        await pilot.press("space")
+        await pilot.pause()
+        out["snap_after_space"] = panel.query_one("#snap").value
+        await pilot.press("tab")
+        await pilot.pause()
+        out["focus_at_13_tabs"] = app.focused.id if app.focused is not None else None
+        out["fill_before_enter"] = panel.query_one("#fill").value
+        await pilot.press("enter")
+        await pilot.pause()
+        out["fill_after_enter"] = panel.query_one("#fill").value
+    return out
+
+
 def main():
+    try:
+        probe = asyncio.run(python_key_probe())
+        print("key probe (not gated):", probe)
+    except Exception as e:
+        print(f"key probe failed: {e}")
     try:
         rust = rust_focus_sequence()
     except Exception as e:
