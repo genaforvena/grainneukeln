@@ -210,6 +210,36 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_uxn_rom_is_refused_before_the_run_starts() {
+        // Python test_missing_rom_is_reported_before_a_run_starts: is_runnable refuses, nothing is spawned.
+        let mut panel = RunPanel::new();
+        let s = SessionState {
+            uxn_enabled: true,
+            uxn_rom_path: "/tmp/definitely-not-here.rom".to_string(),
+            uxn_ticks: 8,
+            ..loaded()
+        };
+        assert_eq!(panel.start(&s, |_| false), Start::Refused);
+        assert_eq!(
+            panel.log,
+            vec!["Cannot run: Uxn ROM not found: /tmp/definitely-not-here.rom"]
+        );
+    }
+
+    #[test]
+    fn zero_uxn_ticks_are_refused_before_the_run_starts() {
+        // Python test_zero_ticks_refused.
+        let mut panel = RunPanel::new();
+        let s = SessionState {
+            uxn_enabled: true,
+            uxn_ticks: 0,
+            ..loaded()
+        };
+        assert_eq!(panel.start(&s, |_| true), Start::Refused);
+        assert_eq!(panel.log, vec!["Cannot run: Uxn ticks must be >= 1"]);
+    }
+
+    #[test]
     fn button_label_matches_python_set_ready() {
         assert_eq!(button_label(Ok(())), "Run grind  (Ctrl+R)");
         assert_eq!(
