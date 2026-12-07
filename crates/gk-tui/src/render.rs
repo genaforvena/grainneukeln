@@ -161,6 +161,24 @@ pub fn draw(frame: &mut Frame, app: &App) {
     if let Some(run_row) = PANELS.iter().position(|(id, _)| *id == '5') {
         body.insert(run_row + 1, run_options);
     }
+    // The Bands panel's table (Python `DataTable`, row cursor): one line per track under the panel's summary, the
+    // cursor row marked `>`. The cells are `app.tracks.row(i)`, the same five Python shows.
+    if !app.tracks.tracks().is_empty() {
+        if let Some(bands_row) = PANELS.iter().position(|(id, _)| *id == '4') {
+            let mut table = vec![Line::from(format!(
+                "      {:>3}  {:>7}  {:>7}  {:<4}  {}",
+                "#", "low", "high", "src", "filter"
+            ))];
+            for i in 0..app.tracks.tracks().len() {
+                let [n, low, high, src, filter] = app.tracks.row(i);
+                let mark = if i == app.tracks.cursor() { ">" } else { " " };
+                table.push(Line::from(format!(
+                    "    {mark} {n:>3}  {low:>7}  {high:>7}  {src:<4}  {filter}"
+                )));
+            }
+            body.splice(bands_row + 1..bands_row + 1, table);
+        }
+    }
     let body_rows = body.len() as u16 + 2;
     // The Uxn panel's log (Python's RichLog under the panel) is kept in full in `app.uxn_plan`; it shows its tail
     // under the panel list, as many lines as fit.
@@ -333,6 +351,26 @@ mod tests {
             screen_text(&app).contains(" c "),
             "a panel edit repaints the recipe"
         );
+    }
+
+    #[test]
+    fn the_bands_table_lists_each_track_and_marks_the_cursor() {
+        // Python `TracksPanel` DataTable (`cursor_type="row"`): a header and one row per track, the cursor row marked.
+        // The model always keeps one band (`set_tracks` refills an empty list), so the table is always drawn.
+        let mut app = App::new();
+        assert!(
+            screen_text(&app).contains("high  src"),
+            "header drawn on the default band"
+        );
+        app.tracks.add_track();
+        app.tracks.add_track();
+        app.tracks.move_cursor(1);
+        let screen = screen_text(&app);
+        assert!(screen.contains("high  src"), "header drawn");
+        assert!(screen.contains("> "), "cursor row marked");
+        let cursor_row = app.tracks.row(1);
+        let drawn = format!("> {:>3}", cursor_row[0]);
+        assert!(screen.contains(&drawn), "row 2 is the marked one: {drawn}");
     }
 
     #[test]
