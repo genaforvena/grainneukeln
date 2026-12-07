@@ -19,6 +19,8 @@ ROOT_OK = {
     ".gitignore", "AGENTS.md", "Cargo.lock", "Cargo.toml", "Dockerfile", "LICENSE", "README.md",
     "duties.json", "constraints-ci.txt", "constraints-macos.txt", "grainneukeln.spec", "main.py",
     "requirements.txt", "run.sh", "run_docker.sh", "run_tui.sh", "run_with_params.sh",
+    "rust-toolchain.toml",  # rustup and CI read the pinned toolchain from the root; it cannot move
+    ".gitattributes",  # git reads it from the root; it cannot move
 }
 LEGACY_ROOT = {  # Python GUI and helper modules; removed with the Python (milestone M7) or the GUI decision
     "automixer_config_panel.py", "config_buttons.py", "config_inputs.py", "help_dialog.py",
