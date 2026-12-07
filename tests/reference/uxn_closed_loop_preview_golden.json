@@ -1,0 +1,25 @@
+{
+  "source": "tests/reference/uxn_feedback_varied_22050.wav",
+  "rom": "uxn_ctrl/paramgen.rom (DEFAULT_ROM)",
+  "ticks": 8,
+  "feedback": [
+    113,
+    90,
+    68,
+    45,
+    113,
+    136,
+    113,
+    45
+  ],
+  "lines": [
+    "l 120 w 2 s 0.55 c 0,120;700,7000 ss 0.6 m q",
+    "l 450 w 2 s 0.55 c 0,600;2500,11000 ss 0.6 m q",
+    "l 1100 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q",
+    "l 2000 w 2 s 0.55 c 0,120;700,7000 ss 0.6 m q",
+    "l 120 w 4 s 0.55 c 0,120;700,7000 ss 0.6 m poly",
+    "l 450 w 4 s 0.55 c 0,0;1000,15000 ss 0.6 m poly",
+    "l 1100 w 4 s 0.55 c 0,120;700,7000 ss 0.6 m poly",
+    "l 2000 w 4 s 0.55 c 0,120;700,7000 ss 0.6 m poly"
+  ]
+}
