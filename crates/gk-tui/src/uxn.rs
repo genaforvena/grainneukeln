@@ -8,25 +8,33 @@ use std::path::Path;
 
 use crate::params::py_digits;
 
-/// The ROM the run uses: the typed path, or the vendored default when the field is blank (Python `resolved_rom`).
-pub fn resolved_rom(typed: &str, default_rom: &str) -> String {
+/// The name the panel shows for the ROM a run uses. A blank field means the compiled-in default (Python
+/// `resolved_rom` points at the vendored file, which a release binary does not have next to it).
+pub fn rom_name(typed: &str) -> String {
     let t = typed.trim();
     if t.is_empty() {
-        default_rom.to_string()
-    } else {
-        t.to_string()
+        return "paramgen.rom".to_string();
     }
+    Path::new(t)
+        .file_name()
+        .map_or_else(|| t.to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The ROM bytes a preview or run ticks: the compiled-in default for a blank field, else the typed file.
+pub fn load_rom(typed: &str) -> Result<Vec<u8>, String> {
+    let t = typed.trim();
+    if t.is_empty() {
+        return Ok(gk_uxn::DEFAULT_ROM.to_vec());
+    }
+    if !Path::new(t).is_file() {
+        return Err(format!("ROM not found: {t}"));
+    }
+    std::fs::read(t).map_err(|e| format!("cannot read ROM {t}: {e}"))
 }
 
 /// Python `readiness()` for the ROM half: `Ok` names the ROM, `Err` says why a ROM-driven run cannot start.
-pub fn readiness(rom: &str, rom_is_file: bool) -> Result<String, String> {
-    if !rom_is_file {
-        return Err(format!("ROM not found: {rom}"));
-    }
-    let name = Path::new(rom)
-        .file_name()
-        .map_or_else(|| rom.to_string(), |n| n.to_string_lossy().into_owned());
-    Ok(format!("✓ {name}"))
+pub fn readiness(typed: &str) -> Result<String, String> {
+    load_rom(typed).map(|_| format!("✓ {}", rom_name(typed)))
 }
 
 /// The status label as Python shows it: the message as is when ready, with a warning mark when not.
@@ -47,26 +55,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_blank_rom_resolves_to_the_default_and_a_typed_one_is_kept() {
+    fn a_blank_rom_is_the_compiled_in_one_and_a_missing_file_is_said() {
+        assert_eq!(load_rom("  ").unwrap(), gk_uxn::DEFAULT_ROM);
+        assert_eq!(readiness(""), Ok("✓ paramgen.rom".to_string()));
         assert_eq!(
-            resolved_rom("  ", "uxn_ctrl/paramgen.rom"),
-            "uxn_ctrl/paramgen.rom"
-        );
-        assert_eq!(resolved_rom(" my.rom ", "x"), "my.rom");
-    }
-
-    #[test]
-    fn readiness_names_the_rom_or_says_it_is_missing() {
-        assert_eq!(
-            readiness("a/b/paramgen.rom", true),
-            Ok("✓ paramgen.rom".to_string())
-        );
-        assert_eq!(
-            readiness("nope.rom", false),
-            Err("ROM not found: nope.rom".to_string())
-        );
-        assert_eq!(
-            status_line(&readiness("nope.rom", false)),
+            status_line(&readiness("nope.rom")),
             "⚠ ROM not found: nope.rom"
         );
     }

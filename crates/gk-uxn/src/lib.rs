@@ -8,6 +8,9 @@
 /// Python clamps each input first: `ticks` and `start` at 0 or more, `stride` at 1 or more.
 pub mod vm;
 
+/// The vendored param-sequencer ROM, compiled in so a release binary needs no repository next to it.
+pub const DEFAULT_ROM: &[u8] = include_bytes!("../../../uxn_ctrl/paramgen.rom");
+
 pub fn tick_numbers(ticks: i64, stride: i64, start: i64) -> Vec<i64> {
     let n = ticks.max(0);
     let s = stride.max(1);

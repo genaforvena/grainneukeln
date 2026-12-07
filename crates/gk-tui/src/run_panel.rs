@@ -6,6 +6,62 @@ use gk_series::expand_amc_series;
 
 use crate::session::SessionState;
 
+pub fn uxn_preseed_tokens(s: &SessionState, mode: &str) -> Vec<String> {
+    // Python `_uxn_preseed_line` seeds every setting the ROM does not emit. A setting left at its default is not
+    // written here, so an untouched session renders what `--uxn-ctrl` renders. Python's mixers ignore another
+    // mode's settings where the CLI refuses their tokens, so each tick gets only the ones of its own `mode`.
+    let mut t = vec!["amc".to_string()];
+    let mut put = |key: &str, value: String| t.extend([key.to_string(), value]);
+    if s.env_pct != 8.0 {
+        put("env", s.env_pct.to_string());
+    }
+    if s.reverse_prob != 0.0 {
+        put("rv", s.reverse_prob.to_string());
+    }
+    let d = SessionState::default();
+    if mode == "q" && (s.euclid_k != d.euclid_k || s.euclid_n != d.euclid_n) {
+        put("ek", s.euclid_k.to_string());
+        put("en", s.euclid_n.to_string());
+    }
+    if mode == "lib" && s.lib_policy == "contrast" {
+        put("lib", "con".to_string());
+    }
+    if mode == "lib" && s.lib_clusters != d.lib_clusters {
+        put("lk", s.lib_clusters.to_string());
+    }
+    if s.swing != 0.0 {
+        put("sw", s.swing.to_string());
+    }
+    if mode == "q" && s.fill_gain_db != -6.0 {
+        put("fg", s.fill_gain_db.to_string());
+    }
+    if mode == "poly" && !s.streams_spec.is_empty() {
+        put("pr", s.streams_spec.clone());
+    }
+    if mode == "q" && !s.pattern_spec.trim().is_empty() {
+        put("pat", s.pattern_spec.trim().to_string());
+    }
+    if let Some(c) = s.cycle_beats.filter(|_| mode == "q") {
+        put("cyc", c.to_string());
+    }
+    if mode == "q" && s.pattern_rot != 0 {
+        put("rot", s.pattern_rot.to_string());
+    }
+    if mode == "q" && !s.accents_spec.trim().is_empty() {
+        put("acc", s.accents_spec.trim().to_string());
+    }
+    if let Some(n) = s.seed.as_i64() {
+        put("seed", n.to_string());
+    }
+    if s.snap {
+        t.push("snap".to_string());
+    }
+    if mode == "q" && !s.fill {
+        t.push("nofill".to_string());
+    }
+    t
+}
+
 /// The words the CLI reads after `amc` for one render of the session (`amc m rw l 300 w 2 env 8 rv 0 seed 0`).
 /// Mapped here: the rw, q and poly mixers, the window divider, speeds, env, reverse, seed, one band (`c low high`)
 /// and the euclid `ek`/`en` of q. A session outside that is refused with the reason, not rendered differently.
@@ -174,6 +230,28 @@ pub fn button_label(ready: Result<(), String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_uxn_tick_is_seeded_only_with_its_own_modes_settings() {
+        let s = SessionState {
+            euclid_k: 5,
+            pattern_rot: 1,
+            lib_policy: "contrast".to_string(),
+            reverse_prob: 0.5,
+            ..SessionState::default()
+        };
+        assert_eq!(uxn_preseed_tokens(&s, "rw").join(" "), "amc rv 0.5");
+        let q = uxn_preseed_tokens(&s, "q").join(" ");
+        assert!(q.contains("ek 5") && q.contains("rot 1") && !q.contains("lib"));
+        assert_eq!(
+            uxn_preseed_tokens(&s, "lib").join(" "),
+            "amc rv 0.5 lib con"
+        );
+        assert_eq!(
+            uxn_preseed_tokens(&SessionState::default(), "q"),
+            vec!["amc"]
+        );
+    }
     use crate::session::TrackSpec;
 
     fn loaded() -> SessionState {

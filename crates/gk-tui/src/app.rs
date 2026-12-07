@@ -193,6 +193,53 @@ fn render_series(
     let _ = events.send(SeriesEvent::Finished(last));
 }
 
+struct UxnJob {
+    rom: Vec<u8>,
+    session: SessionState,
+    ticks: Vec<i64>,
+    closed_loop: bool,
+    source: String,
+    output_dir: String,
+}
+
+fn render_uxn(renderer: RenderRunner, job: &UxnJob, events: &std::sync::mpsc::Sender<SeriesEvent>) {
+    let say = |line: String| {
+        let _ = events.send(SeriesEvent::Line(line));
+    };
+    let feedback = if job.closed_loop {
+        gk_feedback::uxn_feedback::feedback_bytes_of_file(&job.source, &job.ticks)
+            .map_err(|e| e.to_string())
+    } else {
+        Ok(vec![0; job.ticks.len()])
+    };
+    let lines = feedback.and_then(|f| {
+        gk_uxn::param_lines_with_feedback(&job.rom, &job.ticks, &f).map_err(|e| format!("{e:?}"))
+    });
+    match lines {
+        Err(e) => say(format!("Uxn run failed: {e}")),
+        Ok(lines) => {
+            let n = lines.len();
+            let mut failed = false;
+            for (i, line) in lines.iter().enumerate() {
+                let mode = mode_token(line).unwrap_or_else(|| "?".to_string());
+                say(format!("[tick {}/{n} · m {mode}] {line}", i + 1));
+                let mut tokens = run_panel::uxn_preseed_tokens(&job.session, &mode);
+                tokens.extend(line.split_whitespace().map(str::to_string));
+                let label = format!("tick{i}");
+                if let Err(e) = renderer(&job.source, &tokens, &job.output_dir, Some(&label)) {
+                    say(format!("Uxn run failed: {e}"));
+                    failed = true;
+                    break;
+                }
+            }
+            if !failed {
+                say(format!("Uxn: {n} tick(s) complete"));
+            }
+        }
+    }
+    let _ = events.send(SeriesEvent::Finished(None));
+}
+
 /// The ROM check the Run gate asks for a non-blank path: a plain file test.
 fn rom_is_file(path: &str) -> bool {
     std::path::Path::new(path).is_file()
@@ -411,9 +458,6 @@ pub struct App {
     /// How a take finds its recorder on PATH (`which_on_path`). Tests put a `None` here so no mic is touched.
     pub take_which: fn(&str) -> Option<String>,
 }
-
-/// The ROM the Uxn panel runs when the ROM field is blank (Python `DEFAULT_ROM`, relative to the checkout).
-pub const UXN_DEFAULT_ROM: &str = "uxn_ctrl/paramgen.rom";
 
 /// The value after the `m` key of one ROM param line (Python `describe_line(line).get("m")`): the line is read as
 /// key-value pairs, and a key with no value is dropped.
@@ -1030,25 +1074,17 @@ impl App {
     /// appends the plan to the panel log. Open-loop only: closed-loop needs a measured source, which the Rust
     /// preview does not have yet, so the feedback byte is 0 as the open-loop Python preview uses.
     fn uxn_preview(&mut self) {
-        let rom = uxn::resolved_rom(&self.uxn_rom_text, UXN_DEFAULT_ROM);
-        let is_file = std::path::Path::new(&rom).is_file();
-        if let Err(msg) = uxn::readiness(&rom, is_file) {
-            self.uxn_plan.push(format!("Cannot preview: {msg}"));
-            return;
-        }
-        let ticks = self.uxn_ticks.clamp(1, 64);
-        let name = std::path::Path::new(&rom)
-            .file_name()
-            .map_or_else(|| rom.clone(), |n| n.to_string_lossy().into_owned());
-        self.uxn_plan
-            .push(format!("— preview: {ticks} tick(s) from {name} —"));
-        let bytes = match std::fs::read(&rom) {
+        let bytes = match uxn::load_rom(&self.uxn_rom_text) {
             Ok(b) => b,
-            Err(e) => {
-                self.uxn_plan.push(format!("Preview failed: {e}"));
+            Err(msg) => {
+                self.uxn_plan.push(format!("Cannot preview: {msg}"));
                 return;
             }
         };
+        let ticks = self.uxn_ticks.clamp(1, 64);
+        let name = uxn::rom_name(&self.uxn_rom_text);
+        self.uxn_plan
+            .push(format!("— preview: {ticks} tick(s) from {name} —"));
         let numbers = gk_uxn::tick_numbers(ticks, 1, 0);
         // Closed loop measures each tick's feedback byte from the loaded source (Python `_preview_worker`); with no
         // source loaded there is nothing to measure, so the preview stays open loop and says so.
@@ -1357,9 +1393,7 @@ impl App {
             return;
         }
         if session.uxn_enabled {
-            self.run
-                .log
-                .push("Uxn control is not rendered by the TUI yet: nothing written.".to_string());
+            self.run_uxn(&session);
             return;
         }
         let tokens = match run_panel::amc_tokens(&session) {
@@ -1380,6 +1414,47 @@ impl App {
             }
             Err(reason) => self.run.log.push(format!("Run failed: {reason}")),
         }
+    }
+
+    /// Python `_run_uxn`: one render per ROM tick, the panel settings the ROM does not emit seeded first and the
+    /// ROM's line last so it wins. Runs on the series worker; nothing is self-fed, as in Python.
+    fn run_uxn(&mut self, session: &SessionState) {
+        let rom = match uxn::load_rom(&session.uxn_rom_path) {
+            Ok(rom) => rom,
+            Err(msg) => {
+                self.run.log.push(format!("Uxn run failed: {msg}"));
+                return;
+            }
+        };
+        if session.tracks.iter().any(|t| t.source2) || !session.source2_path.trim().is_empty() {
+            self.run.log.push(
+                "Uxn mode: ROM owns the bands — per-track A/B tags and Source B don't apply \
+                 (env/rv/euclid/pattern/poly/lib/snap/swing/seed do)"
+                    .to_string(),
+            );
+        }
+        self.run.log.push(format!(
+            "Uxn: driving {} tick(s) from {}{}...",
+            session.uxn_ticks.max(1),
+            uxn::rom_name(&session.uxn_rom_path),
+            if session.uxn_feedback {
+                " (closed-loop)"
+            } else {
+                ""
+            }
+        ));
+        let job = UxnJob {
+            rom,
+            session: session.clone(),
+            ticks: gk_uxn::tick_numbers(session.uxn_ticks.max(1), 1, 0),
+            closed_loop: session.uxn_feedback,
+            source: self.source_path.clone(),
+            output_dir: session.output_dir.clone(),
+        };
+        let (tx, events) = std::sync::mpsc::channel();
+        let renderer = self.renderer;
+        std::thread::spawn(move || render_uxn(renderer, &job, &tx));
+        self.series = Some(SeriesRun { events });
     }
 
     /// Python `_run_series`: expand the series spec and render one grind per combination. Each render takes the
@@ -3301,18 +3376,36 @@ mod uxn_panel_tests {
     }
 
     #[test]
-    fn a_uxn_run_is_refused_not_rendered_as_a_plain_grind() {
-        let mut app = App::with_engine(no_parser, no_loader, |_, _, _, _| {
-            Err("must not be called for a Uxn run".to_string())
+    fn a_uxn_run_renders_one_grind_per_rom_tick_with_the_panel_seed_first() {
+        let mut app = App::with_engine(no_parser, no_loader, |_, tokens, _, label| {
+            Ok(format!("{}|{}", label.unwrap_or("-"), tokens.join(" ")))
         });
         app.source_loaded = true;
         app.source_path = "clip.wav".to_string();
         app.params_text[3] = "300".to_string();
         app.uxn_enabled = true;
+        app.uxn_ticks = 3;
         app.run_grind();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while app.series.is_some() && std::time::Instant::now() < deadline {
+            app.poll_series();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let lines = gk_uxn::param_lines(gk_uxn::DEFAULT_ROM, &[0, 1, 2]).unwrap();
+        for (i, line) in lines.iter().enumerate() {
+            let head = format!("[tick {}/3 · m ", i + 1);
+            assert!(
+                app.run
+                    .log
+                    .iter()
+                    .any(|l| l.starts_with(&head) && l.ends_with(line.as_str())),
+                "{:?}",
+                app.run.log
+            );
+        }
         assert_eq!(
             app.run.log.last().map(String::as_str),
-            Some("Uxn control is not rendered by the TUI yet: nothing written.")
+            Some("Uxn: 3 tick(s) complete")
         );
     }
 

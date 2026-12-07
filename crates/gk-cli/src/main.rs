@@ -1154,9 +1154,8 @@ fn render_poly_channels_request(
 /// measures each tick's feedback byte from the source). The ROM gives one `l <ms> w <n>` line per tick, rendered as
 /// `amc <line>` with no `--seed` injection, as Python does. The `[uxn tick i]` lines print after the renders.
 fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
-    const DEFAULT_ROM: &[u8] = include_bytes!("../../../uxn_ctrl/paramgen.rom");
     let rom: Vec<u8> = match cli.uxn_ctrl.as_deref() {
-        Some("__default__") | None => DEFAULT_ROM.to_vec(),
+        Some("__default__") | None => gk_uxn::DEFAULT_ROM.to_vec(),
         Some(path) => match fs::read(path) {
             Ok(bytes) => bytes,
             Err(e) => {
