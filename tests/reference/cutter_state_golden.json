@@ -195,5 +195,92 @@
       "step": 4,
       "verbose": false
     }
+  },
+  {
+    "input": [
+      "b 20",
+      "r"
+    ],
+    "output": "",
+    "state": {
+      "begin": 16,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "b 20",
+      "rr"
+    ],
+    "output": "",
+    "state": {
+      "begin": 12,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "b 2",
+      "rrrrr"
+    ],
+    "output": "",
+    "state": {
+      "begin": -18,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "b 20",
+      "r",
+      "f"
+    ],
+    "output": "",
+    "state": {
+      "begin": 20,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "b 20",
+      "rx"
+    ],
+    "output": "",
+    "state": {
+      "begin": 20,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "s 4",
+      "b 20",
+      "rr",
+      "r"
+    ],
+    "output": "Step: 4\n",
+    "state": {
+      "begin": 8,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
   }
 ]

@@ -105,6 +105,13 @@ CASES = [
     ["set_verbose_enabled", "set_verbose_disabled"],
     ["zzz", "b 10"],
     ["b 20", "r", "b 30"],
+    # Rewind (`r`) moves begin back by step per r and does not clamp: the state field is the check.
+    ["b 20", "r"],
+    ["b 20", "rr"],
+    ["b 2", "rrrrr"],
+    ["b 20", "r", "f"],
+    ["b 20", "rx"],
+    ["s 4", "b 20", "rr", "r"],
 ]
 
 

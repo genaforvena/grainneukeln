@@ -28,7 +28,11 @@ fn state_commands_match_python_golden() {
         .join("tests/reference/cutter_state_golden.json");
     let text = std::fs::read_to_string(&path).expect("golden present");
     let cases: Vec<serde_json::Value> = serde_json::from_str(&text).expect("golden is JSON");
-    assert_eq!(cases.len(), 14, "golden has 14 cases");
+    assert_eq!(
+        cases.len(),
+        20,
+        "golden has 20 cases (14 original + 6 rewind)"
+    );
 
     for case in &cases {
         let label = case["input"].to_string();
