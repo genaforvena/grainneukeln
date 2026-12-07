@@ -636,3 +636,209 @@ mod tests {
         assert!(!describe(&s, &h).contains("held by"));
     }
 }
+
+/// Python `repair_wav_header` on bytes: rewrite the RIFF and data sizes from the bytes actually present.
+/// A streaming writer leaves a placeholder length until a clean exit, and a stopped recorder never gets one.
+/// Returns true when a size was corrected.
+pub fn repair_wav_header(bytes: &mut [u8]) -> bool {
+    let size = bytes.len();
+    if size < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return false;
+    }
+    let mut pos = 12usize;
+    while pos + 8 <= size {
+        let cid = [bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]];
+        let csize = le32(&bytes[pos + 4..pos + 8]) as usize;
+        if &cid == b"data" {
+            let true_size = (size - (pos + 8)) as u32;
+            if csize as u32 != true_size {
+                bytes[pos + 4..pos + 8].copy_from_slice(&true_size.to_le_bytes());
+                bytes[4..8].copy_from_slice(&((size - 8) as u32).to_le_bytes());
+                return true;
+            }
+            return false;
+        }
+        // A bogus chunk size would walk off the file; stop rather than loop.
+        if csize == 0 || csize > size {
+            break;
+        }
+        pos += 8 + csize + (csize & 1);
+    }
+    false
+}
+
+/// A running take: the recorder process, the file it writes and the backend that runs it.
+#[derive(Debug)]
+pub struct Take {
+    pub backend: &'static str,
+    pub path: std::path::PathBuf,
+    child: std::process::Child,
+}
+
+/// Start a recorder process for `argv` (built by a rung's `argv`), with its stderr kept for the failure line.
+/// Stdout goes to null, as Python's `stdout=DEVNULL`.
+pub fn spawn(
+    backend: &'static str,
+    argv: &[String],
+    path: std::path::PathBuf,
+) -> Result<Take, CaptureError> {
+    let (program, args) = argv
+        .split_first()
+        .ok_or_else(|| CaptureError("empty recorder command".into()))?;
+    let child = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| CaptureError(format!("could not start {backend}: {e}")))?;
+    Ok(Take {
+        backend,
+        path,
+        child,
+    })
+}
+
+impl Take {
+    /// Finish the take: SIGINT (every rung finalises and exits on it), escalate to a kill after `timeout`,
+    /// then repair the header on disk and measure what is there. A file with no audio is an error that
+    /// names the backend's last stderr line, never a measurement of nothing.
+    pub fn stop(mut self, timeout: std::time::Duration) -> Result<Measurement, CaptureError> {
+        let deadline = std::time::Instant::now() + timeout;
+        let mut interrupted = false;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {
+                    if !interrupted {
+                        // Shell out to kill(1) for SIGINT: the std API only sends SIGKILL.
+                        let _ = std::process::Command::new("kill")
+                            .arg("-INT")
+                            .arg(self.child.id().to_string())
+                            .status();
+                        interrupted = true;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        let _ = self.child.kill();
+                        let _ = self.child.wait();
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(_) => break,
+            }
+        }
+        let mut stderr = String::new();
+        if let Some(mut err) = self.child.stderr.take() {
+            use std::io::Read;
+            let _ = err.read_to_string(&mut stderr);
+        }
+        let mut bytes = std::fs::read(&self.path).unwrap_or_default();
+        if bytes.len() < 44 {
+            let last = stderr
+                .lines()
+                .last()
+                .map(|l| l.chars().take(200).collect::<String>())
+                .unwrap_or_default();
+            let tail = if last.is_empty() {
+                " (and said nothing)".to_string()
+            } else {
+                format!(" — {last}")
+            };
+            return Err(CaptureError(format!(
+                "{} wrote no audio to {}{}",
+                self.backend,
+                self.path.display(),
+                tail
+            )));
+        }
+        if repair_wav_header(&mut bytes) {
+            std::fs::write(&self.path, &bytes).map_err(|e| {
+                CaptureError(format!("could not repair {}: {e}", self.path.display()))
+            })?;
+        }
+        measure_wav(&bytes)
+    }
+
+    /// Abort the take and delete the partial file (Python `cancel`).
+    pub fn cancel(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod take_tests {
+    use super::*;
+
+    fn wav_placeholder(samples: &[i16]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&44100u32.to_le_bytes());
+        out.extend_from_slice(&88200u32.to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&0u32.to_le_bytes());
+        for s in samples {
+            out.extend_from_slice(&s.to_le_bytes());
+        }
+        out
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("gk-capture-test-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("take.wav")
+    }
+
+    #[test]
+    fn repair_fixes_placeholder_sizes_and_leaves_good_ones() {
+        let mut bytes = wav_placeholder(&[500; 100]);
+        assert!(repair_wav_header(&mut bytes));
+        assert_eq!(
+            u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]),
+            200
+        );
+        assert!(!repair_wav_header(&mut bytes));
+    }
+
+    #[test]
+    fn stop_measures_the_file_the_recorder_left() {
+        let path = scratch("stop");
+        std::fs::write(&path, wav_placeholder(&[1000; 44100])).unwrap();
+        // `sleep` stands in for a recorder that is still writing; SIGINT ends it.
+        let take = spawn("arecord", &["sleep".into(), "30".into()], path.clone()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let m = take.stop(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(m.frames, 44100);
+        assert_eq!(m.rms, 1000);
+        assert!(!m.silent && !m.too_short);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn stop_with_no_audio_is_an_error_not_a_measurement() {
+        let path = scratch("empty");
+        let _ = std::fs::remove_file(&path);
+        let take = spawn("ffmpeg", &["sleep".into(), "30".into()], path.clone()).unwrap();
+        let err = take.stop(std::time::Duration::from_secs(5)).unwrap_err();
+        assert!(err.0.starts_with("ffmpeg wrote no audio to "), "{}", err.0);
+    }
+
+    #[test]
+    fn cancel_deletes_the_partial_file() {
+        let path = scratch("cancel");
+        std::fs::write(&path, wav_placeholder(&[1; 10])).unwrap();
+        let take = spawn("parecord", &["sleep".into(), "30".into()], path.clone()).unwrap();
+        take.cancel();
+        assert!(!path.exists());
+    }
+}
