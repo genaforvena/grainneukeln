@@ -881,13 +881,25 @@ impl App {
             }
             return;
         }
+        // Focus 1 is low, 2 is high, 3 is the Set button (Python `#track_set`): Tab cycles 0..=3.
+        if self.tracks_focus == 3 {
+            match code {
+                KeyCode::Tab => self.tracks_focus = 0,
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    let [low, high] = self.track_text.clone();
+                    self.tracks.apply_edit(&low, &high);
+                }
+                _ => {}
+            }
+            return;
+        }
         let text = &mut self.track_text[self.tracks_focus - 1];
         match code {
             KeyCode::Char(c) => text.push(c),
             KeyCode::Backspace => {
                 text.pop();
             }
-            KeyCode::Tab => self.tracks_focus = (self.tracks_focus + 1) % 3,
+            KeyCode::Tab => self.tracks_focus = (self.tracks_focus + 1) % 4,
             KeyCode::Enter => {
                 let [low, high] = self.track_text.clone();
                 self.tracks.apply_edit(&low, &high);
@@ -1489,11 +1501,40 @@ mod tests {
             (300, 1200)
         );
         assert!(app.tracks.status.starts_with("Set band → 300..1200"));
-        // Tab from the high input returns to the table, where 'a' adds a row again.
+        // Tab from the high input reaches the Set button, and Tab from Set returns to the table, where 'a' adds a row again.
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.tracks_focus, 3);
         app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
         assert_eq!(app.tracks_focus, 0);
         app.handle_key(ch('a'));
         assert_eq!(app.tracks.tracks().len(), 2);
+    }
+
+    #[test]
+    fn the_set_button_applies_the_band_like_enter_on_the_inputs() {
+        // Python test_tracks_panel: on_button_pressed(#track_set) runs _apply_edit.
+        let mut app = App::new();
+        app.handle_key(ctrl('4'));
+        app.handle_key(ch('a'));
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.tracks_focus, 3, "Tab cycles table, low, high, then Set");
+        app.track_text = ["300".to_string(), "1200".to_string()];
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            (app.tracks.tracks()[0].low, app.tracks.tracks()[0].high),
+            (300, 1200)
+        );
+        // Space presses the focused Set button too; letters do not type into it.
+        app.track_text = ["400".to_string(), "900".to_string()];
+        app.handle_key(ch('x'));
+        assert_eq!(app.track_text, ["400".to_string(), "900".to_string()]);
+        app.handle_key(ch(' '));
+        assert_eq!(
+            (app.tracks.tracks()[0].low, app.tracks.tracks()[0].high),
+            (400, 900)
+        );
     }
 
     #[test]
