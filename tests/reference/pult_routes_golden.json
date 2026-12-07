@@ -1,0 +1,234 @@
+{
+  "cases": {
+    "GET / (page, no token needed)": {
+      "body_bytes_is_html": true,
+      "content_type": "text/html; charset=utf-8",
+      "status": 200
+    },
+    "GET /api/state bad token": {
+      "content_type": "application/json",
+      "error": "bad or missing token",
+      "keys": [
+        "error"
+      ],
+      "status": 403
+    },
+    "GET /api/state header token": {
+      "content_type": "application/json",
+      "error": null,
+      "keys": [
+        "amc",
+        "backend",
+        "busy",
+        "devices",
+        "elapsed",
+        "error",
+        "last_output",
+        "last_take",
+        "message",
+        "mode",
+        "outputs",
+        "progress",
+        "recording",
+        "sample_length_ms",
+        "source",
+        "source_loaded",
+        "takes"
+      ],
+      "status": 200
+    },
+    "GET /api/state no token": {
+      "content_type": "application/json",
+      "error": "bad or missing token",
+      "keys": [
+        "error"
+      ],
+      "status": 403
+    },
+    "GET /api/state query token": {
+      "content_type": "application/json",
+      "error": null,
+      "keys": [
+        "amc",
+        "backend",
+        "busy",
+        "devices",
+        "elapsed",
+        "error",
+        "last_output",
+        "last_take",
+        "message",
+        "mode",
+        "outputs",
+        "progress",
+        "recording",
+        "sample_length_ms",
+        "source",
+        "source_loaded",
+        "takes"
+      ],
+      "status": 200
+    },
+    "GET /audio/missing": {
+      "content_type": "application/json",
+      "error": "not found",
+      "keys": [
+        "error"
+      ],
+      "status": 404
+    },
+    "GET unknown route": {
+      "content_type": "application/json",
+      "error": "no such route",
+      "keys": [
+        "error"
+      ],
+      "status": 404
+    },
+    "POST /api/amc bad json": {
+      "content_type": "application/json",
+      "error": "bad json",
+      "keys": [
+        "error"
+      ],
+      "status": 400
+    },
+    "POST /api/amc bad line": {
+      "content_type": "application/json",
+      "keys": [
+        "ok",
+        "result",
+        "state"
+      ],
+      "ok": true,
+      "state_keys": [
+        "amc",
+        "backend",
+        "busy",
+        "devices",
+        "elapsed",
+        "error",
+        "last_output",
+        "last_take",
+        "message",
+        "mode",
+        "outputs",
+        "progress",
+        "recording",
+        "sample_length_ms",
+        "source",
+        "source_loaded",
+        "takes"
+      ],
+      "status": 200
+    },
+    "POST /api/record/cancel idle": {
+      "content_type": "application/json",
+      "error": "not recording",
+      "keys": [
+        "error",
+        "ok",
+        "state"
+      ],
+      "ok": false,
+      "state_keys": [
+        "amc",
+        "backend",
+        "busy",
+        "devices",
+        "elapsed",
+        "error",
+        "last_output",
+        "last_take",
+        "message",
+        "mode",
+        "outputs",
+        "progress",
+        "recording",
+        "sample_length_ms",
+        "source",
+        "source_loaded",
+        "takes"
+      ],
+      "status": 409
+    },
+    "POST /api/record/start no token": {
+      "content_type": "application/json",
+      "error": "bad or missing token",
+      "keys": [
+        "error"
+      ],
+      "status": 403
+    },
+    "POST /api/record/stop idle": {
+      "content_type": "application/json",
+      "error": "not recording",
+      "keys": [
+        "error",
+        "ok",
+        "state"
+      ],
+      "ok": false,
+      "state_keys": [
+        "amc",
+        "backend",
+        "busy",
+        "devices",
+        "elapsed",
+        "error",
+        "last_output",
+        "last_take",
+        "message",
+        "mode",
+        "outputs",
+        "progress",
+        "recording",
+        "sample_length_ms",
+        "source",
+        "source_loaded",
+        "takes"
+      ],
+      "status": 409
+    },
+    "POST /api/run no source": {
+      "content_type": "application/json",
+      "error": "No source loaded \u2014 enter a file/URL in Source and press Enter",
+      "keys": [
+        "error",
+        "ok",
+        "state"
+      ],
+      "ok": false,
+      "state_keys": [
+        "amc",
+        "backend",
+        "busy",
+        "devices",
+        "elapsed",
+        "error",
+        "last_output",
+        "last_take",
+        "message",
+        "mode",
+        "outputs",
+        "progress",
+        "recording",
+        "sample_length_ms",
+        "source",
+        "source_loaded",
+        "takes"
+      ],
+      "status": 409
+    },
+    "POST unknown route": {
+      "content_type": "application/json",
+      "error": "no such route",
+      "keys": [
+        "error"
+      ],
+      "status": 404
+    }
+  },
+  "source": "tests/reference/make_pult_routes_reference.py (Python pult/server.py)",
+  "tolerance": "exact equality of each recorded field"
+}
