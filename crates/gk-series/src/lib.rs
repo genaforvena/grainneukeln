@@ -261,6 +261,29 @@ pub fn expand_amc_series(tokens: &[String]) -> Result<Vec<Vec<String>>, SeriesEr
     Ok(results)
 }
 
+/// Python `describe_combination`: a one-line label of an expanded token list, `key+value` for each
+/// series-eligible param (the value token is consumed whatever it is, as Python does), joined by `_`;
+/// `"single"` when none matches. Tokens are plain strings here: Python's tuple check only skips
+/// unexpanded `__series__` markers, which `expand_amc_series` never leaves in a combination.
+pub fn describe_combination(tokens: &[String]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i].as_str();
+        if SERIES_PARAMS.contains(&tok) && i + 1 < tokens.len() {
+            parts.push(format!("{}{}", tok, tokens[i + 1]));
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    if parts.is_empty() {
+        "single".to_string()
+    } else {
+        parts.join("_")
+    }
+}
+
 fn set_series(series: &mut Vec<(String, Vec<String>)>, key: &str, vals: Vec<String>) {
     match series.iter_mut().find(|(k, _)| k == key) {
         Some(entry) => entry.1 = vals,
@@ -372,6 +395,34 @@ mod tests {
     #[test]
     fn unsweepable_key_is_an_error() {
         assert!(expand_amc_series(&toks("amc c [100,200]")).is_err());
+    }
+
+    #[test]
+    fn describe_combination_matches_python_labels() {
+        // Outputs of automixer/series.py describe_combination, run with python3 -I on 2026-12-07.
+        let cases: &[(&[&str], &str)] = &[
+            (&["amc", "l", "120", "w", "4", "s", "0.9"], "l120_w4_s0.9"),
+            (&["amc"], "single"),
+            (&["amc", "m", "rw", "l", "250", "env", "8"], "mrw_l250_env8"),
+            (&["l", "1/2"], "l1/2"),
+            (
+                &["amc", "seed", "3", "l", "250", "l", "*2"],
+                "seed3_l250_l*2",
+            ),
+            (&["amc", "c", "raw", "w", "4"], "w4"),
+            (&["amc", "l", "w", "4"], "lw"),
+            (&["w", "1e3", "s", "0.5"], "w1e3_s0.5"),
+            (&["amc", "l", "120", "sw", "2.0"], "l120_sw2.0"),
+            (&["amc", "seed"], "single"),
+            (&["l"], "single"),
+        ];
+        for (tokens, want) in cases {
+            assert_eq!(
+                describe_combination(&toks(&tokens.join(" "))),
+                *want,
+                "tokens {tokens:?}"
+            );
+        }
     }
 
     #[test]
