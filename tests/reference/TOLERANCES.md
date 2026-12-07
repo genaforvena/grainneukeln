@@ -486,3 +486,11 @@ Source F1 (`m1/m1_F1_canonical.wav`), seed 0. The porter's `float32_mono_44100.w
 - Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
 - Correction 2026-12-07: the first generator stored the mix before `normalize_loudness`, while both programs write
   the levelled mix (the no-`c` control was RED for that reason). Golden regenerated from Python alone; limits unchanged.
+
+## Band list on q, poly, lib with `s` and `ss`
+
+Golden `tests/reference/band_list_stretch_golden.json` (`make_band_list_reference.py --stretch`), same source, seed and
+limits as the section above: shape exact, every sample of the whole render within 4 LSB. The generator makes one
+warm-up tempo change first: observed 2026-12-07, the first `change_audioseg_tempo` in a Python process changes the
+global `random` state, so a fresh process's first seeded `ss` render takes different grain picks from later ones.
+The Rust matches the warm picks; the cold picks are not a target (random picks may differ).

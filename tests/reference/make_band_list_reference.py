@@ -2,6 +2,7 @@
 
 Generate:  PYTHONPATH=. .venv/bin/python tests/reference/make_band_list_reference.py
 Compare:   PYTHONPATH=. .venv/bin/python tests/reference/make_band_list_reference.py --compare <rust-cli>
+Add `--stretch` to either for the `s`/`ss` cases (band_list_stretch_golden.json).
 The golden stores the whole Python render (int16, zlib, base64). Tolerances: TOLERANCES.md, "Band list on q,
 poly, lib". Compare exit: 0 all GREEN, 2 any RED.
 """
@@ -28,6 +29,22 @@ CASES = {
 }
 
 
+# `s`/`ss` cases (Uxn rows 34-37), selected with `--stretch`. A fresh Python process's first tempo change
+# consumes global `random` state, so a warm-up tempo change is made before these renders are seeded.
+STRETCH = {
+    "q_ss": f"amc l 250 m q ek 3 en 8 ss 0.6 {BANDS} env 0",
+    "poly_ss": f"amc m poly ss 0.6 {BANDS} env 0",
+    "lib_ss": f"amc l 120 m lib lk 6 ss 0.6 {BANDS} env 0",
+    "q_s": f"amc l 250 m q ek 3 en 8 s 1.3 {BANDS} env 0",
+    "poly_s": f"amc m poly s 1.3 {BANDS} env 0",
+    "lib_s": f"amc l 120 m lib lk 6 s 1.3 {BANDS} env 0",
+}
+if "--stretch" in sys.argv:
+    sys.argv.remove("--stretch")
+    CASES = STRETCH
+    GOLDEN = os.path.join(ROOT, "tests", "reference", "band_list_stretch_golden.json")
+
+
 def pack(samples):
     return base64.b64encode(zlib.compress(samples.tobytes(), 9)).decode()
 
@@ -39,6 +56,11 @@ def unpack(text):
 def generate():
     from automixer.runner import AutoMixerRunner
     from cutter.sample_cut_tool import SampleCutter, normalize_loudness
+
+    if CASES is STRETCH:
+        from automixer.effects.change_tempo import change_audioseg_tempo
+        from pydub import AudioSegment
+        change_audioseg_tempo(AudioSegment.from_wav(os.path.join(ROOT, SRC))[:250], 0.6)
 
     cases = {}
     with tempfile.TemporaryDirectory() as dest:
