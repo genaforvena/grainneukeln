@@ -473,3 +473,16 @@ Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a fail
   decodes at 48 kHz in pydub/ffmpeg, so the native rate is part of the reference): the same rules, written 2026-12-07
   before any Rust decoder exists for them. Frame count exact, head 4 LSB. The Rust dump carries no sample rate, so
   `compare_decode.py` checks frame count, not rate; a rate mismatch shows up as a frame-count FAIL.
+
+## Band list on q, poly, lib (`c 0,0;1000,15000`, mono)
+
+Written 2026-12-07 by oracle, before these goldens were compared with any Rust render. Golden:
+`tests/reference/band_list_golden.json`, generator and comparator `tests/reference/make_band_list_reference.py`.
+Source F1 (`m1/m1_F1_canonical.wav`), seed 0. The porter's `float32_mono_44100.wav` is about 0.1 s, too short to test grains.
+
+- Frame count, rate, channel count: exact.
+- Every int16 sample of the whole render (not only a head): `|rust - python| <= 4` LSB.
+- A silent Python render is refused by the generator.
+- Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
+- Correction 2026-12-07: the first generator stored the mix before `normalize_loudness`, while both programs write
+  the levelled mix (the no-`c` control was RED for that reason). Golden regenerated from Python alone; limits unchanged.
