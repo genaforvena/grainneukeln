@@ -18,7 +18,7 @@ use gk_cli::beats::beats_ms;
 use gk_cutter::{audio_ms, handle_audio_line, CutterState, Picks};
 
 /// Python commands the session does not run yet (docs/parity-matrix.md, Seam 9 and Seam 6 rows).
-const UNPORTED: &[&str] = &["p", "plot", "am", "amc", "amchelp"];
+const UNPORTED: &[&str] = &["p", "plot", "am", "amc"];
 
 /// Python `random.choice` is unseeded; a small xorshift seeded from the clock picks the `autocut N` index.
 /// Only membership in the beat list is checkable against Python, so any uniform index is faithful.
@@ -116,6 +116,10 @@ fn main() -> ExitCode {
         } else {
             first
         };
+        if key == "amchelp" {
+            print!("{}", gk_cutter::AMC_HELP_TEXT);
+            continue;
+        }
         if key == "aminf" {
             self_feed = !self_feed;
             println!("Self feed: {}", if self_feed { "True" } else { "False" });

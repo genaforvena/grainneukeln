@@ -47,6 +47,17 @@ fn session_prints_help_then_state_and_cut_lines_and_quits_on_q() {
 }
 
 #[test]
+fn amchelp_prints_the_python_automix_help() {
+    let dir = std::env::temp_dir().join(format!("gk-cutter-amchelp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (stdout, stderr, ok) = run_session("amchelp\nq\n", &dir);
+    assert!(ok, "stderr: {stderr}");
+    assert!(stdout.contains("AutoMixer commands:\n  m <mode>: set the mode"));
+    assert!(stdout.ends_with("  2: (inside c): band prefix that cuts the band's grains from the src2 file, wrapping modulo its length. Example: amc c 0,250;2:250,15000\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn load_resets_the_session_and_reports_like_python() {
     let dir = std::env::temp_dir().join(format!("gk-cutter-load-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

@@ -1,0 +1,11 @@
+AutoMixer commands:
+  m <mode>: set the mode of the automixer. Example: amc rw changes the way how the samples process. Random window is the only one I've tested so far. It is random window a bit mad implementation
+  s <speed>: set the speed of the automixer. Example: amc s 2.0 multiplies playback speed of the whole track by 2.
+  ss <speed>: set the speed of the samples. Example: amc ss 2.0 multiplies playback speed of each sample by 2.
+  w <window_divider>: set the window divider. Example: amc w 2 divides current window by 2.
+  c <cutoffs>: set the cutoffs for the channels. Example: amc c 0,0;1000,15000 creates two bandpass filters with cutoffs 0 and 1000 and 15000 and 25000
+  l <length>: set the length of the samples. Example: amc l 0.5 sets the length of each sample to 0.5. But it is preferable to use divisions with w command instead 
+  env <pct>: attack/release taper as % of grain length (default 8, 0 disables). Example: amc env 15
+  rv <0..1>: probability each grain is reversed (default 0). Example: amc rv 0.3
+  src2 <path>: load a second source for dual-source grinding; bands tagged 2: in c pull grains from it. Example: amc src2 drums.mp3
+  2: (inside c): band prefix that cuts the band's grains from the src2 file, wrapping modulo its length. Example: amc c 0,250;2:250,15000

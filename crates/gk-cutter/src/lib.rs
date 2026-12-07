@@ -18,6 +18,9 @@ use std::path::Path;
 /// The cutter's `help` output (Python `print_help`), exact bytes.
 pub const HELP_TEXT: &str = include_str!("help.txt");
 
+/// The `amchelp` output (Python `show_automix_help`), exact bytes, extracted from the Python source with `ast`.
+pub const AMC_HELP_TEXT: &str = include_str!("amc_help.txt");
+
 /// A Python number as the cutter keeps it: `int` until a division or a float operand makes it `float`.
 /// Python prints `int` as `4` and `float` as `1.3333333333333333` or `12.0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
