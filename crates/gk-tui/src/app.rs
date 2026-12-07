@@ -1196,6 +1196,25 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_l_from_another_panel_focuses_the_source_input() {
+        // Python tui/test_keyboard_and_restore.py::test_ctrl_l_focuses_source_input: Ctrl+L (Focus source)
+        // from elsewhere lands the focus on the source input, the field that takes typed text.
+        let mut app = App::new();
+        app.handle_key(ctrl('4'));
+        assert_eq!(app.focus, Focus::Panel('4'));
+        app.handle_key(ctrl('l'));
+        assert_eq!(app.focus, Focus::Panel('1'));
+        assert!(
+            matches!(app.source_stop, SourceStop::Input),
+            "Ctrl+L must put the focus on the source input, not on the record button or device picker"
+        );
+        assert!(
+            !app.source2_focus,
+            "Ctrl+L must leave Source B, not keep its focus"
+        );
+    }
+
+    #[test]
     fn typed_letters_go_to_the_amc_bar_and_not_to_quit() {
         let mut app = App::new();
         app.focus = Focus::Amc;
