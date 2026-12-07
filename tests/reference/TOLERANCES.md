@@ -453,3 +453,20 @@ Deterministic, so checked EXACTLY. Generator `tests/reference/make_series_refere
   whitespace), and error cases (`[]`, `[100]`, zero step, non-series tokens returning None).
 - `expand_amc_series`: exact list-of-token-lists equality, including cartesian order (last param fastest).
 - Not loosened after a failing result.
+
+## Decode mp3, ogg, flac (oracle, parity row "mp3, ogg, flac, m4a, webm decode", golden `tests/reference/decode_golden.json`)
+
+Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a failing result.
+
+- Inputs: the F1 fixture (22050 Hz mono, 3.2 s) encoded once with ffmpeg into `tests/reference/decode/`
+  (`F1.mp3` libmp3lame, `F1.ogg` libvorbis, `F1.flac`). Reference decoder: pydub / ffmpeg (`AudioSegment.from_file`),
+  native rate, int16. The reference is what the Python product uses for these formats (`cutter/sample_cut_tool.py`
+  `_decode_audio_file`).
+- Frame count (per file, per channel count and rate): EXACT. Encoder delay and padding trimming count here, so a
+  decoder that does not apply gapless trimming is a RED, not a tolerance question.
+- Samples: Rust `read_mp3`/`read_ogg`/`read_flac` return float32. Scale to int16 by `round(x * 32768)` clipped to
+  [-32768, 32767], then `|rust - python| <= 4 LSB` on the first 4096 samples, the same criterion as the render heads.
+  Full-file sha256 is recorded for the human reader only.
+- Deliberately NOT chosen: a "decoded at 1e-4 relative" float tolerance or a spectral check. Those would hide a
+  one-frame shift, which is the failure this row exists to catch.
+- m4a and webm: no Rust decoder yet (porter notes). Golden not written for them this wake; the row stays todo.
