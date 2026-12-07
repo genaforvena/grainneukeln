@@ -258,6 +258,30 @@ one deletion group per commit, gate after each, history kept (no force-push):
    CLI and TUI use with the `amc` grammar, optional tools (`yt-dlp`, platform recorder and player), testing, layout,
    status. Python is mentioned only as the `python-final` tag.
 5. `docs/` keeps architecture, the parity matrix as a record and this file condensed to what is true.
+
+## Plan of record: owner goals and schedule (owner, 2026-12-07 evening)
+
+Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were added to the W1-W4 plan above:
+
+1. **No Python at all** in the project, including `checks/*.py`, test probes and golden generators. Goldens stay
+   as data; their generators become Rust or shell.
+2. **YouTube search and download in Rust, inside the binary.** This supersedes "`yt-dlp` stays the downloader".
+   Design rules: pure Rust, statically linked, no system library, no bundled C JavaScript engine (a pure-Rust one
+   such as `boa` is fine). TLS is rustls with no OpenSSL; if no pure-Rust TLS provider works, the owner is asked
+   before `ring` is added. Before depending on a YouTube crate (`rusty_ytdl` is the first candidate), its
+   maintenance state is recorded here. `yt-dlp` stays an optional fallback when present, with a clear message when
+   the native path fails, because YouTube changes often. Proof is a live download of one short public video in a
+   manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
+
+| By (UTC) | Work | One row per commit |
+|---|---|---|
+| 12-08 00:00 | the 7 TUI rows (B), C pattern grammar, E Run grind, A and J rows | yes |
+| 12-08 03:00 | the 11 grind presets (H) | yes |
+| 12-08 06:00 | native YouTube (F) | yes |
+| 12-08 09:00 | `python-final` tag, then deletion of the Python tree (W4 end state, steps 0-2) | one deletion group per commit |
+| 12-08 09:00-12:00 | README, docs, release candidate rc3 (smoke only, no tag) | yes |
+
+Every row is `verified` by the oracle, or `owner decision pending`, before the tag.
 6. `cargo fmt`, `clippy -D warnings`, no dead code, TODO, "not ported yet" strings or stray debug prints; crate docs,
    a good `--help`, LICENSE intact, CI badge green, release assets attached to a tag.
 
