@@ -7,7 +7,7 @@ description = "Seam 1 of the grainneukeln Rust port: audio I/O (WAV decode and e
 
 [dependencies]
 hound = "3.5"
-# Pure Rust. Reason: mp3/ogg/flac decode for seam 1; the Python used pydub, which needs ffmpeg.
-symphonia = { version = "0.5", default-features = false, features = ["mp3", "ogg", "vorbis", "flac"] }
+# Pure Rust. Reason: mp3/ogg/flac/m4a (aac) decode for seam 1; the Python used pydub, which needs ffmpeg.
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "isomp4", "aac"] }
 
 [dev-dependencies]

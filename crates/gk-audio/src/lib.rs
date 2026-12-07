@@ -128,15 +128,12 @@ pub fn decode_symphonia(
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or_else(|| AudioError::Unsupported("no decodable track".into()))?
         .clone();
-    let channels = track
-        .codec_params
-        .channels
-        .map(|c| c.count() as u16)
-        .ok_or_else(|| AudioError::Unsupported("unknown channel layout".into()))?;
-    let sample_rate = track
-        .codec_params
-        .sample_rate
-        .ok_or_else(|| AudioError::Unsupported("unknown sample rate".into()))?;
+    // AAC in MP4 often leaves the layout out of the container: take it from the first decoded buffer.
+    let mut layout: Option<(u16, u32)> =
+        match (track.codec_params.channels, track.codec_params.sample_rate) {
+            (Some(c), Some(r)) => Some((c.count() as u16, r)),
+            _ => None,
+        };
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| AudioError::Decode(e.to_string()))?;
@@ -157,11 +154,14 @@ pub fn decode_symphonia(
             .decode(&packet)
             .map_err(|e| AudioError::Decode(e.to_string()))?;
         let spec = *decoded.spec();
+        layout.get_or_insert((spec.channels.count() as u16, spec.rate));
         let sb =
             buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
         sb.copy_interleaved_ref(decoded);
         samples.extend_from_slice(sb.samples());
     }
+    let (channels, sample_rate) =
+        layout.ok_or_else(|| AudioError::Unsupported("no decoded audio".into()))?;
     Ok(Audio {
         samples,
         channels,
@@ -185,6 +185,78 @@ pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let file = std::fs::File::open(path)?;
     decode_symphonia(Box::new(file), Some("flac"))
+}
+
+/// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia 0.5 ignores the MP4 edit list, so the AAC
+/// priming samples are trimmed here: the `elst` media_time of the first edit (the ffmpeg/pydub rule).
+pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let data = std::fs::read(path)?;
+    let priming = mp4_edit_media_time(&data).unwrap_or(0);
+    let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("m4a"))?;
+    let skip = (priming as usize)
+        .saturating_mul(audio.channels as usize)
+        .min(audio.samples.len());
+    audio.samples.drain(..skip);
+    Ok(audio)
+}
+
+/// Iterate the boxes of an ISO-BMFF buffer as (fourcc, body). Handles 64-bit and to-end sizes.
+fn mp4_boxes(mut buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
+    let mut out = Vec::new();
+    while buf.len() >= 8 {
+        let size32 = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+        let kind = [buf[4], buf[5], buf[6], buf[7]];
+        let (header, size) = match size32 {
+            1 if buf.len() >= 16 => {
+                let mut b = [0u8; 8];
+                b.copy_from_slice(&buf[8..16]);
+                (16, u64::from_be_bytes(b) as usize)
+            }
+            0 => (8, buf.len()),
+            n => (8, n),
+        };
+        if size < header || size > buf.len() {
+            break;
+        }
+        out.push((kind, &buf[header..size]));
+        buf = &buf[size..];
+    }
+    out
+}
+
+/// media_time of the first `elst` entry under moov/trak/edts, in track timescale units (the sample rate
+/// for audio). `None` when there is no edit list or its first edit is an empty edit (media_time -1).
+fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
+    let child = |buf: &[u8], name: &[u8; 4]| -> Option<Vec<u8>> {
+        mp4_boxes(buf)
+            .into_iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, b)| b.to_vec())
+    };
+    let moov = child(data, b"moov")?;
+    for (kind, trak) in mp4_boxes(&moov) {
+        if &kind != b"trak" {
+            continue;
+        }
+        let Some(edts) = child(trak, b"edts") else {
+            continue;
+        };
+        let Some(elst) = child(&edts, b"elst") else {
+            continue;
+        };
+        let version = *elst.first()?;
+        let count = u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?);
+        if count == 0 {
+            return None;
+        }
+        let media_time = if version == 1 {
+            i64::from_be_bytes(elst.get(16..24)?.try_into().ok()?)
+        } else {
+            i32::from_be_bytes(elst.get(12..16)?.try_into().ok()?) as i64
+        };
+        return u64::try_from(media_time).ok();
+    }
+    None
 }
 
 /// Encode audio as 16-bit PCM WAV. Samples are clamped to [-1, 1] before scaling.
