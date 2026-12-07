@@ -100,6 +100,8 @@ pub struct CutterState {
     pub verbose: bool,
     /// `self.is_wav_export_enabled` (`set_wav_enabled` / `set_wav_disabled`).
     pub wav: bool,
+    /// `self.audio_file_path`, shown by `info` (empty until a caller sets it).
+    pub file_path: String,
 }
 
 impl CutterState {
@@ -113,6 +115,7 @@ impl CutterState {
             step: Num::Int(step),
             verbose: false,
             wav: false,
+            file_path: String::new(),
         }
     }
 
@@ -151,6 +154,7 @@ impl CutterState {
                 "Wav export disabled\n".to_string()
             }
             "help" => HELP_TEXT.to_string(),
+            "info" => self.show_info(),
             "b" => {
                 self.set_beginning(line);
                 String::new()
@@ -167,6 +171,21 @@ impl CutterState {
             }
             _ => String::new(),
         }
+    }
+
+    /// Python `show_info`: the state lines. Bools print as Python `str(bool)`; self-feed is always off
+    /// here because `aminf` is not ported yet.
+    fn show_info(&self) -> String {
+        let py_bool = |b: bool| if b { "True" } else { "False" };
+        format!(
+            "File path: {}\nCurrent position: {} ms\nSample length: {}\nStep: {}\nWav export enabled: {}\nVerbose mode enabled: {}\nSelf feed enabled: False\n",
+            self.file_path,
+            self.begin.py_str(),
+            float_repr(self.length),
+            self.step.py_str(),
+            py_bool(self.wav),
+            py_bool(self.verbose),
+        )
     }
 
     /// Python `set_beginning`: the second word, if it is all digits, becomes the position.
@@ -301,6 +320,18 @@ mod tests {
         assert!(s.wav);
         assert_eq!(s.handle_line("set_wav_disabled"), "Wav export disabled\n");
         assert!(!s.wav);
+    }
+
+    #[test]
+    fn info_prints_python_lines() {
+        let mut s = fixture();
+        s.file_path = "a.wav".to_string();
+        s.handle_line("b 500");
+        s.handle_line("set_verbose_enabled");
+        assert_eq!(
+            s.handle_line("info"),
+            "File path: a.wav\nCurrent position: 500 ms\nSample length: 240.0\nStep: 4\nWav export enabled: False\nVerbose mode enabled: True\nSelf feed enabled: False\n"
+        );
     }
 
     #[test]
