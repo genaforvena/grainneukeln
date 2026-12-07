@@ -145,6 +145,11 @@ pub struct App {
     pub source_picker: SourcePicker,
     /// The injected YouTube search (Python `_searcher`). Unwired, a search says so.
     pub searcher: SourceSearcher,
+    /// Source B (optional) as typed, and whether Tab has put the focus on it (Python `source2_path` input).
+    pub source2_text: String,
+    pub source2_focus: bool,
+    /// What Enter on Source B last said (Python `_set_status` for the B input). `None` until Enter.
+    pub source2_status: Option<String>,
 }
 
 /// The mixer knobs as `tui/state.py` initialises them.
@@ -257,6 +262,9 @@ impl App {
             output_dir: std::path::PathBuf::from("output"),
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
+            source2_text: String::new(),
+            source2_focus: false,
+            source2_status: None,
         }
     }
 
@@ -342,10 +350,18 @@ impl App {
             self.uxn_key(key.code);
             return;
         }
+        if self.focus == Focus::Panel('1') && self.source2_focus {
+            self.source2_key(key.code);
+            return;
+        }
         if self.focus == Focus::Panel('1')
             && self.source_picker.visible()
             && self.picker_key(key.code, plain)
         {
+            return;
+        }
+        if self.focus == Focus::Panel('1') && key.code == KeyCode::Tab {
+            self.source2_focus = true;
             return;
         }
         if self.focus == Focus::Panel('o') && plain {
@@ -463,6 +479,32 @@ impl App {
             (1, KeyCode::Backspace) => {
                 self.uxn_ticks_text.pop();
                 self.uxn_ticks = uxn::parse_ticks(&self.uxn_ticks_text, self.uxn_ticks);
+            }
+            _ => {}
+        }
+    }
+
+    /// A key on Source B (Python `source2_path`): typed text and Backspace edit it, Tab gives the focus back to Source A,
+    /// and Enter checks the path (Python `on_input_submitted`: empty clears it, a file is set, otherwise not found).
+    fn source2_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Char(c) => self.source2_text.push(c),
+            KeyCode::Backspace => {
+                self.source2_text.pop();
+            }
+            KeyCode::Tab => self.source2_focus = false,
+            KeyCode::Enter => {
+                let path = self.source2_text.trim().to_string();
+                self.source2_status = Some(if path.is_empty() {
+                    "Source B cleared — single-source grinding".to_string()
+                } else if std::path::Path::new(&path).is_file() {
+                    let name = std::path::Path::new(&path)
+                        .file_name()
+                        .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                    format!("Source B set → {name}")
+                } else {
+                    format!("Source B: file not found — {path}")
+                });
             }
             _ => {}
         }
@@ -792,6 +834,35 @@ mod tests {
         assert_eq!(
             app.source_status.as_deref(),
             Some("Search failed: no YouTube search is wired into this TUI")
+        );
+    }
+
+    #[test]
+    fn source_b_tab_focus_checks_the_path_on_enter_and_tab_returns_to_source_a() {
+        let mut app = App::new();
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert!(app.source2_focus);
+        for c in "/no/such/b.wav".chars() {
+            app.handle_key(ch(c));
+        }
+        assert_eq!(app.source_text, "");
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.source2_status.as_deref(),
+            Some("Source B: file not found — /no/such/b.wav")
+        );
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert!(!app.source2_focus);
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert!(app.source2_focus);
+        for _ in 0.."/no/such/b.wav".len() {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        assert_eq!(app.source2_text, "");
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.source2_status.as_deref(),
+            Some("Source B cleared — single-source grinding")
         );
     }
 
