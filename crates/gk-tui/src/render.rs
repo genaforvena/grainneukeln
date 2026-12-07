@@ -143,10 +143,34 @@ pub fn draw(frame: &mut Frame, app: &App) {
             Line::from(Span::styled(line, style))
         })
         .collect();
-    frame.render_widget(
-        Paragraph::new(body).block(Block::bordered().title(" panels ")),
-        rows[1],
-    );
+    // The Uxn panel's log (Python's RichLog under the panel) is kept in full in `app.uxn_plan`; it shows its tail
+    // under the panel list, as many lines as fit.
+    if app.uxn_plan.is_empty() {
+        frame.render_widget(
+            Paragraph::new(body).block(Block::bordered().title(" panels ")),
+            rows[1],
+        );
+    } else {
+        let parts = Layout::vertical([
+            Constraint::Length(PANELS.len() as u16 + 2),
+            Constraint::Min(0),
+        ])
+        .split(rows[1]);
+        frame.render_widget(
+            Paragraph::new(body).block(Block::bordered().title(" panels ")),
+            parts[0],
+        );
+        let visible = parts[1].height.saturating_sub(2) as usize;
+        let skip = app.uxn_plan.len().saturating_sub(visible);
+        let log: Vec<Line> = app.uxn_plan[skip..]
+            .iter()
+            .map(|l| Line::from(l.as_str()))
+            .collect();
+        frame.render_widget(
+            Paragraph::new(log).block(Block::bordered().title(" uxn log ")),
+            parts[1],
+        );
+    }
 
     let amc_title = match (&app.amc_status, app.focus == Focus::Amc) {
         (Some(status), _) => format!(" amc (Ctrl+E) · {status} "),
@@ -161,11 +185,6 @@ pub fn draw(frame: &mut Frame, app: &App) {
     let status = match &app.crash_notice {
         Some(notice) => format!("focus: {} · {notice}", describe_focus(app.focus)),
         None => format!("focus: {}", describe_focus(app.focus)),
-    };
-    // The Uxn panel log is kept in full (`app.uxn_plan`); the status line shows its latest line for now.
-    let status = match app.uxn_plan.last() {
-        Some(last) if app.focus == Focus::Panel('6') => format!("{status} · uxn: {last}"),
-        _ => status,
     };
     frame.render_widget(Paragraph::new(status), rows[3]);
 
@@ -265,6 +284,23 @@ mod tests {
         assert!(
             help.contains("grainneukeln TUI"),
             "help text drawn over the main screen"
+        );
+    }
+
+    #[test]
+    fn the_uxn_log_shows_its_tail_under_the_panels() {
+        // The model keeps the whole plan; the screen shows the last lines that fit (Python's RichLog keeps them all).
+        let mut app = App::new();
+        app.uxn_plan = (0..40).map(|i| format!("[{i:2}] tick line")).collect();
+        let text = screen_text(&app);
+        assert!(text.contains(" uxn log "), "the log block is drawn");
+        assert!(
+            text.contains("[39] tick line"),
+            "the newest line is on screen"
+        );
+        assert!(
+            !text.contains("[ 0] tick line"),
+            "the oldest lines scroll off the bottom"
         );
     }
 }
