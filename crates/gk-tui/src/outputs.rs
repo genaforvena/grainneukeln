@@ -403,14 +403,16 @@ mod tests {
         assert_eq!(program, "ffplay");
         assert_eq!(
             seen,
-            [
-                "-nodisp",
-                "-autoexit",
-                "-nostats",
-                "-loglevel",
-                "quiet",
-                "/out/a.wav"
-            ]
+            ["-nodisp", "-autoexit", "-nostats", "-loglevel", "quiet",]
+                .iter()
+                .map(|s| s.to_string())
+                .chain(std::iter::once(
+                    Path::new("/out")
+                        .join("a.wav")
+                        .to_string_lossy()
+                        .into_owned(),
+                ))
+                .collect::<Vec<String>>()
         );
         assert!(panel.is_playing());
         assert!(panel.note.is_empty());
