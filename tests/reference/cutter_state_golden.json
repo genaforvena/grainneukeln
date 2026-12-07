@@ -1,0 +1,199 @@
+[
+  {
+    "input": [
+      "b 500"
+    ],
+    "output": "",
+    "state": {
+      "begin": 500,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "b abc",
+      "b 7x"
+    ],
+    "output": "",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "l 120"
+    ],
+    "output": "Sample length: 120.0\n",
+    "state": {
+      "begin": 0,
+      "length": 120.0,
+      "config_length": 120.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "l 120",
+      "l /7"
+    ],
+    "output": "Sample length: 120.0\nSample length: 17.142857142857142\n",
+    "state": {
+      "begin": 0,
+      "length": 17.142857142857142,
+      "config_length": 17.142857142857142,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "l 120",
+      "l *2"
+    ],
+    "output": "Sample length: 120.0\nSample length: 240.0\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "l abc"
+    ],
+    "output": "Sample length: 240.0\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "s 4",
+      "f",
+      "fff",
+      "ff"
+    ],
+    "output": "Step: 4\n",
+    "state": {
+      "begin": 24,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "s 4",
+      "b 990",
+      "f",
+      "f",
+      "f"
+    ],
+    "output": "Step: 4\n",
+    "state": {
+      "begin": 998,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "s /3"
+    ],
+    "output": "Step: 1.3333333333333333\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 1.3333333333333333,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "s *3",
+      "f"
+    ],
+    "output": "Step: 12\n",
+    "state": {
+      "begin": 12,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 12,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "set_verbose_enabled"
+    ],
+    "output": "Verbose mode enabled\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": true
+    }
+  },
+  {
+    "input": [
+      "set_verbose_enabled",
+      "set_verbose_disabled"
+    ],
+    "output": "Verbose mode enabled\nVerbose mode disabled\n",
+    "state": {
+      "begin": 0,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "zzz",
+      "b 10"
+    ],
+    "output": "",
+    "state": {
+      "begin": 10,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  },
+  {
+    "input": [
+      "b 20",
+      "r",
+      "b 30"
+    ],
+    "output": "",
+    "state": {
+      "begin": 30,
+      "length": 240.0,
+      "config_length": 240.0,
+      "step": 4,
+      "verbose": false
+    }
+  }
+]
