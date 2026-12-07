@@ -7,6 +7,17 @@ use gk_youtube::ytdlp::{download_with, parse_search_output, search_with};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+/// Fake scripts are written and exec'd here. A parallel test that forks while another test still
+/// holds a write fd to its script makes exec fail with ETXTBSY (os error 26; seen on CI run
+/// 47754862146), so the tests that write and run a fake take this lock for their whole body.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gk-ytdlp-{}-{}", std::process::id(), name));
     let _ = std::fs::remove_dir_all(&dir);
@@ -31,6 +42,7 @@ printf 'x9\037Untitled\037NA\037\037NA\037NA\n'
 
 #[test]
 fn search_ranks_the_official_upload_first_and_dedupes() {
+    let _serial = serial();
     let dir = scratch("search");
     // The fake prints top1 twice: rank_entries must dedupe it.
     let prog = fake(&dir, SEARCH_BODY);
@@ -45,6 +57,7 @@ fn search_ranks_the_official_upload_first_and_dedupes() {
 
 #[test]
 fn search_reports_a_failing_process_like_python() {
+    let _serial = serial();
     let dir = scratch("search-fail");
     let prog = fake(&dir, "echo 'ERROR: network down' >&2; exit 1");
     let err = search_with(&prog, "anything", 5).unwrap_err();
@@ -54,18 +67,21 @@ fn search_reports_a_failing_process_like_python() {
 
 #[test]
 fn search_missing_program_is_an_error_not_an_empty_list() {
+    let _serial = serial();
     let err = search_with("/nonexistent/gk-yt-dlp", "x", 5).unwrap_err();
     assert!(err.contains("cannot run"), "{err}");
 }
 
 #[test]
 fn empty_query_returns_nothing_without_running_the_program() {
+    let _serial = serial();
     let out = search_with("/nonexistent/gk-yt-dlp", "   ", 5).expect("no call");
     assert!(out.is_empty());
 }
 
 #[test]
 fn parse_search_output_maps_na_and_empty_to_none() {
+    let _serial = serial();
     let line = "id1\u{1f}Title\u{1f}NA\u{1f}\u{1f}213.0\u{1f}NA\n";
     let e = parse_search_output(line)[0].clone().unwrap();
     assert_eq!(e.id.as_deref(), Some("id1"));
@@ -95,6 +111,7 @@ printf '%s\n' "$out"
 
 #[test]
 fn download_writes_into_downloads_and_reports_progress_from_bytes() {
+    let _serial = serial();
     let dir = scratch("download");
     let prog = fake(&dir, DOWNLOAD_BODY);
     let mut seen = Vec::new();
@@ -113,6 +130,7 @@ fn download_writes_into_downloads_and_reports_progress_from_bytes() {
 
 #[test]
 fn download_failure_names_the_host() {
+    let _serial = serial();
     let dir = scratch("download-fail");
     let prog = fake(&dir, "echo 'ERROR: 404' >&2; exit 1");
     let err = download_with(&prog, "https://example.com/gone", &dir, &mut |_| {}).unwrap_err();
@@ -125,6 +143,7 @@ fn download_failure_names_the_host() {
 
 #[test]
 fn download_with_no_file_on_disk_is_an_error() {
+    let _serial = serial();
     let dir = scratch("download-nofile");
     let prog = fake(&dir, "echo '/nowhere/x.mp3'");
     let err = download_with(&prog, "https://example.com/a", &dir, &mut |_| {}).unwrap_err();
