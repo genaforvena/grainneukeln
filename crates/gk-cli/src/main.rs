@@ -1087,6 +1087,14 @@ fn render_request(
         let rendered = match render_lib(source, seed, k, contrast, grain_len, env_pct) {
             Ok(a) => a,
             Err(msg) => {
+                record_render_failure(
+                    &gk_tui::crash_log::default_crash_log_path(),
+                    request,
+                    seed,
+                    cli.source(),
+                    source,
+                    &msg,
+                );
                 eprintln!("{msg}");
                 return ExitCode::from(2);
             }
@@ -1106,6 +1114,14 @@ fn render_request(
         {
             Ok(a) => a,
             Err(msg) => {
+                record_render_failure(
+                    &gk_tui::crash_log::default_crash_log_path(),
+                    request,
+                    seed,
+                    cli.source(),
+                    source,
+                    &msg,
+                );
                 eprintln!("{msg}");
                 return ExitCode::from(2);
             }
@@ -1170,6 +1186,14 @@ fn render_request(
         let rendered = match rendered {
             Ok(a) => a,
             Err(msg) => {
+                record_render_failure(
+                    &gk_tui::crash_log::default_crash_log_path(),
+                    request,
+                    seed,
+                    cli.source(),
+                    source,
+                    &msg,
+                );
                 eprintln!("{msg}");
                 return ExitCode::from(2);
             }
@@ -1233,6 +1257,105 @@ fn render_request(
     write_output(cli, &rendered, seed, series)
 }
 
+/// Python `engine._record_crash` on the CLI render path: a render that fails appends one record to the crash log
+/// (`gk_tui::crash_log`, the file Ctrl+T shows). Best-effort like Python: a write error is ignored so it never
+/// masks the render's own message. `UNSUPPORTED:` refusals are port gaps, not grind failures, and are not recorded.
+/// Named divergences: the stamp is UTC (Python writes local time); the traceback is the Rust error text (no Python
+/// frames); the exception type is `RenderError`; the beat count is 0 on this path (not counted here); `pr`
+/// streams are not written into the recipe.
+fn record_render_failure(
+    log: &Path,
+    request: &AmcRequest,
+    seed: u64,
+    source_path: &Path,
+    source: &Audio,
+    msg: &str,
+) {
+    if msg.starts_with("UNSUPPORTED:") {
+        return;
+    }
+    let recipe = gk_tui::recipe::config_to_recipe(&recipe_config(request, seed, source));
+    // gk_pult's stamp is `YYYYMMDD-HHMMSS` in UTC; the crash record wants `YYYY-MM-DDTHH:MM:SS`.
+    let raw = gk_pult::record::stamp(SystemTime::now());
+    let stamp = format!(
+        "{}-{}-{}T{}:{}:{}",
+        &raw[0..4],
+        &raw[4..6],
+        &raw[6..8],
+        &raw[9..11],
+        &raw[11..13],
+        &raw[13..15]
+    );
+    let source_text = source_path.display().to_string();
+    let traceback = format!("RenderError: {msg}\n");
+    let record = gk_tui::crash_log::CrashRecord {
+        stamp: &stamp,
+        recipe: &recipe,
+        source: Some(&source_text),
+        audio_samples: source.samples.len(),
+        beats: 0,
+        exception_type: "RenderError",
+        exception_msg: msg,
+        traceback: &traceback,
+    };
+    let _ = gk_tui::crash_log::append_record(log, &record);
+}
+
+/// The recipe fields the amc request sets, in the shape `gk_tui::recipe::config_to_recipe` reads (the CLI and
+/// the TUI share the recipe formatter). Fields the request does not carry keep the recipe's defaults.
+fn recipe_config(request: &AmcRequest, seed: u64, source: &Audio) -> gk_tui::recipe::RecipeConfig {
+    let mut cfg = gk_tui::recipe::RecipeConfig {
+        mode: if request.lib {
+            "lib"
+        } else if request.poly {
+            "poly"
+        } else if request.quantized {
+            "q"
+        } else {
+            "rw"
+        }
+        .into(),
+        ..Default::default()
+    };
+    cfg.sample_length = request_length_ms(request, source).unwrap_or(250.0);
+    cfg.window_divider = request
+        .window_divider
+        .map_or(M1_WINDOW_DIVIDER as i64, |w| w as i64);
+    cfg.sample_speed = request.grain_speed.unwrap_or(1.0);
+    cfg.speed = request.speed.unwrap_or(1.0);
+    if let Some((low, high)) = request.band {
+        cfg.channels = vec![gk_tui::recipe::Channel {
+            low_pass: low as i64,
+            high_pass: high as i64,
+            bypass: false,
+        }];
+    }
+    cfg.fill = request.fill.unwrap_or(true);
+    cfg.euclid_k = request.euclid_k.unwrap_or(3);
+    cfg.euclid_n = request.euclid_n.unwrap_or(8);
+    if let Some(label) = &request.pattern {
+        // The resolved hit list is not kept on the error path; the label is what the recipe writes.
+        cfg.pattern = Some(Vec::new());
+        cfg.pattern_label = Some(label.clone());
+    }
+    cfg.cycle_beats = request.cycle_beats.or(cfg.cycle_beats);
+    if request.accents.is_some() {
+        // The recipe only reads whether an accent map is set (`acc`), so one placeholder value stands in.
+        cfg.accents = vec![1.0];
+    }
+    cfg.lib_policy = if request.lib_contrast == Some(true) {
+        "contrast"
+    } else {
+        "similarity"
+    }
+    .into();
+    cfg.lib_clusters = request.lib_clusters.unwrap_or(6);
+    cfg.snap = request.snap;
+    cfg.swing = request.swing.unwrap_or(0.0);
+    cfg.seed = Some(seed as i64);
+    cfg
+}
+
 /// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
 /// `series` is the label of one series combination and the grain length its name carries.
 fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i64)>) -> ExitCode {
@@ -1269,6 +1392,55 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_render_appends_one_crash_record_and_a_port_gap_does_not() {
+        // Python test_engine_crash.py: a failure on the grind path appends one record; a refusal is not a crash here.
+        let dir = std::env::temp_dir().join(format!("gk-crash-record-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("grainneukeln-crash.log");
+        let source = f1_source();
+        let request = AmcRequest {
+            poly: true,
+            band: Some((200.0, 4000.0)),
+            ..Default::default()
+        };
+        let src = Path::new("/tmp/src.wav");
+        record_render_failure(
+            &log,
+            &request,
+            7,
+            src,
+            &source,
+            "amc pr: the ratios' least common multiple is too large",
+        );
+        record_render_failure(
+            &log,
+            &request,
+            7,
+            src,
+            &source,
+            "UNSUPPORTED: amc m poly renders mono sources only so far",
+        );
+        let text =
+            std::fs::read_to_string(&log).expect("the record is written, its directory created");
+        assert_eq!(
+            text.matches("] CRASH").count(),
+            1,
+            "one record, the UNSUPPORTED line writes none: {text}"
+        );
+        assert!(text.contains("\n  recipe: m-poly l"), "recipe: {text}");
+        assert!(
+            text.contains(" c200-4000 "),
+            "band reaches the recipe: {text}"
+        );
+        assert!(
+            text.contains("\n  source: /tmp/src.wav\n"),
+            "source: {text}"
+        );
+        assert!(text.contains("\n  exception: RenderError: amc pr: the ratios' least common multiple is too large\n"), "exception: {text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn tui_amc_bar_with_the_real_parser_reports_a_bad_token() {
