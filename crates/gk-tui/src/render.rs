@@ -46,7 +46,13 @@ pub fn draw(frame: &mut Frame, app: &App) {
             } else {
                 Style::default()
             };
-            Line::from(Span::styled(format!("Ctrl+{id}  {name}"), style))
+            let line = if *id == '1' {
+                let status = app.source_status.as_deref().unwrap_or("");
+                format!("Ctrl+{id}  {name}: {}  {status}", app.source_text)
+            } else {
+                format!("Ctrl+{id}  {name}")
+            };
+            Line::from(Span::styled(line, style))
         })
         .collect();
     frame.render_widget(

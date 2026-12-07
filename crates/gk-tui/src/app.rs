@@ -38,7 +38,31 @@ pub struct App {
     pub last_action: Option<Action>,
     /// The result of the last Enter on the amc bar: what the parser said about the line.
     pub amc_status: Option<String>,
+    /// The source panel's input text (typed in panel 1, as Python's source Input takes it).
+    pub source_text: String,
+    /// What the source panel last made of an Enter: the kind of the typed source, or nothing yet.
+    pub source_status: Option<String>,
     parser: AmcParser,
+}
+
+/// The three kinds of source the Python source panel tells apart on submit (`tui/widgets/source_panel.py`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceKind {
+    Url,
+    Path,
+    Search,
+}
+
+/// Python source-panel classification: an http(s) URL, a local path or audio file name, else a YouTube search.
+/// The helpers are `gk_youtube`'s, the same ones the CLI uses, so the TUI and the CLI cannot disagree.
+pub fn classify_source(text: &str) -> SourceKind {
+    if gk_youtube::is_url(text) {
+        SourceKind::Url
+    } else if gk_youtube::is_local_path(text) {
+        SourceKind::Path
+    } else {
+        SourceKind::Search
+    }
 }
 
 impl Default for App {
@@ -56,6 +80,8 @@ impl App {
             quit: false,
             last_action: None,
             amc_status: None,
+            source_text: String::new(),
+            source_status: None,
             parser: no_parser,
         }
     }
@@ -92,23 +118,40 @@ impl App {
             return;
         }
         let plain = !key.modifiers.contains(KeyModifiers::CONTROL);
+        let text_focus = matches!(self.focus, Focus::Amc | Focus::Panel('1'));
         if let Some(action) = keys::lookup(&key) {
-            let typing = self.focus == Focus::Amc && plain && matches!(key.code, KeyCode::Char(_));
+            let typing = text_focus && plain && matches!(key.code, KeyCode::Char(_));
             if !typing {
                 self.dispatch(action);
                 return;
             }
         }
-        if self.focus == Focus::Amc && plain {
+        if text_focus && plain {
+            let (text, submit): (&mut String, fn(&mut App)) = if self.focus == Focus::Amc {
+                (&mut self.amc_line, App::apply_amc)
+            } else {
+                (&mut self.source_text, App::submit_source)
+            };
             match key.code {
-                KeyCode::Enter => self.apply_amc(),
-                KeyCode::Char(c) => self.amc_line.push(c),
+                KeyCode::Char(c) => text.push(c),
                 KeyCode::Backspace => {
-                    self.amc_line.pop();
+                    text.pop();
                 }
+                KeyCode::Enter => submit(self),
                 _ => {}
             }
         }
+    }
+
+    /// Enter in the source panel: classify the typed source. Loading it is the next slice of the panel.
+    pub fn submit_source(&mut self) {
+        let text = self.source_text.trim();
+        self.source_status = Some(match classify_source(text) {
+            _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
+            SourceKind::Url => format!("URL: {text}"),
+            SourceKind::Path => format!("file: {text}"),
+            SourceKind::Search => format!("YouTube search: {text}"),
+        });
     }
 
     pub fn dispatch(&mut self, action: Action) {
@@ -162,10 +205,47 @@ mod tests {
     }
 
     #[test]
-    fn q_quits_outside_the_amc_bar() {
+    fn q_quits_outside_the_text_inputs() {
         let mut app = App::new();
+        app.handle_key(ctrl('5'));
         app.handle_key(ch('q'));
         assert!(app.quit);
+    }
+
+    #[test]
+    fn typed_source_is_classified_on_enter() {
+        let mut app = App::new();
+        assert_eq!(app.focus, Focus::Panel('1'));
+        for c in "./take.wav".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.source_status.as_deref(), Some("file: ./take.wav"));
+        assert!(!app.quit);
+
+        for _ in 0.."./take.wav".len() {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        for c in "https://example.org/v".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("URL: https://example.org/v")
+        );
+
+        for _ in 0.."https://example.org/v".len() {
+            app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
+        }
+        for c in "miles - so what".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("YouTube search: miles - so what")
+        );
     }
 
     #[test]
@@ -175,10 +255,20 @@ mod tests {
         assert_eq!(app.top(), Screen::Help);
         app.handle_key(press(KeyCode::Esc, KeyModifiers::NONE));
         assert_eq!(app.top(), Screen::Main);
+        // `?` is a bare-letter binding: it opens help only where no text input has focus (panel 1 is one).
+        app.handle_key(ctrl('2'));
         app.handle_key(press(KeyCode::Char('?'), KeyModifiers::SHIFT));
         assert_eq!(app.top(), Screen::Help);
         app.handle_key(press(KeyCode::Char('?'), KeyModifiers::SHIFT));
         assert_eq!(app.top(), Screen::Main);
+        app.handle_key(ctrl('1'));
+        app.handle_key(ch('?'));
+        assert_eq!(
+            app.top(),
+            Screen::Main,
+            "? in the source input types, it does not open help"
+        );
+        assert_eq!(app.source_text, "?");
     }
 
     #[test]
