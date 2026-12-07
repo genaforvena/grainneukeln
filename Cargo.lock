@@ -575,6 +575,7 @@ dependencies = [
  "gk-query",
  "gk-stretch",
  "gk-tui",
+ "gk-uxn",
  "gk-youtube",
  "serde_json",
  "signal-hook",

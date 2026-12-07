@@ -88,19 +88,19 @@ pub struct Cli {
     /// When the source is a search query, pick result N (1-based; default 1).
     #[arg(long, value_name = "N")]
     pub pick: Option<usize>,
-    /// Drive renders from a Uxn param-sequencer ROM (default: the vendored paramgen.rom). Not
-    /// ported yet (Seam 9 or later).
+    /// Drive renders from a Uxn param-sequencer ROM (default: the vendored paramgen.rom, compiled in).
+    /// Open-loop only so far; `--uxn-feedback` is not ported.
     #[arg(long, value_name = "ROM_PATH", num_args = 0..=1, default_missing_value = "__default__")]
     pub uxn_ctrl: Option<String>,
-    /// Number of Uxn ticks (default 8). Not ported yet.
-    #[arg(long, value_name = "N")]
-    pub uxn_ticks: Option<u32>,
-    /// Step between Uxn tick numbers (default 1). Not ported yet.
-    #[arg(long, value_name = "N")]
-    pub uxn_stride: Option<u32>,
-    /// First Uxn tick number (default 0). Not ported yet.
-    #[arg(long, value_name = "N")]
-    pub uxn_start: Option<u32>,
+    /// Number of Uxn ticks (default 8; 0 also means 8, as Python's `args.uxn_ticks or 8`).
+    #[arg(long, value_name = "N", allow_negative_numbers = true)]
+    pub uxn_ticks: Option<i64>,
+    /// Step between Uxn tick numbers (default 1; values below 1 are clamped to 1).
+    #[arg(long, value_name = "N", allow_negative_numbers = true)]
+    pub uxn_stride: Option<i64>,
+    /// First Uxn tick number (default 0; negative values are clamped to 0).
+    #[arg(long, value_name = "N", allow_negative_numbers = true)]
+    pub uxn_start: Option<i64>,
     /// Closed-loop Uxn control fed by the source's rhythm density. Not ported yet.
     #[arg(long)]
     pub uxn_feedback: bool,
@@ -109,15 +109,7 @@ pub struct Cli {
 /// The first Python flag the user set that this binary does not implement yet, with the
 /// parity-matrix row that owns it. `None` when every set flag is ported.
 pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
-    if cli.uxn_ctrl.is_some() {
-        Some("--uxn-ctrl (Uxn ROM control, parity-matrix.md, todo)")
-    } else if cli.uxn_ticks.is_some() {
-        Some("--uxn-ticks (Uxn tick count, parity-matrix.md, todo)")
-    } else if cli.uxn_stride.is_some() {
-        Some("--uxn-stride (Uxn tick stride, parity-matrix.md, todo)")
-    } else if cli.uxn_start.is_some() {
-        Some("--uxn-start (Uxn start tick, parity-matrix.md, todo)")
-    } else if cli.uxn_feedback {
+    if cli.uxn_feedback {
         Some("--uxn-feedback (Uxn closed-loop feedback, parity-matrix.md, todo)")
     } else {
         None
@@ -872,13 +864,20 @@ fn main() -> ExitCode {
         cli.source = Some(path);
     }
     // The positionals are optional at the clap level so that `--tui` alone parses; the amc run needs them here.
-    if cli.source.is_none() || cli.dest_dir.is_none() || cli.commands.is_empty() {
+    // `--uxn-ctrl` bypasses the positional commands (Python main.py), so they are only required without it.
+    if cli.source.is_none()
+        || cli.dest_dir.is_none()
+        || (cli.commands.is_empty() && cli.uxn_ctrl.is_none())
+    {
         eprintln!("usage: grainneukeln-cli <SOURCE> <DEST_DIR> <COMMANDS>... (or --tui)");
         return ExitCode::from(2);
     }
     if let Some(flag) = unported_flag(&cli) {
         eprintln!("UNSUPPORTED: {flag} is not ported yet (docs/parity-matrix.md)");
         return ExitCode::from(2);
+    }
+    if cli.uxn_ctrl.is_some() {
+        return run_uxn_open_loop(&mut cli);
     }
     // `amc pat list` prints the named-pattern table and stops, as Python's config_automix does before any
     // source is read (parity-matrix.md, pattern grammar row).
@@ -1058,6 +1057,73 @@ fn render_channels_request(
         seed,
         label.map(|l| (l, sample_length_ms as i64)),
     )
+}
+
+/// `--uxn-ctrl` without `--uxn-feedback` (Python main.py's uxn branch and `run_uxn_sequence` with
+/// `closed_loop=False`): the ROM gives one `l <ms> w <n>` line per tick, and each line is rendered as
+/// `amc <line>` with no `--seed` injection, as Python does. The `[uxn tick i]` lines print after the renders.
+fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
+    const DEFAULT_ROM: &[u8] = include_bytes!("../../../uxn_ctrl/paramgen.rom");
+    let rom: Vec<u8> = match cli.uxn_ctrl.as_deref() {
+        Some("__default__") | None => DEFAULT_ROM.to_vec(),
+        Some(path) => match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                eprintln!("UNKNOWN: cannot read Uxn ROM {path}: {e}");
+                return ExitCode::from(3);
+            }
+        },
+    };
+    // Python `args.uxn_ticks or 8`: an absent or zero count means 8; a negative count clamps to no ticks.
+    let count = match cli.uxn_ticks {
+        Some(t) if t != 0 => t,
+        _ => 8,
+    };
+    let ticks = gk_uxn::tick_numbers(
+        count,
+        cli.uxn_stride.unwrap_or(1),
+        cli.uxn_start.unwrap_or(0),
+    );
+    let lines = match gk_uxn::param_lines(&rom, &ticks) {
+        Ok(lines) => lines,
+        Err(e) => {
+            eprintln!("UNKNOWN: Uxn ROM failed: {e:?}");
+            return ExitCode::from(3);
+        }
+    };
+    match resolve_source(cli.source(), cli.dest_dir(), cli.pick) {
+        Ok(path) => cli.source = Some(path),
+        Err(msg) => {
+            if !msg.is_empty() {
+                eprintln!("{msg}");
+            }
+            return ExitCode::from(1);
+        }
+    }
+    let source = match gk_audio::read_source(cli.source()) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source().display());
+            return ExitCode::from(3);
+        }
+    };
+    for line in &lines {
+        let request = match check_m1_scope_line(&format!("amc {line}"), None) {
+            Ok(r) => r,
+            Err(msg) => {
+                eprintln!("UNSUPPORTED: {msg}");
+                return ExitCode::from(2);
+            }
+        };
+        let code = render_request(cli, &source, &request, None);
+        if code != ExitCode::SUCCESS {
+            return code;
+        }
+    }
+    for (i, line) in lines.iter().enumerate() {
+        println!("[uxn tick {i}] {line}");
+    }
+    ExitCode::SUCCESS
 }
 
 fn render_request(
@@ -2409,7 +2475,13 @@ mod tests {
             "3",
         ])
         .unwrap();
-        assert!(unported_flag(&c).unwrap().starts_with("--uxn-ticks"));
+        assert_eq!(
+            unported_flag(&c),
+            None,
+            "--uxn-ticks is ported (open-loop --uxn-ctrl)"
+        );
+        let c = parse(&["g", "in.wav", "out", "--uxn-ctrl", "--uxn-feedback"]).unwrap();
+        assert!(unported_flag(&c).unwrap().starts_with("--uxn-feedback"));
         let c = parse(&["g", "in.wav", "out", "amc", "--seed", "3", "--low-memory"]).unwrap();
         assert_eq!(unported_flag(&c), None);
         // Python's `--gui` is dropped (owner 2026-12-06), so it is not a Rust flag at all.
