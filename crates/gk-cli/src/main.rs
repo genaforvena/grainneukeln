@@ -278,6 +278,34 @@ pub fn render_q(
     reverse_prob: f64,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, String> {
+    let pattern = gk_mix::quantize::euclidean(k, n);
+    render_q_pattern(
+        source,
+        seed,
+        &pattern,
+        1.0,
+        fill,
+        swing_pct,
+        env_pct,
+        reverse_prob,
+        band,
+    )
+}
+
+/// `m q` over any hit/rest pattern (Python `pat`/`cyc`): `pattern` is one cycle of `cycle_beats` beats.
+/// `render_q` is this with the euclid pattern and a one-beat cycle.
+#[allow(clippy::too_many_arguments)]
+pub fn render_q_pattern(
+    source: &Audio,
+    seed: u64,
+    pattern: &[u8],
+    cycle_beats: f64,
+    fill: bool,
+    swing_pct: f64,
+    env_pct: f64,
+    reverse_prob: f64,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
             "UNSUPPORTED: amc m q renders mono sources only so far (docs/parity-matrix.md)".into(),
@@ -285,17 +313,16 @@ pub fn render_q(
     }
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
-    let pattern = gk_mix::quantize::euclidean(k, n);
-    let slot_ms = beat_period / pattern.len().max(1) as f64;
+    let slot_ms = beat_period * cycle_beats / pattern.len().max(1) as f64;
     let grain_len = gk_mix::q_plan::grain_len_for(slot_ms);
     let mono = gk_onset::mono(&source.samples, source.channels);
     let onsets = gk_onset::detect::onset_positions_ms(&mono, rate, slot_ms);
     let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
     let plan = gk_mix::q_plan::plan_q(
         beat_period,
-        &pattern,
+        pattern,
         total_ms,
-        1.0,
+        cycle_beats,
         &onsets,
         fill,
         swing_pct,
