@@ -48,7 +48,16 @@ pub fn draw(frame: &mut Frame, app: &App) {
             };
             let line = if *id == '1' {
                 let status = app.source_status.as_deref().unwrap_or("");
-                format!("Ctrl+{id}  {name}: {}  {status}", app.source_text)
+                let picks = if app.source_picker.visible() {
+                    format!("  {} results", app.source_picker.rows().len())
+                } else {
+                    String::new()
+                };
+                let b_status = app.source2_status.as_deref().unwrap_or("");
+                format!(
+                    "Ctrl+{id}  {name}: {}{picks}  {status}  B {}  {b_status}",
+                    app.source_text, app.source2_text
+                )
             } else if *id == '2' {
                 let field = crate::app::PARAMS_FIELDS[app.params_cursor];
                 let status = app.params_status.as_deref().unwrap_or("");
@@ -183,6 +192,18 @@ mod tests {
         assert!(text.contains("Ctrl+o  outputs"), "outputs panel drawn");
         assert!(text.contains("amc (Ctrl+E)"));
         assert!(!text.contains("KEYS"), "help is closed on the main screen");
+    }
+
+    #[test]
+    fn the_source_panel_line_shows_the_typed_source_its_status_and_source_b() {
+        let mut app = App::new();
+        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(key(KeyCode::Char('x'), KeyModifiers::NONE));
+        app.handle_key(key(KeyCode::Enter, KeyModifiers::NONE));
+        let screen = screen_text(&app);
+        assert!(screen.contains("Ctrl+1  source"));
+        assert!(screen.contains("B x"));
+        assert!(screen.contains("Source B: file not found — x"));
     }
 
     #[test]
