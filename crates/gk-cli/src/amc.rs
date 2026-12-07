@@ -295,6 +295,9 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
                 })?;
             }
             "acc" => req.accents = Some(arg.to_string()),
+            // Python's config_automix reads no `d` token: it is accepted and ignored, so the line renders
+            // exactly as the same line without it (docs/parity-matrix.md, pattern grammar row).
+            "d" => {}
             other => {
                 return Err(format!(
                     "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\", \"l <ms>|*N|/N\", \"c <low> <high>\" and \"ss\"; see docs/parity-matrix.md)"
@@ -424,8 +427,11 @@ mod pattern_token_tests {
     }
 
     #[test]
-    fn d_token_is_still_refused() {
-        // Open decision with oracle: Python config_automix ignores `d`; the Rust grammar refuses it until decided.
-        assert!(parse_amc_line("amc m q pat clave32 d 49").is_err());
+    fn d_token_is_an_explicit_no_op() {
+        // Python config_automix never reads `d` (oracle, porter #282/#283): the line parses to the same
+        // request as the line without it, so it renders identically.
+        let with_d = parse_amc_line("amc m q pat clave32 rot 4 d 49 seed 24204").expect("parses");
+        let without_d = parse_amc_line("amc m q pat clave32 rot 4 seed 24204").expect("parses");
+        assert_eq!(with_d, without_d);
     }
 }
