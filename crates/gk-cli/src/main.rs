@@ -277,8 +277,21 @@ pub fn render_q(
     env_pct: f64,
     reverse_prob: f64,
     band: Option<(f64, f64)>,
+    accent_map: Option<&str>,
 ) -> Result<Audio, String> {
     let pattern = gk_mix::quantize::euclidean(k, n);
+    // Python cycles a short `acc` map to the pattern length (`resolve_pattern` does the same for `pat`).
+    let accents = match accent_map {
+        Some(spec) => {
+            let map = gk_mix::pattern::parse_accents(spec)?;
+            Some(
+                (0..pattern.len())
+                    .map(|i| map[i % map.len()])
+                    .collect::<Vec<f64>>(),
+            )
+        }
+        None => None,
+    };
     render_q_pattern(
         source,
         seed,
@@ -289,7 +302,7 @@ pub fn render_q(
         env_pct,
         reverse_prob,
         band,
-        None,
+        accents.as_deref(),
     )
 }
 
@@ -927,6 +940,7 @@ fn render_request(
                 env_pct,
                 reverse_prob,
                 request.band,
+                request.accents.as_deref(),
             )
         };
         let rendered = match rendered {
@@ -1474,10 +1488,10 @@ mod tests {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
         let fill =
-            render_q(&src, 0, 3, 8, true, 0.0, 0.0, 0.0, None).expect("mono fixture renders");
+            render_q(&src, 0, 3, 8, true, 0.0, 0.0, 0.0, None, None).expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill =
-            render_q(&src, 0, 3, 8, false, 0.0, 0.0, 0.0, None).expect("mono fixture renders");
+        let nofill = render_q(&src, 0, 3, 8, false, 0.0, 0.0, 0.0, None, None)
+            .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
         let poly = render_poly(
             &src,

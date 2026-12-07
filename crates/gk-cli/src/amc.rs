@@ -37,8 +37,8 @@ pub struct AmcRequest {
     pub euclid_k: Option<i64>,
     pub euclid_n: Option<i64>,
     /// `pat <name|spec>`, `cyc <beats>`, `rot <n>`, `acc <spec>` (Python `pattern`, `cycle_beats`, `rotation`,
-    /// `accents`): a hit/rest pattern for `m q` in place of the euclid. `acc` is parsed but refused at render
-    /// until the accent gain is ported. Only with `m q`.
+    /// `accents`): a hit/rest pattern for `m q` in place of the euclid. `acc` also applies to the euclid
+    /// E(k, n) when no `pat` is given. Only with `m q`.
     pub pattern: Option<String>,
     pub cycle_beats: Option<f64>,
     pub rotation: i64,
@@ -328,10 +328,8 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     if !req.quantized && has_pattern_tokens {
         return Err("amc tokens pat, cyc, rot and acc are only for \"amc m q\"".to_string());
     }
-    if req.pattern.is_none()
-        && (req.cycle_beats.is_some() || req.rotation != 0 || req.accents.is_some())
-    {
-        return Err("amc tokens cyc, rot and acc need pat".to_string());
+    if req.pattern.is_none() && (req.cycle_beats.is_some() || req.rotation != 0) {
+        return Err("amc tokens cyc and rot need pat".to_string());
     }
     if req.pattern.is_some() && (req.euclid_k.is_some() || req.euclid_n.is_some()) {
         return Err("amc tokens ek and en cannot be combined with pat".to_string());
@@ -433,5 +431,14 @@ mod pattern_token_tests {
         let with_d = parse_amc_line("amc m q pat clave32 rot 4 d 49 seed 24204").expect("parses");
         let without_d = parse_amc_line("amc m q pat clave32 rot 4 seed 24204").expect("parses");
         assert_eq!(with_d, without_d);
+    }
+
+    #[test]
+    fn acc_parses_on_the_euclid_path_without_pat() {
+        // Python accepts `acc` on the E(k, n) fill path (oracle golden fill_acc_render_golden.json).
+        let r = parse_amc_line("amc m q ek 3 en 8 fill acc -4,0 seed 24204").expect("parses");
+        assert_eq!(r.accents.as_deref(), Some("-4,0"));
+        assert!(r.pattern.is_none());
+        assert!(parse_amc_line("amc m q cyc 2 seed 7").is_err());
     }
 }
