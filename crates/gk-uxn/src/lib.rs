@@ -1,0 +1,51 @@
+//! The Uxn param stream's tick numbers (Python `automixer/uxn_stream.py` `tick_numbers`).
+//!
+//! The ROM packs four axes into the tick's low byte at two bits each, so a stride co-prime with 256
+//! makes every axis advance each tick. `start` offsets the walk so batches continue where they stopped.
+
+/// The tick numbers a run of `ticks` renders uses: `start, start+stride, ...`.
+///
+/// Python clamps each input first: `ticks` and `start` at 0 or more, `stride` at 1 or more.
+pub fn tick_numbers(ticks: i64, stride: i64, start: i64) -> Vec<i64> {
+    let n = ticks.max(0);
+    let s = stride.max(1);
+    let b = start.max(0);
+    (0..n).map(|k| b + k * s).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tick_numbers;
+
+    #[test]
+    fn default_stride_one_walks_from_zero() {
+        assert_eq!(tick_numbers(4, 1, 0), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn stride_461_steps_by_461() {
+        assert_eq!(tick_numbers(3, 461, 0), vec![0, 461, 922]);
+    }
+
+    #[test]
+    fn start_offsets_the_walk() {
+        assert_eq!(tick_numbers(3, 461, 5), vec![5, 466, 927]);
+    }
+
+    #[test]
+    fn negative_and_zero_inputs_clamp_like_python() {
+        assert_eq!(tick_numbers(-2, 1, 0), Vec::<i64>::new());
+        assert_eq!(tick_numbers(3, 0, -4), vec![0, 1, 2]);
+        assert_eq!(tick_numbers(3, -9, 2), vec![2, 3, 4]);
+    }
+
+    #[test]
+    fn stride_461_covers_all_four_axis_values_in_twelve_ticks() {
+        // The Python docstring's claim (verified in test_uxn_stream): low byte values over 12 ticks.
+        let ticks = tick_numbers(12, 461, 0);
+        let mut low_bits: Vec<i64> = ticks.iter().map(|t| t & 3).collect();
+        low_bits.sort();
+        low_bits.dedup();
+        assert_eq!(low_bits, vec![0, 1, 2, 3]);
+    }
+}

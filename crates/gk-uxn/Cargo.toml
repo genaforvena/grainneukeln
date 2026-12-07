@@ -1,0 +1,8 @@
+[package]
+name = "gk-uxn"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "Uxn param sequencer for the grainneukeln Rust port: the tick stream (Python automixer/uxn_stream.py tick_numbers). Pure Rust, no dependencies."
+
+[dependencies]
