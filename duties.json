@@ -199,6 +199,55 @@
    },
    "replaces": [],
    "covers": "the Rust workspace type-checks for Linux musl (x86_64, aarch64), Windows MSVC and macOS (x86_64, aarch64) and Cargo.lock has no C-backed crate; cargo check does not link, so it proves compilation per target, not a linked binary. A missing target std is UNKNOWN, never green (producer: checks/cross-target.py, builds into CARGO_TARGET_DIR)"
+  },
+  {
+   "name": "series-counts",
+   "command": [
+    "{python}",
+    "{repo}/checks/series-counts.py"
+   ],
+   "every": 1800,
+   "timeout": 300,
+   "max_age": 3700,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "oracle",
+   "signal": {
+    "max_age": 3700,
+    "subscribers": [
+     "oracle"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "the Rust batch series (amc l/w/s series) writes one file per series value with the value in its name, on a 4 s clip"
+  },
+  {
+   "name": "rust-ci",
+   "command": [
+    "{python}",
+    "{repo}/checks/rust-ci.py",
+    "--limit",
+    "20"
+   ],
+   "every": 900,
+   "timeout": 120,
+   "max_age": 1900,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "oracle",
+   "signal": {
+    "max_age": 1900,
+    "subscribers": [
+     "oracle",
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "the latest Rust CI verdict on HEAD from gh: RED when the run concluded failure, UNKNOWN while it is in progress"
   }
  ],
  "retired": [],
