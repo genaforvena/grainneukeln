@@ -112,6 +112,33 @@
    "covers": "parity-matrix rows not yet verified (exit 2 with the count and each row); a malformed matrix, a missing file or an unknown status is UNKNOWN, never green (reads the live checkout via {home}/.., not the pinned release)"
   },
   {
+   "name": "pult-routes",
+   "command": [
+    "{python}",
+    "{home}/../checks/pult-routes.py"
+   ],
+   "every": 1800,
+   "timeout": 300,
+   "max_age": 3700,
+   "unknown_codes": [
+    3
+   ],
+   "red_codes": [
+    2
+   ],
+   "resolver": "oracle",
+   "signal": {
+    "max_age": 3700,
+    "subscribers": [
+     "oracle",
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "the Rust --pult HTTP routes (14 cases: state, auth, source, amc, record) differing from the Python golden tests/reference/pult_routes_golden.json; a missing binary is UNKNOWN, never green"
+  },
+  {
    "name": "ci",
    "builtin": true,
    "every": 300,
