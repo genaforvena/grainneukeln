@@ -281,6 +281,12 @@ impl App {
         });
     }
 
+    /// Python `refresh_from_state`: re-seed the seven inputs from the params the session holds, so the panel
+    /// never shows numbers that Run would not render.
+    pub fn refresh_params_text(&mut self) {
+        self.params_text = params::text_from_values(&self.params);
+    }
+
     pub fn dispatch(&mut self, action: Action) {
         self.last_action = Some(action);
         match action {
@@ -428,6 +434,22 @@ mod tests {
             app.params_text[1], "1.0",
             "Tab leaves the other inputs alone"
         );
+    }
+
+    #[test]
+    fn refresh_shows_the_session_values_in_the_inputs() {
+        // Python test_params_panel: env and reverse inputs render the state they were given.
+        let mut app = App::new();
+        app.params.env_pct = 12.0;
+        app.params.reverse_prob = 0.25;
+        app.params.seed = Some(42);
+        app.refresh_params_text();
+        assert_eq!(app.params_text[4], "12");
+        assert_eq!(app.params_text[5], "0.25");
+        assert_eq!(app.params_text[6], "42");
+        app.params.seed = None;
+        app.refresh_params_text();
+        assert_eq!(app.params_text[6], "", "unseeded shows a blank seed");
     }
 
     #[test]

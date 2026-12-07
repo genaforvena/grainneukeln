@@ -210,9 +210,80 @@ fn py_repr(s: &str) -> String {
     }
 }
 
+/// The seven inputs as Python `refresh_from_state` writes them (`f"{x:g}"` for the floats, `str` for the ints, a
+/// blank seed for unseeded). Python's compose shows floats with `str()` instead, so a fresh mount reads `12.0` where a
+/// refresh reads `12`; both are kept as Python has them.
+pub fn text_from_values(v: &ParamsValues) -> [String; 7] {
+    [
+        py_g(v.speed),
+        py_g(v.sample_speed),
+        v.window_divider.to_string(),
+        v.sample_length_ms.to_string(),
+        py_g(v.env_pct),
+        py_g(v.reverse_prob),
+        v.seed.map(|s| s.to_string()).unwrap_or_default(),
+    ]
+}
+
+/// Python's `format(v, "g")`: six significant digits, trailing zeros dropped, scientific outside 1e-4..1e6.
+fn py_g(v: f64) -> String {
+    if !v.is_finite() {
+        return py_float(v);
+    }
+    if v == 0.0 {
+        return "0".to_string();
+    }
+    let sci = format!("{v:.5e}");
+    let (mant, exp) = sci.split_once('e').expect("{:e} always has an exponent");
+    let exp: i32 = exp.parse().expect("{:e} exponent is an integer");
+    if !(-4..6).contains(&exp) {
+        let sign = if exp < 0 { '-' } else { '+' };
+        format!("{}e{sign}{:02}", trim_fraction(mant), exp.abs())
+    } else {
+        let decimals = (5 - exp) as usize;
+        trim_fraction(&format!("{v:.decimals$}"))
+    }
+}
+
+fn trim_fraction(s: &str) -> String {
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_text_matches_python_g_format() {
+        let v = ParamsValues {
+            speed: 12.0,
+            sample_speed: 1.5,
+            window_divider: 6,
+            sample_length_ms: 480,
+            env_pct: 8.0,
+            reverse_prob: 0.25,
+            seed: None,
+        };
+        assert_eq!(
+            text_from_values(&v),
+            ["12", "1.5", "6", "480", "8", "0.25", ""].map(String::from)
+        );
+        assert_eq!(
+            text_from_values(&ParamsValues {
+                seed: Some(-3),
+                ..v
+            })[6],
+            "-3"
+        );
+        assert_eq!(py_g(0.00001), "1e-05");
+        assert_eq!(py_g(1234567.0), "1.23457e+06");
+        assert_eq!(py_g(0.1), "0.1");
+        assert_eq!(py_g(100000.0), "100000");
+    }
 
     fn state() -> ParamsValues {
         ParamsValues {
