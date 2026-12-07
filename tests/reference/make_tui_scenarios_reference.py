@@ -35,6 +35,9 @@ SCENARIOS = [
     ("help_open_then_q_closes_modal", ["f1", "q"]),
     ("info_open", ["i"]),
     ("amc_then_help", ["ctrl+e", "f1"]),
+    ("tab_once", ["tab"]),
+    ("tab_twice", ["tab", "tab"]),
+    ("tab_from_panel_1", ["ctrl+1", "tab"]),
 ]
 
 
