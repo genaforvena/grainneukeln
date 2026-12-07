@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Constraint, Layout},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Clear, Paragraph},
+    widgets::{Block, Clear, Paragraph, Wrap},
     Frame,
 };
 
@@ -141,9 +141,22 @@ pub fn draw(frame: &mut Frame, app: &App) {
         rows[2],
     );
 
-    let status = format!("focus: {}", describe_focus(app.focus));
+    let status = match &app.crash_notice {
+        Some(notice) => format!("focus: {} · {notice}", describe_focus(app.focus)),
+        None => format!("focus: {}", describe_focus(app.focus)),
+    };
     frame.render_widget(Paragraph::new(status), rows[3]);
 
+    if app.top() == Screen::Crash {
+        let area = frame.area();
+        frame.render_widget(Clear, area);
+        frame.render_widget(
+            Paragraph::new(app.crash_text.as_str())
+                .wrap(Wrap { trim: false })
+                .block(Block::bordered().title(" ⚠ last crash (Ctrl+T) · Esc or q closes ")),
+            area,
+        );
+    }
     if app.top() == Screen::Help {
         let area = frame.area();
         frame.render_widget(Clear, area);

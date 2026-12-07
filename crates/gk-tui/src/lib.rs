@@ -4,6 +4,7 @@
 
 pub mod amc;
 pub mod app;
+pub mod crash_log;
 pub mod help;
 pub mod keys;
 pub mod mixer;

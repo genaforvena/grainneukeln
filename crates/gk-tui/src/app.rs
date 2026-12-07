@@ -47,6 +47,8 @@ const SAMPLE_LENGTH: usize = 3;
 pub enum Screen {
     Main,
     Help,
+    /// The last crash record (Ctrl+T), its text in `App::crash_text`.
+    Crash,
 }
 
 /// Where typed text goes. `Panel` is one of the numbered panels (`'1'`..`'6'`, `'o'`); `Amc` is the amc bar.
@@ -110,6 +112,10 @@ pub struct App {
     pub amc_history_pos: Option<usize>,
     /// The source panel's input text (typed in panel 1, as Python's source Input takes it).
     pub source_text: String,
+    /// The crash log Ctrl+T reads (Python `CRASH_LOG`), the record it shows, and the toast it leaves when there is none.
+    pub crash_log: std::path::PathBuf,
+    pub crash_text: String,
+    pub crash_notice: Option<String>,
     /// What the source panel last made of an Enter: the kind of the typed source, or nothing yet.
     pub source_status: Option<String>,
     parser: AmcParser,
@@ -255,6 +261,9 @@ impl App {
             amc_history: Vec::new(),
             amc_history_pos: None,
             source_text: String::new(),
+            crash_log: crate::crash_log::default_crash_log_path(),
+            crash_text: String::new(),
+            crash_notice: None,
             source_status: None,
             parser: no_parser,
             loader: no_loader,
@@ -371,11 +380,19 @@ impl App {
     /// Textual's Input takes them.
     /// Control chords run from any focus, including the amc bar (see `ctrl+e` in the test below).
     pub fn handle_key(&mut self, key: KeyEvent) {
+        self.crash_notice = None;
         if self.top() == Screen::Help {
             if matches!(
                 key.code,
                 KeyCode::Esc | KeyCode::F(1) | KeyCode::Char('?' | 'q')
             ) {
+                self.screens.pop();
+            }
+            return;
+        }
+        if self.top() == Screen::Crash {
+            // Python `_Modal`: Escape and q close it, nothing else reaches the screen below.
+            if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
                 self.screens.pop();
             }
             return;
@@ -565,6 +582,25 @@ impl App {
                 self.uxn_ticks = uxn::parse_ticks(&self.uxn_ticks_text, self.uxn_ticks);
             }
             _ => {}
+        }
+    }
+
+    /// Ctrl+T (Python `action_open_crash_log`): the last crash block in a modal, or a notice that there is none.
+    /// Any read failure counts as no log (Python re-raises other OSErrors; the TUI does not crash on them here).
+    fn open_crash_log(&mut self) {
+        let path = self.crash_log.display().to_string();
+        match std::fs::read_to_string(&self.crash_log) {
+            Err(_) => {
+                self.crash_notice =
+                    Some(format!("No crash log yet ({path} absent) — clean record."));
+            }
+            Ok(text) if text.trim().is_empty() => {
+                self.crash_notice = Some("Crash log is empty — clean record.".to_string());
+            }
+            Ok(text) => {
+                self.crash_text = crate::crash_log::last_record(&text);
+                self.screens.push(Screen::Crash);
+            }
         }
     }
 
@@ -841,7 +877,8 @@ impl App {
             Action::Help => self.screens.push(Screen::Help),
             Action::Quit => self.quit = true,
             Action::Run => self.run_grind(),
-            Action::Record | Action::Info | Action::OpenCrashLog => {}
+            Action::OpenCrashLog => self.open_crash_log(),
+            Action::Record | Action::Info => {}
         }
     }
 }
@@ -984,6 +1021,53 @@ mod tests {
             app.source2_status.as_deref(),
             Some("Source B cleared — single-source grinding")
         );
+    }
+
+    #[test]
+    fn ctrl_t_shows_the_last_crash_record_and_esc_or_q_closes_it() {
+        let dir = std::env::temp_dir().join(format!("gk-tui-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("crash.log");
+        std::fs::write(
+            &log,
+            "[2026-12-01T00:00:00Z] CRASH\n  recipe: old\n[2026-12-02T00:00:00Z] CRASH\n  recipe: m-rw l250\nTraceback\n",
+        )
+        .unwrap();
+        let mut app = App::new();
+        app.crash_log = log.clone();
+        app.handle_key(ctrl('t'));
+        assert_eq!(app.top(), Screen::Crash);
+        assert_eq!(
+            app.crash_text,
+            "[2026-12-02T00:00:00Z] CRASH\n  recipe: m-rw l250\nTraceback"
+        );
+        app.handle_key(press(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(app.top(), Screen::Main);
+        app.handle_key(ctrl('t'));
+        app.handle_key(ch('q'));
+        assert_eq!(
+            app.top(),
+            Screen::Main,
+            "q closes the crash modal, not the app"
+        );
+        assert!(!app.quit);
+
+        std::fs::write(&log, "  \n").unwrap();
+        app.handle_key(ctrl('t'));
+        assert_eq!(app.top(), Screen::Main);
+        assert_eq!(
+            app.crash_notice.as_deref(),
+            Some("Crash log is empty — clean record.")
+        );
+
+        app.crash_log = dir.join("absent.log");
+        app.handle_key(ctrl('t'));
+        assert!(app
+            .crash_notice
+            .as_deref()
+            .unwrap()
+            .starts_with("No crash log yet ("));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
