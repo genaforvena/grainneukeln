@@ -5,6 +5,10 @@ edition = "2021"
 license = "MIT"
 description = "grainneukeln-cli: the Rust binary that M2..M6 extend (M1: one source, one rendered WAV)."
 
+[lib]
+name = "gk_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "grainneukeln-cli"
 path = "src/main.rs"
