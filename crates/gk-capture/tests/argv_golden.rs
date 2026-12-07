@@ -153,3 +153,98 @@ fn arecord_with_device_at_44100_mono_matches_the_golden() {
         ]
     );
 }
+
+// The golden's nodevice rows are the raw argv builders at 16000 Hz stereo with no device, called
+// with the bare binary name and PATH "/tmp/take.wav" (make_capture_argv_reference.py). These compare
+// the builders themselves, exactly. plan_take fills a default source for server-addressed rungs, so
+// the planner's default is checked separately below and not conflated with the builder rows.
+#[test]
+fn parecord_without_device_at_16000_stereo_builder_matches_the_golden() {
+    assert_eq!(
+        gk_capture::argv_parecord("parecord", "/tmp/take.wav", None, 16000, 2),
+        [
+            "parecord",
+            "--rate=16000",
+            "--channels=2",
+            "--format=s16le",
+            "--file-format=wav",
+            "/tmp/take.wav",
+        ]
+    );
+}
+
+#[test]
+fn ffmpeg_without_device_at_16000_stereo_builder_matches_the_golden() {
+    assert_eq!(
+        gk_capture::argv_ffmpeg("ffmpeg", "/tmp/take.wav", None, 16000, 2),
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "pulse",
+            "-i",
+            "default",
+            "-ar",
+            "16000",
+            "-ac",
+            "2",
+            "-c:a",
+            "pcm_s16le",
+            "/tmp/take.wav",
+        ]
+    );
+}
+
+#[test]
+fn arecord_without_device_at_16000_stereo_builder_matches_the_golden() {
+    assert_eq!(
+        gk_capture::argv_arecord("arecord", "/tmp/take.wav", None, 16000, 2),
+        [
+            "arecord",
+            "-f",
+            "S16_LE",
+            "-r",
+            "16000",
+            "-c",
+            "2",
+            "-t",
+            "wav",
+            "/tmp/take.wav",
+        ]
+    );
+}
+
+// Planner default at 16000 stereo for a pinned server rung: the default source is the golden's
+// "default_device" (the first non-monitor source in the fixed pactl transcript), filled in by plan_take.
+#[test]
+fn parecord_planner_fills_the_golden_default_device_at_16000_stereo() {
+    let argv = pinned_argv_at("parecord", None, 16000, 2);
+    assert_eq!(
+        argv[1..],
+        [
+            "--rate=16000",
+            "--channels=2",
+            "--format=s16le",
+            "--file-format=wav",
+            "--device=alsa_input.pci-0000_2d_00.4.analog-stereo",
+            "/tmp/take.wav",
+        ]
+    );
+}
+
+fn pinned_argv_at(preferred: &str, device: Option<&str>, rate: u32, channels: u32) -> Vec<String> {
+    plan_take(
+        Some(preferred),
+        device,
+        rate,
+        channels,
+        "/tmp/take.wav",
+        which,
+        run,
+    )
+    .expect("plan_take")
+    .argv
+}
