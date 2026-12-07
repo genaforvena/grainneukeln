@@ -303,13 +303,14 @@ fn run_take(
     path: std::path::PathBuf,
     stop: &std::sync::atomic::AtomicBool,
     which: fn(&str) -> Option<String>,
+    device: Option<String>,
 ) -> Result<(std::path::PathBuf, gk_capture::Measurement), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Record failed: {e}"))?;
     let (rate, channels) = (44100, 1);
     let plan_into = |target: &std::path::Path| {
         gk_capture::plan_take(
             None,
-            None,
+            device.as_deref(),
             rate,
             channels,
             &target.to_string_lossy(),
@@ -490,6 +491,18 @@ pub struct App {
     pub series: Option<SeriesRun>,
     /// How a take finds its recorder on PATH (`which_on_path`). Tests put a `None` here so no mic is touched.
     pub take_which: fn(&str) -> Option<String>,
+    /// The device a take records from (Python `_rec_device`): `None` is "auto", the backend's default input.
+    pub record_device: Option<String>,
+    /// The devices the picker offers after auto, in the order the audio server lists them (Python `_device_options`).
+    pub record_devices: fn() -> Vec<String>,
+}
+
+/// The capture devices the audio server lists right now (`gk_capture::list_devices`), by id.
+fn list_capture_devices() -> Vec<String> {
+    gk_capture::list_devices(which_on_path, gk_capture::run_stdout)
+        .into_iter()
+        .map(|d| d.id)
+        .collect()
 }
 
 /// The value after the `m` key of one ROM param line (Python `describe_line(line).get("m")`): the line is read as
@@ -657,6 +670,8 @@ impl App {
             take: None,
             series: None,
             take_which: which_on_path,
+            record_device: None,
+            record_devices: list_capture_devices,
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
             downloader: None,
@@ -862,6 +877,17 @@ impl App {
             self.toggle_record();
             return;
         }
+        if self.focus == Focus::Panel('1')
+            && self.source_stop == SourceStop::RecordDevice
+            && self.take.is_none()
+        {
+            match key.code {
+                KeyCode::Up => self.cycle_record_device(true),
+                KeyCode::Down | KeyCode::Enter => self.cycle_record_device(false),
+                _ => {}
+            }
+            return;
+        }
         if self.focus == Focus::Panel('1') && self.source_stop != SourceStop::Input {
             return;
         }
@@ -919,11 +945,34 @@ impl App {
         let (tx, done) = std::sync::mpsc::channel();
         let flag = stop.clone();
         let which = self.take_which;
+        let device = self.record_device.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(run_take(&dir, path, &flag, which));
+            let _ = tx.send(run_take(&dir, path, &flag, which, device));
         });
         self.take = Some(LiveTake { stop, done });
         self.source_status = Some("● Recording… — press Enter on RECORD again to stop".to_string());
+    }
+
+    /// Up, Down or Enter on the device picker (Python `Select`): auto first, then each listed device, wrapping.
+    fn cycle_record_device(&mut self, back: bool) {
+        let mut options: Vec<Option<String>> = vec![None];
+        options.extend((self.record_devices)().into_iter().map(Some));
+        let at = options
+            .iter()
+            .position(|o| *o == self.record_device)
+            .unwrap_or(0);
+        let next = if back {
+            (at + options.len() - 1) % options.len()
+        } else {
+            (at + 1) % options.len()
+        };
+        self.record_device = options[next].clone();
+        self.source_status = Some(format!(
+            "Record device: {}",
+            self.record_device
+                .as_deref()
+                .unwrap_or("auto (default input)")
+        ));
     }
 
     /// Collect a finished take (called on every key). A silent or too-short take is kept and named, not loaded;
@@ -1819,6 +1868,36 @@ mod tests {
     }
     fn ctrl(c: char) -> KeyEvent {
         press(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    /// The device picker starts on auto (no device named), then Down walks each listed device and wraps to auto;
+    /// Up walks back. The chosen device is what the next take records from (`record_device`).
+    #[test]
+    fn the_device_picker_cycles_auto_then_each_listed_device() {
+        let mut app = App::new();
+        app.record_devices = || vec!["mic-a".to_string(), "monitor-b".to_string()];
+        app.focus = Focus::Panel('1');
+        app.source_stop = SourceStop::RecordDevice;
+        assert_eq!(app.record_device, None, "the picker starts on auto");
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.record_device.as_deref(), Some("mic-a"));
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.record_device.as_deref(), Some("monitor-b"));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(
+            app.record_device, None,
+            "Down past the last device wraps to auto"
+        );
+        app.handle_key(press(KeyCode::Up, KeyModifiers::NONE));
+        assert_eq!(
+            app.record_device.as_deref(),
+            Some("monitor-b"),
+            "Up walks back"
+        );
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("Record device: monitor-b")
+        );
     }
 
     /// Enter on the RECORD button starts a take, the second Enter sets its stop flag, and the worker's answer lands
