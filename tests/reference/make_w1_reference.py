@@ -52,6 +52,9 @@ CASES = {
     # A bare `amc m rw seed 0` line: no env or rv token. These are AutoMixerConfig's own defaults
     # (env_pct=8.0, reverse_prob=0.0), passed explicitly so the case does not depend on kwargs order.
     "rw_bare_d4": dict(mode="rw", env_pct=8.0, reverse_prob=0.0, window_divider=4),
+    # `amc l /7` on F1: grain length = beat base / 7 = 395 ms / 7 = 56.43 ms (Python set_length keeps the
+    # float; the beat base 395.0 is beat_period_golden.json decode/F1.mp3). Rust rejects a non-whole /N today.
+    "rw_l_div7_d4": dict(mode="rw", env_pct=8.0, reverse_prob=0.0, window_divider=4, sample_length=395.0 / 7),
 }
 
 
@@ -101,7 +104,7 @@ def run_case(name, params, src, beats):
         "case": name,
         "params": params,
         "seed": SEED,
-        "sample_length_ms": 120,
+        "sample_length_ms": kwargs["sample_length"],
         "frame_rate": mix.frame_rate,
         "channel_count": mix.channels,
         "frames": frames,
