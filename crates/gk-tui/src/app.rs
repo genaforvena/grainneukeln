@@ -2632,8 +2632,17 @@ mod run_panel_tests {
             app.run.log
         );
         finish_series(&mut app);
+        // The refusal lands before or after "[1/2] l120" depending on when the worker's first line is drained,
+        // so the tail is read without it (the refusal itself is asserted above).
+        let log: Vec<String> = app
+            .run
+            .log
+            .iter()
+            .filter(|line| !line.starts_with("A series is already running"))
+            .cloned()
+            .collect();
         assert_eq!(
-            &app.run.log[app.run.log.len() - 4..],
+            &log[log.len() - 4..],
             [
                 "[1/2] l120".to_string(),
                 "[1/2] done → amc m rw l 300 w 2 env 8 rv 0 l 120 named l120".to_string(),
