@@ -1,0 +1,58 @@
+//! The interactive cutter session (`grainneukeln-cutter`, Python `sample_cut_tool.py` `run()`): stdin
+//! commands in, Python's printed text out. Runs the real binary on a checked-in WAV.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+fn run_session(stdin_text: &str, dest: &std::path::Path) -> (String, String, bool) {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/float32_mono_44100.wav"
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_grainneukeln-cutter"))
+        .arg(fixture)
+        .arg(dest)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn grainneukeln-cutter");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin_text.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.success(),
+    )
+}
+
+#[test]
+fn session_prints_help_then_state_and_cut_lines_and_quits_on_q() {
+    let dir = std::env::temp_dir().join(format!("gk-cutter-session-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (stdout, stderr, ok) = run_session("l 120\nb 100\ncut\nzz\nq\nl 5\n", &dir);
+    assert!(ok, "stderr: {stderr}");
+    assert!(stdout.starts_with("Usage:\n"), "help first: {stdout}");
+    assert!(stdout.contains("Sample length: 120.0\n"));
+    assert!(stdout.contains("Saved float32_mono_44100_100_120.0.wav to "));
+    // `q` ends the session: the `l 5` after it prints nothing.
+    assert!(!stdout.contains("Sample length: 5.0"));
+    assert!(dir.join("float32_mono_44100_100_120.0.wav").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unported_commands_are_reported_on_stderr_not_dropped() {
+    let dir = std::env::temp_dir().join(format!("gk-cutter-unported-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (_stdout, stderr, ok) = run_session("am\np\nq\n", &dir);
+    assert!(ok);
+    assert!(stderr.contains("UNSUPPORTED: `am` is not ported yet"));
+    assert!(stderr.contains("UNSUPPORTED: `p` is not ported yet"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
