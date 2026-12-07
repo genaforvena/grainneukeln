@@ -1,0 +1,33 @@
+{
+  "fixture": "tests/reference/seam2_click_120bpm_22050.wav",
+  "tolerance": "exact integers; beats compared as exact lists",
+  "beats_ms": [
+    534,
+    1044,
+    1532,
+    2043,
+    2530,
+    3041,
+    3529,
+    4040,
+    4527,
+    5038,
+    5526,
+    6037,
+    6524,
+    7035,
+    7523,
+    8034,
+    8544,
+    9032,
+    9543,
+    10031,
+    10541,
+    11029,
+    11540
+  ],
+  "step": 510,
+  "beat": 510,
+  "sample_length": 510,
+  "generator": "tests/reference/make_cutter_beats_reference.py"
+}
