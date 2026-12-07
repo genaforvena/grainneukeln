@@ -1153,10 +1153,10 @@ fn render_request(
         return write_output(cli, &rendered, seed, series);
     }
     if request.quantized {
-        if request.speed.is_some() || request.grain_speed.is_some() {
-            eprintln!(
-                "UNSUPPORTED: amc m q with s or ss is not ported yet (docs/parity-matrix.md)"
-            );
+        // Whole-track `s` is applied to the finished mix below (Python `AutoMixerRunner.run`, for every mode).
+        // Per-grain `ss` is not ported on this path yet (Python `quantized_mixer` stretches each grain).
+        if request.grain_speed.is_some() {
+            eprintln!("UNSUPPORTED: amc m q with ss is not ported yet (docs/parity-matrix.md)");
             return ExitCode::from(2);
         }
         if request.snap {
@@ -1222,6 +1222,13 @@ fn render_request(
                 );
                 eprintln!("{msg}");
                 return ExitCode::from(2);
+            }
+        };
+        let rendered = match apply_whole_track_speed(rendered, request.speed) {
+            Ok(a) => a,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(3);
             }
         };
         return write_output(cli, &rendered, seed, series);
