@@ -802,7 +802,16 @@ fn main() -> ExitCode {
             gk_capture::run_stdout,
         );
         let m = plan.and_then(|p| {
-            gk_capture::record_take(p.rung.name, &p.argv, path.clone(), secs, rate, channels)
+            gk_capture::record_take(
+                p.rung.name,
+                &p.argv,
+                path.clone(),
+                secs,
+                rate,
+                channels,
+                // The CLI take runs its full length: nothing sets this flag.
+                &std::sync::atomic::AtomicBool::new(false),
+            )
         });
         let m = match m {
             Ok(m) => m,

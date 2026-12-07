@@ -1064,6 +1064,9 @@ pub const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// BYTES ON DISK, not the wall clock (an idle device starts late; a wall timer would hand the grinder a short take):
 /// it stops once the file holds `seconds` of audio, the recorder exits, or `seconds * 3 + 5` passes. A take that
 /// hits the cap is returned short and measured as such.
+///
+/// `stop` ends the take early (the TUI's second RECORD press, Python `stop_record`): when it is set, the wait ends
+/// and the take is finished as if the cap had passed. Pass a flag nobody sets to record the full `seconds`.
 pub fn record_take(
     backend: &'static str,
     argv: &[String],
@@ -1071,12 +1074,16 @@ pub fn record_take(
     seconds: f64,
     rate: u32,
     channels: u32,
+    stop: &std::sync::atomic::AtomicBool,
 ) -> Result<Measurement, CaptureError> {
     let want = (seconds * rate as f64 * channels as f64 * 2.0) as u64;
     let deadline = std::time::Instant::now()
         + std::time::Duration::from_secs_f64((seconds * 3.0 + 5.0).max(0.0));
     let mut take = spawn(backend, argv, path.clone())?;
     while std::time::Instant::now() < deadline {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
         if !matches!(take.child.try_wait(), Ok(None)) {
             break;
         }
@@ -1273,6 +1280,7 @@ mod device_tests {
 /// The stub copies a prepared WAV to its output path when it gets SIGINT, as the real rungs finalise on it.
 #[cfg(all(test, unix))]
 mod stub_take_tests {
+    static NEVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     use super::*;
 
     fn stub_dir(name: &str) -> std::path::PathBuf {
@@ -1322,7 +1330,8 @@ mod stub_take_tests {
             "cp \"$0\" \"$1\"; trap 'cp \"$0\" \"$1\"; exit 0' INT; while :; do sleep 0.05; done",
             &[src.to_str().unwrap(), out.to_str().unwrap()],
         );
-        let m = record_take("stub", &argv, out.clone(), 0.3, 16000, 1).expect("take measured");
+        let m =
+            record_take("stub", &argv, out.clone(), 0.3, 16000, 1, &NEVER).expect("take measured");
         assert_eq!(m.rate, 16000);
         assert_eq!(m.channels, 1);
         assert!(!m.too_short && !m.silent);
@@ -1334,12 +1343,37 @@ mod stub_take_tests {
         assert!(out.exists());
     }
 
+    /// The TUI's second RECORD press sets `stop`: the take ends well before its 60 s cap, and the recorder is
+    /// finished (SIGINT, then kill after STOP_TIMEOUT). The recorder here writes nothing, so the take is an error
+    /// that names it; what is asserted is the early return.
+    #[test]
+    fn record_take_ends_early_when_the_stop_flag_is_set() {
+        let dir = stub_dir("stopped");
+        let out = dir.join("never.wav");
+        let argv = sh("exec sleep 30", &[]);
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let started = std::time::Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            let r = record_take("stub", &argv, out, 60.0, 16000, 1, &stop);
+            assert!(r.is_err(), "a recorder that wrote nothing is an error");
+        });
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(12),
+            "stop must end the take, not the 60 s cap: {:?}",
+            started.elapsed()
+        );
+    }
+
     #[test]
     fn record_take_names_the_backend_when_the_recorder_writes_nothing() {
         let dir = stub_dir("empty");
         let out = dir.join("none.wav");
         let argv = sh("echo 'no device' >&2; exit 1", &[]);
-        let err = record_take("stub", &argv, out, 0.1, 16000, 1).unwrap_err();
+        let err = record_take("stub", &argv, out, 0.1, 16000, 1, &NEVER).unwrap_err();
         assert!(err.0.starts_with("stub wrote no audio to "), "{}", err.0);
         assert!(err.0.ends_with("no device"), "{}", err.0);
     }
