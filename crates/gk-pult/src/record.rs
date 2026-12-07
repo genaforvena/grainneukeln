@@ -2,8 +2,8 @@
 //! itself is `gk_capture`: the backend ladder picks a recorder found on PATH, the take is the process it leaves,
 //! and stop measures what the file holds. A silent or too-short take is kept and named, never promoted to the
 //! source (the Python rule). Stop loads a good take synchronously here; the Python pult does it on a worker.
-//! The holders list is `gk_capture::who_holds_capture` (fuser on /dev/snd). Not ported yet: the default device
-//! lookup (`pactl`), so a take with no device named records the backend's default source.
+//! The holders list is `gk_capture::who_holds_capture` (fuser on /dev/snd). The default device and the device
+//! check come from `pactl list short sources` (`gk_capture::list_devices`), as Python's `start` does.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -78,6 +78,9 @@ fn measurement_json(
     })
 }
 
+/// The backends that address a device by its audio-server name (Python `SERVER_ADDRESSED`). arecord's `plughw:` is not one.
+const SERVER_ADDRESSED: [&str; 3] = ["pw-record", "parecord", "ffmpeg"];
+
 impl Pult {
     /// Python `record_start`: refuse while a take runs or the pult is busy, pick a rung, start the recorder.
     /// Errors carry the HTTP status: 409 for the refusals, 400 for a capture that cannot start (`CaptureError`).
@@ -93,6 +96,32 @@ impl Pult {
         }
         let (rung, binary) = capture::pick_backend(None, self.which)
             .map_err(|e| (400, format!("CaptureError: {e}")))?;
+        // Python `start`: a server-addressed backend with no device named takes the default source, then the
+        // named one must be a source the server offers (an unknown one would record the default silently).
+        let device = match device {
+            None if SERVER_ADDRESSED.contains(&rung.name) => {
+                capture::default_device(self.which, capture::run_stdout)
+            }
+            named => named,
+        };
+        if let Some(d) = device
+            .as_deref()
+            .filter(|_| SERVER_ADDRESSED.contains(&rung.name))
+        {
+            let known: Vec<String> = capture::list_devices(self.which, capture::run_stdout)
+                .into_iter()
+                .map(|s| s.id)
+                .collect();
+            if !known.is_empty() && !known.iter().any(|k| k == d) {
+                return Err((
+                    400,
+                    format!(
+                        "CaptureError: capture source '{d}' is not one this audio server offers. Available: {}. (A source held by a raw-ALSA client is absent from that list while it is held.)",
+                        known.join(", ")
+                    ),
+                ));
+            }
+        }
         let dir = self.output_dir.join("recordings");
         std::fs::create_dir_all(&dir).map_err(|e| (400, format!("CaptureError: {e}")))?;
         let path = dir.join(format!("rec-{}.wav", stamp(SystemTime::now())));

@@ -400,6 +400,62 @@ pub fn who_holds_capture(which: fn(&str) -> Option<String>) -> Vec<Holder> {
     holders
 }
 
+/// A capture source the audio server lists (Python `list_devices` entry). `monitor` marks a loopback of an output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub id: String,
+    pub monitor: bool,
+}
+
+/// Runs an external tool and returns its stdout on exit 0, `None` otherwise (Python `_run` with a failure as no output).
+pub fn run_stdout(binary: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(binary)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Python `list_devices`: the sources the audio server exposes, from `pactl list short sources` (tab-separated,
+/// the name in field 2). Empty when pactl is not on PATH or fails. The server's list, not the kernel's: a card held
+/// by a raw ALSA client is absent from it.
+pub fn list_devices<R>(which: fn(&str) -> Option<String>, run: R) -> Vec<Source>
+where
+    R: Fn(&str, &[&str]) -> Option<String>,
+{
+    if which("pactl").is_none() {
+        return Vec::new();
+    }
+    let Some(out) = run("pactl", &["list", "short", "sources"]) else {
+        return Vec::new();
+    };
+    out.lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let name = fields.get(1)?;
+            Some(Source {
+                id: name.to_string(),
+                monitor: name.ends_with(".monitor"),
+            })
+        })
+        .collect()
+}
+
+/// Python `default_device`: the first non-monitor source the server lists, `None` to let the backend choose.
+pub fn default_device<R>(which: fn(&str) -> Option<String>, run: R) -> Option<String>
+where
+    R: Fn(&str, &[&str]) -> Option<String>,
+{
+    list_devices(which, run)
+        .into_iter()
+        .find(|s| !s.monitor)
+        .map(|s| s.id)
+}
+
 /// Python `describe`: one operator-readable line. Too-short is checked first; a silent capture names
 /// a contending holder unless it is grainneukeln itself.
 pub fn describe(m: &Measurement, holders: &[Holder]) -> String {
@@ -897,5 +953,56 @@ mod take_tests {
         let take = spawn("parecord", &["sleep".into(), "30".into()], path.clone()).unwrap();
         take.cancel();
         assert!(!path.exists());
+    }
+}
+
+#[cfg(test)]
+mod device_tests {
+    use super::*;
+
+    // The transcript tests/reference/make_capture_argv_reference.py feeds Python (capture_argv_golden.json).
+    const PACTL: &str = "0\talsa_output.pci-0000_00_1f.3.analog-stereo.monitor\tmodule-alsa-card.c\ts16le 2ch 44100Hz\tRUNNING\n\
+1\talsa_input.pci-0000_2d_00.4.analog-stereo\tmodule-alsa-card.c\ts16le 2ch 44100Hz\tSUSPENDED\n\
+2\talsa_input.usb-camera.analog-mono\tmodule-alsa-card.c\ts16le 1ch 16000Hz\tIDLE\n";
+
+    fn pactl_here(_: &str) -> Option<String> {
+        Some("/usr/bin/pactl".into())
+    }
+
+    fn no_pactl(_: &str) -> Option<String> {
+        None
+    }
+
+    fn fake_run(binary: &str, args: &[&str]) -> Option<String> {
+        (binary == "pactl" && args == ["list", "short", "sources"]).then(|| PACTL.to_string())
+    }
+
+    #[test]
+    fn list_devices_marks_monitors_and_keeps_server_order() {
+        let sources = list_devices(pactl_here, fake_run);
+        let got: Vec<(&str, bool)> = sources.iter().map(|s| (s.id.as_str(), s.monitor)).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("alsa_output.pci-0000_00_1f.3.analog-stereo.monitor", true),
+                ("alsa_input.pci-0000_2d_00.4.analog-stereo", false),
+                ("alsa_input.usb-camera.analog-mono", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn default_device_is_the_first_non_monitor_source() {
+        assert_eq!(
+            default_device(pactl_here, fake_run).as_deref(),
+            Some("alsa_input.pci-0000_2d_00.4.analog-stereo")
+        );
+    }
+
+    #[test]
+    fn no_pactl_or_a_failing_pactl_is_an_empty_list_and_no_default() {
+        assert!(list_devices(no_pactl, fake_run).is_empty());
+        assert_eq!(default_device(no_pactl, fake_run), None);
+        assert!(list_devices(pactl_here, |_, _| None).is_empty());
     }
 }

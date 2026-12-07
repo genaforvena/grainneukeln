@@ -416,6 +416,14 @@ impl Pult {
     }
 
     /// Python `Pult.snapshot()`, key for key. `recording`, `elapsed` and `backend` follow the take in progress.
+    /// Python `Pult.devices`: the capture sources the audio server offers (`[{id, name, monitor}]`).
+    pub fn devices(&self) -> Vec<Value> {
+        gk_capture::list_devices(self.which, gk_capture::run_stdout)
+            .into_iter()
+            .map(|s| json!({"id": s.id, "name": s.id, "monitor": s.monitor}))
+            .collect()
+    }
+
     pub fn snapshot(&self) -> Value {
         let source = Path::new(&self.state.source_path)
             .file_name()
@@ -437,7 +445,7 @@ impl Pult {
             "amc": gk_tui::amc::format_amc(&self.state, false),
             "outputs": self.outputs(),
             "takes": self.takes(),
-            "devices": [],
+            "devices": self.devices(),
         })
     }
 }
