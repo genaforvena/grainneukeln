@@ -2,8 +2,8 @@
 //! itself is `gk_capture`: the backend ladder picks a recorder found on PATH, the take is the process it leaves,
 //! and stop measures what the file holds. A silent or too-short take is kept and named, never promoted to the
 //! source (the Python rule). Stop loads a good take synchronously here; the Python pult does it on a worker.
-//! Not ported yet: the default device lookup (`pactl`) and the holders list (`who_holds_capture`), so a take
-//! with no device named records the backend's default source and a silent one names no contender.
+//! The holders list is `gk_capture::who_holds_capture` (fuser on /dev/snd). Not ported yet: the default device
+//! lookup (`pactl`), so a take with no device named records the backend's default source.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -55,7 +55,13 @@ pub fn stamp(now: SystemTime) -> String {
     )
 }
 
-fn measurement_json(path: &Path, m: &capture::Measurement, backend: &str) -> Value {
+fn measurement_json(
+    path: &Path,
+    m: &capture::Measurement,
+    backend: &str,
+    device: Option<&str>,
+    holders: &[capture::Holder],
+) -> Value {
     json!({
         "path": path.to_string_lossy(),
         "duration_s": m.duration_s,
@@ -67,6 +73,8 @@ fn measurement_json(path: &Path, m: &capture::Measurement, backend: &str) -> Val
         "silent": m.silent,
         "too_short": m.too_short,
         "backend": backend,
+        "device": device,
+        "holders": holders.iter().map(|h| json!({"pid": h.pid, "device": h.device, "command": h.command})).collect::<Vec<_>>(),
     })
 }
 
@@ -98,6 +106,7 @@ impl Pult {
         let take = capture::spawn(rung.name, &argv, path.clone())
             .map_err(|e| (400, format!("CaptureError: {e}")))?;
         self.take = Some(take);
+        self.take_device = device;
         self.record_started = Some(Instant::now());
         self.message = format!("● recording via {}", rung.name);
         self.error = None;
@@ -134,6 +143,7 @@ pub fn record_post(pult: &mut Pult, path: &str, payload: &Value) -> Option<(u16,
             Some(take) => {
                 take.cancel();
                 pult.record_started = None;
+                pult.take_device = None;
                 pult.message = "take discarded".into();
                 (
                     200,
@@ -155,6 +165,7 @@ pub fn record_post(pult: &mut Pult, path: &str, payload: &Value) -> Option<(u16,
 fn finish_stop(pult: &mut Pult, take: Take) -> (u16, Value) {
     let file = take.path.clone();
     let backend = take.backend;
+    let device = pult.take_device.take();
     pult.record_started = None;
     let m = match take.stop(STOP_TIMEOUT) {
         Ok(m) => m,
@@ -165,8 +176,10 @@ fn finish_stop(pult: &mut Pult, take: Take) -> (u16, Value) {
             );
         }
     };
-    let line = capture::describe(&m, &[]);
-    let measurement = measurement_json(&file, &m, backend);
+    let holders = capture::who_holds_capture(pult.which);
+    let line = capture::describe(&m, &holders);
+    let measurement = measurement_json(&file, &m, backend, device.as_deref(), &holders);
+    pult.last_take = Some(measurement.clone());
     if m.silent || m.too_short {
         // Same rule as the TUI and the CLI: a take with no signal is kept and named, never promoted to the source.
         pult.message = format!("{line} · kept at {}", file.display());

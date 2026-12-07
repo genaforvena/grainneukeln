@@ -343,6 +343,63 @@ pub struct Holder {
     pub command: String,
 }
 
+/// Python `who_holds_capture`: `fuser` on each capture PCM node under `/dev/snd` (`pcm<card>D<dev>c`), the pid's
+/// command line from `/proc`. Empty when there is no `fuser` on PATH, no `/dev/snd`, or no holder. Found and run
+/// like a recorder: an external tool, never a linked library.
+pub fn who_holds_capture(which: fn(&str) -> Option<String>) -> Vec<Holder> {
+    let Some(fuser) = which("fuser") else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir("/dev/snd") else {
+        return Vec::new();
+    };
+    let mut nodes: Vec<String> = entries
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .filter(|n| n.starts_with("pcm") && n.ends_with('c'))
+        .collect();
+    nodes.sort();
+    let mut holders = Vec::new();
+    for node in nodes {
+        let path = format!("/dev/snd/{node}");
+        let Ok(out) = std::process::Command::new(&fuser)
+            .arg(&path)
+            .stdin(std::process::Stdio::null())
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        let text = format!(
+            "{} {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        for token in text.split_whitespace() {
+            // fuser suffixes a pid with an access letter (c, F, e, ...); Python strips them the same way.
+            let pid = token.trim_end_matches(['F', 'f', 'c', 'e', 'm', 'r', 'w']);
+            let Ok(pid) = pid.parse::<u32>() else {
+                continue;
+            };
+            let command = std::fs::read(format!("/proc/{pid}/cmdline"))
+                .map(|raw| {
+                    String::from_utf8_lossy(&raw)
+                        .replace('\0', " ")
+                        .trim()
+                        .to_string()
+                })
+                .unwrap_or_else(|_| "?".into());
+            holders.push(Holder {
+                device: node.clone(),
+                pid,
+                command,
+            });
+        }
+    }
+    holders
+}
+
 /// Python `describe`: one operator-readable line. Too-short is checked first; a silent capture names
 /// a contending holder unless it is grainneukeln itself.
 pub fn describe(m: &Measurement, holders: &[Holder]) -> String {

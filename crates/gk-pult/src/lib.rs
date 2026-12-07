@@ -198,6 +198,10 @@ pub struct Pult {
     pub take: Option<gk_capture::Take>,
     /// When the take started, for `elapsed` in the state.
     pub record_started: Option<std::time::Instant>,
+    /// The device the take was asked for (`None` is the default source), echoed in its measurement as Python does.
+    pub take_device: Option<String>,
+    /// Python `self.last_take`: the measurement of the last stopped take. Kept across cancel and a later start.
+    pub last_take: Option<Value>,
     /// Finds a binary on PATH for the capture ladder. Injected so a test can say "no recorder installed".
     pub which: fn(&str) -> Option<String>,
 }
@@ -227,6 +231,8 @@ impl Pult {
             runner: None,
             take: None,
             record_started: None,
+            take_device: None,
+            last_take: None,
             which: record::which_on_path,
         }
     }
@@ -427,7 +433,7 @@ impl Pult {
             "sample_length_ms": self.state.sample_length_ms,
             "mode": self.state.mode,
             "last_output": null,
-            "last_take": null,
+            "last_take": self.last_take.clone().unwrap_or(Value::Null),
             "amc": gk_tui::amc::format_amc(&self.state, false),
             "outputs": self.outputs(),
             "takes": self.takes(),
