@@ -1,6 +1,6 @@
 //! Oracle comparison: the `cut` output file name against `tests/reference/cutter_cut_golden.json`, written by
 //! `tests/reference/make_cutter_cut_reference.py` from Python `SampleCutter._cut_track`. Exact equality.
-//! The sample and stdout comparison is added when the Rust cut lands (the golden already holds them).
+//! Samples, stdout, channels and rate are compared in `cut_samples_golden.rs`.
 //! Owned by oracle; never edit the golden to match Rust.
 
 use gk_cutter::{sample_file_name, sample_stem, Num};
