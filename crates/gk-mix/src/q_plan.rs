@@ -23,6 +23,8 @@ pub struct QGrain {
     pub fill: bool,
     pub reverse: bool,
     pub shaped: bool,
+    /// Python `slot_idx`: the pattern slot the grain sits in, which picks its accent (`acc`).
+    pub slot: usize,
 }
 
 /// Python `grain_len = max(1, int(round(slot_ms)))` (round half to even).
@@ -149,6 +151,7 @@ pub fn plan_q(
             fill: false,
             reverse,
             shaped,
+            slot: slot_idx,
         });
     }
     if fill {
@@ -169,6 +172,7 @@ pub fn plan_q(
                 fill: true,
                 reverse,
                 shaped,
+                slot: i,
             });
         }
     }
@@ -205,6 +209,7 @@ pub fn render_q_mono_i16(
     fill_gain_db: f64,
     env_pct: f64,
     band: Option<(f64, f64)>,
+    accents: Option<&[f64]>,
 ) -> Result<Vec<i16>, &'static str> {
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate)];
@@ -214,7 +219,16 @@ pub fn render_q_mono_i16(
             source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, band,
         )?;
         let at = frames_of(g.place_ms, rate);
+        // Python `_accent` (per slot, 0 dB untouched) rides before the fill gain: two gain steps, as in Python.
+        let accent_db = accents
+            .filter(|a| !a.is_empty())
+            .map(|a| a[g.slot % a.len()])
+            .filter(|&db| db != 0.0);
         for (k, &s) in piece.iter().enumerate() {
+            let s = match accent_db {
+                Some(db) => apply_gain_i16(s, db),
+                None => s,
+            };
             let v = if g.fill {
                 apply_gain_i16(s, fill_gain_db)
             } else {
@@ -340,6 +354,7 @@ mod render_tests {
                 fill: false,
                 reverse: false,
                 shaped: true,
+                slot: 0,
             },
             QGrain {
                 place_ms: 1,
@@ -348,9 +363,10 @@ mod render_tests {
                 fill: false,
                 reverse: false,
                 shaped: true,
+                slot: 0,
             },
         ];
-        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0, None).unwrap();
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0, None, None).unwrap();
         assert_eq!(out[0], 30000);
         assert_eq!(out[1], i16::MAX); // 30000 + 30000 saturates
         assert_eq!(out[2], 30000);
@@ -368,8 +384,84 @@ mod render_tests {
             fill: true,
             reverse: false,
             shaped: true,
+            slot: 0,
         }];
-        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0, None).unwrap();
+        let out = render_q_mono_i16(&src, 1000, &plan, 4, 2.0, 2, -6.0, 0.0, None, None).unwrap();
+        assert_eq!(out[0], apply_gain_i16(10000, -6.0));
+    }
+
+    #[test]
+    fn accent_follows_the_slot_and_rides_before_the_fill_gain() {
+        // Python `_accent`: the hit in slot 1 takes -6 dB, the 0 dB slot 0 is untouched, and a fill grain
+        // in slot 1 takes its accent first and the fill gain second (two gain steps).
+        let src = vec![10000i16; 4];
+        let hit = QGrain {
+            place_ms: 0,
+            start_ms: 0,
+            len_ms: 2,
+            fill: false,
+            reverse: false,
+            shaped: true,
+            slot: 0,
+        };
+        let accented_hit = QGrain {
+            place_ms: 2,
+            slot: 1,
+            ..hit
+        };
+        let fill = QGrain {
+            place_ms: 0,
+            start_ms: 0,
+            len_ms: 2,
+            fill: true,
+            reverse: false,
+            shaped: true,
+            slot: 1,
+        };
+        let accents = [0.0, -6.0];
+        let out = render_q_mono_i16(
+            &src,
+            1000,
+            &[hit],
+            4,
+            2.0,
+            2,
+            -6.0,
+            0.0,
+            None,
+            Some(&accents),
+        )
+        .unwrap();
+        assert_eq!(out[0], 10000);
+        let out = render_q_mono_i16(
+            &src,
+            1000,
+            &[accented_hit],
+            4,
+            2.0,
+            2,
+            -6.0,
+            0.0,
+            None,
+            Some(&accents),
+        )
+        .unwrap();
+        assert_eq!(out[2], apply_gain_i16(10000, -6.0));
+        let out = render_q_mono_i16(
+            &src,
+            1000,
+            &[fill],
+            4,
+            2.0,
+            2,
+            -6.0,
+            0.0,
+            None,
+            Some(&accents),
+        )
+        .unwrap();
+        assert_eq!(out[0], apply_gain_i16(apply_gain_i16(10000, -6.0), -6.0));
+        let out = render_q_mono_i16(&src, 1000, &[fill], 4, 2.0, 2, -6.0, 0.0, None, None).unwrap();
         assert_eq!(out[0], apply_gain_i16(10000, -6.0));
     }
 }

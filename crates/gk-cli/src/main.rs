@@ -289,6 +289,7 @@ pub fn render_q(
         env_pct,
         reverse_prob,
         band,
+        None,
     )
 }
 
@@ -305,6 +306,7 @@ pub fn render_q_pattern(
     env_pct: f64,
     reverse_prob: f64,
     band: Option<(f64, f64)>,
+    accents: Option<&[f64]>,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -336,7 +338,7 @@ pub fn render_q_pattern(
         .collect();
     let fill_db = if fill { -6.0 } else { 0.0 };
     let out = gk_mix::q_plan::render_q_mono_i16(
-        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db, env_pct, band,
+        &mono_i16, rate, &plan, total_ms, slot_ms, grain_len, fill_db, env_pct, band, accents,
     )
     .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
@@ -888,17 +890,11 @@ fn render_request(
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
         let rendered = if let Some(spec) = request.pattern.as_deref() {
-            if request.accents.is_some() {
-                eprintln!(
-                    "UNSUPPORTED: amc m q with acc is not ported yet (docs/parity-matrix.md)"
-                );
-                return ExitCode::from(2);
-            }
-            let (pattern, cycle_beats, _accents) = match gk_mix::pattern::resolve_pattern(
+            let (pattern, cycle_beats, accents) = match gk_mix::pattern::resolve_pattern(
                 spec,
                 request.cycle_beats,
                 request.rotation,
-                None,
+                request.accents.as_deref(),
             ) {
                 Ok(r) => r,
                 Err(msg) => {
@@ -916,6 +912,7 @@ fn render_request(
                 env_pct,
                 reverse_prob,
                 request.band,
+                accents.as_deref(),
             )
         } else {
             let k = request.euclid_k.unwrap_or(3);
