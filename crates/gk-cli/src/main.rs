@@ -658,10 +658,17 @@ fn load_source_for_tui(path: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Run on the TUI's Run panel: the same `grainneukeln-cli` binary, next to this one, renders the WAV.
+fn render_for_tui(source: &str, tokens: &[String], dest_dir: &str) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let cli = exe.with_file_name(format!("grainneukeln-cli{}", std::env::consts::EXE_SUFFIX));
+    gk_cli::tui_render::render_with_cli(&cli, source, tokens, dest_dir)
+}
+
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     if cli.tui {
-        return match gk_tui::run(parse_amc_for_tui, load_source_for_tui) {
+        return match gk_tui::run(parse_amc_for_tui, load_source_for_tui, render_for_tui) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("TUI: {e}");

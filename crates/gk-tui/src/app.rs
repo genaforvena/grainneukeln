@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::keys::{self, Action};
 use crate::mixer::{self, MixerFields, MixerValues};
 use crate::params::{self, ParamsFields, ParamsValues};
-use crate::run_panel::RunPanel;
+use crate::run_panel::{self, RunPanel, Start};
 use crate::session::SessionState;
 use crate::tracks::TracksPanel;
 
@@ -60,6 +60,14 @@ fn no_parser(_: &str) -> Result<String, String> {
     Err("no amc parser is wired into this TUI".to_string())
 }
 
+/// Renders one grind through the CLI's engine (the caller's, injected because gk-cli depends on gk-tui): the
+/// source path, the amc words, the output directory. `Ok` carries the written file, `Err` the reason.
+pub type RenderRunner = fn(&str, &[String], &str) -> Result<String, String>;
+
+fn no_renderer(_: &str, _: &[String], _: &str) -> Result<String, String> {
+    Err("no render engine is wired into this TUI".to_string())
+}
+
 /// Loads a local source file on Enter in the source panel (the caller's decoder, injected because gk-tui does not
 /// depend on gk-audio). `Ok` carries a short summary for the status line; `Err` carries why the file did not load.
 pub type SourceLoader = fn(&str) -> Result<String, String>;
@@ -84,6 +92,9 @@ pub struct App {
     pub source_status: Option<String>,
     parser: AmcParser,
     loader: SourceLoader,
+    renderer: RenderRunner,
+    /// The path of the loaded local source (Python `cutter` source), read by Run.
+    pub source_path: String,
     /// The params the session runs with (Python `state.py` defaults until a value is typed and Run applies it).
     pub params: ParamsValues,
     /// The seven params inputs as typed, in `PARAMS_FIELDS` order.
@@ -197,6 +208,8 @@ impl App {
             source_status: None,
             parser: no_parser,
             loader: no_loader,
+            renderer: no_renderer,
+            source_path: String::new(),
             params: default_params(),
             params_text: default_params_text(),
             params_cursor: 0,
@@ -226,6 +239,16 @@ impl App {
         Self {
             parser,
             loader,
+            ..Self::new()
+        }
+    }
+
+    /// A model wired with the parser, the loader and the render engine that Run calls.
+    pub fn with_engine(parser: AmcParser, loader: SourceLoader, renderer: RenderRunner) -> Self {
+        Self {
+            parser,
+            loader,
+            renderer,
             ..Self::new()
         }
     }
@@ -312,6 +335,7 @@ impl App {
             SourceKind::Path => match (self.loader)(&text) {
                 Ok(summary) => {
                     self.source_loaded = true;
+                    self.source_path = text.clone();
                     format!("✓ Loaded: {summary}")
                 }
                 Err(reason) => format!("Load failed: {reason}"),
@@ -459,13 +483,34 @@ impl App {
         self.params_text = params::text_from_values(&self.params);
     }
 
-    /// Ctrl+R, as Python `action_run`: apply the params and the mixer, then the Run panel's start gate. The engine
-    /// render that follows a passed gate is not wired yet; the log stops at "Running...".
+    /// Ctrl+R, as Python `action_run`: apply the params and the mixer, then the Run panel's start gate. A passed gate
+    /// renders one WAV through the injected engine (the CLI's own binary), and the log says where it went. Series
+    /// runs and the Uxn control are not rendered yet; the log says so instead of rendering something else.
     pub fn run_grind(&mut self) {
         self.apply_params();
         let session = self.session_view();
         // No Uxn control in the model yet, so no ROM is checked; the answer is never read while it is off.
-        let _ = self.run.start(&session, |_| false);
+        let combinations = match self.run.start(&session, |_| false) {
+            Start::Refused => return,
+            Start::Go { combinations } => combinations,
+        };
+        if combinations > 1 {
+            self.run
+                .log
+                .push("Series runs are not rendered by the TUI yet: nothing written.".to_string());
+            return;
+        }
+        let tokens = match run_panel::amc_tokens(&session) {
+            Ok(tokens) => tokens,
+            Err(reason) => {
+                self.run.log.push(format!("Run failed: {reason}"));
+                return;
+            }
+        };
+        match (self.renderer)(&self.source_path, &tokens, &session.output_dir) {
+            Ok(path) => self.run.log.push(format!("Done: {path}")),
+            Err(reason) => self.run.log.push(format!("Run failed: {reason}")),
+        }
     }
 
     /// The session the Run gate reads, built from the panels' values.
@@ -910,9 +955,18 @@ mod run_panel_tests {
         Ok("1 frames · 44100 Hz".to_string())
     }
 
+    /// The engine stand-in: reports the amc words it was asked to render, as the path it "wrote".
+    fn echo_renderer(_: &str, tokens: &[String], _: &str) -> Result<String, String> {
+        Ok(tokens.join(" "))
+    }
+
+    fn failing_renderer(_: &str, _: &[String], _: &str) -> Result<String, String> {
+        Err("the render failed: bad source".to_string())
+    }
+
     /// A model with a loaded source and a sample length, as a user gets by typing a file and Run's params.
     fn loaded_app() -> App {
-        let mut app = App::with_wiring(no_parser, fake_loader);
+        let mut app = App::with_engine(no_parser, fake_loader, echo_renderer);
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
@@ -931,11 +985,31 @@ mod run_panel_tests {
     }
 
     #[test]
-    fn ctrl_r_with_a_loaded_source_passes_the_gate() {
+    fn ctrl_r_with_a_loaded_source_renders_the_session_through_the_engine() {
         let mut app = loaded_app();
         app.handle_key(ctrl('r'));
         assert!(app.source_loaded);
-        assert_eq!(app.run.log, vec!["Running...".to_string()]);
+        assert_eq!(app.source_path, "clip.wav");
+        assert_eq!(
+            app.run.log,
+            vec![
+                "Running...".to_string(),
+                "Done: amc m rw l 300 w 2 env 8 rv 0".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_render_is_logged_and_the_run_stays_available() {
+        let mut app = App::with_engine(no_parser, fake_loader, failing_renderer);
+        app.focus = Focus::Panel('1');
+        app.source_text = "clip.wav".to_string();
+        app.submit_source();
+        app.handle_key(ctrl('r'));
+        assert_eq!(
+            app.run.log.last().map(String::as_str),
+            Some("Run failed: the render failed: bad source")
+        );
     }
 
     #[test]
@@ -947,7 +1021,11 @@ mod run_panel_tests {
         app.handle_key(ctrl('r'));
         assert_eq!(
             app.run.log,
-            vec!["Series armed: 2 combinations queued.", "Running..."]
+            vec![
+                "Series armed: 2 combinations queued.",
+                "Running...",
+                "Series runs are not rendered by the TUI yet: nothing written."
+            ]
         );
     }
 

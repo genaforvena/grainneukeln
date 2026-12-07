@@ -6,6 +6,50 @@ use gk_series::expand_amc_series;
 
 use crate::session::SessionState;
 
+/// The words the CLI reads after `amc` for one render of the session (`amc m rw l 300 w 2 env 8 rv 0 seed 0`).
+/// Mapped here: the rw, q and poly mixers, the window divider, speeds, env, reverse, seed, one band (`c low high`)
+/// and the euclid `ek`/`en` of q. A session outside that is refused with the reason, not rendered differently.
+pub fn amc_tokens(s: &SessionState) -> Result<Vec<String>, String> {
+    if !matches!(s.mode.as_str(), "rw" | "q" | "poly") {
+        return Err(format!("mode {} is not mapped to an amc line yet", s.mode));
+    }
+    let mut t = vec![
+        "amc".to_string(),
+        "m".to_string(),
+        s.mode.clone(),
+        "l".to_string(),
+        s.sample_length_ms.to_string(),
+        "w".to_string(),
+        s.window_divider.to_string(),
+    ];
+    if s.speed != 1.0 {
+        t.extend(["s".to_string(), s.speed.to_string()]);
+    }
+    if s.sample_speed != 1.0 {
+        t.extend(["ss".to_string(), s.sample_speed.to_string()]);
+    }
+    t.extend(["env".to_string(), s.env_pct.to_string()]);
+    t.extend(["rv".to_string(), s.reverse_prob.to_string()]);
+    if s.mode == "q" {
+        t.extend(["ek".to_string(), s.euclid_k.to_string()]);
+        t.extend(["en".to_string(), s.euclid_n.to_string()]);
+    }
+    if let Some(n) = s.seed.as_i64() {
+        t.extend(["seed".to_string(), n.to_string()]);
+    }
+    let bands: Vec<_> = s.tracks.iter().filter(|tr| !tr.bypass).collect();
+    match bands.len() {
+        0 => {}
+        1 => t.extend([
+            "c".to_string(),
+            bands[0].low.to_string(),
+            bands[0].high.to_string(),
+        ]),
+        _ => return Err("several bands are not mapped to an amc line yet".to_string()),
+    }
+    Ok(t)
+}
+
 /// What the gate decided for one press of Run.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Start {
@@ -90,6 +134,7 @@ pub fn button_label(ready: Result<(), String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::TrackSpec;
 
     fn loaded() -> SessionState {
         SessionState {
@@ -170,6 +215,57 @@ mod tests {
         assert_eq!(
             button_label(Err("load a source first".to_string())),
             "Run grind — load a source first"
+        );
+    }
+
+    #[test]
+    fn a_plain_session_maps_to_the_amc_words_the_cli_reads() {
+        let s = SessionState {
+            loaded: true,
+            sample_length_ms: 300,
+            seed: serde_json::json!(0),
+            ..SessionState::default()
+        };
+        let t = amc_tokens(&s).unwrap();
+        assert_eq!(t.join(" "), "amc m rw l 300 w 2 env 8 rv 0 seed 0");
+    }
+
+    #[test]
+    fn one_band_and_q_euclid_are_mapped_and_speeds_only_when_set() {
+        let s = SessionState {
+            mode: "q".to_string(),
+            sample_length_ms: 120,
+            speed: 0.5,
+            euclid_k: 3,
+            euclid_n: 8,
+            tracks: vec![TrackSpec::new(200, 3000)],
+            seed: serde_json::Value::Null,
+            ..SessionState::default()
+        };
+        let t = amc_tokens(&s).unwrap();
+        assert_eq!(
+            t.join(" "),
+            "amc m q l 120 w 2 s 0.5 env 8 rv 0 ek 3 en 8 c 200 3000"
+        );
+    }
+
+    #[test]
+    fn unmapped_mode_and_several_bands_are_refused_with_the_reason() {
+        let lib = SessionState {
+            mode: "lib".to_string(),
+            ..SessionState::default()
+        };
+        assert_eq!(
+            amc_tokens(&lib).unwrap_err(),
+            "mode lib is not mapped to an amc line yet"
+        );
+        let two = SessionState {
+            tracks: vec![TrackSpec::new(0, 100), TrackSpec::new(200, 300)],
+            ..SessionState::default()
+        };
+        assert_eq!(
+            amc_tokens(&two).unwrap_err(),
+            "several bands are not mapped to an amc line yet"
         );
     }
 }
