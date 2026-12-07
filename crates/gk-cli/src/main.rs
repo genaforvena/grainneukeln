@@ -211,6 +211,7 @@ fn grain_base_ms(source: &Audio) -> i64 {
 /// Python `PolyphonicAutoMixer.mix` on decoded mono audio (`m poly`, with `pr` streams or the default
 /// 4 against 3). Onsets are snapped to the finest grid the streams share (beat / lcm of the ratios).
 /// The render is 16-bit exact (Python works on int16 too); stereo is refused.
+#[allow(clippy::too_many_arguments)]
 pub fn render_poly(
     source: &Audio,
     seed: u64,
@@ -218,6 +219,7 @@ pub fn render_poly(
     env_pct: f64,
     reverse_prob: f64,
     bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -254,6 +256,7 @@ pub fn render_poly(
         total_ms,
         env_pct,
         bands,
+        grain_speed,
     )
     .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
@@ -381,6 +384,7 @@ pub fn render_q_pattern(
 /// Python `LibraryAutoMixer` on decoded mono audio (`m lib`): grains are cut on the beat grid, their four
 /// axes are calibrated and clustered (k-means), and the sequence walks the clusters (`sim` or `con`).
 /// Every grain is enveloped by `env_pct` (Python default 8). The render is f32 like `rw`; stereo is refused.
+#[allow(clippy::too_many_arguments)]
 pub fn render_lib(
     source: &Audio,
     seed: u64,
@@ -389,6 +393,7 @@ pub fn render_lib(
     grain_len_ms: i64,
     env_pct: f64,
     bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -411,8 +416,16 @@ pub fn render_lib(
     let norm = gk_mix::lib_plan::library_features(source, &positions, grain_len_ms);
     let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
     let seq = gk_mix::lib_plan::lib_sequence(&norm, k, contrast, seed, steps);
-    gk_mix::lib_plan::render_lib(source, &positions, grain_len_ms, &seq, env_pct, bands)
-        .map_err(|e| format!("band filter: {e}"))
+    gk_mix::lib_plan::render_lib(
+        source,
+        &positions,
+        grain_len_ms,
+        &seq,
+        env_pct,
+        bands,
+        grain_speed,
+    )
+    .map_err(|e| format!("band filter: {e}"))
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
@@ -1076,17 +1089,24 @@ fn render_poly_channels_request(
         );
         return ExitCode::from(2);
     }
-    if request.speed.is_some() || request.grain_speed.is_some() || request.snap {
-        eprintln!("UNSUPPORTED: amc m poly with c and s, ss or snap is not ported yet (docs/parity-matrix.md)");
-        return ExitCode::from(2);
-    }
     let seed = request.seed.unwrap_or_else(clock_seed);
     let env_pct = request.env_pct.unwrap_or(8.0);
     let reverse_prob = request.reverse_prob.unwrap_or(0.0);
     let default = gk_mix::poly_plan::default_streams();
     let streams = request.streams.as_deref().unwrap_or(&default);
     let bands: Vec<Option<(f64, f64)>> = channels.iter().map(|c| c.band).collect();
-    let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob, &bands) {
+    // Python's poly mixer ignores `snap`; `s` stretches the finished mix, as in every mode.
+    let rendered = match render_poly(
+        source,
+        seed,
+        streams,
+        env_pct,
+        reverse_prob,
+        &bands,
+        request.grain_speed.unwrap_or(1.0),
+    )
+    .and_then(|mix| apply_whole_track_speed(mix, request.speed))
+    {
         Ok(a) => a,
         Err(msg) => {
             eprintln!("{msg}");
@@ -1208,12 +1228,6 @@ fn render_request(
         return render_channels_request(cli, source, request, label);
     }
     if request.lib {
-        if request.speed.is_some() || request.grain_speed.is_some() || request.snap {
-            eprintln!(
-                "UNSUPPORTED: amc m lib with s, ss or snap is not ported yet (docs/parity-matrix.md)"
-            );
-            return ExitCode::from(2);
-        }
         // `c` on `m lib` (Python `_render_grain`): every channel reads the same grain position, is band-passed and
         // overlaid, then enveloped. `2:` (src2) is refused.
         let bands: Vec<Option<(f64, f64)>> = match request.channels.as_ref() {
@@ -1244,7 +1258,19 @@ fn render_request(
         let k = request.lib_clusters.unwrap_or(6) as usize;
         let contrast = request.lib_contrast.unwrap_or(false);
         let env_pct = request.env_pct.unwrap_or(8.0);
-        let rendered = match render_lib(source, seed, k, contrast, grain_len, env_pct, &bands) {
+        // Python's library mixer ignores `snap`; `s` stretches the finished mix, as in every mode.
+        let rendered = match render_lib(
+            source,
+            seed,
+            k,
+            contrast,
+            grain_len,
+            env_pct,
+            &bands,
+            request.grain_speed.unwrap_or(1.0),
+        )
+        .and_then(|mix| apply_whole_track_speed(mix, request.speed))
+        {
             Ok(a) => a,
             Err(msg) => {
                 record_render_failure(
@@ -1262,16 +1288,20 @@ fn render_request(
         return write_output(cli, &rendered, seed, series);
     }
     if request.poly {
-        if request.speed.is_some() || request.grain_speed.is_some() {
-            eprintln!(
-                "UNSUPPORTED: amc m poly with s or ss is not ported yet (docs/parity-matrix.md)"
-            );
-            return ExitCode::from(2);
-        }
         let default = gk_mix::poly_plan::default_streams();
         let streams = request.streams.as_deref().unwrap_or(&default);
         let bands = [request.band];
-        let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob, &bands) {
+        let rendered = match render_poly(
+            source,
+            seed,
+            streams,
+            env_pct,
+            reverse_prob,
+            &bands,
+            request.grain_speed.unwrap_or(1.0),
+        )
+        .and_then(|mix| apply_whole_track_speed(mix, request.speed))
+        {
             Ok(a) => a,
             Err(msg) => {
                 record_render_failure(
@@ -2072,7 +2102,8 @@ mod tests {
         ))
         .expect("lib golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, false, 120, 0.0, &[None]).expect("mono fixture renders");
+        let out =
+            render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2099,7 +2130,8 @@ mod tests {
         ))
         .expect("lk 3 golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 3, false, 120, 0.0, &[None]).expect("mono fixture renders");
+        let out =
+            render_lib(&src, 0, 3, false, 120, 0.0, &[None], 1.0).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2128,7 +2160,8 @@ mod tests {
         ))
         .expect("250 ms golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, false, 250, 0.0, &[None]).expect("mono fixture renders");
+        let out =
+            render_lib(&src, 0, 6, false, 250, 0.0, &[None], 1.0).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2156,7 +2189,8 @@ mod tests {
             std::fs::read_to_string(format!("{root}/tests/reference/lib_contrast_6_golden.json"))
                 .expect("lib contrast golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, true, 120, 0.0, &[None]).expect("mono fixture renders");
+        let out =
+            render_lib(&src, 0, 6, true, 120, 0.0, &[None], 1.0).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2267,6 +2301,7 @@ mod tests {
             0.0,
             0.0,
             &[None],
+            1.0,
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&poly), golden_head("poly_golden.json"));

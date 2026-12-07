@@ -9,7 +9,7 @@
 //! drawn.
 
 use crate::pyrandom::PyRandom;
-use crate::q_plan::pick_grain;
+use crate::q_plan::{pick_grain, stretch_grain_i16};
 use crate::shape::cut_grain_channels_i16;
 
 /// One grain of a polyrhythm stream: stream index, placement on that stream's grid, source cut start, length,
@@ -111,6 +111,7 @@ pub fn plan_poly(
 /// Render the poly plan on mono int16 source samples. Python overlays each grain onto its stream's canvas
 /// at `frames_of(place)` with saturating int16 add (`overlay_bit_identical`), then folds the stream canvases
 /// onto the master canvas at 0 with the same add. The canvas is `frames_of(total_ms)` long.
+#[allow(clippy::too_many_arguments)]
 pub fn render_poly_mono_i16(
     source: &[i16],
     rate: u32,
@@ -119,13 +120,29 @@ pub fn render_poly_mono_i16(
     total_ms: i64,
     env_pct: f64,
     bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
 ) -> Result<Vec<i16>, &'static str> {
     let frames = crate::ms_to_frames(total_ms, rate);
     let mut streams = vec![vec![0i16; frames]; n_streams];
     for g in plan {
+        // Python `_create_grain` order: channel sum, tempo change (`ss`), envelope. A source no longer than
+        // one grain (`shaped` false) skips both.
+        let stretch = grain_speed != 1.0 && g.shaped;
         let piece = cut_grain_channels_i16(
-            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, bands,
+            source,
+            rate,
+            g.start_ms,
+            g.len_ms,
+            g.reverse,
+            g.shaped && !stretch,
+            env_pct,
+            bands,
         )?;
+        let piece = if stretch {
+            stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
+        } else {
+            piece
+        };
         let at = crate::ms_to_frames(g.place_ms, rate);
         let canvas = &mut streams[g.stream];
         for (k, &v) in piece.iter().enumerate() {

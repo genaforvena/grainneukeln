@@ -182,7 +182,7 @@ pub fn plan_q(
 /// Python `change_audioseg_tempo` then `apply_envelope` on one mono int16 slot: the phase-vocoder stretch
 /// (f32 on `x / 2**15`), rounded back to int16 on `2**15 - 1`, then the envelope sized by the stretched
 /// grain's length in whole milliseconds (pydub `len`, rounded), which is what `apply_envelope` slices.
-fn stretch_grain_i16(
+pub(crate) fn stretch_grain_i16(
     piece: &[i16],
     rate: u32,
     speed: f64,

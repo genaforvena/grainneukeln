@@ -14,6 +14,7 @@ use crate::features::{
 };
 use crate::ms_to_frames;
 use crate::npgen::DefaultRng;
+use crate::q_plan::stretch_grain_i16;
 use crate::shape::apply_envelope;
 use gk_audio::Audio;
 
@@ -104,6 +105,7 @@ pub fn lib_sequence(
 /// length), overlaid once per band (Python `_render_grain`: every channel reads the same position, is
 /// band-passed unless `None`, and is overlaid), then enveloped by `env_pct`. The slots are concatenated in
 /// sequence order. `[None]` is the plain grain.
+#[allow(clippy::too_many_arguments)]
 pub fn render_lib(
     source: &Audio,
     positions: &[i64],
@@ -111,6 +113,7 @@ pub fn render_lib(
     seq: &[usize],
     env_pct: f64,
     bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
 ) -> Result<Audio, &'static str> {
     let rate = source.sample_rate;
     let ch = source.channels as usize;
@@ -140,8 +143,19 @@ pub fn render_lib(
                 *dst += v;
             }
         }
-        apply_envelope(&mut slot, ch, rate, grain_len_ms, env_pct);
-        samples.extend_from_slice(&slot);
+        if grain_speed == 1.0 {
+            apply_envelope(&mut slot, ch, rate, grain_len_ms, env_pct);
+            samples.extend_from_slice(&slot);
+        } else {
+            // `ss`: the summed int16 slot is tempo-changed, then enveloped over its new length (mono only,
+            // as the caller checks).
+            let piece: Vec<i16> = slot
+                .iter()
+                .map(|&v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+                .collect();
+            let piece = stretch_grain_i16(&piece, rate, grain_speed, env_pct)?;
+            samples.extend(piece.iter().map(|&v| f32::from(v) / 32768.0));
+        }
     }
     Ok(Audio {
         samples,
@@ -169,7 +183,7 @@ mod band_tests {
         let seq = [0usize, 1];
         let band = (100.0, 300.0);
         let render = |bands: &[Option<(f64, f64)>]| {
-            render_lib(&src, &positions, 6, &seq, 0.0, bands)
+            render_lib(&src, &positions, 6, &seq, 0.0, bands, 1.0)
                 .unwrap()
                 .samples
         };
@@ -180,5 +194,26 @@ mod band_tests {
         for ((x, y), z) in a.iter().zip(&b).zip(&both) {
             assert!((x + y - z).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn grain_speed_stretches_every_slot_before_it_is_appended() {
+        let rate = 8000;
+        let src = Audio {
+            samples: (0..8000)
+                .map(|i| ((i * 37) % 200) as f32 / 200.0 - 0.5)
+                .collect(),
+            channels: 1,
+            sample_rate: rate,
+        };
+        let render = |speed| {
+            render_lib(&src, &[0, 500], 250, &[0, 1], 8.0, &[None], speed)
+                .unwrap()
+                .samples
+                .len()
+        };
+        assert_eq!(render(1.0), 4000);
+        // 2000 frames at half speed are about 4000; the envelope keeps all but the last frame or so.
+        assert!((7990..=8000).contains(&render(0.5)), "{}", render(0.5));
     }
 }
