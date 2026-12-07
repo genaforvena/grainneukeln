@@ -58,6 +58,48 @@ pub fn parse_query(q: &str) -> (Option<String>, Option<String>) {
     (None, Some(q))
 }
 
+/// Python `_format_duration`: `m:ss` from whole seconds (truncated), `?` when unknown.
+pub fn format_duration(seconds: Option<f64>) -> String {
+    match seconds {
+        None => "?".to_string(),
+        Some(sec) => {
+            let total = sec.trunc() as i64;
+            format!("{}:{:02}", total / 60, total % 60)
+        }
+    }
+}
+
+/// Python `_format_views`: `—` for none or zero, `1.2M` from a million, `12K` from a thousand
+/// (rounded half to even, as Python's `:.0f`), else the count.
+pub fn format_views(n: Option<u64>) -> String {
+    match n {
+        None | Some(0) => "—".to_string(),
+        Some(n) if n >= 1_000_000 => format!("{:.1}M", n as f64 / 1_000_000.0),
+        Some(n) if n >= 1_000 => format!("{:.0}K", n as f64 / 1_000.0),
+        Some(n) => n.to_string(),
+    }
+}
+
+/// Python `format_result_line`: the title, then a second line with channel, duration and views.
+/// `idx` (1-based) is right-aligned in two columns when given.
+pub fn format_result_line(
+    title: &str,
+    channel: &str,
+    duration: Option<f64>,
+    views: Option<u64>,
+    idx: Option<usize>,
+) -> String {
+    let n = match idx {
+        Some(i) => format!("{i:>2}. "),
+        None => String::new(),
+    };
+    format!(
+        "{n}{title}\n      {channel} · {} · {} views",
+        format_duration(duration),
+        format_views(views)
+    )
+}
+
 /// Python `strip() or None`: an empty part is absent, not the empty string.
 fn non_empty(s: &str) -> Option<String> {
     if s.is_empty() {
@@ -114,6 +156,49 @@ mod tests {
             (None, Some("Radiohead -".to_string()))
         );
         assert_eq!(parse_query("Radiohead - x"), s("Radiohead", "x"));
+    }
+
+    #[test]
+    fn result_formatters_match_python_outputs() {
+        // Outputs captured from youtube/search.py (_format_duration, _format_views,
+        // format_result_line) with yt_dlp stubbed out; 1500 and 2500 round half to even.
+        assert_eq!(format_duration(None), "?");
+        assert_eq!(format_duration(Some(240.9)), "4:00");
+        assert_eq!(format_duration(Some(3600.0)), "60:00");
+        assert_eq!(format_duration(Some(12345.6)), "205:45");
+        assert_eq!(format_views(None), "—");
+        assert_eq!(format_views(Some(0)), "—");
+        assert_eq!(format_views(Some(1499)), "1K");
+        assert_eq!(format_views(Some(1500)), "2K");
+        assert_eq!(format_views(Some(2500)), "2K");
+        assert_eq!(format_views(Some(999_999)), "1000K");
+        assert_eq!(format_views(Some(1_049_999)), "1.0M");
+        assert_eq!(format_views(Some(1_050_000)), "1.1M");
+        assert_eq!(format_views(Some(12_345_678)), "12.3M");
+        assert_eq!(
+            format_result_line(
+                "Karma Police",
+                "Radiohead - Topic",
+                Some(264.2),
+                Some(1_500_000),
+                Some(3)
+            ),
+            " 3. Karma Police\n      Radiohead - Topic · 4:24 · 1.5M views"
+        );
+        assert_eq!(
+            format_result_line(
+                "Karma Police",
+                "Radiohead - Topic",
+                Some(264.2),
+                Some(1_500_000),
+                None
+            ),
+            "Karma Police\n      Radiohead - Topic · 4:24 · 1.5M views"
+        );
+        assert_eq!(
+            format_result_line("x", "c", None, None, Some(12)),
+            "12. x\n      c · ? · — views"
+        );
     }
 
     #[test]
