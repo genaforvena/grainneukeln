@@ -175,6 +175,9 @@ pub struct App {
     pub mixer_text: [String; 10],
     /// Which mixer focus stop has the focus: an index into `MIXER_STOPS`.
     pub mixer_cursor: usize,
+    /// The mode select's overlay while it is open: the highlighted option. Python's Textual Select opens on
+    /// Down, Up, Enter or Space and keeps the value until Enter or Space selects the highlight.
+    pub mixer_mode_highlight: Option<String>,
     /// The bands panel (Ctrl+4): the tracks and the selected row. Its keys are a, d, t and b.
     pub tracks: TracksPanel,
     /// Which bands control has focus: 0 the table, 1 the low input, 2 the high input (Tab cycles them).
@@ -349,6 +352,7 @@ impl App {
             mixer_pick: MixerPick::from_values(&default_mixer()),
             mixer_text: mixer::text_from_values(&default_mixer()),
             mixer_cursor: 0,
+            mixer_mode_highlight: None,
             tracks: TracksPanel::new(crate::session::SessionState::default().tracks),
             tracks_focus: 0,
             track_text: ["0".to_string(), "15000".to_string()],
@@ -649,9 +653,7 @@ impl App {
         };
         let toggle = matches!(code, KeyCode::Char(' ') | KeyCode::Enter);
         match MIXER_STOPS[self.mixer_cursor] {
-            MixerStop::Mode if step != 0 => {
-                self.mixer_pick.mode = step_option(&mixer::MODES, &self.mixer_pick.mode, step);
-            }
+            MixerStop::Mode => self.mixer_mode_key(code, step),
             MixerStop::LibPolicy if step != 0 => {
                 self.mixer_pick.lib_policy =
                     step_option(&mixer::LIB_POLICIES, &self.mixer_pick.lib_policy, step);
@@ -667,6 +669,24 @@ impl App {
                     }
                     _ => {}
                 }
+            }
+            _ => {}
+        }
+    }
+
+    /// The mode select as a Textual Select: a closed select opens on Down, Up, Enter or Space with the highlight on
+    /// the current value; an open one moves the highlight on Up or Down and takes it on Enter or Space.
+    fn mixer_mode_key(&mut self, code: KeyCode, step: isize) {
+        match (self.mixer_mode_highlight.clone(), code) {
+            (None, KeyCode::Down | KeyCode::Up | KeyCode::Enter | KeyCode::Char(' ')) => {
+                self.mixer_mode_highlight = Some(self.mixer_pick.mode.clone());
+            }
+            (Some(h), KeyCode::Down | KeyCode::Up) => {
+                self.mixer_mode_highlight = Some(step_option(&mixer::MODES, &h, step));
+            }
+            (Some(h), KeyCode::Enter | KeyCode::Char(' ')) => {
+                self.mixer_pick.mode = h;
+                self.mixer_mode_highlight = None;
             }
             _ => {}
         }
@@ -1401,11 +1421,25 @@ mod tests {
         app.handle_key(ctrl('3'));
         // Tab order: mode, lib policy, euclid k, ... , snap, gap-fill.
         assert_eq!(MIXER_STOPS[app.mixer_cursor], MixerStop::Mode);
+        // Python's Select: one Down opens the overlay and the value stays; Down moves the highlight; Enter selects.
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(
+            app.mixer_pick.mode, "rw",
+            "the first Down only opens the select"
+        );
+        assert_eq!(app.mixer_mode_highlight.as_deref(), Some("rw"));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.mixer_mode_highlight.as_deref(), Some("q"));
+        assert_eq!(app.mixer_pick.mode, "rw");
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.mixer_pick.mode, "q");
+        assert_eq!(app.mixer_mode_highlight, None);
+        // Reopened, the highlight stops at the last option.
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(
             app.mixer_pick.mode, "lib",
             "the select stops at its last option"

@@ -117,9 +117,13 @@ pub fn draw(frame: &mut Frame, app: &App) {
             } else if *id == '3' {
                 use crate::app::{MixerStop, MIXER_FIELDS, MIXER_STOPS};
                 match MIXER_STOPS[app.mixer_cursor] {
-                    MixerStop::Mode => {
-                        format!("Ctrl+{id}  {name}: mode = {}", app.mixer_pick.mode)
-                    }
+                    MixerStop::Mode => match &app.mixer_mode_highlight {
+                        Some(h) => format!(
+                            "Ctrl+{id}  {name}: mode = {} (open, highlight {h})",
+                            app.mixer_pick.mode
+                        ),
+                        None => format!("Ctrl+{id}  {name}: mode = {}", app.mixer_pick.mode),
+                    },
                     MixerStop::LibPolicy => {
                         format!(
                             "Ctrl+{id}  {name}: lib_policy = {}",
