@@ -461,11 +461,12 @@ pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, 
     }
 }
 
-/// The beat period (ms) the M1 beat pipeline gives the source, and the source length (ms). Falls back to the
+/// The beat period (ms) the M1 beat pipeline gives the source (on the mono mix, as librosa), and the source length (ms). Falls back to the
 /// 120 ms sample length when the grid has no beat interval, as Python does.
 fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
     let rate = source.sample_rate;
-    let env = gk_onset::beat_onset_envelope(&source.samples, rate);
+    let mono = gk_onset::mono(&source.samples, source.channels);
+    let env = gk_onset::beat_onset_envelope(&mono, rate);
     let (_tempo, frames) = gk_onset::beat_track(&env, rate, M1_TIGHTNESS, true);
     let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, rate)
         .iter()
@@ -621,7 +622,8 @@ pub fn render_lib(
     let rate = source.sample_rate;
     let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
     let (_tempo, frames) = {
-        let env = gk_onset::beat_onset_envelope(&source.samples, rate);
+        let mono = gk_onset::mono(&source.samples, source.channels);
+        let env = gk_onset::beat_onset_envelope(&mono, rate);
         gk_onset::beat_track(&env, rate, M1_TIGHTNESS, true)
     };
     let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, rate)
