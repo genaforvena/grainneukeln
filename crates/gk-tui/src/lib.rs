@@ -9,6 +9,7 @@ pub mod keys;
 pub mod mixer;
 pub mod outputs;
 pub mod params;
+pub mod player;
 pub mod recipe;
 pub mod render;
 pub mod run;
