@@ -53,6 +53,82 @@ pub struct Cli {
     /// without it (Python's contract, `tests/test_low_memory_bit_identity.py`), so it changes nothing here.
     #[arg(long)]
     pub low_memory: bool,
+    // Python flags whose Rust seam has not landed (docs/parity-matrix.md). They are listed in
+    // `--help` so the flag surface matches main.py; `unported_flag` refuses any that is set.
+    /// Launch the terminal UI (not ported yet: parity-matrix "Launch TUI", W3).
+    #[arg(long)]
+    pub tui: bool,
+    /// Record SECONDS of live mic audio as the source (default 10). Not ported yet (Seam 8).
+    #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = "10")]
+    pub record: Option<f64>,
+    /// Capture source for --record (see --list-inputs). Not ported yet (Seam 8).
+    #[arg(long, value_name = "DEV")]
+    pub record_device: Option<String>,
+    /// Pin the capture backend: pw-record | parecord | ffmpeg | arecord. Not ported yet (Seam 8).
+    #[arg(long, value_name = "BACKEND")]
+    pub record_backend: Option<String>,
+    /// List capture backends and sources, then exit. Not ported yet (Seam 8).
+    #[arg(long)]
+    pub list_inputs: bool,
+    /// Serve the LAN pult on PORT (default 8731). Not ported yet (Seam 9).
+    #[arg(long, value_name = "PORT", num_args = 0..=1, default_missing_value = "8731")]
+    pub pult: Option<u16>,
+    /// Interface for --pult (default 0.0.0.0). Not ported yet (Seam 9).
+    #[arg(long, value_name = "ADDR")]
+    pub pult_bind: Option<String>,
+    /// When the source is a search query, pick result N (1-based). Not ported yet (Seam 9).
+    #[arg(long, value_name = "N")]
+    pub pick: Option<usize>,
+    /// Drive renders from a Uxn param-sequencer ROM (default: the vendored paramgen.rom). Not
+    /// ported yet (Seam 9 or later).
+    #[arg(long, value_name = "ROM_PATH", num_args = 0..=1, default_missing_value = "__default__")]
+    pub uxn_ctrl: Option<String>,
+    /// Number of Uxn ticks (default 8). Not ported yet.
+    #[arg(long, value_name = "N")]
+    pub uxn_ticks: Option<u32>,
+    /// Step between Uxn tick numbers (default 1). Not ported yet.
+    #[arg(long, value_name = "N")]
+    pub uxn_stride: Option<u32>,
+    /// First Uxn tick number (default 0). Not ported yet.
+    #[arg(long, value_name = "N")]
+    pub uxn_start: Option<u32>,
+    /// Closed-loop Uxn control fed by the source's rhythm density. Not ported yet.
+    #[arg(long)]
+    pub uxn_feedback: bool,
+}
+
+/// The first Python flag the user set that this binary does not implement yet, with the
+/// parity-matrix row that owns it. `None` when every set flag is ported.
+pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
+    if cli.tui {
+        Some("--tui (Launch TUI, parity-matrix.md, todo)")
+    } else if cli.record.is_some() {
+        Some("--record (Record mic take, parity-matrix.md, todo)")
+    } else if cli.record_device.is_some() {
+        Some("--record-device (Record device pick, parity-matrix.md, todo)")
+    } else if cli.record_backend.is_some() {
+        Some("--record-backend (Record backend pin, parity-matrix.md, todo)")
+    } else if cli.list_inputs {
+        Some("--list-inputs (List capture sources, parity-matrix.md, todo)")
+    } else if cli.pult.is_some() {
+        Some("--pult (Serve LAN pult, parity-matrix.md, todo)")
+    } else if cli.pult_bind.is_some() {
+        Some("--pult-bind (Pult bind address, parity-matrix.md, todo)")
+    } else if cli.pick.is_some() {
+        Some("--pick (Pick search result N, parity-matrix.md, todo)")
+    } else if cli.uxn_ctrl.is_some() {
+        Some("--uxn-ctrl (Uxn ROM control, parity-matrix.md, todo)")
+    } else if cli.uxn_ticks.is_some() {
+        Some("--uxn-ticks (Uxn tick count, parity-matrix.md, todo)")
+    } else if cli.uxn_stride.is_some() {
+        Some("--uxn-stride (Uxn tick stride, parity-matrix.md, todo)")
+    } else if cli.uxn_start.is_some() {
+        Some("--uxn-start (Uxn start tick, parity-matrix.md, todo)")
+    } else if cli.uxn_feedback {
+        Some("--uxn-feedback (Uxn closed-loop feedback, parity-matrix.md, todo)")
+    } else {
+        None
+    }
 }
 
 impl Cli {
@@ -791,6 +867,10 @@ fn clock_seed() -> u64 {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(flag) = unported_flag(&cli) {
+        eprintln!("UNSUPPORTED: {flag} is not ported yet (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
     // A bracketed amc line expands to one plain amc line per combination (series.rs). Every
     // combination is checked before the source is decoded, so a bad token fails as it did before.
     let combos = match series::expand_command_line(&cli.command_line()) {
@@ -1583,6 +1663,35 @@ mod tests {
         assert!(len("amc l x").is_err());
         assert!(len("amc l").is_err());
         assert!(len("amc l -5").is_err());
+    }
+
+    #[test]
+    fn python_flags_parse_and_unported_ones_are_refused() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args);
+        // A set-but-unported flag is named; ported and unset flags pass through.
+        let c = parse(&["g", "in.wav", "out", "amc", "--tui"]).unwrap();
+        assert!(unported_flag(&c).unwrap().starts_with("--tui"));
+        let c = parse(&["g", "in.wav", "out", "amc", "--record"]).unwrap();
+        assert_eq!(c.record, Some(10.0));
+        assert!(unported_flag(&c).unwrap().starts_with("--record "));
+        let c = parse(&["g", "in.wav", "out", "amc", "--pult", "9000"]).unwrap();
+        assert_eq!(c.pult, Some(9000));
+        let c = parse(&[
+            "g",
+            "in.wav",
+            "out",
+            "amc",
+            "--uxn-ticks",
+            "12",
+            "--seed",
+            "3",
+        ])
+        .unwrap();
+        assert!(unported_flag(&c).unwrap().starts_with("--uxn-ticks"));
+        let c = parse(&["g", "in.wav", "out", "amc", "--seed", "3", "--low-memory"]).unwrap();
+        assert_eq!(unported_flag(&c), None);
+        // Python's `--gui` is dropped (owner 2026-12-06), so it is not a Rust flag at all.
+        assert!(parse(&["g", "in.wav", "out", "amc", "--gui"]).is_err());
     }
 
     #[test]
