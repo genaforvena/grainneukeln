@@ -4,6 +4,8 @@
 //! `soundfile.read(dtype="float32")` uses: integer PCM is divided by 2^(bits-1).
 //! Only WAV is handled here; other containers come later in this seam.
 
+pub mod loudness;
+
 use std::io::{Read, Seek, Write};
 use std::path::Path;
 
