@@ -468,12 +468,31 @@ pub fn grain_log(plan: &gk_grains::Plan) -> String {
 }
 
 /// Output path for one combination of a series: `DEST_DIR/<source stem>_<label>_rw.wav`.
+///
+/// The label is sanitised as Python `tui/engine.py` `run()` does for `name_suffix`: every character
+/// that is not alphanumeric or one of `-_.` becomes `_`, and the result is cut to 80 characters, so
+/// a label such as `l1/2` cannot put a directory separator in the file name. An empty label adds no
+/// suffix, as Python's empty `name_suffix` does.
 pub fn labeled_output(dest_dir: &Path, source: &Path, label: &str) -> PathBuf {
+    if label.is_empty() {
+        return output_path(dest_dir, source);
+    }
     let stem = source
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "output".to_string());
-    dest_dir.join(format!("{stem}_{label}_rw.wav"))
+    let safe: String = label
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || "-_.".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    dest_dir.join(format!("{stem}_{safe}_rw.wav"))
 }
 
 /// Output path for a source: `DEST_DIR/<source stem>_rw.wav`.
@@ -1414,6 +1433,25 @@ mod tests {
         assert_eq!(unported_flag(&c), None);
         // Python's `--gui` is dropped (owner 2026-12-06), so it is not a Rust flag at all.
         assert!(parse(&["g", "in.wav", "out", "amc", "--gui"]).is_err());
+    }
+
+    #[test]
+    fn labeled_output_sanitises_the_label_like_python() {
+        let dir = Path::new("/out");
+        let src = Path::new("/in/F1.flac");
+        assert_eq!(
+            labeled_output(dir, src, "l1/2"),
+            Path::new("/out/F1_l1_2_rw.wav")
+        );
+        assert_eq!(
+            labeled_output(dir, src, "w2 s0.9"),
+            Path::new("/out/F1_w2_s0.9_rw.wav")
+        );
+        assert_eq!(labeled_output(dir, src, ""), Path::new("/out/F1_rw.wav"));
+        let long = "a".repeat(100);
+        let name = labeled_output(dir, src, &long);
+        let name = name.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name, format!("F1_{}_rw.wav", "a".repeat(80)));
     }
 
     #[test]
