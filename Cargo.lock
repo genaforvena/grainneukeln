@@ -137,6 +137,7 @@ dependencies = [
  "gk-mix",
  "gk-names",
  "gk-onset",
+ "gk-query",
  "gk-stretch",
  "gk-youtube",
  "serde_json",

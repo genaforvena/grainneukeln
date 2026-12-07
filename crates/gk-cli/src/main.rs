@@ -78,7 +78,7 @@ pub struct Cli {
     /// Interface for --pult (default 0.0.0.0). Not ported yet (Seam 9).
     #[arg(long, value_name = "ADDR")]
     pub pult_bind: Option<String>,
-    /// When the source is a search query, pick result N (1-based). Not ported yet (Seam 9).
+    /// When the source is a search query, pick result N (1-based; default 1).
     #[arg(long, value_name = "N")]
     pub pick: Option<usize>,
     /// Drive renders from a Uxn param-sequencer ROM (default: the vendored paramgen.rom). Not
@@ -116,8 +116,6 @@ pub fn unported_flag(cli: &Cli) -> Option<&'static str> {
         Some("--pult (Serve LAN pult, parity-matrix.md, todo)")
     } else if cli.pult_bind.is_some() {
         Some("--pult-bind (Pult bind address, parity-matrix.md, todo)")
-    } else if cli.pick.is_some() {
-        Some("--pick (Pick search result N, parity-matrix.md, todo)")
     } else if cli.uxn_ctrl.is_some() {
         Some("--uxn-ctrl (Uxn ROM control, parity-matrix.md, todo)")
     } else if cli.uxn_ticks.is_some() {
@@ -534,15 +532,22 @@ fn clock_seed() -> u64 {
 /// Python `youtube/search.py` `DEFAULT_N`: how many results a free-text search asks yt-dlp for.
 const SEARCH_N: usize = 12;
 
-/// Python `main.py` source handling. A URL is downloaded; free text is searched on YouTube and its
-/// first result is downloaded (`--pick` is not ported, so the pick is always 1); a local path is
-/// returned unchanged. Downloads land in `<dest_dir>/downloads/` as Python `download_video` does.
-fn resolve_source(source: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
-    resolve_source_with(&gk_youtube::ytdlp::program(), source, dest_dir)
+/// Python `main.py` source handling. A URL is downloaded; free text is searched on YouTube, the
+/// results are printed as Python does, and the one at `pick` (1-based, default 1) is downloaded; a local
+/// path is returned unchanged. Downloads land in `<dest_dir>/downloads/` as Python `download_video` does.
+/// A failure whose text Python prints to stdout (no results, pick out of range) returns an empty `Err`
+/// after printing it, so the caller only sets the exit status.
+fn resolve_source(source: &Path, dest_dir: &Path, pick: Option<usize>) -> Result<PathBuf, String> {
+    resolve_source_with(&gk_youtube::ytdlp::program(), source, dest_dir, pick)
 }
 
 /// `resolve_source` with an explicit yt-dlp program path (tests run a fake one).
-fn resolve_source_with(program: &str, source: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
+fn resolve_source_with(
+    program: &str,
+    source: &Path,
+    dest_dir: &Path,
+    pick: Option<usize>,
+) -> Result<PathBuf, String> {
     let text = source.to_string_lossy();
     let text = text.trim();
     if gk_youtube::is_url(text) {
@@ -554,11 +559,35 @@ fn resolve_source_with(program: &str, source: &Path, dest_dir: &Path) -> Result<
     }
     println!("Searching YouTube for “{text}”…");
     let results = gk_youtube::ytdlp::search_with(program, text, SEARCH_N)?;
-    let Some(first) = results.first() else {
-        return Err(format!("No results for “{text}”."));
+    if results.is_empty() {
+        println!("No results for “{text}”.");
+        return Err(String::new());
+    }
+    // Python: `pick = args.pick - 1 if args.pick and args.pick > 0 else 0`.
+    let pick = match pick {
+        Some(n) if n > 0 => n - 1,
+        _ => 0,
     };
-    println!("Loading #1: {}", first.title);
-    gk_youtube::ytdlp::download_with(program, &first.url, dest_dir, &mut |_| {})
+    if pick >= results.len() {
+        println!(
+            "--pick {} is out of range (only {} results).",
+            pick + 1,
+            results.len()
+        );
+        return Err(String::new());
+    }
+    for (i, r) in results.iter().enumerate() {
+        let marker = if i == pick { "▶" } else { " " };
+        println!("  {marker} {}. {}", i + 1, r.title);
+        println!(
+            "       {} · {}",
+            r.channel,
+            gk_query::format_duration(r.duration)
+        );
+    }
+    let chosen = &results[pick];
+    println!("Loading #{}: {}", pick + 1, chosen.title);
+    gk_youtube::ytdlp::download_with(program, &chosen.url, dest_dir, &mut |_| {})
 }
 
 /// The host part of a URL for the "Downloading audio from" line (Python `urlparse(...).netloc`).
@@ -606,10 +635,12 @@ fn main() -> ExitCode {
         eprintln!("UNSUPPORTED: a series amc line needs a directory destination, not a .wav file");
         return ExitCode::from(2);
     }
-    match resolve_source(&cli.source, &cli.dest_dir) {
+    match resolve_source(&cli.source, &cli.dest_dir, cli.pick) {
         Ok(path) => cli.source = path,
         Err(msg) => {
-            eprintln!("{msg}");
+            if !msg.is_empty() {
+                eprintln!("{msg}");
+            }
             return ExitCode::from(1);
         }
     }
@@ -938,7 +969,12 @@ mod tests {
 
     #[test]
     fn local_path_is_used_as_given() {
-        let got = resolve_source_with("/nonexistent/yt-dlp", Path::new("in.wav"), Path::new("out"));
+        let got = resolve_source_with(
+            "/nonexistent/yt-dlp",
+            Path::new("in.wav"),
+            Path::new("out"),
+            None,
+        );
         assert_eq!(got, Ok(PathBuf::from("in.wav")));
     }
 
@@ -954,6 +990,7 @@ mod tests {
             &prog,
             Path::new("https://example.com/a.wav"),
             file.parent().unwrap().parent().unwrap(),
+            None,
         );
         assert_eq!(got, Ok(file));
     }
@@ -971,8 +1008,26 @@ mod tests {
             &file,
         );
         let dest = file.parent().unwrap().parent().unwrap();
-        let got = resolve_source_with(&prog, Path::new("Radiohead - Karma Police"), dest);
-        assert_eq!(got, Ok(file));
+        let got = resolve_source_with(&prog, Path::new("Radiohead - Karma Police"), dest, None);
+        assert_eq!(got, Ok(file.clone()));
+        // `--pick 1` names the same result as no pick (Python `args.pick - 1`).
+        let got = resolve_source_with(&prog, Path::new("Radiohead - Karma Police"), dest, Some(1));
+        assert_eq!(got, Ok(file.clone()));
+    }
+
+    /// Python `main.py`: `--pick N` past the result count prints the out-of-range line and exits 1
+    /// (an empty `Err` here, the message already on stdout).
+    #[cfg(unix)]
+    #[test]
+    fn pick_past_the_last_result_is_an_error() {
+        let file = std::env::temp_dir()
+            .join(format!("gk-cli-pick-{}", std::process::id()))
+            .join("downloads")
+            .join("karma.mp3");
+        let (_dir, prog) = fake_ytdlp("pick", "top1\x1fKarma\x1fTopic\x1fTopic\x1f200\x1f1", &file);
+        let dest = file.parent().unwrap().parent().unwrap();
+        let err = resolve_source_with(&prog, Path::new("Karma Police"), dest, Some(5)).unwrap_err();
+        assert_eq!(err, "");
     }
 
     #[cfg(unix)]
@@ -983,9 +1038,9 @@ mod tests {
             .join("downloads")
             .join("x.mp3");
         let (_dir, prog) = fake_ytdlp("none", "", &file);
-        let err =
-            resolve_source_with(&prog, Path::new("nothing here"), Path::new("out")).unwrap_err();
-        assert_eq!(err, "No results for “nothing here”.");
+        let err = resolve_source_with(&prog, Path::new("nothing here"), Path::new("out"), None)
+            .unwrap_err();
+        assert_eq!(err, "");
     }
 
     #[test]

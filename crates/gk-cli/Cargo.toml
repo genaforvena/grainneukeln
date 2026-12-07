@@ -22,6 +22,7 @@ clap = { version = "4.5", features = ["derive"] }
 gk-audio = { path = "../gk-audio" }
 gk-cutter = { path = "../gk-cutter" }
 gk-names = { path = "../gk-names" }
+gk-query = { path = "../gk-query" }
 gk-onset = { path = "../gk-onset" }
 gk-grid = { path = "../gk-grid" }
 gk-grains = { path = "../gk-grains" }
