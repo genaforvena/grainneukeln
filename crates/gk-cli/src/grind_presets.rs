@@ -801,6 +801,90 @@ pub struct Yt15Mix {
     pub s: f64,
 }
 
+/// One row of `downloads/world/MANIFEST.jsonl`, with the fields `world_grind.sh` reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldClip {
+    pub slug: String,
+    pub tradition: String,
+    /// The grid as it was at harvest time (the manifest's `pattern` column).
+    pub harvest_pattern: String,
+    pub quarantined: bool,
+    pub speech_verdict: Option<String>,
+}
+
+/// What `world_grind.sh` does with one manifest row before rendering it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorldPlan {
+    /// Excluded by declaration: `quarantined` is set, or the measured `speech_verdict` is `speech`.
+    Excluded { slug: String },
+    /// Rendered with this amc line (seed appended), on the current pairing or the harvest-time fallback.
+    Grind {
+        slug: String,
+        pattern: String,
+        amc: String,
+    },
+}
+
+/// The POSIX `cksum` CRC of `bytes`, as the shell's `cksum` prints it (the seed of each grind).
+pub fn posix_cksum(bytes: &[u8]) -> u32 {
+    fn table() -> [u32; 256] {
+        let mut t = [0u32; 256];
+        for (i, slot) in t.iter_mut().enumerate() {
+            let mut c = (i as u32) << 24;
+            for _ in 0..8 {
+                c = if c & 0x8000_0000 != 0 {
+                    (c << 1) ^ 0x04C1_1DB7
+                } else {
+                    c << 1
+                };
+            }
+            *slot = c;
+        }
+        t
+    }
+    let t = table();
+    let mut crc: u32 = 0;
+    let feed = |crc: &mut u32, b: u8| {
+        *crc = (*crc << 8) ^ t[(((*crc >> 24) as u8) ^ b) as usize];
+    };
+    for &b in bytes {
+        feed(&mut crc, b);
+    }
+    let mut len = bytes.len() as u64;
+    while len != 0 {
+        feed(&mut crc, (len & 0xff) as u8);
+        len >>= 8;
+    }
+    !crc
+}
+
+/// The per-clip decision of `world_grind.sh`: exclude by declaration; otherwise take the CURRENT
+/// pairing for the tradition (`WORLD_PATTERN_TABLE`), falling back to the harvest-time grid only when the
+/// tradition is not in the table. `euclid` names no `pat` at all, as in the shell.
+pub fn world_plan(clip: &WorldClip, table: &[(&str, &str)]) -> WorldPlan {
+    if clip.quarantined || clip.speech_verdict.as_deref() == Some("speech") {
+        return WorldPlan::Excluded {
+            slug: clip.slug.clone(),
+        };
+    }
+    let pattern = table
+        .iter()
+        .find(|(t, _)| *t == clip.tradition)
+        .map(|(_, p)| (*p).to_string())
+        .unwrap_or_else(|| clip.harvest_pattern.clone());
+    let base = if pattern == "euclid" {
+        "m q snap s 0.95 env 12".to_string()
+    } else {
+        format!("m q pat {pattern} snap s 0.95 env 12")
+    };
+    let seed = posix_cksum(clip.slug.as_bytes()) % 9000 + 1000;
+    WorldPlan::Grind {
+        slug: clip.slug.clone(),
+        pattern,
+        amc: format!("{base} seed {seed}"),
+    }
+}
+
 /// `yt15_grind.sh` track length in milliseconds (`DUR=266000`).
 pub const YT15_DUR_MS: i64 = 266_000;
 
