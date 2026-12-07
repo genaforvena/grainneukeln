@@ -1,0 +1,7 @@
+File path: tests/reference/float32_mono_44100.wav
+Current position: 0 ms
+Sample length: 8
+Step: 8
+Wav export enabled: False
+Verbose mode enabled: False
+Self feed enabled: False
