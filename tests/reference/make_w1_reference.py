@@ -6,7 +6,7 @@ frame count (exact), first 4096 int16 samples (|rust - python| <= 4 LSB), sha256
 the slice_source grain log in draw order (start_ms, length_ms; exact list equality when the mixer uses it).
 
 Run from the repo root:  .venv/bin/python tests/reference/make_w1_reference.py [case ...]
-Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6, lib_contrast_6, rw_snap, rw_env8_rv50, rw_ss2, rw_snap_d4, rw_env8_rv50_d4, rw_bare_d4
+Cases: q_e3_8_fill, q_e3_8_nofill, lib_similarity_6, lib_contrast_6, lib_similarity_3, rw_snap, rw_env8_rv50, rw_ss2, rw_snap_d4, rw_env8_rv50_d4, rw_bare_d4
 Tolerances: tests/reference/TOLERANCES.md ("W1 goldens"). Never regenerate to match a Rust render.
 """
 import hashlib
@@ -38,6 +38,7 @@ CASES = {
     "q_e3_8_nofill": dict(mode="q", euclid_k=3, euclid_n=8, fill=False),
     "lib_similarity_6": dict(mode="lib", lib_policy="similarity", lib_clusters=6),
     "lib_contrast_6": dict(mode="lib", lib_policy="contrast", lib_clusters=6),
+    "lib_similarity_3": dict(mode="lib", lib_policy="similarity", lib_clusters=3),
     "rw_snap": dict(mode="rw", snap=True),
     "rw_env8_rv50": dict(mode="rw", env_pct=8.0, reverse_prob=0.5),
     "rw_ss2": dict(mode="rw", sample_speed=2.0, window_divider=4),
