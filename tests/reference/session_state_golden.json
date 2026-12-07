@@ -1,0 +1,213 @@
+{
+ "amc_seed": {
+  "' 3 '": 3,
+  "''": null,
+  "'12'": 12,
+  "'x'": null,
+  "2.9": 2,
+  "5": 5,
+  "None": null
+ },
+ "command": ".venv/bin/python -I tests/reference/make_session_state_reference.py",
+ "default_to_dict": {
+  "accents_spec": "",
+  "cycle_beats": null,
+  "env_pct": 8.0,
+  "euclid_k": 3,
+  "euclid_n": 8,
+  "fill": true,
+  "fill_gain_db": -6.0,
+  "lib_clusters": 6,
+  "lib_policy": "similarity",
+  "low_memory": false,
+  "mode": "rw",
+  "output_dir": "output",
+  "pattern_rot": 0,
+  "pattern_spec": "",
+  "reverse_prob": 0.0,
+  "sample_length_ms": 0,
+  "sample_speed": 1.0,
+  "seed": null,
+  "self_feed": false,
+  "series_spec": "",
+  "snap": false,
+  "source2_path": "",
+  "source_path": "",
+  "speed": 1.0,
+  "streams_spec": "",
+  "swing": 0.0,
+  "tracks": [
+   {
+    "bypass": true,
+    "high": 15000,
+    "low": 0,
+    "source2": false
+   }
+  ],
+  "uxn_enabled": false,
+  "uxn_feedback": false,
+  "uxn_rom_path": "",
+  "uxn_ticks": 8,
+  "verbose": false,
+  "wav_export": false,
+  "window_divider": 2
+ },
+ "from_dict_unknown_key": {
+  "has_future_field": false,
+  "to_dict": {
+   "accents_spec": "",
+   "cycle_beats": null,
+   "env_pct": 8.0,
+   "euclid_k": 5,
+   "euclid_n": 8,
+   "fill": true,
+   "fill_gain_db": -6.0,
+   "lib_clusters": 6,
+   "lib_policy": "similarity",
+   "low_memory": false,
+   "mode": "q",
+   "output_dir": "output",
+   "pattern_rot": 0,
+   "pattern_spec": "",
+   "reverse_prob": 0.0,
+   "sample_length_ms": 0,
+   "sample_speed": 1.0,
+   "seed": null,
+   "self_feed": false,
+   "series_spec": "",
+   "snap": false,
+   "source2_path": "",
+   "source_path": "",
+   "speed": 1.0,
+   "streams_spec": "",
+   "swing": 0.0,
+   "tracks": [
+    {
+     "bypass": false,
+     "high": 900,
+     "low": 100,
+     "source2": true
+    }
+   ],
+   "uxn_enabled": false,
+   "uxn_feedback": false,
+   "uxn_rom_path": "",
+   "uxn_ticks": 8,
+   "verbose": false,
+   "wav_export": false,
+   "window_divider": 2
+  }
+ },
+ "generator": "tests/reference/make_session_state_reference.py",
+ "is_runnable": {
+  "bad_mode": {
+   "message": "Mode must be one of rw, q, poly, lib",
+   "ok": false
+  },
+  "invalid_track": {
+   "message": "Track 1 range invalid (need 0 <= low < high)",
+   "ok": false
+  },
+  "no_cutter": {
+   "message": "No source loaded \u2014 enter a file/URL in Source and press Enter",
+   "ok": false
+  },
+  "no_tracks": {
+   "message": "Add at least one track",
+   "ok": false
+  },
+  "runnable_default": {
+   "message": "",
+   "ok": true
+  },
+  "uxn_rom_missing": {
+   "message": "Uxn ROM not found: <TMP>/no.rom",
+   "ok": false
+  },
+  "uxn_ticks_zero": {
+   "message": "Uxn ticks must be >= 1",
+   "ok": false
+  },
+  "zero_length": {
+   "message": "Sample length must be > 0",
+   "ok": false
+  }
+ },
+ "load_corrupt": null,
+ "load_missing": null,
+ "load_round_trip_to_dict": {
+  "accents_spec": "",
+  "cycle_beats": 2.0,
+  "env_pct": 8.0,
+  "euclid_k": 3,
+  "euclid_n": 8,
+  "fill": true,
+  "fill_gain_db": -6.0,
+  "lib_clusters": 6,
+  "lib_policy": "similarity",
+  "low_memory": false,
+  "mode": "lib",
+  "output_dir": "output",
+  "pattern_rot": 0,
+  "pattern_spec": "clave32",
+  "reverse_prob": 0.0,
+  "sample_length_ms": 0,
+  "sample_speed": 1.0,
+  "seed": 7,
+  "self_feed": false,
+  "series_spec": "",
+  "snap": false,
+  "source2_path": "",
+  "source_path": "",
+  "speed": 1.0,
+  "streams_spec": "",
+  "swing": 0.0,
+  "tracks": [
+   {
+    "bypass": true,
+    "high": 15000,
+    "low": 0,
+    "source2": false
+   },
+   {
+    "bypass": false,
+    "high": 4000,
+    "low": 200,
+    "source2": true
+   }
+  ],
+  "uxn_enabled": false,
+  "uxn_feedback": false,
+  "uxn_rom_path": "",
+  "uxn_ticks": 8,
+  "verbose": false,
+  "wav_export": false,
+  "window_divider": 2
+ },
+ "load_round_trip_to_dict_equal": true,
+ "modes": {
+  "lib_policies": [
+   "similarity",
+   "contrast"
+  ],
+  "modes": [
+   "rw",
+   "q",
+   "poly",
+   "lib"
+  ]
+ },
+ "save": {
+  "returned": true,
+  "sha256": "afb7c4d07627121380ee7dc518d8062f47e4509a235a0a7d94181f534ebe4a53"
+ },
+ "save_unwritable_returns": false,
+ "tolerance": "exact equality of every field",
+ "track_spec": {
+  "band_label": "200-4000",
+  "raw_label": "raw",
+  "valid_equal": false,
+  "valid_low_below_high": true,
+  "valid_negative_low": false
+ }
+}

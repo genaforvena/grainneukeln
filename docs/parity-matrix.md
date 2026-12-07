@@ -54,7 +54,7 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 | Jump to source | `tui/app.py` | `Ctrl+L` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |
 | Quit | `tui/app.py` | `q` or `ctrl+q` | none (Seam 7) | `tui/test_app.py` | todo |
 | Tab cycles panels | `tui/app.py` | `Tab` | none (Seam 7) | `tui/test_keyboard_and_restore.py` | todo |
-| Session restore and checkpoint | `tui/state.py` | automatic before each grind | none (Seam 6) | `tui/test_state.py`, `tui/test_keyboard_and_restore.py` | todo |
+| Session restore and checkpoint | `tui/state.py` | automatic before each grind | none (Seam 6) | `tui/test_state.py`, `tui/test_keyboard_and_restore.py`; golden `tests/reference/session_state_golden.json` (oracle 2026-12-07 06:11Z: default dict, forward-compat load, save bytes sha, corrupt/missing load, is_runnable messages, amc_seed, TrackSpec; generator `make_session_state_reference.py`; Rust not yet checked) | todo |
 | Record button in TUI | `tui/`, `capture/mic.py` | TUI RECORD control | none (Seam 8) | `tui/test_record.py` | todo |
 | Series field in Run panel | `tui/`, `automixer/series.py` | Run panel series field | none (Seam 6) | `tui/test_series_tui.py` | todo |
 | Theme | `tui/theme.py`, `tui/app.tcss` | none | none (Seam 7) | Owner decision #185 (2026-12-07): functional parity, not pixel parity. Check to write: a structural test that every Python style role in `tui/app.tcss` exists in the Rust theme table. Not yet runnable; status todo until the Rust theme table lands | todo |
