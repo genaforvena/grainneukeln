@@ -789,6 +789,40 @@ pub const WORLD_PATTERN_TABLE: &[(&str, &str)] = &[
     ("yodel", "waltz3"),
 ];
 
+/// One mix of `yt15_grind.sh` (parity row 182, YouTube batches): the feed cut and the `amc` arguments the
+/// script derives from its loop index `i` (1-based). `start`/`len` are milliseconds into the 266000 ms track;
+/// `ss` and `s` are the two-decimal values the script prints through awk.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Yt15Mix {
+    pub start_ms: i64,
+    pub len_ms: i64,
+    pub l: i64,
+    pub ss: f64,
+    pub s: f64,
+}
+
+/// `yt15_grind.sh` track length in milliseconds (`DUR=266000`).
+pub const YT15_DUR_MS: i64 = 266_000;
+
+/// The arithmetic of `yt15_grind.sh` for mix `i` (1..=15). Same integer arithmetic as the shell,
+/// including the end clamp to the track length.
+pub fn yt15_mix(i: i64) -> Yt15Mix {
+    let mut start = (i - 1) * 15_000 + 2_000;
+    let len = 38_000 + (i % 5) * 4_000;
+    let mut end = start + len;
+    if end > YT15_DUR_MS {
+        end = YT15_DUR_MS;
+        start = end - len;
+    }
+    Yt15Mix {
+        start_ms: start,
+        len_ms: len,
+        l: 300 + i * 60,
+        ss: 0.85 + 0.03 * i as f64,
+        s: 0.90 + 0.02 * (i % 6) as f64,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -802,6 +836,40 @@ mod tests {
         for (label, line) in SASHA_VNOV_B {
             assert!(matches!(*label, "lib" | "q" | "poly"), "{label}");
             assert!(line.split(' ').any(|t| t == "seed"), "{line} has no seed");
+        }
+    }
+}
+
+#[cfg(test)]
+mod yt15_tests {
+    use super::*;
+
+    #[test]
+    fn yt15_first_and_last_mix_match_the_shell_arithmetic() {
+        // i=1: start=2000 len=42000 (1%5=1), L=360, ss=0.88, s=0.92.
+        let first = yt15_mix(1);
+        assert_eq!(
+            (first.start_ms, first.len_ms, first.l),
+            (2_000, 42_000, 360)
+        );
+        assert!((first.ss - 0.88).abs() < 1e-9 && (first.s - 0.92).abs() < 1e-9);
+        // i=15: start=212000 len=38000 (15%5=0), L=1200, ss=1.30, s=0.92 (15%6=3 -> 0.96).
+        let last = yt15_mix(15);
+        assert_eq!(
+            (last.start_ms, last.len_ms, last.l),
+            (212_000, 38_000, 1_200)
+        );
+        assert!((last.ss - 1.30).abs() < 1e-9 && (last.s - 0.96).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_yt15_feed_lies_inside_the_track() {
+        for i in 1..=15 {
+            let m = yt15_mix(i);
+            assert!(
+                m.start_ms >= 0 && m.start_ms + m.len_ms <= YT15_DUR_MS,
+                "mix {i}"
+            );
         }
     }
 }
