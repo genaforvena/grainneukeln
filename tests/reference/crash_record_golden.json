@@ -15,15 +15,11 @@
  "records": {
   "no_source": [
    "[<STAMP>] CRASH",
-   "  recipe: m-rw l250 w2",
-   "  source: /music/a.wav",
+   "  recipe: m-q l250 w2 pat-clave32 cyc2 acc",
+   "  source: (unknown)",
    "  audio_samples: 0",
    "  beats: 0",
    "  exception: ValueError: golden exception text",
-   "  traceback:",
-   "Traceback (most recent call last):",
-   "ValueError: golden exception text",
-   "[<STAMP>] CRASH",
    "  traceback:",
    "Traceback (most recent call last):",
    "ValueError: golden exception text"

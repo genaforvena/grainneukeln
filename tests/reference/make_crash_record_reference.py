@@ -50,8 +50,9 @@ CASES = {
 }
 
 
-def _record(config, source, tmp):
-    log = os.path.join(tmp, "crash.log")
+def _record(config, source):
+    # A fresh directory per call: two records in one CRASH_LOG would put both blocks in one golden.
+    log = os.path.join(tempfile.mkdtemp(prefix="crash-golden-"), "crash.log")
     old = engine.CRASH_LOG
     engine.CRASH_LOG = log
     try:
@@ -81,14 +82,13 @@ def _record(config, source, tmp):
 
 
 def main():
-    tmp = tempfile.mkdtemp(prefix="crash-golden-")
     golden = {"generator": "tests/reference/make_crash_record_reference.py",
               "command": ".venv/bin/python -I tests/reference/make_crash_record_reference.py",
               "tolerance": "exact equality of every field", "recipes": {}, "records": {}}
     for name, c in CASES.items():
         golden["recipes"][name] = engine._config_to_recipe(c)
-    golden["records"]["rw_default_source"] = _record(CASES["rw_default"], "/music/a.wav", tmp)
-    golden["records"]["no_source"] = _record(CASES["q_pattern_cycle_acc"], None, tmp)
+    golden["records"]["rw_default_source"] = _record(CASES["rw_default"], "/music/a.wav")
+    golden["records"]["no_source"] = _record(CASES["q_pattern_cycle_acc"], None)
     with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(golden, fh, indent=1, sort_keys=True)
         fh.write("\n")
