@@ -217,7 +217,7 @@ pub fn render_poly(
     streams: &[gk_mix::poly_plan::PolyStream],
     env_pct: f64,
     reverse_prob: f64,
-    band: Option<(f64, f64)>,
+    bands: &[Option<(f64, f64)>],
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -253,7 +253,7 @@ pub fn render_poly(
         streams.len(),
         total_ms,
         env_pct,
-        band,
+        bands,
     )
     .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
@@ -971,8 +971,11 @@ fn render_channels_request(
         eprintln!("UNSUPPORTED: {msg} (docs/parity-matrix.md)");
         ExitCode::from(2)
     };
-    if request.lib || request.poly || request.quantized {
-        return refuse("amc c band lists and src2 are only ported with m rw");
+    if request.lib || request.quantized {
+        return refuse("amc c band lists and src2 are only ported with m rw and m poly");
+    }
+    if request.poly {
+        return render_poly_channels_request(cli, source, request, label);
     }
     if request.speed.is_some() || request.grain_speed.is_some() || request.snap {
         return refuse("amc c band lists and src2 with s, ss or snap are not ported yet");
@@ -1053,6 +1056,51 @@ fn render_channels_request(
         seed,
         label.map(|l| (l, sample_length_ms as i64)),
     )
+}
+
+/// `m poly` with a `c` band list on a mono source (Python `PolyphonicAutoMixer` with `channels_config`): each grain
+/// keeps the stream's one start and reverse decision, every channel is band-filtered and overlaid, then the
+/// envelope. `src2` and `ss`/`snap`/`rv` are refused here as in `render_channels_request`.
+fn render_poly_channels_request(
+    cli: &Cli,
+    source: &Audio,
+    request: &AmcRequest,
+    label: Option<&str>,
+) -> ExitCode {
+    let Some(channels) = request.channels.as_ref() else {
+        return ExitCode::from(2);
+    };
+    if request.src2.is_some() {
+        eprintln!("UNSUPPORTED: amc m poly with src2 is not ported yet (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
+    if channels.iter().any(|c| c.source2) {
+        eprintln!(
+            "UNSUPPORTED: amc m poly with a 2: band is not ported yet (docs/parity-matrix.md)"
+        );
+        return ExitCode::from(2);
+    }
+    if request.speed.is_some() || request.grain_speed.is_some() || request.snap {
+        eprintln!("UNSUPPORTED: amc m poly with c and s, ss or snap is not ported yet (docs/parity-matrix.md)");
+        return ExitCode::from(2);
+    }
+    let seed = request.seed.unwrap_or_else(clock_seed);
+    let env_pct = request.env_pct.unwrap_or(8.0);
+    let reverse_prob = request.reverse_prob.unwrap_or(0.0);
+    let default = gk_mix::poly_plan::default_streams();
+    let streams = request.streams.as_deref().unwrap_or(&default);
+    let bands: Vec<Option<(f64, f64)>> = channels.iter().map(|c| c.band).collect();
+    let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob, &bands) {
+        Ok(a) => a,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
+    };
+    let length_ms = request_length_ms(request, source)
+        .and_then(whole_ms)
+        .unwrap_or(0);
+    write_output(cli, &rendered, seed, label.map(|l| (l, length_ms as i64)))
 }
 
 /// `--uxn-ctrl` (Python main.py's uxn branch and `run_uxn_sequence`; `--uxn-feedback` sets `closed_loop`, which
@@ -1215,8 +1263,8 @@ fn render_request(
         }
         let default = gk_mix::poly_plan::default_streams();
         let streams = request.streams.as_deref().unwrap_or(&default);
-        let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob, request.band)
-        {
+        let bands = [request.band];
+        let rendered = match render_poly(source, seed, streams, env_pct, reverse_prob, &bands) {
             Ok(a) => a,
             Err(msg) => {
                 record_render_failure(
@@ -2173,7 +2221,7 @@ mod tests {
             &gk_mix::poly_plan::default_streams(),
             0.0,
             0.0,
-            None,
+            &[None],
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&poly), golden_head("poly_golden.json"));

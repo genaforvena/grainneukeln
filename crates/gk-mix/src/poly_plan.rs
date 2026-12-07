@@ -10,7 +10,7 @@
 
 use crate::pyrandom::PyRandom;
 use crate::q_plan::pick_grain;
-use crate::shape::cut_grain_i16;
+use crate::shape::cut_grain_channels_i16;
 
 /// One grain of a polyrhythm stream: stream index, placement on that stream's grid, source cut start, length,
 /// and its reverse draw and shape flag (see [`crate::q_plan::QGrain`]).
@@ -118,13 +118,13 @@ pub fn render_poly_mono_i16(
     n_streams: usize,
     total_ms: i64,
     env_pct: f64,
-    band: Option<(f64, f64)>,
+    bands: &[Option<(f64, f64)>],
 ) -> Result<Vec<i16>, &'static str> {
     let frames = crate::ms_to_frames(total_ms, rate);
     let mut streams = vec![vec![0i16; frames]; n_streams];
     for g in plan {
-        let piece = cut_grain_i16(
-            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, band,
+        let piece = cut_grain_channels_i16(
+            source, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, bands,
         )?;
         let at = crate::ms_to_frames(g.place_ms, rate);
         let canvas = &mut streams[g.stream];

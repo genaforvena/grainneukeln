@@ -155,6 +155,32 @@ pub fn cut_grain_i16(
     env_pct: f64,
     band: Option<(f64, f64)>,
 ) -> Result<Vec<i16>, &'static str> {
+    cut_grain_channels_i16(
+        source,
+        rate,
+        start_ms,
+        len_ms,
+        reverse,
+        shaped,
+        env_pct,
+        &[band],
+    )
+}
+
+/// Python `_create_grain` for a `c` band list on one source: every channel cuts the SAME start, is reversed with
+/// the grain's one decision, band-filtered when it names a band, and is overlaid (saturating add) into one slot;
+/// the envelope runs once on the sum. A single `None` band is the plain grain of `cut_grain_i16`.
+#[allow(clippy::too_many_arguments)]
+pub fn cut_grain_channels_i16(
+    source: &[i16],
+    rate: u32,
+    start_ms: i64,
+    len_ms: i64,
+    reverse: bool,
+    shaped: bool,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+) -> Result<Vec<i16>, &'static str> {
     let slot = ms_to_frames(len_ms, rate);
     // pydub cuts `audio[start:start+len]` as floor(start) .. floor(start + len), which can be one frame
     // longer than the slot. Python reverses that whole chunk and overlays it on the slot, keeping the
@@ -163,19 +189,25 @@ pub fn cut_grain_i16(
     let end = ms_to_frames(start_ms + len_ms, rate)
         .min(source.len())
         .max(begin);
-    let mut piece = source[begin..end].to_vec();
-    if reverse {
-        piece.reverse();
+    let mut grain = vec![0i16; slot];
+    for band in bands {
+        let mut piece = source[begin..end].to_vec();
+        if reverse {
+            piece.reverse();
+        }
+        if let Some(band) = band {
+            piece = band_i16(&piece, rate, *band)?;
+        }
+        piece.truncate(slot);
+        piece.resize(slot, 0);
+        for (dst, &v) in grain.iter_mut().zip(&piece) {
+            *dst = dst.saturating_add(v);
+        }
     }
-    if let Some(band) = band {
-        piece = band_i16(&piece, rate, band)?;
-    }
-    piece.truncate(slot);
-    piece.resize(slot, 0);
     Ok(if shaped {
-        apply_envelope_i16(&piece, rate, len_ms, env_pct)
+        apply_envelope_i16(&grain, rate, len_ms, env_pct)
     } else {
-        piece
+        grain
     })
 }
 
@@ -342,6 +374,30 @@ mod tests {
         apply_envelope(&mut s, 1, 22050, 120, 0.0);
         assert_eq!(s.len(), 100);
         assert!(s.iter().all(|x| *x == 0.5));
+    }
+
+    #[test]
+    fn channel_list_sums_each_band_into_one_grain_before_the_envelope() {
+        // Unshaped: the grain with [None, band] is the saturating sum of the two single-channel grains (Python
+        // overlays each channel chunk onto one silent grain). A single None band equals the plain cut.
+        let src: Vec<i16> = (0..4410).map(|i| ((i * 37) % 2000) as i16 - 1000).collect();
+        let band = (200.0, 3000.0);
+        let plain = cut_grain_i16(&src, 44100, 10, 50, true, false, 0.0, None).unwrap();
+        let only_none =
+            cut_grain_channels_i16(&src, 44100, 10, 50, true, false, 0.0, &[None]).unwrap();
+        assert_eq!(plain, only_none);
+        let a = cut_grain_i16(&src, 44100, 10, 50, true, false, 0.0, None).unwrap();
+        let b = cut_grain_i16(&src, 44100, 10, 50, true, false, 0.0, Some(band)).unwrap();
+        let both =
+            cut_grain_channels_i16(&src, 44100, 10, 50, true, false, 0.0, &[None, Some(band)])
+                .unwrap();
+        let expected: Vec<i16> = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| x.saturating_add(*y))
+            .collect();
+        assert_eq!(both, expected);
+        assert_eq!(both.len(), plain.len());
     }
 
     #[test]
