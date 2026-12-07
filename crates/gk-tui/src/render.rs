@@ -124,12 +124,16 @@ pub fn draw(frame: &mut Frame, app: &App) {
                         ),
                         None => format!("Ctrl+{id}  {name}: mode = {}", app.mixer_pick.mode),
                     },
-                    MixerStop::LibPolicy => {
-                        format!(
+                    MixerStop::LibPolicy => match &app.mixer_lib_highlight {
+                        Some(h) => format!(
+                            "Ctrl+{id}  {name}: lib_policy = {} (open, highlight {h})",
+                            app.mixer_pick.lib_policy
+                        ),
+                        None => format!(
                             "Ctrl+{id}  {name}: lib_policy = {}",
                             app.mixer_pick.lib_policy
-                        )
-                    }
+                        ),
+                    },
                     MixerStop::Text(i) => format!(
                         "Ctrl+{id}  {name}: {} = {}",
                         MIXER_FIELDS[i], app.mixer_text[i]

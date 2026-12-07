@@ -67,11 +67,37 @@ pub const MIXER_FIELDS: [&str; 10] = [
     "pattern_rot",
     "accents_spec",
 ];
-/// The option one step from `current` in `options`, held at either end (a Textual Select does not wrap).
+/// The option one step from `current` in `options`, wrapping at either end as Python's Textual Select does
+/// (Down past the last option goes to the first, Up before the first goes to the last).
 fn step_option(options: &[&str], current: &str, step: isize) -> String {
     let i = options.iter().position(|o| *o == current).unwrap_or(0) as isize;
-    let j = (i + step).clamp(0, options.len() as isize - 1) as usize;
+    let j = (i + step).rem_euclid(options.len() as isize) as usize;
     options[j].to_string()
+}
+
+/// A Textual Select over `options`, driven by the keys: a closed select opens on Down, Up, Enter or Space with the
+/// highlight on the current value; an open one moves the highlight on Up or Down (wrapping) and takes it on Enter
+/// or Space. Picks stay in `value` only once selected.
+fn select_key(
+    highlight: &mut Option<String>,
+    value: &mut String,
+    options: &[&str],
+    code: KeyCode,
+    step: isize,
+) {
+    match (highlight.clone(), code) {
+        (None, KeyCode::Down | KeyCode::Up | KeyCode::Enter | KeyCode::Char(' ')) => {
+            *highlight = Some(value.clone());
+        }
+        (Some(h), KeyCode::Down | KeyCode::Up) => {
+            *highlight = Some(step_option(options, &h, step));
+        }
+        (Some(h), KeyCode::Enter | KeyCode::Char(' ')) => {
+            *value = h;
+            *highlight = None;
+        }
+        _ => {}
+    }
 }
 
 /// Index of `sample_length` in `PARAMS_FIELDS`: the one field that resolves `/N` and `*N` on Enter.
@@ -178,6 +204,8 @@ pub struct App {
     /// The mode select's overlay while it is open: the highlighted option. Python's Textual Select opens on
     /// Down, Up, Enter or Space and keeps the value until Enter or Space selects the highlight.
     pub mixer_mode_highlight: Option<String>,
+    /// The lib policy select's overlay while it is open (the same keys as the mode select).
+    pub mixer_lib_highlight: Option<String>,
     /// The bands panel (Ctrl+4): the tracks and the selected row. Its keys are a, d, t and b.
     pub tracks: TracksPanel,
     /// Which bands control has focus: 0 the table, 1 the low input, 2 the high input (Tab cycles them).
@@ -353,6 +381,7 @@ impl App {
             mixer_text: mixer::text_from_values(&default_mixer()),
             mixer_cursor: 0,
             mixer_mode_highlight: None,
+            mixer_lib_highlight: None,
             tracks: TracksPanel::new(crate::session::SessionState::default().tracks),
             tracks_focus: 0,
             track_text: ["0".to_string(), "15000".to_string()],
@@ -638,9 +667,9 @@ impl App {
         }
     }
 
-    /// A key on the mixer panel, in Python's Grid order (`MIXER_STOPS`). Tab moves the focus. On the mode and lib
-    /// policy selects the arrows step through the options (Textual opens an overlay; the step is the same choice).
-    /// On the checkboxes Space or Enter toggles. Typed text and Backspace edit the text input under the focus.
+    /// A key on the mixer panel, in Python's Grid order (`MIXER_STOPS`). Tab moves the focus. The mode and lib
+    /// policy selects are Textual Selects (`select_key`). On the checkboxes Space or Enter toggles. Typed text and
+    /// Backspace edit the text input under the focus.
     fn mixer_key(&mut self, code: KeyCode) {
         if code == KeyCode::Tab {
             self.mixer_cursor = (self.mixer_cursor + 1) % MIXER_STOPS.len();
@@ -653,11 +682,20 @@ impl App {
         };
         let toggle = matches!(code, KeyCode::Char(' ') | KeyCode::Enter);
         match MIXER_STOPS[self.mixer_cursor] {
-            MixerStop::Mode => self.mixer_mode_key(code, step),
-            MixerStop::LibPolicy if step != 0 => {
-                self.mixer_pick.lib_policy =
-                    step_option(&mixer::LIB_POLICIES, &self.mixer_pick.lib_policy, step);
-            }
+            MixerStop::Mode => select_key(
+                &mut self.mixer_mode_highlight,
+                &mut self.mixer_pick.mode,
+                &mixer::MODES,
+                code,
+                step,
+            ),
+            MixerStop::LibPolicy => select_key(
+                &mut self.mixer_lib_highlight,
+                &mut self.mixer_pick.lib_policy,
+                &mixer::LIB_POLICIES,
+                code,
+                step,
+            ),
             MixerStop::Snap if toggle => self.mixer_pick.snap = !self.mixer_pick.snap,
             MixerStop::Fill if toggle => self.mixer_pick.fill = !self.mixer_pick.fill,
             MixerStop::Text(i) => {
@@ -669,24 +707,6 @@ impl App {
                     }
                     _ => {}
                 }
-            }
-            _ => {}
-        }
-    }
-
-    /// The mode select as a Textual Select: a closed select opens on Down, Up, Enter or Space with the highlight on
-    /// the current value; an open one moves the highlight on Up or Down and takes it on Enter or Space.
-    fn mixer_mode_key(&mut self, code: KeyCode, step: isize) {
-        match (self.mixer_mode_highlight.clone(), code) {
-            (None, KeyCode::Down | KeyCode::Up | KeyCode::Enter | KeyCode::Char(' ')) => {
-                self.mixer_mode_highlight = Some(self.mixer_pick.mode.clone());
-            }
-            (Some(h), KeyCode::Down | KeyCode::Up) => {
-                self.mixer_mode_highlight = Some(step_option(&mixer::MODES, &h, step));
-            }
-            (Some(h), KeyCode::Enter | KeyCode::Char(' ')) => {
-                self.mixer_pick.mode = h;
-                self.mixer_mode_highlight = None;
             }
             _ => {}
         }
@@ -1421,7 +1441,7 @@ mod tests {
         app.handle_key(ctrl('3'));
         // Tab order: mode, lib policy, euclid k, ... , snap, gap-fill.
         assert_eq!(MIXER_STOPS[app.mixer_cursor], MixerStop::Mode);
-        // Python's Select: one Down opens the overlay and the value stays; Down moves the highlight; Enter selects.
+        // Python's Select: one Down opens the overlay and the value stays; Down moves the highlight (wrapping); Enter selects.
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
         assert_eq!(
             app.mixer_pick.mode, "rw",
@@ -1434,20 +1454,42 @@ mod tests {
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.mixer_pick.mode, "q");
         assert_eq!(app.mixer_mode_highlight, None);
-        // Reopened, the highlight stops at the last option.
+        // Reopened on q, Down, Down reach lib; the next open starts on lib and Down wraps to the first option (rw).
+        for _ in 0..3 {
+            app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.mode, "lib");
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.mixer_mode_highlight.as_deref(), Some("lib"));
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(
+            app.mixer_mode_highlight.as_deref(),
+            Some("rw"),
+            "Down past the last option wraps"
+        );
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.mode, "rw");
+        // Picks stay on the widget until Run, as Python's apply_to_state reads them.
+        assert_eq!(app.mixer.mode, "rw");
+        // Lib policy: Down opens on similarity, Down moves to contrast, Enter selects it (Python's Select).
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.lib_policy, "similarity");
+        assert_eq!(app.mixer_lib_highlight.as_deref(), Some("similarity"));
+        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.lib_policy, "contrast");
+        assert_eq!(app.mixer_lib_highlight, None);
+        // From contrast: open, Down wraps past the last option to similarity, Enter selects it.
+        for _ in 0..2 {
+            app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.mixer_pick.lib_policy, "similarity");
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
-        assert_eq!(
-            app.mixer_pick.mode, "lib",
-            "the select stops at its last option"
-        );
-        // Picks stay on the widget until Run, as Python's apply_to_state reads them.
-        assert_eq!(app.mixer.mode, "rw");
-        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
-        app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
         assert_eq!(app.mixer_pick.lib_policy, "contrast");
         for _ in 0..11 {
             app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
@@ -1464,7 +1506,7 @@ mod tests {
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert!(!app.mixer_pick.fill);
         app.apply_params();
-        assert_eq!(app.mixer.mode, "lib");
+        assert_eq!(app.mixer.mode, "rw");
         assert_eq!(app.mixer.lib_policy, "contrast");
         assert!(app.mixer.snap);
         assert!(!app.mixer.fill);
