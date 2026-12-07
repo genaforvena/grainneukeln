@@ -27,6 +27,54 @@ pub fn last_record(text: &str) -> String {
     last.trim().to_string()
 }
 
+/// One crash record (Python `engine._record_crash`): what the grind was asked for, where its source came
+/// from, and the exception with its traceback. `traceback` is the text the Python `traceback` module gives,
+/// ending in a newline. Rust has no Python frames, so the port puts the Rust error text there.
+pub struct CrashRecord<'a> {
+    /// `%Y-%m-%dT%H:%M:%S`, supplied by the caller (the port keeps no clock of its own).
+    pub stamp: &'a str,
+    /// The one-line recipe (`recipe::config_to_recipe`).
+    pub recipe: &'a str,
+    /// The source path; `None` or empty reads `(unknown)`, as Python `source_path or '(unknown)'`.
+    pub source: Option<&'a str>,
+    pub audio_samples: usize,
+    pub beats: usize,
+    pub exception_type: &'a str,
+    pub exception_msg: &'a str,
+    pub traceback: &'a str,
+}
+
+/// The text Python appends for one record: a blank line, `[stamp] CRASH`, then the indented fields and the
+/// traceback block (`_record_crash`'s f-string, byte for byte).
+pub fn format_record(r: &CrashRecord) -> String {
+    let source = r.source.filter(|s| !s.is_empty()).unwrap_or("(unknown)");
+    format!(
+        "\n[{stamp}] CRASH\n  recipe: {recipe}\n  source: {source}\n  audio_samples: {audio}\n  beats: {beats}\n  exception: {ty}: {msg}\n  traceback:\n{tb}\n",
+        stamp = r.stamp,
+        recipe = r.recipe,
+        source = source,
+        audio = r.audio_samples,
+        beats = r.beats,
+        ty = r.exception_type,
+        msg = r.exception_msg,
+        tb = r.traceback,
+    )
+}
+
+/// Append one record to the log, creating its directory (Python `os.makedirs` then append-only `open`).
+/// Best-effort like Python: the caller ignores the error so a failed write never masks the grind's own error.
+pub fn append_record(path: &std::path::Path, r: &CrashRecord) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    file.write_all(format_record(r).as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::last_record;
