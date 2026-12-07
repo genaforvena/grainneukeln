@@ -101,14 +101,17 @@ pub fn lib_sequence(
 }
 
 /// Render the sequenced grains. Each slot is the source slice of `grain_len_ms` (zero-padded to its
-/// length), enveloped by `env_pct`, and the slots are concatenated in sequence order.
+/// length), overlaid once per band (Python `_render_grain`: every channel reads the same position, is
+/// band-passed unless `None`, and is overlaid), then enveloped by `env_pct`. The slots are concatenated in
+/// sequence order. `[None]` is the plain grain.
 pub fn render_lib(
     source: &Audio,
     positions: &[i64],
     grain_len_ms: i64,
     seq: &[usize],
     env_pct: f64,
-) -> Audio {
+    bands: &[Option<(f64, f64)>],
+) -> Result<Audio, &'static str> {
     let rate = source.sample_rate;
     let ch = source.channels as usize;
     let slot_frames = ms_to_frames(grain_len_ms, rate);
@@ -120,13 +123,62 @@ pub fn render_lib(
         // floor(a+b)-floor(a) can exceed the slot's floor(b) by one frame when grain_len_ms is not a whole
         // number of frames (250 ms at 22050 Hz): clamp to the slot instead of panicking.
         let n = ((end - begin) * ch).min(slot.len());
-        slot[..n].copy_from_slice(&source.samples[begin * ch..begin * ch + n]);
+        for band in bands {
+            let cut = &source.samples[begin * ch..begin * ch + n];
+            let piece = match band {
+                Some((low, high)) if !cut.is_empty() => {
+                    let piece = Audio {
+                        samples: cut.to_vec(),
+                        channels: source.channels,
+                        sample_rate: rate,
+                    };
+                    gk_filter::band_pass(&piece, *low, *high)?.samples
+                }
+                _ => cut.to_vec(),
+            };
+            for (dst, v) in slot[..n].iter_mut().zip(piece) {
+                *dst += v;
+            }
+        }
         apply_envelope(&mut slot, ch, rate, grain_len_ms, env_pct);
         samples.extend_from_slice(&slot);
     }
-    Audio {
+    Ok(Audio {
         samples,
         channels: source.channels,
         sample_rate: rate,
+    })
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+
+    #[test]
+    fn channel_list_overlays_each_band_into_one_slot_before_the_envelope() {
+        // `c` on `m lib`: [None, band] is the sum of the two single-band slots (env 0 keeps the envelope off).
+        let rate = 1000;
+        let src = Audio {
+            samples: (0..64)
+                .map(|i| ((i * 37) % 200) as f32 / 100.0 - 1.0)
+                .collect(),
+            channels: 1,
+            sample_rate: rate,
+        };
+        let positions = [0i64, 8];
+        let seq = [0usize, 1];
+        let band = (100.0, 300.0);
+        let render = |bands: &[Option<(f64, f64)>]| {
+            render_lib(&src, &positions, 6, &seq, 0.0, bands)
+                .unwrap()
+                .samples
+        };
+        let a = render(&[None]);
+        let b = render(&[Some(band)]);
+        let both = render(&[None, Some(band)]);
+        assert_eq!(both.len(), a.len());
+        for ((x, y), z) in a.iter().zip(&b).zip(&both) {
+            assert!((x + y - z).abs() < 1e-6);
+        }
     }
 }

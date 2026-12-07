@@ -388,6 +388,7 @@ pub fn render_lib(
     contrast: bool,
     grain_len_ms: i64,
     env_pct: f64,
+    bands: &[Option<(f64, f64)>],
 ) -> Result<Audio, String> {
     if source.channels != 1 {
         return Err(
@@ -410,13 +411,8 @@ pub fn render_lib(
     let norm = gk_mix::lib_plan::library_features(source, &positions, grain_len_ms);
     let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
     let seq = gk_mix::lib_plan::lib_sequence(&norm, k, contrast, seed, steps);
-    Ok(gk_mix::lib_plan::render_lib(
-        source,
-        &positions,
-        grain_len_ms,
-        &seq,
-        env_pct,
-    ))
+    gk_mix::lib_plan::render_lib(source, &positions, grain_len_ms, &seq, env_pct, bands)
+        .map_err(|e| format!("band filter: {e}"))
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
@@ -1207,20 +1203,31 @@ fn render_request(
     if request.swing.is_some() && !request.quantized && !request.lib && !request.poly {
         eprintln!("note: sw has no effect with m rw (as in the Python)");
     }
-    if request.src2.is_some() || (request.channels.is_some() && !request.quantized) {
+    if request.src2.is_some() || (request.channels.is_some() && !request.quantized && !request.lib)
+    {
         return render_channels_request(cli, source, request, label);
     }
     if request.lib {
-        if request.band.is_some()
-            || request.speed.is_some()
-            || request.grain_speed.is_some()
-            || request.snap
-        {
+        if request.speed.is_some() || request.grain_speed.is_some() || request.snap {
             eprintln!(
-                "UNSUPPORTED: amc m lib with c, s, ss or snap is not ported yet (docs/parity-matrix.md)"
+                "UNSUPPORTED: amc m lib with s, ss or snap is not ported yet (docs/parity-matrix.md)"
             );
             return ExitCode::from(2);
         }
+        // `c` on `m lib` (Python `_render_grain`): every channel reads the same grain position, is band-passed and
+        // overlaid, then enveloped. `2:` (src2) is refused.
+        let bands: Vec<Option<(f64, f64)>> = match request.channels.as_ref() {
+            Some(channels) => {
+                if channels.iter().any(|c| c.source2) {
+                    eprintln!(
+                        "UNSUPPORTED: amc m lib with a 2: band is not ported yet (docs/parity-matrix.md)"
+                    );
+                    return ExitCode::from(2);
+                }
+                channels.iter().map(|c| c.band).collect()
+            }
+            None => vec![request.band],
+        };
         if request.reverse_prob.unwrap_or(0.0) > 0.0 {
             eprintln!(
                 "UNSUPPORTED: amc m lib with rv is not ported yet: Python's reverse gate is unseeded (docs/parity-matrix.md)"
@@ -1237,7 +1244,7 @@ fn render_request(
         let k = request.lib_clusters.unwrap_or(6) as usize;
         let contrast = request.lib_contrast.unwrap_or(false);
         let env_pct = request.env_pct.unwrap_or(8.0);
-        let rendered = match render_lib(source, seed, k, contrast, grain_len, env_pct) {
+        let rendered = match render_lib(source, seed, k, contrast, grain_len, env_pct, &bands) {
             Ok(a) => a,
             Err(msg) => {
                 record_render_failure(
@@ -2065,7 +2072,7 @@ mod tests {
         ))
         .expect("lib golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, false, 120, 0.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 6, false, 120, 0.0, &[None]).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2092,7 +2099,7 @@ mod tests {
         ))
         .expect("lk 3 golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 3, false, 120, 0.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 3, false, 120, 0.0, &[None]).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2121,7 +2128,7 @@ mod tests {
         ))
         .expect("250 ms golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, false, 250, 0.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 6, false, 250, 0.0, &[None]).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2149,7 +2156,7 @@ mod tests {
             std::fs::read_to_string(format!("{root}/tests/reference/lib_contrast_6_golden.json"))
                 .expect("lib contrast golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, true, 120, 0.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 6, true, 120, 0.0, &[None]).expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
