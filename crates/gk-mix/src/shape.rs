@@ -238,6 +238,55 @@ pub fn render_rw_shaped(
     })
 }
 
+/// Python `automixer/utils.py` `slice_source` on a mono int16 source. A channel with `source2` and a loaded
+/// second source takes `src2` and WRAPS: the start is taken modulo the source length in ms, and a slice that
+/// runs past the end continues from the top (every call returns `len_ms` of audio). Every other channel takes
+/// the primary source and TRUNCATES at its end, as the legacy pydub slice did. `src2` is `None` when no second
+/// source is loaded, which makes a `source2` channel fall back to the primary path, as Python does.
+/// Times are whole ms; frames follow `ms_to_frames`, the same floor used by `cut_grain_i16`.
+pub fn slice_source(
+    primary: &[i16],
+    src2: Option<&[i16]>,
+    rate: u32,
+    source2: bool,
+    start_ms: i64,
+    len_ms: i64,
+) -> Vec<i16> {
+    if len_ms <= 0 {
+        return Vec::new();
+    }
+    match src2 {
+        Some(src) if source2 => {
+            // pydub len(seg) in ms is floor(frames * 1000 / rate).
+            let n_ms = (src.len() as u128 * 1000 / rate as u128) as i64;
+            if n_ms <= 0 {
+                return vec![0; ms_to_frames(len_ms, rate)];
+            }
+            let start = start_ms.rem_euclid(n_ms);
+            let end = start + len_ms;
+            let slice = |a: i64, b: i64| -> &[i16] {
+                let fa = ms_to_frames(a, rate).min(src.len());
+                let fb = ms_to_frames(b, rate).min(src.len()).max(fa);
+                &src[fa..fb]
+            };
+            if end <= n_ms {
+                slice(start, end).to_vec()
+            } else {
+                let mut out = slice(start, n_ms).to_vec();
+                out.extend_from_slice(slice(0, end - n_ms));
+                out
+            }
+        }
+        _ => {
+            let begin = ms_to_frames(start_ms, rate).min(primary.len());
+            let end = ms_to_frames(start_ms + len_ms, rate)
+                .min(primary.len())
+                .max(begin);
+            primary[begin..end].to_vec()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,5 +335,45 @@ mod tests {
         apply_envelope(&mut s, 1, 22050, 120, 0.0);
         assert_eq!(s.len(), 100);
         assert!(s.iter().all(|x| *x == 0.5));
+    }
+
+    #[test]
+    fn slice_source_primary_truncates_at_end() {
+        // 1000 ms at 1000 Hz: frame i holds value i. A 200 ms grain from 950 ms keeps only 50 frames.
+        let primary: Vec<i16> = (0..1000).map(|i| i as i16).collect();
+        let got = slice_source(&primary, None, 1000, false, 950, 200);
+        assert_eq!(got.len(), 50);
+        assert_eq!(got[0], 950);
+        assert_eq!(got[49], 999);
+    }
+
+    #[test]
+    fn slice_source_source2_wraps_from_the_top() {
+        // src2: 100 ms at 1000 Hz (frames 0..100). Start 90 ms, length 30 ms: 10 frames from the end,
+        // then 20 frames from the top, always 30 frames long.
+        let primary: Vec<i16> = vec![-1; 1000];
+        let src2: Vec<i16> = (0..100).map(|i| i as i16).collect();
+        let got = slice_source(&primary, Some(&src2), 1000, true, 90, 30);
+        assert_eq!(got.len(), 30);
+        assert_eq!(got[0], 90);
+        assert_eq!(got[9], 99);
+        assert_eq!(got[10], 0);
+        assert_eq!(got[29], 19);
+    }
+
+    #[test]
+    fn slice_source_start_wraps_modulo_source_length() {
+        // A start past the end of src2 is taken modulo its 100 ms length: 230 ms is 30 ms.
+        let primary: Vec<i16> = vec![-1; 1000];
+        let src2: Vec<i16> = (0..100).map(|i| i as i16).collect();
+        let got = slice_source(&primary, Some(&src2), 1000, true, 230, 10);
+        assert_eq!(got, (30..40).map(|i| i as i16).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn slice_source2_without_loaded_source_falls_back_to_primary() {
+        let primary: Vec<i16> = (0..1000).map(|i| i as i16).collect();
+        let got = slice_source(&primary, None, 1000, true, 950, 200);
+        assert_eq!(got.len(), 50);
     }
 }
