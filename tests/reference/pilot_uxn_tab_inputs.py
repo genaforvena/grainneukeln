@@ -35,7 +35,30 @@ except Exception as e:  # missing venv or import error: UNKNOWN, not green
     sys.exit(1)
 
 # Rust cursor order, as crates/gk-tui/src/app.rs uxn_key names it.
-RUST_CYCLE = ["uxn_rom_path", "uxn_ticks", "opt_uxn_enabled", "opt_uxn_feedback", "uxn_preview"]
+# Rust side is observed, not hard-coded: the Rust unit test app::uxn_panel_tests::uxn_tab_order_matches_the_python_panel_dom
+# drives `uxn_key` Tab from cursor 2 and asserts cursor 3, 0, 1, 4, 2. If that test does not pass, the Rust
+# cycle is UNKNOWN and the check is RED. Cursor -> control: 0 ROM, 1 ticks, 2 Drive, 3 Closed-loop, 4 Preview.
+RUST_TEST = "uxn_tab_order_matches_the_python_panel_dom"
+RUST_CURSOR_TO_CONTROL = {0: "uxn_rom_path", 1: "uxn_ticks", 2: "opt_uxn_enabled", 3: "opt_uxn_feedback", 4: "uxn_preview"}
+RUST_ASSERTED_CURSORS = [3, 0, 1, 4, 2]
+
+
+def rust_cycle_observed():
+    """Run the Rust Tab-order test; return the cycle it asserts (as control ids) or None if it fails."""
+    env = dict(os.environ)
+    env.setdefault("CARGO_TARGET_DIR", "/mnt/mishe-scratch/grainneukeln")
+    import subprocess
+    try:
+        r = subprocess.run(["cargo", "test", "-j2", "-p", "gk-tui", "--lib", RUST_TEST],
+                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+    except Exception as e:
+        print(f"UNKNOWN cargo: {e}")
+        sys.exit(1)
+    if r.returncode != 0 or f"{RUST_TEST} ... ok" not in r.stdout:
+        return None
+    # The test starts at cursor 2 (Drive); the asserted sequence is the cycle from there.
+    return [RUST_CURSOR_TO_CONTROL[c] for c in [2] + RUST_ASSERTED_CURSORS[:-1]]
+
 PY_CONTROLS = ["opt_uxn_enabled", "opt_uxn_feedback", "uxn_rom_path", "uxn_ticks", "uxn_preview"]
 
 
@@ -70,10 +93,11 @@ async def probe():
             await pilot.pause()
             seen.append(app.focused.id if app.focused else None)
         py_seq = seen[:5]
-        cycle_ok = _same_cycle(py_seq, RUST_CYCLE)
+        rust_seq = rust_cycle_observed()
+        cycle_ok = rust_seq is not None and _same_cycle(py_seq, rust_seq)
         ok = ok and cycle_ok
         lines.append(f"python tab cycle: {py_seq}")
-        lines.append(f"rust cursor cycle: {RUST_CYCLE}")
+        lines.append(f"rust cycle (cargo test {RUST_TEST}): {rust_seq if rust_seq else 'test not passing'}")
         lines.append(f"cycle as cyclic sequences: {'same' if cycle_ok else 'DIFF'}")
 
         # 2. inputs: ROM path typed, then ticks Backspace, 1, 2, x.
