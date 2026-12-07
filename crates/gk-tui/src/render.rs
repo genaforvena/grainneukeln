@@ -175,6 +175,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
             mark(low_mem, "Low-mem")
         ))
     };
+    // The Run panel's series input (Python `series_label` + `series_spec` Input) under the options: the grammar hint
+    // with the typed value, marked `›` while Tab has the focus on it (`app.run_cursor == 4`).
+    let run_series = {
+        let mark = if app.run_cursor == 4 { "›" } else { " " };
+        Line::from(format!(
+            "      Series (optional) · l [/2,/3] · s [0.8:1.2:0.2] · m [rw,q]  {mark} [{}]",
+            app.series_text
+        ))
+    };
     // The Source panel's capture Select (Python `SourcePanel` `_device_options`), drawn under the Source line: the
     // value shown is the chosen device (`auto (default input)` until one is picked), marked `▾` while the picker has
     // focus. The option list is not drawn here: listing devices runs `pactl`, and a draw must not do that.
@@ -190,6 +199,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     if let Some(run_row) = PANELS.iter().position(|(id, _)| *id == '5') {
         body.insert(run_row + 1, run_options);
+        body.insert(run_row + 2, run_series);
     }
     if let Some(source_row) = PANELS.iter().position(|(id, _)| *id == '1') {
         body.insert(source_row + 1, device_select);
@@ -385,6 +395,27 @@ mod tests {
         assert!(screen_text(&app).contains("[ ] WAV  [ ] Verbose  [ ] Self-feed  [ ] Low-mem"));
         app.run_options = [true, false, true, false];
         assert!(screen_text(&app).contains("[x] WAV  [ ] Verbose  [x] Self-feed  [ ] Low-mem"));
+    }
+
+    #[test]
+    fn the_series_input_is_drawn_with_its_hint_value_and_focus_mark() {
+        // Python `RunPanel`: the `series_label` hint and the `series_spec` Input, under the render options.
+        let mut app = App::new();
+        assert!(
+            screen_text(&app).contains("Series (optional) · l [/2,/3]"),
+            "hint drawn"
+        );
+        assert!(
+            screen_text(&app).contains("  [ ]"),
+            "blank series, unfocused"
+        );
+        app.series_text = "l [/2,/3]".into();
+        app.run_cursor = 4;
+        let screen = screen_text(&app);
+        assert!(
+            screen.contains("› [l [/2,/3]]"),
+            "value and focus mark drawn"
+        );
     }
 
     #[test]
