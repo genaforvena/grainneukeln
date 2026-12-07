@@ -2355,6 +2355,39 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_recipe_moves_the_widgets_not_just_the_state() {
+        // Python `test_typed_recipe_moves_the_widgets`: every value is read back from the panel's text, not the state.
+        let mut app = App::with_amc_parser(accept_only_amc);
+        app.focus = Focus::Amc;
+        for c in "amc m q l 250 w 4 s 0.8 ek 5 en 16 sw 66 seed 99".chars() {
+            app.handle_key(ch(c));
+        }
+        app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.mixer.mode, "q");
+        let param = |name: &str| {
+            let i = PARAMS_FIELDS
+                .iter()
+                .position(|f| *f == name)
+                .expect("param field");
+            app.params_text[i].clone()
+        };
+        let mixer_field = |name: &str| {
+            let i = MIXER_FIELDS
+                .iter()
+                .position(|f| *f == name)
+                .expect("mixer field");
+            app.mixer_text[i].clone()
+        };
+        assert_eq!(param("sample_length"), "250");
+        assert_eq!(param("window_divider"), "4");
+        assert_eq!(param("speed"), "0.8");
+        assert_eq!(param("seed"), "99");
+        assert_eq!(mixer_field("euclid_k"), "5");
+        assert_eq!(mixer_field("euclid_n"), "16");
+        assert_eq!(mixer_field("swing"), "66");
+    }
+
+    #[test]
     fn a_recipe_from_one_session_reproduces_in_another() {
         // Python `test_recipe_from_one_session_reproduces_in_another`: copy the recipe line out of one session,
         // paste it into a fresh one, and the second session's recipe is the same line.
