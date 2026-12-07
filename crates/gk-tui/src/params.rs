@@ -433,6 +433,18 @@ mod tests {
     }
 
     #[test]
+    fn env_and_reverse_fields_apply_to_state() {
+        // Python tui/test_params_panel.py test_env_rv_apply_to_state: env "20" and reverse "0.6" are written.
+        let mut s = state();
+        let mut f = fields("500");
+        f.env_pct = "20";
+        f.reverse_prob = "0.6";
+        assert_eq!(apply(&mut s, &f), Vec::<String>::new());
+        assert_eq!(s.env_pct, 20.0);
+        assert_eq!(s.reverse_prob, 0.6);
+    }
+
+    #[test]
     fn an_envelope_over_50_is_refused_and_not_written() {
         // Python tui/test_params_panel.py test_env_pct_out_of_range_reported_not_written: "80" is > 50.
         let mut s = state();
