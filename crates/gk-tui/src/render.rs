@@ -184,6 +184,34 @@ pub fn draw(frame: &mut Frame, app: &App) {
             app.series_text
         ))
     };
+    // The Uxn panel's controls (Python `UxnPanel`: two checkboxes, the ROM and tick inputs, the Preview button and
+    // its status label), one group per line under the panel heading. `>` marks the control `app.uxn_cursor` is on
+    // (Tab order: ROM, Ticks, Drive, Closed-loop, Preview).
+    let uxn_lines = {
+        let mark = |i: usize| if app.uxn_cursor == i { ">" } else { " " };
+        let check = |on: bool| if on { "x" } else { " " };
+        let status = crate::uxn::status_line(&crate::uxn::readiness(&app.uxn_rom_text));
+        vec![
+            Line::from(format!(
+                "    {} [{}] Drive from ROM   {} [{}] Closed-loop",
+                mark(2),
+                check(app.uxn_enabled),
+                mark(3),
+                check(app.uxn_feedback)
+            )),
+            Line::from(format!(
+                "    {} ROM   [{}]   {} Ticks [{}]",
+                mark(0),
+                app.uxn_rom_text,
+                mark(1),
+                app.uxn_ticks_text
+            )),
+            Line::from(format!(
+                "    {} [ Preview plan (no render) ]   {status}",
+                mark(4)
+            )),
+        ]
+    };
     // The Source panel's capture Select (Python `SourcePanel` `_device_options`), drawn under the Source line: the
     // value shown is the chosen device (`auto (default input)` until one is picked), marked `▾` while the picker has
     // focus. The option list is not drawn here: listing devices runs `pactl`, and a draw must not do that.
@@ -197,30 +225,30 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Line::from(format!("      Record device {mark} [{value}]"))
     };
 
-    if let Some(run_row) = PANELS.iter().position(|(id, _)| *id == '5') {
-        body.insert(run_row + 1, run_options);
-        body.insert(run_row + 2, run_series);
-    }
-    if let Some(source_row) = PANELS.iter().position(|(id, _)| *id == '1') {
-        body.insert(source_row + 1, device_select);
-    }
-    // The Bands panel's table (Python `DataTable`, row cursor): one line per track under the panel's summary, the
-    // cursor row marked `>`. The cells are `app.tracks.row(i)`, the same five Python shows.
-    if !app.tracks.tracks().is_empty() {
-        if let Some(bands_row) = PANELS.iter().position(|(id, _)| *id == '4') {
-            let mut table = vec![Line::from(format!(
-                "      {:>3}  {:>7}  {:>7}  {:<4}  {}",
-                "#", "low", "high", "src", "filter"
-            ))];
-            for i in 0..app.tracks.tracks().len() {
-                let [n, low, high, src, filter] = app.tracks.row(i);
-                let mark = if i == app.tracks.cursor() { ">" } else { " " };
-                table.push(Line::from(format!(
-                    "    {mark} {n:>3}  {low:>7}  {high:>7}  {src:<4}  {filter}"
-                )));
+    // Each panel's sub-lines are spliced in panel order, immediately under its heading: a splice shifts every
+    // later index, so walking PANELS once is what keeps each block under the right panel.
+    for (row, (id, _)) in PANELS.iter().enumerate() {
+        let lines: Vec<Line> = match *id {
+            '1' => vec![device_select.clone()],
+            '4' if !app.tracks.tracks().is_empty() => {
+                let mut table = vec![Line::from(format!(
+                    "      {:>3}  {:>7}  {:>7}  {:<4}  {}",
+                    "#", "low", "high", "src", "filter"
+                ))];
+                for i in 0..app.tracks.tracks().len() {
+                    let [n, low, high, src, filter] = app.tracks.row(i);
+                    let mark = if i == app.tracks.cursor() { ">" } else { " " };
+                    table.push(Line::from(format!(
+                        "    {mark} {n:>3}  {low:>7}  {high:>7}  {src:<4}  {filter}"
+                    )));
+                }
+                table
             }
-            body.splice(bands_row + 1..bands_row + 1, table);
-        }
+            '5' => vec![run_options.clone(), run_series.clone()],
+            '6' => uxn_lines.clone(),
+            _ => Vec::new(),
+        };
+        body.splice(row + 1..row + 1, lines);
     }
     let body_rows = body.len() as u16 + 2;
     // The Uxn panel's log (Python's RichLog under the panel) is kept in full in `app.uxn_plan`; it shows its tail
@@ -231,8 +259,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
             rows[1],
         );
     } else {
+        // The panels keep their room first, but the log never disappears into a zero-height area: on a short
+        // terminal it keeps its border and one line, and the panel block clips (it is a fixed paragraph).
+        let panels_h = body_rows.min(rows[1].height.saturating_sub(3));
         let parts =
-            Layout::vertical([Constraint::Length(body_rows), Constraint::Min(0)]).split(rows[1]);
+            Layout::vertical([Constraint::Length(panels_h), Constraint::Min(0)]).split(rows[1]);
         frame.render_widget(
             Paragraph::new(body).block(Block::bordered().title(" panels ")),
             parts[0],
@@ -484,6 +515,31 @@ mod tests {
         assert!(
             screen.contains("> sample_length = 0  applied"),
             "status on the sample-length line"
+        );
+    }
+
+    #[test]
+    fn the_uxn_panel_draws_its_controls_with_the_cursor_and_rom_status() {
+        let mut app = App::new();
+        // F2..F8 are panels 1..6 then outputs: F7 is the Uxn panel (Ctrl+6 in Python).
+        app.handle_key(key(KeyCode::F(7), KeyModifiers::NONE));
+        let screen = screen_text(&app);
+        for want in [
+            "> ROM   []     Ticks [8]",
+            "  [ ] Drive from ROM     [ ] Closed-loop",
+            "  [ Preview plan (no render) ]   ✓ paramgen.rom",
+        ] {
+            assert!(screen.contains(want), "missing {want:?} in the Uxn panel");
+        }
+        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        assert!(
+            screen_text(&app).contains("  ROM   []   > Ticks [8]"),
+            "Tab moves the cursor to the ticks field"
+        );
+        app.uxn_rom_text = "nope.rom".into();
+        assert!(
+            screen_text(&app).contains("⚠ ROM not found: nope.rom"),
+            "the status warns on a missing ROM"
         );
     }
 
