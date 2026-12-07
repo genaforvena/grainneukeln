@@ -572,6 +572,7 @@ dependencies = [
  "gk-tui",
  "gk-youtube",
  "serde_json",
+ "signal-hook",
 ]
 
 [[package]]

@@ -722,6 +722,19 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
     }
     let session = gk_tui::session::default_session_path();
     let pult = gk_pult::Pult::new(&out, &session);
+    // Python `serve()` catches KeyboardInterrupt, prints "[pult] stopped" and returns (exit 0). Here SIGINT
+    // ends the process from a watcher thread, after the same line; no recorder runs yet to stop.
+    match signal_hook::iterator::Signals::new([signal_hook::consts::SIGINT]) {
+        Ok(mut signals) => {
+            std::thread::spawn(move || {
+                if signals.forever().next().is_some() {
+                    println!("\n[pult] stopped");
+                    std::process::exit(0);
+                }
+            });
+        }
+        Err(e) => eprintln!("pult: Ctrl+C will not print the stop line: {e}"),
+    }
     gk_pult::serve_listener(listener, pult, token);
     ExitCode::SUCCESS
 }
