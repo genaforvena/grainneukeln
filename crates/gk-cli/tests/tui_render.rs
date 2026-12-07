@@ -177,3 +177,48 @@ fn a_series_run_from_the_tui_worker_writes_one_wav_per_combination() {
         assert!(Path::new(path).is_file(), "{path} was not written");
     }
 }
+
+/// Row 52 (Run panel): the Run action itself, through `App::run_grind` with the real CLI renderer and the sample
+/// length typed on the params panel, writes the same WAV bytes as the CLI run of the same recipe.
+#[test]
+fn a_ctrl_r_run_from_the_tui_matches_the_cli_bytes_for_the_same_recipe() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let dir = scratch("ctrl_r");
+    let mut app = gk_tui::App::with_engine(accept_line, accept_source, cli_renderer);
+    app.output_dir = dir.clone();
+    app.source_text = reference_wav().to_string_lossy().into_owned();
+    app.submit_source();
+    assert!(app.source_loaded, "source: {:?}", app.source_status);
+    app.params_text[3] = "120".to_string();
+    app.run_grind();
+    let done = app
+        .run
+        .log
+        .iter()
+        .find_map(|l| l.strip_prefix("Done: ").map(str::to_string))
+        .unwrap_or_else(|| panic!("no Done line: {:?}", app.run.log));
+    let tui_bytes = std::fs::read(&done).expect("the TUI render is written");
+
+    let cli_dir = scratch("ctrl_r_cli");
+    let tokens = words("amc m rw l 120 w 2 env 8 rv 0 seed 0");
+    let cli_path = render_with_cli(
+        cli,
+        reference_wav().to_str().unwrap(),
+        &tokens,
+        cli_dir.to_str().unwrap(),
+        None,
+    )
+    .expect("the CLI render writes a file");
+    let cli_bytes = std::fs::read(&cli_path).expect("the CLI render is readable");
+    assert_eq!(
+        tui_bytes.len(),
+        cli_bytes.len(),
+        "TUI {done} vs CLI {cli_path}: length"
+    );
+    assert!(
+        tui_bytes == cli_bytes,
+        "TUI {done} and CLI {cli_path} differ"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&cli_dir);
+}
