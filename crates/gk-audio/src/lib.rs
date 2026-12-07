@@ -113,7 +113,11 @@ pub fn decode_symphonia(
         .format(
             &hint,
             mss,
-            &FormatOptions::default(),
+            &FormatOptions {
+                // Trim encoder delay and padding (LAME/Xing for mp3), as ffmpeg and pydub do.
+                enable_gapless: true,
+                ..Default::default()
+            },
             &MetadataOptions::default(),
         )
         .map_err(|e| AudioError::Decode(e.to_string()))?;
