@@ -1,0 +1,4 @@
+# The Windows exes link the C runtime statically, so they run without the Visual C++ redistributable
+# (VCRUNTIME140.dll and api-ms-win-crt-*). The release workflow fails if an exe still imports either.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

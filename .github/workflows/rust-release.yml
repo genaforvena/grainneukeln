@@ -106,6 +106,17 @@ jobs:
           Copy-Item README.md, LICENSE $out
           Compress-Archive -Path $out -DestinationPath "dist/${{ matrix.asset }}.zip"
 
+      - name: Verify the Windows exes need no VC++ redistributable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($exe in Get-ChildItem "target/${{ matrix.target }}/release/*.exe") {
+            $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe.FullName))
+            foreach ($dll in @("VCRUNTIME140", "api-ms-win-crt-")) {
+              if ($text.Contains($dll)) { throw "$($exe.Name) imports $dll: the C runtime is not static" }
+            }
+          }
+
       - name: Verify the macOS floor
         if: runner.os == 'macOS'
         run: python3 .github/verify_macos_min.py dist/${{ matrix.asset }} ${{ matrix.deployment }}
