@@ -102,11 +102,23 @@ jobs:
           Compress-Archive -Path $out -DestinationPath "dist/${{ matrix.asset }}.zip"
 
       - name: Smoke test (native targets)
-        if: matrix.builder == 'cargo'
+        if: matrix.builder == 'cargo' && runner.os != 'Windows'
         shell: bash
         run: |
           bin=$(ls target/${{ matrix.target }}/release/grainneukeln-cli* | head -1)
-          "$bin" --help > /dev/null
+          # release_smoke.py: exit 0 = all GREEN, 3 = some UNKNOWN (amc m q has no golden), 2 = RED (fails the job).
+          set +e
+          python3 -I tests/reference/release_smoke.py "$bin" "$RUNNER_TEMP/smoke"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then exit "$rc"; fi
+
+      - name: Smoke test (Windows, --help only)
+        if: matrix.builder == 'cargo' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "target/${{ matrix.target }}/release/grainneukeln-cli.exe" --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
