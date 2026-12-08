@@ -185,6 +185,19 @@ mod tests {
         );
     }
 
+    /// A trimmed copy of a live `results?search_query=gong+gede` page (12-08, three of its 18 hits).
+    const LIVE_SEARCH: &str = include_str!("../tests/fixtures/search_live_trimmed.html");
+
+    #[test]
+    fn live_search_page_fixture_yields_its_hits_with_channel_and_length() {
+        let hits = search_hits(LIVE_SEARCH).unwrap();
+        let ids: Vec<&str> = hits.iter().map(|h| h.video_id.as_str()).collect();
+        assert_eq!(ids, ["GjHIY1cVpvw", "uJF1YJftZD8", "TDCWaua8Zj8"]);
+        assert_eq!(hits[0].title, "Gong Gede | Tabuh Lelambatan Klasik #01");
+        assert_eq!(hits[0].channel.as_deref(), Some("Gaduh Sesetan"));
+        assert_eq!(hits[2].length.as_deref(), Some("1:59:47"));
+    }
+
     #[test]
     fn search_page_without_initial_data_is_an_error() {
         assert!(search_hits("<html></html>").is_err());
