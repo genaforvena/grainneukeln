@@ -2124,6 +2124,9 @@ mod tests {
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.source_status.as_deref(), Some(DOWNLOADING));
+        // The unwired download finishes on its worker thread; wait for it so the next Enter is not refused as
+        // "Still loading the previous source" (a race that only lost on slower runners).
+        app.wait_source();
 
         for _ in 0.."https://example.org/v".len() {
             app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
