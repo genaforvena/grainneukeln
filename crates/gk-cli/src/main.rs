@@ -1,4 +1,4 @@
-//! `grainneukeln-cli SOURCE DEST_DIR amc [--seed N]`: the M1 single-line binary.
+//! `gk SOURCE DEST_DIR amc [--seed N]`: the M1 single-line binary.
 //!
 //! M1 pipeline: decode (seam 1) -> onset envelope and beat track (seam 2) -> beat grid with the
 //! 500 ms floor (seam 3) -> rw grain plan (seam 4) -> nobpf output mix (seam 5) -> 16-bit WAV.
@@ -35,14 +35,15 @@ pub const M1_WINDOW_DIVIDER: usize = 4;
 /// Command-line arguments, same positional grammar as main.py.
 #[derive(Parser, Debug, PartialEq)]
 #[command(
-    name = "grainneukeln-cli",
+    name = "gk",
     about = "Granular rhythm-driven resynthesis: slice audio on its beat and stitch it into a new WAV",
     after_help = "Examples:
-  grainneukeln-cli --tui
-  grainneukeln-cli song.mp3 output amc
-  grainneukeln-cli song.mp3 output amc l /2 s 0.9
-  grainneukeln-cli song.mp3 output amc m q pat bembe
-  grainneukeln-cli --record 15 --seed 1 \"\" output amc
+  gk
+  gk cut song.mp3 samples
+  gk song.mp3 output amc
+  gk song.mp3 output amc l /2 s 0.9
+  gk song.mp3 output amc m q pat bembe
+  gk --record 15 --seed 1 \"\" output amc
 
 amc keys: l grain length, s mix speed, ss grain speed, m mode (rw, q, poly, lib), c bands,
 w window divider, seed. A [a,b,c] value renders one file per combination.
@@ -731,7 +732,7 @@ fn load_source_for_tui(path: &str) -> Result<(String, i64), String> {
     Ok((summary, cutter.sample_length))
 }
 
-/// Run on the TUI's Run panel: the same `grainneukeln-cli` binary, next to this one, renders the WAV.
+/// Run on the TUI's Run panel: the same `gk` binary, next to this one, renders the WAV.
 fn render_for_tui(
     source: &str,
     tokens: &[String],
@@ -739,8 +740,8 @@ fn render_for_tui(
     label: Option<&str>,
     wav_export: bool,
 ) -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let cli = exe.with_file_name(format!("grainneukeln-cli{}", std::env::consts::EXE_SUFFIX));
+    // The TUI and the pult spawn this same program: one binary, the amc path with the render's arguments.
+    let cli = std::env::current_exe().map_err(|e| e.to_string())?;
     // An empty label names the file `grain_cut<ms>_<stamp>.wav`, as Python's TUI does, so a Run keeps earlier renders.
     gk_cli::tui_render::render_with_cli(
         &cli,
@@ -827,16 +828,17 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // `gk cut SOURCE [DEST_DIR]`: the interactive cutter session, one program with the TUI and the amc CLI.
+    let raw: Vec<String> = std::env::args().collect();
+    if raw.get(1).map(String::as_str) == Some("cut") {
+        return gk_cli::cutter::run(&raw[2..]);
+    }
     let mut cli = Cli::parse();
     if cli.effects_imported {
         gk_mix::pyrandom::mark_effects_imported();
     }
-    // A bare launch from an interactive terminal (a double-click on Windows, or `gk` typed alone) opens the TUI,
-    // where the source is picked. Anything else with no arguments keeps the usage line and exit 2 below.
-    if std::env::args_os().len() == 1
-        && std::io::IsTerminal::is_terminal(&std::io::stdin())
-        && std::io::IsTerminal::is_terminal(&std::io::stdout())
-    {
+    // No arguments (a double-click on Windows, or `gk` typed alone) opens the TUI, where the source is picked.
+    if std::env::args_os().len() == 1 {
         cli.tui = true;
     }
     if cli.tui {
@@ -959,7 +961,7 @@ fn main() -> ExitCode {
         || cli.dest_dir.is_none()
         || (cli.commands.is_empty() && cli.uxn_ctrl.is_none())
     {
-        eprintln!("usage: grainneukeln-cli <SOURCE> <DEST_DIR> <COMMANDS>... (or --tui)");
+        eprintln!("usage: gk <SOURCE> <DEST_DIR> <COMMANDS>... (or --tui)");
         return ExitCode::from(2);
     }
     if let Some(flag) = unported_flag(&cli) {
@@ -1795,7 +1797,7 @@ mod tests {
     fn run_wrapper_argv_from_the_python_golden_parses_in_the_rust_cli() {
         // Parity row 185 (run.sh, run_tui.sh, run_with_params.sh). The Python argv is oracle's golden
         // tests/reference/run_wrappers_golden.tsv. Each `python main.py ...` line must parse as the same words
-        // given to grainneukeln-cli, except --gui, which the owner dropped (parity-matrix.md, 2026-12-06).
+        // given to gk, except --gui, which the owner dropped (parity-matrix.md, 2026-12-06).
         let tsv = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/reference/run_wrappers_golden.tsv"
@@ -1811,9 +1813,7 @@ mod tests {
             let words: Vec<&str> = argv.split_whitespace().collect();
             assert_eq!(words[0], "main.py", "{argv}");
             let rest = &words[1..];
-            let parsed = Cli::try_parse_from(
-                std::iter::once("grainneukeln-cli").chain(rest.iter().copied()),
-            );
+            let parsed = Cli::try_parse_from(std::iter::once("gk").chain(rest.iter().copied()));
             match rest {
                 ["--gui"] => assert!(parsed.is_err(), "--gui is dropped and must not parse"),
                 ["--tui"] => {
@@ -1994,11 +1994,9 @@ mod tests {
 
     #[test]
     fn parses_positional_grammar_and_seed() {
-        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc", "--low-memory"])
-            .unwrap();
+        let cli = Cli::try_parse_from(["gk", "in.wav", "out", "amc", "--low-memory"]).unwrap();
         assert!(cli.low_memory);
-        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc", "--seed", "7"])
-            .unwrap();
+        let cli = Cli::try_parse_from(["gk", "in.wav", "out", "amc", "--seed", "7"]).unwrap();
         assert_eq!(cli.source(), Path::new("in.wav"));
         assert_eq!(cli.dest_dir(), Path::new("out"));
         assert_eq!(cli.command_line(), "amc");
@@ -2007,25 +2005,15 @@ mod tests {
 
     #[test]
     fn seed_is_optional() {
-        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc"]).unwrap();
+        let cli = Cli::try_parse_from(["gk", "in.wav", "out", "amc"]).unwrap();
         assert_eq!(cli.seed, None);
     }
 
     #[test]
     fn positional_words_join_into_one_amc_line() {
-        let words = Cli::try_parse_from([
-            "grainneukeln-cli",
-            "in.wav",
-            "out",
-            "amc",
-            "l",
-            "250",
-            "m",
-            "rw",
-        ])
-        .unwrap();
-        let quoted =
-            Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc l 250 m rw"]).unwrap();
+        let words =
+            Cli::try_parse_from(["gk", "in.wav", "out", "amc", "l", "250", "m", "rw"]).unwrap();
+        let quoted = Cli::try_parse_from(["gk", "in.wav", "out", "amc l 250 m rw"]).unwrap();
         assert_eq!(words.command_line(), "amc l 250 m rw");
         assert_eq!(words.command_line(), quoted.command_line());
     }
@@ -2043,43 +2031,29 @@ mod tests {
     #[test]
     fn missing_positional_is_empty_and_bare_tui_parses() {
         // Without --tui, main refuses an empty command list (before any source is read); --tui needs no positionals.
-        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out"]).unwrap();
+        let cli = Cli::try_parse_from(["gk", "in.wav", "out"]).unwrap();
         assert!(cli.commands.is_empty());
-        let tui = Cli::try_parse_from(["grainneukeln-cli", "--tui"]).unwrap();
+        let tui = Cli::try_parse_from(["gk", "--tui"]).unwrap();
         assert!(tui.tui && tui.source.is_none());
     }
 
     #[test]
     fn non_amc_command_is_unsupported_in_m1() {
-        let cli = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "xyz"]).unwrap();
+        let cli = Cli::try_parse_from(["gk", "in.wav", "out", "xyz"]).unwrap();
         assert!(check_m1_scope(&cli).is_err());
-        let amc = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc"]).unwrap();
+        let amc = Cli::try_parse_from(["gk", "in.wav", "out", "amc"]).unwrap();
         assert!(check_m1_scope(&amc).is_ok());
     }
 
     #[test]
     fn seed_token_sets_seed_and_must_agree_with_flag() {
-        let tok = Cli::try_parse_from(["grainneukeln-cli", "in.wav", "out", "amc seed 5"]).unwrap();
+        let tok = Cli::try_parse_from(["gk", "in.wav", "out", "amc seed 5"]).unwrap();
         assert_eq!(check_m1_scope(&tok).unwrap().seed, Some(5));
-        let both = Cli::try_parse_from([
-            "grainneukeln-cli",
-            "in.wav",
-            "out",
-            "amc m rw seed 5",
-            "--seed",
-            "5",
-        ])
-        .unwrap();
+        let both =
+            Cli::try_parse_from(["gk", "in.wav", "out", "amc m rw seed 5", "--seed", "5"]).unwrap();
         assert_eq!(check_m1_scope(&both).unwrap().seed, Some(5));
-        let clash = Cli::try_parse_from([
-            "grainneukeln-cli",
-            "in.wav",
-            "out",
-            "amc seed 5",
-            "--seed",
-            "6",
-        ])
-        .unwrap();
+        let clash =
+            Cli::try_parse_from(["gk", "in.wav", "out", "amc seed 5", "--seed", "6"]).unwrap();
         assert!(check_m1_scope(&clash).unwrap_err().contains("conflicts"));
         assert!(parse_amc_line("amc seed x").is_err());
         assert!(parse_amc_line("amc seed").is_err());

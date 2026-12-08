@@ -1,4 +1,4 @@
-//! The render the TUI's Run panel calls: the same `grainneukeln-cli` binary the operator runs, so the TUI and the
+//! The render the TUI's Run panel calls: the same `gk` binary the operator runs, so the TUI and the
 //! CLI share one engine byte for byte. The TUI passes the source, the amc words and the output directory; the
 //! binary writes the WAV and prints `wrote <path> (...)`, which is read back here.
 

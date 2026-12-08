@@ -1,6 +1,6 @@
 //! Perf bench for the Rust automixers: the shape of `scripts/bench.py` output (parity row 186).
 //!
-//! Each mode (rw, q, poly, lib) renders a canonical synthetic source through the real `grainneukeln-cli`
+//! Each mode (rw, q, poly, lib) renders a canonical synthetic source through the real `gk`
 //! binary (same directory as this one), `--seed 0`, and reports the median wall-clock time and the output
 //! length. The shape is checked against `tests/reference/bench_shape_golden.json`; the timings are not.
 //!
@@ -98,7 +98,7 @@ fn run_once(cli: &Path, source: &Path, dest: &Path, mode: &str) -> Result<(f64, 
     let stdout = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
         return Err(format!(
-            "{mode}: grainneukeln-cli exited {:?}\n{}",
+            "{mode}: gk exited {:?}\n{}",
             out.status.code(),
             String::from_utf8_lossy(&out.stderr)
         ));
@@ -151,10 +151,14 @@ fn main() -> std::process::ExitCode {
         }
         None => MODES.to_vec(),
     };
+    // The bench renders through this same program (`gk`, the sibling binary built by the same cargo run).
     let cli = std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("grainneukeln-cli")))
-        .unwrap_or_else(|| PathBuf::from("grainneukeln-cli"));
+        .and_then(|p| {
+            p.parent()
+                .map(|d| d.join(format!("gk{}", std::env::consts::EXE_SUFFIX)))
+        })
+        .unwrap_or_else(|| PathBuf::from("gk"));
     let work = std::env::temp_dir().join(format!("gk-bench-{}", std::process::id()));
     let source_ms: u64 = if args.long { 30_000 } else { 3_200 };
     let source = work.join("canon.wav");

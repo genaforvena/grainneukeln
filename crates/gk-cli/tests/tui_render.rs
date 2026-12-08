@@ -20,7 +20,7 @@ fn words(line: &str) -> Vec<String> {
 
 #[test]
 fn a_run_from_the_tui_writes_the_wav_the_cli_writes() {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let tui_dir = scratch("tui");
     let cli_dir = scratch("cli");
     let tokens = words("amc m rw l 120 w 2 env 8 rv 0 seed 0");
@@ -62,7 +62,7 @@ fn a_run_from_the_tui_writes_the_wav_the_cli_writes() {
 
 #[test]
 fn a_bad_amc_word_is_reported_with_the_cli_reason() {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir = scratch("bad");
     let tokens = words("amc m nonsense");
     let err = render_with_cli(
@@ -82,7 +82,7 @@ fn a_bad_amc_word_is_reported_with_the_cli_reason() {
 /// would write the same `<stem>_rw.wav` twice and keep only the last one.
 #[test]
 fn series_renders_with_different_labels_write_distinct_files() {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir = scratch("series_labels");
     let src = reference_wav();
     let mut written = Vec::new();
@@ -127,7 +127,7 @@ fn cli_renderer(
     label: Option<&str>,
     wav_export: bool,
 ) -> Result<String, String> {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     render_with_cli(cli, source, tokens, dest_dir, label, wav_export)
 }
 
@@ -186,7 +186,7 @@ fn a_series_run_from_the_tui_worker_writes_one_wav_per_combination() {
 /// length typed on the params panel, writes the same WAV bytes as the CLI run of the same recipe.
 #[test]
 fn a_ctrl_r_run_from_the_tui_matches_the_cli_bytes_for_the_same_recipe() {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir = scratch("ctrl_r");
     let mut app = gk_tui::App::with_engine(accept_line, accept_source, cli_renderer);
     app.output_dir = dir.clone();
@@ -233,7 +233,7 @@ fn a_ctrl_r_run_from_the_tui_matches_the_cli_bytes_for_the_same_recipe() {
 /// Python `wav_export` off: the render writes the MP3 alone, and the path it reports is the MP3 it wrote.
 #[test]
 fn wav_export_off_writes_the_mp3_only() {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir = scratch("wav_off");
     let tokens = words("amc m rw l 120 w 2 env 8 rv 0 seed 0");
     let path = render_with_cli(

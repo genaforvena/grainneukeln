@@ -475,6 +475,13 @@ where
         .map(|s| s.id)
 }
 
+/// True when a holder's command is this program (`gk`, or the old `grainneukeln*` names), not a contender.
+fn is_this_program(command: &str) -> bool {
+    let first = command.split_whitespace().next().unwrap_or("");
+    let base = first.rsplit(['/', '\\']).next().unwrap_or("");
+    base == "gk" || base == "gk.exe" || base.contains("grainneukeln")
+}
+
 /// Python `describe`: one operator-readable line. Too-short is checked first; a silent capture names
 /// a contending holder unless it is grainneukeln itself.
 pub fn describe(m: &Measurement, holders: &[Holder]) -> String {
@@ -488,7 +495,7 @@ pub fn describe(m: &Measurement, holders: &[Holder]) -> String {
     if m.silent {
         let mut line =
             format!("SILENT capture — {head} (below rms {SILENCE_RMS}: nothing was on the input)");
-        if let Some(h) = holders.iter().find(|h| !h.command.contains("grainneukeln")) {
+        if let Some(h) = holders.iter().find(|h| !is_this_program(&h.command)) {
             let cmd: String = h.command.chars().take(60).collect();
             line.push_str(&format!(
                 " · {} is held by pid {}: {}",
@@ -769,7 +776,7 @@ mod tests {
         let h = [Holder {
             device: "d".into(),
             pid: 1,
-            command: "grainneukeln-cli --pult".into(),
+            command: "gk --pult".into(),
         }];
         assert!(!describe(&s, &h).contains("held by"));
     }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn render(extra: &[&str], tag: &str) -> (std::process::ExitStatus, Option<PathBuf>, PathBuf) {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/reference/seam2_click_120bpm_22050.wav");
     let dir = std::env::temp_dir().join(format!("gk-q-speed-{tag}-{}", std::process::id()));

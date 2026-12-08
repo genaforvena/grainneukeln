@@ -1,4 +1,4 @@
-//! Oracle comparison of the CLI flag surface: the `--flag` names in `grainneukeln-cli --help` against
+//! Oracle comparison of the CLI flag surface: the `--flag` names in `gk --help` against
 //! the names in `tests/reference/cli_help_python.json` (Python `main.py --help`, COLUMNS=80, exit 0).
 //! Owned by oracle. Tolerance: exact set equality, except the two named divergences below, which the
 //! parity matrix records. Never edit the golden or the allow-lists to make a Rust change pass.
@@ -38,11 +38,11 @@ fn help_flag_surface_matches_python() {
     // The JSON "lines" array carries the help text; no other key contains `--flag` tokens.
     let py = flags(&golden);
 
-    let out = Command::new(env!("CARGO_BIN_EXE_grainneukeln-cli"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
         .arg("--help")
         .env("COLUMNS", "80")
         .output()
-        .expect("run grainneukeln-cli --help");
+        .expect("run gk --help");
     assert!(out.status.success(), "--help exit {:?}", out.status.code());
     let rs = flags(&String::from_utf8_lossy(&out.stdout));
 

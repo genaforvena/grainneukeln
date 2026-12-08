@@ -10,7 +10,7 @@ fn four_uxn_ticks_leave_four_files() {
     );
     let dir = std::env::temp_dir().join(format!("gk-uxn-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let status = Command::new(env!("CARGO_BIN_EXE_grainneukeln-cli"))
+    let status = Command::new(env!("CARGO_BIN_EXE_gk"))
         .args(["--uxn-ctrl", "--uxn-ticks", "4", "--uxn-stride", "3"])
         .args(["--uxn-start", "2", source])
         .arg(&dir)

@@ -7,7 +7,7 @@ use std::process::Command;
 
 #[test]
 fn a_grind_export_is_peak_levelled_to_minus_one_dbfs() {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/reference/seam2_click_120bpm_22050.wav");
     let dir = std::env::temp_dir().join(format!("gk-grind-level-{}", std::process::id()));

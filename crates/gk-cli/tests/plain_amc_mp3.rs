@@ -27,7 +27,7 @@ fn plain_amc_writes_an_mp3_beside_the_wav() {
         "/../../tests/reference/float32_mono_44100.wav"
     );
     let dir = scratch("plain");
-    let out = Command::new(env!("CARGO_BIN_EXE_grainneukeln-cli"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
         .args(["--seed", "0", source])
         .arg(&dir)
         .arg("amc m rw l 120 w 2 env 8 rv 0 seed 0")

@@ -1,4 +1,4 @@
-//! Oracle check: the real `grainneukeln-cli --record` path, with a stub recorder on PATH.
+//! Oracle check: the real `gk --record` path, with a stub recorder on PATH.
 //!
 //! The binary runs `plan_take` (which finds the recorder on PATH) and `record_take` (which spawns it). PATH
 //! holds only a stub `pw-record` (the first rung of the ladder) and no pactl, so no default source is filled
@@ -83,7 +83,7 @@ fn stub_recorder(dir: &Path, name: &str, src: &Path, log: &Path) -> PathBuf {
 }
 
 fn run_record(bin: &Path, dest: &Path, secs: &str, extra: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_grainneukeln-cli"))
+    Command::new(env!("CARGO_BIN_EXE_gk"))
         .env("PATH", bin)
         .arg(format!("--record={secs}"))
         .args(extra)
@@ -91,7 +91,7 @@ fn run_record(bin: &Path, dest: &Path, secs: &str, extra: &[&str]) -> std::proce
         .arg(dest)
         .arg("amc")
         .output()
-        .expect("run grainneukeln-cli")
+        .expect("run gk")
 }
 
 /// The argv the stub recorder logged, minus the take path (checked separately, its name is stamped).

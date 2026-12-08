@@ -23,7 +23,7 @@ fn scratch(name: &str) -> PathBuf {
 /// The WAV the CLI writes for `TOKENS`, with `flags` before the source.
 fn cli_wav(flags: &[&str], name: &str) -> Vec<u8> {
     let dir = scratch(name);
-    let status = Command::new(env!("CARGO_BIN_EXE_grainneukeln-cli"))
+    let status = Command::new(env!("CARGO_BIN_EXE_gk"))
         .args(flags)
         .arg(reference_wav())
         .arg(&dir)
@@ -52,7 +52,7 @@ fn the_effects_import_flag_changes_the_draw_of_a_seeded_mix() {
 fn the_tui_sends_the_flag_from_its_second_render_on() {
     // The first render in this process is a fresh Python process (no flag); the second is the same Python
     // process, so it must match the CLI run with the flag and not the one without.
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let words: Vec<String> = TOKENS.split_whitespace().map(str::to_string).collect();
     let first = scratch("tui-first");
     let second = scratch("tui-second");

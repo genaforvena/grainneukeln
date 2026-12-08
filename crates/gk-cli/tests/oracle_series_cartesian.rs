@@ -23,7 +23,7 @@ fn cli_renderer(
     label: Option<&str>,
     wav_export: bool,
 ) -> Result<String, String> {
-    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     render_with_cli(cli, source, tokens, dest_dir, label, wav_export)
 }
 

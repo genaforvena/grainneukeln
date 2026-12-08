@@ -88,9 +88,7 @@ jobs:
         run: |
           out=dist/${{ matrix.asset }}
           mkdir -p "$out"
-          cp target/${{ matrix.target }}/release/grainneukeln-cli "$out/"
-          cp target/${{ matrix.target }}/release/grainneukeln-cutter "$out/"
-          ln -s grainneukeln-cli "$out/gk"
+          cp target/${{ matrix.target }}/release/gk "$out/"
           cp README.md LICENSE "$out/"
           tar -C dist -czf "dist/${{ matrix.asset }}.tar.gz" "${{ matrix.asset }}"
 
@@ -100,9 +98,7 @@ jobs:
         run: |
           $out = "dist/${{ matrix.asset }}"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cli.exe" $out
-          Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cutter.exe" $out
-          Copy-Item "target/${{ matrix.target }}/release/grainneukeln-cli.exe" "$out/gk.exe"
+          Copy-Item "target/${{ matrix.target }}/release/gk.exe" $out
           Copy-Item README.md, LICENSE $out
           Compress-Archive -Path $out -DestinationPath "dist/${{ matrix.asset }}.zip"
 
@@ -125,7 +121,7 @@ jobs:
         if: matrix.builder == 'cargo' && runner.os != 'Windows'
         shell: bash
         run: |
-          bin=$(ls target/${{ matrix.target }}/release/grainneukeln-cli* | head -1)
+          bin=target/${{ matrix.target }}/release/gk
           # release_smoke.py: exit 0 = all GREEN, 3 = some UNKNOWN (amc m q has no golden), 2 = RED (fails the job).
           set +e
           python3 -I tests/reference/release_smoke.py "$bin" "$RUNNER_TEMP/smoke"
@@ -137,7 +133,7 @@ jobs:
         if: matrix.builder == 'cargo' && runner.os == 'Windows'
         shell: pwsh
         run: |
-          & "target/${{ matrix.target }}/release/grainneukeln-cli.exe" --help | Out-Null
+          & "target/${{ matrix.target }}/release/gk.exe" --help | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4

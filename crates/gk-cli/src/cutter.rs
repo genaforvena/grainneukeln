@@ -1,4 +1,4 @@
-//! `grainneukeln-cutter SOURCE [DEST_DIR]`: the Python `sample_cut_tool.py` interactive session (`run()`).
+//! `gk cut SOURCE [DEST_DIR]`: the Python `sample_cut_tool.py` interactive session (`run()`).
 //!
 //! Reads one command per line from stdin, like Python `input(">>>")`. `cut`, `cut -a`, `autocut` and
 //! `autocut N` go through `gk_cutter::handle_audio_line`; the state commands go through
@@ -7,15 +7,15 @@
 //! are never silently dropped. The session starts like Python `__init__` and `load`: step from the beat
 //! list (`calculate_step`), length = beat interval (or the step when there is no beat interval).
 //!
-//! The batch form (positional `amc` words) is `grainneukeln-cli ... amc`, not this binary.
+//! The batch form (positional `amc` words) is `gk SOURCE DEST amc`, not this subcommand.
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::beats::beats_ms;
 use gk_audio::{encode_wav_i16, Audio};
-use gk_cli::beats::beats_ms;
 use gk_cutter::{audio_ms, cut_audio, handle_audio_line, CutterState, Num, Picks};
 use gk_tui::player;
 
@@ -114,14 +114,18 @@ fn load_source(path: &str, verbose: bool) -> Result<Loaded, String> {
     })
 }
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() < 2 || args.len() > 3 {
-        eprintln!("usage: grainneukeln-cutter SOURCE [DEST_DIR]");
+/// `gk cut SOURCE [DEST_DIR]`: `args` are the words after `cut`.
+pub fn run(args: &[String]) -> ExitCode {
+    if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
+        println!("usage: gk cut SOURCE [DEST_DIR]\n\nInteractive cutter session on SOURCE (type help in the session). DEST_DIR defaults to samples.");
+        return ExitCode::SUCCESS;
+    }
+    if args.is_empty() || args.len() > 2 {
+        eprintln!("usage: gk cut SOURCE [DEST_DIR]");
         return ExitCode::from(2);
     }
-    let source = &args[1];
-    let dest = args.get(2).map(String::as_str).unwrap_or("samples");
+    let source = &args[0];
+    let dest = args.get(1).map(String::as_str).unwrap_or("samples");
     if !Path::new(source).is_file() {
         eprintln!("File doesn't exist: {source}");
         return ExitCode::from(2);

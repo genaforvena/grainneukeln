@@ -194,7 +194,7 @@ pub struct Pult {
     pub error: Option<String>,
     /// Python `self.busy`: `"loading"` while a source decodes, else `None`. A second load or a grind is refused while set.
     pub busy: Option<String>,
-    /// Renders one WAV for `POST /api/run` (the grainneukeln-cli binary beside this one, as the TUI's Ctrl+R uses).
+    /// Renders one WAV for `POST /api/run` (the gk binary beside this one, as the TUI's Ctrl+R uses).
     /// `None` leaves the route at 501 (or the 409 refusals), so a pult without an engine says so.
     pub runner: Option<RenderRunner>,
     /// The take in progress (Python `self.recorder`); `None` when idle.

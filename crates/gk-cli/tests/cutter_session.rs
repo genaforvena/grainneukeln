@@ -1,4 +1,4 @@
-//! The interactive cutter session (`grainneukeln-cutter`, Python `sample_cut_tool.py` `run()`): stdin
+//! The interactive cutter session (`gk cut`, Python `sample_cut_tool.py` `run()`): stdin
 //! commands in, Python's printed text out. Runs the real binary on a checked-in WAV.
 
 use std::io::Write;
@@ -9,14 +9,15 @@ fn run_session(stdin_text: &str, dest: &std::path::Path) -> (String, String, boo
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/reference/float32_mono_44100.wav"
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_grainneukeln-cutter"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("cut")
         .arg(fixture)
         .arg(dest)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn grainneukeln-cutter");
+        .expect("spawn gk cut");
     child
         .stdin
         .take()

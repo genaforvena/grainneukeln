@@ -109,7 +109,7 @@ fn measure_and_describe_match_the_golden_for_every_case() {
             streamed: false,
             holders: vec![
                 holder("pcm0D0c", 4242, "arecord -D hw:0,0 -f S16_LE /tmp/x.wav"),
-                holder("pcm0D0c", 9, "/usr/bin/grainneukeln-cli --record 3"),
+                holder("pcm0D0c", 9, "/usr/bin/gk --record 3"),
             ],
             duration_s: 1.0,
             rms: 0,
