@@ -5,10 +5,10 @@ server, and reaches **everything the command line reaches** — the `amc` gramma
 surface here, not a subset re-expressed as widgets.
 
 ```sh
-./run_tui.sh                          # or:
-python main.py --tui
-python main.py song.mp3 out/ --tui    # preload a source, render into out/
-python main.py "Radiohead - Karma Police" out/ --tui --seed 42
+# from a checkout, after cargo build --release:
+gk --tui    # or: cargo run --release -p gk-cli -- --tui
+gk song.mp3 out/ --tui    # preload a source, render into out/
+gk "Radiohead - Karma Police" out/ --tui --seed 42
 ```
 
 ![the TUI](../assets/tui_screenshot.png)
@@ -158,7 +158,7 @@ not each render.
 ## Uxn ROM control (Ctrl+6)
 
 A [Uxn](https://wiki.xxiivv.com/site/uxn.html) ROM runs as a separate process, emits one `amc` line
-per tick, and the grinder renders it — the sequencer decides the params, the DSP stays in Python.
+per tick, and the grinder renders it — the sequencer decides the params, the DSP stays in Rust.
 The ROM owns **`l w s c ss m`**, including `m`: a run moves through cutting **algorithms**
 (`rw → q → poly → lib`, changing every 4 ticks), not just one algorithm's knobs.
 
@@ -213,10 +213,10 @@ Both paths are overridable via `$GRAINNEUKELN_SESSION` and `$GRAINNEUKELN_CRASH_
 ## Command-line flags that pre-arm the TUI
 
 ```sh
-python main.py song.mp3 out/ --tui                  # preload the source, render into out/
-python main.py song.mp3 out/ --tui --seed 42        # reproducible session
-python main.py song.mp3 out/ --tui --low-memory     # aggressive GC for small nodes
-python main.py song.mp3 out/ --tui --uxn-ctrl --uxn-ticks 16 --uxn-feedback
+gk song.mp3 out/ --tui                  # preload the source, render into out/
+gk song.mp3 out/ --tui --seed 42        # reproducible session
+gk song.mp3 out/ --tui --low-memory     # aggressive GC for small nodes
+gk song.mp3 out/ --tui --uxn-ctrl --uxn-ticks 16 --uxn-feedback
 ```
 
 Flags typed at launch override the restored session — they are the newer statement of intent.

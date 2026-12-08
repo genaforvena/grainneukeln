@@ -4,7 +4,7 @@ The complete reference for the automix command line. For *how* each parameter dr
 see [`ALGORITHMS.md`](ALGORITHMS.md).
 
 ```bash
-python main.py <source> <output_dir> amc <param value> <param value> …
+gk <source> <output_dir> amc <param value> <param value> …
 ```
 
 Parameters are read positionally by key: the parser finds each key token and takes the **next** token
@@ -84,10 +84,10 @@ cinquillo, `E(4,4)` four-on-the-floor. Grain content is a source **onset** snapp
 `n−k` rest slots are filled (by default) with off-grid remnant material `fg` dB below the hits.
 
 ```bash
-python main.py song.mp3 out/ amc m q ek 3 en 8                 # tresillo, gaps filled
-python main.py song.mp3 out/ amc m q ek 5 en 8 snap sw 66      # cinquillo, snapped, shuffled
-python main.py song.mp3 out/ amc m q ek 5 en 13 nofill         # sparse, silent rests
-python main.py song.mp3 out/ amc m q ek 2 en 5 fg -12          # quiet fill under sparse hits
+gk song.mp3 out/ amc m q ek 3 en 8                 # tresillo, gaps filled
+gk song.mp3 out/ amc m q ek 5 en 8 snap sw 66      # cinquillo, snapped, shuffled
+gk song.mp3 out/ amc m q ek 5 en 13 nofill         # sparse, silent rests
+gk song.mp3 out/ amc m q ek 2 en 5 fg -12          # quiet fill under sparse hits
 ```
 
 ### Cyclic patterns — `pat` / `cyc` / `rot` / `acc`
@@ -151,12 +151,12 @@ universe for the material.
 | `jajinmori` | `x..x..x..x..` | 4 | Korean 12/8 janggu cycle, accent on 1 and 7 |
 
 ```bash
-python main.py djembe.wav out/ amc m q pat bembe snap rv 0.15        # its own 12/8 bell
-python main.py tabla.wav  out/ amc m q pat teental snap              # theka incl. the khali
-python main.py doira.wav  out/ amc m q pat aksak9 snap               # 9/8, gaps deliberately uneven
-python main.py song.mp3   out/ amc m q pat clave32 rot 4 acc 0,-9    # rotated clave, accented
-python main.py song.mp3   out/ amc m q pat "x..x.x.. | x.x..x.." cyc 4
-python main.py song.mp3   out/ amc m q pat list                      # print the library
+gk djembe.wav out/ amc m q pat bembe snap rv 0.15        # its own 12/8 bell
+gk tabla.wav  out/ amc m q pat teental snap              # theka incl. the khali
+gk doira.wav  out/ amc m q pat aksak9 snap               # 9/8, gaps deliberately uneven
+gk song.mp3   out/ amc m q pat clave32 rot 4 acc 0,-9    # rotated clave, accented
+gk song.mp3   out/ amc m q pat "x..x.x.. | x.x..x.." cyc 4
+gk song.mp3   out/ amc m q pat list                      # print the library
 ```
 
 `cyc`/`rot`/`acc` also work **without** `pat` — they apply to the current `E(ek,en)` pattern, so
@@ -177,10 +177,10 @@ N streams at different subdivisions overlay and phase against each other. `4;3` 
 coinciding every `LCM(3,4)=12` subdivisions.
 
 ```bash
-python main.py song.mp3 out/ amc m poly pr 4;3                        # 3-against-4, full band
-python main.py song.mp3 out/ amc m poly pr 4:1-2000;3:6000-15000      # low band vs high band
-python main.py song.mp3 out/ amc m poly pr 5;4;3 ss 0.8               # 3-way phase, grains slowed
-python main.py song.mp3 out/ amc m poly pr 4@80;3@120                 # staccato, per-stream length
+gk song.mp3 out/ amc m poly pr 4;3                        # 3-against-4, full band
+gk song.mp3 out/ amc m poly pr 4:1-2000;3:6000-15000      # low band vs high band
+gk song.mp3 out/ amc m poly pr 5;4;3 ss 0.8               # 3-way phase, grains slowed
+gk song.mp3 out/ amc m poly pr 4@80;3@120                 # staccato, per-stream length
 ```
 
 ---
@@ -198,8 +198,8 @@ k-means clustered, then sequenced by a distance-weighted Markov walk. Fewer than
 honest degraded run (reported on stdout).
 
 ```bash
-python main.py song.mp3 out/ amc m lib sim lk 6      # hypnotic, in-cluster
-python main.py song.mp3 out/ amc m lib con lk 8      # glitchy, jumps between clusters
+gk song.mp3 out/ amc m lib sim lk 6      # hypnotic, in-cluster
+gk song.mp3 out/ amc m lib con lk 8      # glitchy, jumps between clusters
 ```
 
 ---
@@ -267,6 +267,6 @@ Or slow the whole mix as a finishing pass with `ffmpeg` (`atempo` for pitch-pres
 a tape-style pitch-drop) — that keeps the grind varied while the delivered character is consistently
 slow.
 
-**Keep it fast** — the automixer is ~O(n²) in clip length (band-pass + segment-append is pure Python).
+**Keep it fast** — the automixer is ~O(n²) in clip length (band-pass + segment-append).
 Feed **short clips** (a few seconds to under a minute); long feeds grind slowly and can silently fail
 above ~65 s. Short clips also fit live/ambient-capture use.
