@@ -32,7 +32,10 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   Decode with `symphonia`, resample with `rubato`, FFT with `realfft`, WAV with `hound`, mic
   and playback through the platform player (not `cpal`: `cpal` 0.15 on Linux pulls `alsa-sys`,
   which links libasound; probe 2026-12-07 in scratch, `cargo tree -e normal`. Playback shells out
-  to ffplay, afplay, paplay or aplay, as the owner decided, see `gk-tui/src/player.rs`), TUI with `ratatui` + `crossterm`, CLI with `clap`, server with a
+  to ffplay, afplay, paplay or aplay, as the owner decided, see `gk-tui/src/player.rs`). On macOS
+  and Windows the TUI's Outputs panel also has `native` (order #705 direction, 2026-12-08): gk-audio
+  decodes the file and cpal plays it in-process, after ffplay and before the platform players. Not
+  verified on a Mac or Windows machine yet; Linux never detects `native`. TUI with `ratatui` + `crossterm`, CLI with `clap`, server with a
   small pure-Rust HTTP stack. A new dependency that needs a C toolchain or a system library
   needs a written reason and a cross-target check.
 - The YouTube path is native Rust inside the binary (owner order #634, see "Deadline" below). Owner ruled

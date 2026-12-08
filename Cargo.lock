@@ -808,6 +808,8 @@ dependencies = [
 name = "gk-tui"
 version = "0.0.1"
 dependencies = [
+ "cpal",
+ "gk-audio",
  "gk-capture",
  "gk-feedback",
  "gk-mix",

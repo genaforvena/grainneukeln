@@ -142,7 +142,7 @@ The program runs on its own. These add playback and recording. Each one is looke
 
 | for | macOS | Linux | without it |
 |-----|-------|-------|------------|
-| playing a render | `afplay` (ships with macOS); `ffplay` first if installed | `ffplay`, `paplay` or `aplay` | the TUI says no player was found; the file is still on disk |
+| playing a render | `ffplay` first if installed; on macOS and Windows the built-in native output (cpal, in-process), then `afplay` (macOS) | `ffplay`, `paplay` or `aplay` | the TUI says no player was found; the file is still on disk |
 | recording the mic | `ffmpeg` (AVFoundation) | `pw-record`, `parecord`, `ffmpeg` or `arecord` | recording reports that no capture backend was found |
 | YouTube | built in (no external program) | built in (no external program) | a URL that YouTube refuses says so (see below); local files and searches are not affected |
 

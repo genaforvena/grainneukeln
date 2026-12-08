@@ -19,7 +19,7 @@ use std::path::Path;
 use std::process::Child;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::player::{self, Backend};
+use crate::player::{self, Backend, NativePlayback};
 
 /// Extensions the panel lists (Python `EXTS`).
 pub const EXTS: [&str; 2] = [".mp3", ".wav"];
@@ -124,6 +124,8 @@ pub fn fmt_pos(sec: u64) -> String {
 struct Playing {
     name: String,
     child: Option<Child>,
+    /// In-process playback (`Backend::Native`); `child` is `None` then.
+    native: Option<NativePlayback>,
     started: Instant,
     stopped: bool,
 }
@@ -218,6 +220,9 @@ impl OutputsPanel {
                     p.stopped = true;
                 }
             }
+            if p.native.as_ref().is_some_and(NativePlayback::finished) {
+                p.stopped = true;
+            }
         }
     }
 
@@ -259,6 +264,22 @@ impl OutputsPanel {
             self.note = NO_PLAYER_NOTE.to_string();
             return;
         };
+        if backend == Backend::Native {
+            match player::start_native(&dir.join(&name)) {
+                Ok(native) => {
+                    self.playing = Some(Playing {
+                        name,
+                        child: None,
+                        native: Some(native),
+                        started: Instant::now(),
+                        stopped: false,
+                    });
+                    self.note.clear();
+                }
+                Err(e) => self.note = format!("Could not start native playback: {e}"),
+            }
+            return;
+        }
         let Some(args) = player::argv(backend, &dir.join(&name), 0.0) else {
             self.note = format!("{} cannot start {name}.", backend.program());
             return;
@@ -268,6 +289,7 @@ impl OutputsPanel {
                 self.playing = Some(Playing {
                     name,
                     child,
+                    native: None,
                     started: Instant::now(),
                     stopped: false,
                 });
@@ -285,6 +307,9 @@ impl OutputsPanel {
                 if let Some(child) = p.child.as_mut() {
                     let _ = child.kill();
                     let _ = child.wait();
+                }
+                if let Some(native) = p.native.as_mut() {
+                    native.stop();
                 }
                 p.stopped = true;
             }
