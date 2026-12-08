@@ -46,6 +46,7 @@ pub const M1_WINDOW_DIVIDER: usize = 4;
 
 amc keys: l grain length, s mix speed, ss grain speed, m mode (rw, q, poly, lib), c bands,
 w window divider, seed. A [a,b,c] value renders one file per combination.
+Each amc render writes a 16-bit WAV and a 320 kbps MP3 with the same stem (Python's mp3 export).
 
 Optional tools, looked up on PATH: yt-dlp (URLs and search), afplay/ffplay/paplay/aplay (playback),
 ffmpeg/pw-record/parecord/arecord (recording)."
@@ -1709,6 +1710,8 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
     }
     gk_audio::loudness::normalize_loudness(&mut leveled.samples);
     let wav_out = !cli.mp3_only;
+    // Every amc render also gets its MP3 except Uxn tick files (row 109), which keep WAV only.
+    let mp3_out = cli.mp3_only || cli.series_label.is_some() || cli.uxn_ctrl.is_none();
     let result = parent
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|_| {
@@ -1724,10 +1727,10 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
             None => Ok(()),
         })
         .and_then(|()| {
-            // Python `tui/engine.py` `run` writes an mp3 for every TUI series output (320k, `mp3_export_kwargs`),
-            // next to the WAV with the same stem. Only the TUI passes `--series-label`; plain `amc` runs, `amc w`
-            // combinations and Uxn tick files keep WAV only (the pult default is row 145).
-            if cli.series_label.is_none() && !cli.mp3_only {
+            // Python `_save_mix` (every `amc` run, plain or `w` combination) and `tui/engine.py` `run` (series) write
+            // an mp3 next to the WAV with the same stem (320k, `mp3_export_kwargs`). Uxn tick files keep WAV only
+            // (the mp3 for them is row 109, owner decision pending).
+            if !mp3_out {
                 return Ok(());
             }
             let mp3 = gk_audio::encode_mp3(&leveled)?;
@@ -1751,7 +1754,7 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
                     rendered.sample_rate
                 );
             }
-            if cli.series_label.is_some() && wav_out {
+            if mp3_out && wav_out {
                 println!("wrote {}", out.with_extension("mp3").display());
             }
             ExitCode::SUCCESS

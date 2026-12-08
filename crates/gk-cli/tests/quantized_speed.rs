@@ -15,11 +15,11 @@ fn render(extra: &[&str], tag: &str) -> (std::process::ExitStatus, Option<PathBu
     cmd.args(["amc", "m", "q", "ek", "3", "en", "8"]);
     cmd.args(extra);
     let status = cmd.status().expect("the CLI runs");
-    let out = std::fs::read_dir(&dir)
-        .ok()
-        .and_then(|mut d| d.next())
-        .and_then(|e| e.ok())
-        .map(|e| e.path());
+    let out = std::fs::read_dir(&dir).ok().and_then(|d| {
+        d.flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "wav"))
+    });
     (status, out, dir)
 }
 

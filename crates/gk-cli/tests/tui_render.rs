@@ -47,10 +47,10 @@ fn a_run_from_the_tui_writes_the_wav_the_cli_writes() {
     assert!(status.success());
     let cli_file = std::fs::read_dir(&cli_dir)
         .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x == "wav"))
+        .unwrap();
     assert_eq!(
         std::fs::read(&path).unwrap(),
         std::fs::read(&cli_file).unwrap(),

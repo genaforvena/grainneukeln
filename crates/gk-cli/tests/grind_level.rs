@@ -23,10 +23,10 @@ fn a_grind_export_is_peak_levelled_to_minus_one_dbfs() {
     assert!(status.success());
     let out = std::fs::read_dir(&dir)
         .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x == "wav"))
+        .unwrap();
     let audio = gk_audio::read_wav(&out).unwrap();
     let peak = audio
         .samples
