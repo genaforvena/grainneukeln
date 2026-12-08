@@ -357,9 +357,6 @@ pub fn render_q_pattern(
     accents: Option<&[f64]>,
     snap: bool,
 ) -> Result<Audio, String> {
-    if source.channels > 1 && grain_speed != 1.0 {
-        return Err("UNSUPPORTED: amc m q with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
-    }
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
     let slot_ms = beat_period * cycle_beats / pattern.len().max(1) as f64;

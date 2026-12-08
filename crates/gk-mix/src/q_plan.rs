@@ -217,9 +217,21 @@ pub(crate) fn stretch_grain_i16(
     speed: f64,
     env_pct: f64,
 ) -> Result<Vec<i16>, &'static str> {
+    stretch_grain_channels_i16(piece, 1, rate, speed, env_pct)
+}
+
+/// [`stretch_grain_i16`] over interleaved `channels`: Python `change_audioseg_tempo` stretches each channel
+/// (librosa per channel), then `apply_envelope` on the stereo segment, which is the same gain on every channel.
+pub(crate) fn stretch_grain_channels_i16(
+    piece: &[i16],
+    channels: u16,
+    rate: u32,
+    speed: f64,
+    env_pct: f64,
+) -> Result<Vec<i16>, &'static str> {
     let audio = gk_audio::Audio {
         samples: piece.iter().map(|&x| f32::from(x) / 32768.0).collect(),
-        channels: 1,
+        channels,
         sample_rate: rate,
     };
     let stretched = gk_stretch::change_tempo(&audio, speed)?;
@@ -228,8 +240,38 @@ pub(crate) fn stretch_grain_i16(
         .iter()
         .map(|&v| (v * 32768.0).round_ties_even().clamp(-32767.0, 32767.0) as i16)
         .collect();
-    let len_ms = (samples.len() as f64 * 1000.0 / f64::from(rate)).round_ties_even() as i64;
-    Ok(apply_envelope_i16(&samples, rate, len_ms, env_pct))
+    let len_ms = (samples.len() as f64 * 1000.0 / (f64::from(rate) * f64::from(channels)))
+        .round_ties_even() as i64;
+    Ok(envelope_interleaved_i16(
+        &samples, channels, rate, len_ms, env_pct,
+    ))
+}
+
+/// `apply_envelope_i16` on interleaved `channels`, one channel at a time. The gain depends only on the frame
+/// index, so this equals pydub's frame-wise fade on the whole segment.
+pub(crate) fn envelope_interleaved_i16(
+    samples: &[i16],
+    channels: u16,
+    rate: u32,
+    length_ms: i64,
+    pct: f64,
+) -> Vec<i16> {
+    if channels == 1 {
+        return apply_envelope_i16(samples, rate, length_ms, pct);
+    }
+    let ch = usize::from(channels);
+    let frames = samples.len() / ch;
+    let mut out = vec![0i16; frames * ch];
+    for c in 0..ch {
+        let mono: Vec<i16> = samples.iter().skip(c).step_by(ch).copied().collect();
+        for (f, v) in apply_envelope_i16(&mono, rate, length_ms, pct)
+            .into_iter()
+            .enumerate()
+        {
+            out[f * ch + c] = v;
+        }
+    }
+    out
 }
 
 /// Python `snap_to_length(grain, grain_len)` then `change_audioseg_tempo` (when `ss` is not 1) and `apply_envelope`
@@ -255,27 +297,12 @@ pub(crate) fn snap_grain_i16(
         .iter()
         .map(|&v| (v * 32768.0).round_ties_even().clamp(-32767.0, 32767.0) as i16)
         .collect();
-    if channels == 1 {
-        if speed != 1.0 {
-            return stretch_grain_i16(&samples, rate, speed, env_pct);
-        }
-        return Ok(apply_envelope_i16(&samples, rate, target_ms, env_pct));
-    }
     if speed != 1.0 {
-        return Err("ss with more than one channel is not ported");
+        return stretch_grain_channels_i16(&samples, channels, rate, speed, env_pct);
     }
-    let ch = usize::from(channels);
-    let mut out = vec![0i16; samples.len()];
-    for c in 0..ch {
-        let mono: Vec<i16> = samples.iter().skip(c).step_by(ch).copied().collect();
-        for (f, v) in apply_envelope_i16(&mono, rate, target_ms, env_pct)
-            .into_iter()
-            .enumerate()
-        {
-            out[f * ch + c] = v;
-        }
-    }
-    Ok(out)
+    Ok(envelope_interleaved_i16(
+        &samples, channels, rate, target_ms, env_pct,
+    ))
 }
 
 /// Frames for `ms` at `rate` Hz, floored (pydub slicing and silence; same as `crate::ms_to_frames`).
@@ -386,9 +413,6 @@ pub fn render_q_channels_i16_speed(
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate) * ch];
     let stretch = grain_speed != 1.0;
-    if stretch && ch > 1 {
-        return Err("ss with more than one channel is not ported");
-    }
     for g in plan {
         // Python order per grain: cut, reverse, band (`c`), tempo change (`ss`), envelope (in `_create_grain`),
         // then the fill gain. A grain that is not shaped is returned uncut-by-stretch (Python `audio[:grain_len]`).
@@ -444,6 +468,8 @@ pub fn render_q_channels_i16_speed(
                 piece
             };
         } else {
+            // Python order for `ss`: cut unshaped, band, tempo change per channel, then envelope on the segment.
+            let stretch_shaped = stretch && g.shaped;
             let mut cuts = Vec::with_capacity(ch);
             for c in 0..ch {
                 let src = if g.reverse {
@@ -452,7 +478,14 @@ pub fn render_q_channels_i16_speed(
                     sources[c]
                 };
                 cuts.push(cut_grain_channels_i16(
-                    src, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, bands,
+                    src,
+                    rate,
+                    g.start_ms,
+                    g.len_ms,
+                    g.reverse,
+                    g.shaped && !stretch_shaped,
+                    env_pct,
+                    bands,
                 )?);
             }
             let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
@@ -461,6 +494,9 @@ pub fn render_q_channels_i16_speed(
                 for cut in &cuts {
                     flat.push(cut[k]);
                 }
+            }
+            if stretch_shaped {
+                flat = stretch_grain_channels_i16(&flat, ch as u16, rate, grain_speed, env_pct)?;
             }
         }
         let at = (g.place_ms.max(0) as u128 * ch as u128 * rate as u128 / 1000) as usize;
