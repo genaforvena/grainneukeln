@@ -989,8 +989,17 @@ fn main() -> ExitCode {
         if words.get(at + 1) == Some(&"list") {
             match gk_mix::pattern::pattern_list() {
                 Ok(rows) => {
+                    // A closed reader (`| head -1`) is a normal end for a listing, not a panic.
+                    use std::io::Write;
+                    let mut out = std::io::stdout().lock();
                     for row in rows {
-                        println!("{row}");
+                        if let Err(e) = writeln!(out, "{row}") {
+                            if e.kind() == std::io::ErrorKind::BrokenPipe {
+                                return ExitCode::SUCCESS;
+                            }
+                            eprintln!("pat list: {e}");
+                            return ExitCode::from(2);
+                        }
                     }
                     return ExitCode::SUCCESS;
                 }
