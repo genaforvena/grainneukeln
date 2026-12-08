@@ -38,6 +38,8 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
 - The YouTube path is native Rust inside the binary (owner order #634, see "Deadline" below). Owner ruled
   against external programs for it, so `yt-dlp` is not a shipped dependency. Capture and playback keep the
   shell-out decisions recorded in "Capture" below. No Python anywhere in the shipped program.
+- URL download is not supported in this release (owner ruling #669, commit f837f54). The CLI and TUI say so
+  for a URL or a picked search hit and ask for a saved audio file path. Free-text search stays native.
 - The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The TUI and the CLI are the
   interfaces; the GUI rows stay in the parity matrix as `dropped (owner)` with the date, so the decision is visible.
 
