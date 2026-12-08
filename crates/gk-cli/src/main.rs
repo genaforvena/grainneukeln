@@ -1551,7 +1551,8 @@ fn record_render_failure(
         &raw[13..15]
     );
     let source_text = source_path.display().to_string();
-    let traceback = format!("RenderError: {msg}\n");
+    // Python's `traceback.format_exc()` opens with this header line before the exception line (golden: crash_record_golden.json).
+    let traceback = format!("Traceback (most recent call last):\nRenderError: {msg}\n");
     let record = gk_tui::crash_log::CrashRecord {
         stamp: &stamp,
         recipe: &recipe,
