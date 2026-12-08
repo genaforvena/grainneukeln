@@ -399,6 +399,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    release; 9bZkp7q19f0 stays a known per-video failure and the gate is the two working videos.
    aqz-KE-bpKQ with TVHTML5 (same probe, 16:38Z): UNPLAYABLE, "The page needs to be reloaded." Both per-video
    experiments listed as next steps are now run and negative.
+   MWEB, ANDROID_MUSIC and WEB_CREATOR probe 12-08 16:55Z (porter, curl, scratch `tv-exp2/probe.sh`, not kept): MWEB
+   answers UNPLAYABLE for 9bZkp7q19f0 and also for dQw4w9WgXcQ, which ANDROID serves, so it is not a usable fallback;
+   ANDROID_MUSIC and WEB_CREATOR answer LOGIN_REQUIRED for both. No untested client remains in the cheap set. Next
+   real option is a PO token (BotGuard), which needs the owner decision above.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
