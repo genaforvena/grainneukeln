@@ -506,3 +506,10 @@ Written 2026-12-07 21:30Z by oracle, before any Rust render of these cases was c
   sections above. No looser bound for q.
 - A silent Python render is refused by the generator.
 - Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
+
+## `amc m q pat bembe snap seed 0` on seam2 click (oracle 2026-12-08, golden `mq_snap_golden.json`)
+
+Written before any Rust comparison of m q snap. Generator: `make_mq_snap_reference.py` (reuses the m q export
+and compare of `make_mq_reference.py`). Bounds: exact output shape (frames, rate, channels, 16-bit), and every
+sample within 4 LSB of the levelled Python export. Compare exit: 0 GREEN, 2 RED. Status at write time: RED,
+the Rust CLI refuses m q with snap (UNSUPPORTED), so the golden is a target, not a pass.
