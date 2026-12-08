@@ -1474,7 +1474,21 @@ fn render_request(
         let src2 = src2_pcm.as_deref().map(|a| (a, band_source2.as_slice()));
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
-        let rendered = if let Some(spec) = request.pattern.as_deref() {
+        // `rot` without `pat` rotates the current E(k,n) through the named-pattern path, as Python does
+        // (`resolve_pattern(euclidean(ek, en), ...)`): the E(k,n) hits become an x/. glyph spec.
+        let euclid_glyphs: Option<String> = if request.pattern.is_none() && request.rotation != 0 {
+            let k = request.euclid_k.unwrap_or(3);
+            let n = request.euclid_n.unwrap_or(8);
+            Some(
+                gk_mix::q_plan::euclid_pattern(k, n)
+                    .iter()
+                    .map(|&p| if p != 0 { 'x' } else { '.' })
+                    .collect(),
+            )
+        } else {
+            None
+        };
+        let rendered = if let Some(spec) = request.pattern.as_deref().or(euclid_glyphs.as_deref()) {
             let (pattern, cycle_beats, accents) = match gk_mix::pattern::resolve_pattern(
                 spec,
                 request.cycle_beats,
