@@ -3,9 +3,12 @@ name = "gk-youtube"
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
-description = "Input classification, query parsing and small formatters of the Python youtube/search.py for the grainneukeln Rust port (seam 9). Pure Rust (serde_json only); the yt-dlp search and download calls land on top of these."
+description = "YouTube input classification, query parsing, the native search and the yt-dlp fallback for the grainneukeln Rust port (seam 9). Pure Rust: TLS is rustls on the ring provider (owner approved, 2026-12-08), roots are webpki-roots."
 
 [dependencies]
 serde_json = "1"
+# TLS for the native YouTube path. No OpenSSL, no C toolchain beyond ring's own build (owner-approved).
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 
 [dev-dependencies]

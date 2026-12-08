@@ -318,7 +318,12 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    the native path fails, because YouTube changes often. Status 12-08 04:3xZ (porter): `rusty_ytdl` 0.7.4 is not
    usable as is: its reqwest dependency enables default features, so native-tls and OpenSSL come in. No HTTP or TLS
    crate is in Cargo.lock. The pure parsers are in `crates/gk-youtube/src/native.rs` (watch-page player JSON, the
-   plain-url audio pick); the fetch waits for the owner's answer on `ring` (C/asm) or a pure-Rust TLS provider.
+   plain-url audio pick). Owner approved `ring` for rustls on 12-08 09:00Z (order #667). TLS is now in:
+   `crates/gk-youtube/src/http.rs` (ureq 3 with `rustls-no-provider` + `rustls-webpki-roots`; rustls on the ring provider).
+   `native::search(query, n)` fetches the results page over HTTPS and ranks it with `rank_entries`.
+   Live test `live_search_returns_ranked_hits_over_rustls` (ignored, network) failed intermittently: 3 failures in about
+   25 runs, none captured with its error text (the test now prints it). Cause open. Still open: the CLI search path still calls
+   yt-dlp (`gk-cli` `resolve_source_with`); wiring native search into it is the next step.
    Live check 12-08 04:40Z (curl, dev only): the search page parses to 15 hits (`native::search_hits`), but the watch
    page's audio formats carry neither `url` nor `signatureCipher`; the stream is `serverAbrStreamingUrl` (SABR). So the
    plain-url pick finds nothing on a watch page today. The download needs an innertube `/player` call with a client

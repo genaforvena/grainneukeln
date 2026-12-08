@@ -236,3 +236,75 @@ mod tests {
         assert!(pick_audio(&v).is_err());
     }
 }
+
+/// Percent-encodes a search query for a `search_query=` parameter (unreserved bytes pass, space is `+`).
+fn query_encode(q: &str) -> String {
+    let mut out = String::with_capacity(q.len());
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Seconds of a `H:MM:SS` or `M:SS` length label, as the search page prints it.
+fn seconds_of(label: &str) -> Option<f64> {
+    let mut total = 0.0;
+    for part in label.split(':') {
+        total = total * 60.0 + part.trim().parse::<f64>().ok()?;
+    }
+    Some(total)
+}
+
+/// Python `search()` without yt-dlp: the results page over HTTPS, its first `n` hits as `Entry`
+/// values, ranked by `rank_entries` exactly as the yt-dlp path does.
+pub fn search(query: &str, n: usize) -> Result<Vec<crate::score::Ranked>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = format!(
+        "https://www.youtube.com/results?search_query={}",
+        query_encode(query)
+    );
+    let html = crate::http::get_text(&url).map_err(|e| format!("YouTube search failed: {e}"))?;
+    let hits = search_hits(&html).map_err(|e| format!("YouTube search failed: {e}"))?;
+    let entries: Vec<Option<crate::score::Entry>> = hits
+        .into_iter()
+        .take(n)
+        .map(|h| {
+            Some(crate::score::Entry {
+                url: Some(format!("https://www.youtube.com/watch?v={}", h.video_id)),
+                id: Some(h.video_id),
+                title: Some(h.title),
+                channel: h.channel.clone(),
+                uploader: h.channel,
+                duration: h.length.as_deref().and_then(seconds_of),
+                view_count: None,
+            })
+        })
+        .collect();
+    Ok(crate::score::rank_entries(&entries, query))
+}
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+
+    #[test]
+    fn query_is_encoded_with_plus_for_space() {
+        assert_eq!(query_encode("a b&c/é"), "a+b%26c%2F%C3%A9");
+    }
+
+    #[test]
+    fn length_labels_become_seconds() {
+        assert_eq!(seconds_of("3:45"), Some(225.0));
+        assert_eq!(seconds_of("1:02:03"), Some(3723.0));
+        assert_eq!(seconds_of("live"), None);
+    }
+}

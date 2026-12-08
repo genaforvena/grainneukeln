@@ -7,6 +7,7 @@
 //! `youtube/test_search.py` that pin them, so the expectations come from Python, not from this code.
 
 pub mod difflib;
+pub mod http;
 pub mod native;
 pub mod score;
 pub mod ytdlp;
