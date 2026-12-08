@@ -611,3 +611,18 @@ interleaved int16 sample within 4 LSB. Not loosened after a failing result.
 Caveat recorded at generation: the m lib golden has 12258 frames from a 1 s clip, and the Python logs
 "only 2 grain(s) for k=6 clusters ... clustering coarse, sequencing near-random". It is a valid but weak golden: a
 pass says little about lib sequencing on real material.
+
+## `amc m q pat bembe src2 <sine> c 0,600;2:600,11000 ss 0.9 seed 0` on a stereo primary (#638)
+
+Written 2026-12-08 05:21Z by oracle, BEFORE any Rust stereo m q `2:` band is compared (porter asked for it, #638).
+Golden `tests/reference/mq_src2_band_stereo_golden.json` (generator `make_mq_src2_band_stereo_reference.py`; Python
+export levelled by `normalize_loudness`, int16, zlib, base64). Primary `cut_fixture_stereo_22050.wav` (stereo), second
+source `src2/src2_sine440_22050.wav` (mono sine, committed). The real graft clips are not committed, so this checks the
+stereo `2:` path on committed material only; it does not cover the real graft recipe. Bounds as the stereo ss golden:
+exact shape (2 channels, 22050 Hz, 16-bit, `frames`), every interleaved int16 sample within 4 LSB. Not loosened after a
+failing result.
+- Second case `SRC2_STST` (same golden file): stereo primary and stereo second source
+  `cut_fixture_spikes_stereo_22050.wav`, same command with that source. Same bounds. Written 05:21Z before its comparison.
+- Finding 05:20Z, before the Rust fix: the release CLI refuses `SRC2_ST` (mono second source on a stereo primary) with
+  "amc src2 must match the primary's channels and sample rate so far", while Python writes a stereo mix (golden channels 2).
+  This is a Rust gap (Python accepts it), not a golden problem. The golden stays as generated.
