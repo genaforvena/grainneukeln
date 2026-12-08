@@ -21,6 +21,7 @@ ROOT_OK = {
     "requirements.txt", "run.sh", "run_docker.sh", "run_tui.sh", "run_with_params.sh",
     "rust-toolchain.toml",  # rustup and CI read the pinned toolchain from the root; it cannot move
     ".gitattributes",  # git reads it from the root; it cannot move
+    "THIRD-PARTY-NOTICES.txt",  # licence notice shipped beside LICENSE in release archives (rust-release.yml)
 }
 LEGACY_ROOT = {  # Python helper modules the reference still imports; removed with the Python (milestone M7)
     "utils.py", "rthook_ffmpeg.py",
