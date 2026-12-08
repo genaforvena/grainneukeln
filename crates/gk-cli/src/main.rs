@@ -378,6 +378,7 @@ pub fn render_q_pattern(
         swing_pct,
         reverse_prob,
         snap,
+        grain_speed != 1.0,
         &mut rng,
     );
     // Python cuts every channel of the stereo AudioSegment from the same grain starts and reverses
@@ -1459,14 +1460,6 @@ fn render_request(
             Ok(v) => v,
             Err(code) => return code,
         };
-        // `snap` with a `2:` band is not ported: the snapped src2 render differs from the Python golden
-        // (tests/reference/mq_src2_band_golden.json SRC2_SNAP, RED). Refused rather than rendered wrong.
-        if request.snap && src2_pcm.is_some() {
-            eprintln!(
-                "UNSUPPORTED: amc m q with snap and a 2: band is not ported yet (SRC2_SNAP golden RED; docs/parity-matrix.md)"
-            );
-            return ExitCode::from(2);
-        }
         let src2 = src2_pcm.as_deref().map(|a| (a, band_source2.as_slice()));
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
@@ -2453,6 +2446,7 @@ mod tests {
             50.0,
             0.0,
             false,
+            false,
             &mut rng,
         );
         let mut rng = gk_mix::pyrandom::PyRandom::seed(0);
@@ -2465,6 +2459,7 @@ mod tests {
             false,
             0.0,
             0.0,
+            false,
             false,
             &mut rng,
         );

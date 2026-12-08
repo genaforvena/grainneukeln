@@ -47,6 +47,13 @@ default_mixer order (`gk-grains::pyrandom`), so rw grain starts and cuts match t
 for sample; the other mixers are still judged by distributions until their draw order is ported. The Python code stays in the repo as the reference until parity and is then deleted
 (tag `python-final` before deletion).
 
+One Python side effect is part of the draw order. The first `change_audioseg_tempo` in a process loads
+`librosa.effects` lazily, and that import draws exactly one `getrandbits(32)` from Python's global `random`
+(numpy is untouched). A seeded fresh process therefore draws it at its first tempo change (a snapped grain or
+any grain with `ss` other than 1). `m q` models it in `plan_q` (`PyRandom::consume_effects_import`); the
+snapped m1_F1 render matches the in-process Python output (max 1 LSB), and `SRC2_SNAP` matches its golden
+(max 2 LSB). A second mix in the same process (TUI) would not draw it in Python; Rust does not model that yet.
+
 1. **Feature oracle.** A script runs librosa on `tests/fixtures` and stores tempo, beat times
    and onset envelope as golden JSON. The Rust beat tracker must match within tolerance (tempo
    ratio, beat F-measure), tolerances fixed before the code is compared.

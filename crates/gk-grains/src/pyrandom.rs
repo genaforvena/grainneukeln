@@ -14,6 +14,9 @@ const M: usize = 397;
 pub struct PyRandom {
     mt: [u32; N],
     index: usize,
+    /// True until the first `librosa.effects` import of this process has consumed its one word (see
+    /// [`PyRandom::consume_effects_import`]). Set by [`PyRandom::seed`], which models a fresh Python process.
+    effects_import_pending: bool,
 }
 
 impl PyRandom {
@@ -29,7 +32,9 @@ impl PyRandom {
         if key.is_empty() {
             key.push(0);
         }
-        Self::init_by_array(&key)
+        let mut r = Self::init_by_array(&key);
+        r.effects_import_pending = true;
+        r
     }
 
     /// `np.random.seed(seed)` / `RandomState(seed)` for an integer seed: numpy's legacy seeding
@@ -38,6 +43,7 @@ impl PyRandom {
         Self {
             mt: Self::init_genrand(seed),
             index: N,
+            effects_import_pending: false,
         }
     }
 
@@ -102,7 +108,11 @@ impl PyRandom {
             k -= 1;
         }
         mt[0] = 0x8000_0000;
-        Self { mt, index: N }
+        Self {
+            mt,
+            index: N,
+            effects_import_pending: false,
+        }
     }
 
     fn regenerate(&mut self) {
@@ -129,6 +139,17 @@ impl PyRandom {
         y ^= (y << 15) & 0xefc6_0000;
         y ^= y >> 18;
         y
+    }
+
+    /// The one word that Python's first `librosa.effects` import draws from the global `random` (the lazy
+    /// `librosa.effects` attribute loads the module on first use inside `change_audioseg_tempo`). Measured:
+    /// `import librosa.effects` moves the Mersenne state by exactly one `getrandbits(32)`, and numpy's
+    /// global RNG is untouched. Consumed at most once per seeded process, on the first tempo change.
+    pub fn consume_effects_import(&mut self) {
+        if self.effects_import_pending {
+            self.effects_import_pending = false;
+            self.next_u32();
+        }
     }
 
     /// `random.getrandbits(k)` for 1 <= k <= 32.
@@ -197,6 +218,23 @@ mod tests {
     use super::*;
 
     // Python reference (python3 -I): random.seed(0); random.random() x3.
+    #[test]
+    fn effects_import_consumes_one_word_once_per_seeded_process() {
+        // Python: `import librosa.effects` after `random.seed(0)` advances the state by exactly one word
+        // (measured with the project venv); a second import in the same process draws nothing.
+        let mut a = PyRandom::seed(0);
+        let mut b = PyRandom::seed(0);
+        a.consume_effects_import();
+        b.next_u32();
+        assert_eq!(a.next_u32(), b.next_u32());
+        a.consume_effects_import();
+        assert_eq!(a.next_u32(), b.next_u32());
+        let mut c = PyRandom::numpy_seed(0);
+        let mut d = PyRandom::numpy_seed(0);
+        c.consume_effects_import();
+        assert_eq!(c.next_u32(), d.next_u32());
+    }
+
     #[test]
     fn random_matches_python_seed0() {
         let mut r = PyRandom::seed(0);

@@ -124,6 +124,7 @@ pub fn plan_q(
     swing_pct: f64,
     reverse_prob: f64,
     snap: bool,
+    tempo_change: bool,
     rng: &mut PyRandom,
 ) -> Vec<QGrain> {
     let n = pattern.len();
@@ -162,6 +163,9 @@ pub fn plan_q(
         } else {
             grain_len
         };
+        if (shaped && cut_ms != grain_len) || tempo_change {
+            rng.consume_effects_import();
+        }
         // Python `int(round(pos + swing_offset(slot_idx, ...)))`: the slot index is round(pos / slot_ms).
         let slot_idx = (pos / slot_ms).round_ties_even() as usize;
         let offset = swing_offset(slot_idx, swing_pct, slot_ms);
@@ -192,6 +196,9 @@ pub fn plan_q(
             } else {
                 grain_len
             };
+            if (shaped && cut_ms != grain_len) || tempo_change {
+                rng.consume_effects_import();
+            }
             let offset = swing_offset(i, swing_pct, slot_ms);
             out.push(QGrain {
                 place_ms: (pos + offset).round_ties_even() as i64,
@@ -676,6 +683,7 @@ mod tests {
             0.0,
             0.0,
             true,
+            false,
             &mut rng,
         );
         let grain = grain_len_for(395.0 / 8.0);
@@ -744,7 +752,7 @@ mod tests {
         let pattern = euclid_pattern(3, 8);
         let mut rng = PyRandom::seed(0);
         let plan = plan_q(
-            395.0, &pattern, 3200, 1.0, &onsets, true, 0.0, 0.0, false, &mut rng,
+            395.0, &pattern, 3200, 1.0, &onsets, true, 0.0, 0.0, false, false, &mut rng,
         );
         assert_eq!(plan.len(), 64);
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
@@ -767,6 +775,7 @@ mod tests {
             false,
             0.0,
             0.0,
+            false,
             false,
             &mut rng,
         );
