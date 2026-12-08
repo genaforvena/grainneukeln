@@ -1,0 +1,38 @@
+  adi          x...x.x.            3/8   cyc 2       Carnatic adi tala clap pattern, 8 aksharas (4+2+2)
+  aksak5       x.x..               2/5   cyc 1.25       5/8 aksak (2+3)
+  aksak7       x.x.x..             3/7   cyc 1.75       7/8 aksak (2+2+3)
+  aksak9       x.x.x.x..           4/9   cyc 2.25       9/8 aksak (2+2+2+3) — Turkish/Uzbek/Balkan limping meter
+  bell6        x.xx.x              4/6   cyc 2       the short bell — the standard bell's 6-pulse cousin
+  bembe        x.xx.x.xx.x.        7/12  cyc 4  acc  the 7-stroke standard bell (Ewe/Yoruba 12/8) — E(7,12) at its canonical rotation, accented on the triplet heads
+  bossa        x..x..x...x..x..    5/16  cyc 4       bossa-nova clave
+  buleria      ..x..x.x.x.x        5/12  cyc 4  acc  flamenco compas of 12 — accents on 12, 3, 6, 8, 10, written from beat 1 so the cycle's strongest stroke (12) lands last
+  cinquillo    x.xx.xx.            5/8   cyc 2       the tresillo's filled-in 5-stroke cousin
+  clave23      ..x.x...x..x..x.    5/16  cyc 4       son clave, 2-3 (clave32 rotated by half a cycle)
+  clave32      x..x..x...x.x...    5/16  cyc 4       son clave, 3-2
+  colotomic    x.x.x.x.x.x.x.x.    8/16  cyc 4  acc  Javanese colotomic punctuation — gong on 1, kenong on the 4s, kempul between
+  dadra        xxxxxx              6/6   cyc 1.5  acc  dadra, 6 matras (3+3)
+  freylekhs    x..x..x.            3/8   cyc 2       klezmer freylekhs/bulgar — the 3+3+2 of an 8/8 dance bar (the tresillo cell reached from the Ashkenazi side, not the Caribbean one)
+  gnawa        xxxxxxxxxxxx       12/12  cyc 4  acc  qraqeb — a continuous 12/8 triplet stream carried entirely by accent
+  habanera     x..x.x.x            4/8   cyc 2  acc  habanera/tango cell — dotted quarter, eighth, two quarters; the lineage fado and tango share
+  huayno       x.xx                3/4   cyc 1  acc  Andean huayno — eighth plus two sixteenths, the limp that names the dance
+  jajinmori    x..x..x..x..        4/12  cyc 4  acc  Korean 12/8 janggu cycle — four triplet groups, accent on 1 and 7
+  jhaptal      xxxxxxxxxx         10/10  cyc 2.5  acc  jhaptal, 10 matras (2+3+2+3) — khali at 6
+  jig          x..x..              2/6   cyc 2  acc  double jig — 6/8, two dotted beats
+  keherwa      xxxxxxxx            8/8   cyc 2  acc  keherwa, 8 matras (4+4) — khali at 5
+  khandachapu  x.x..               2/5   cyc 1.25       Carnatic khanda chapu, 5 (2+3)
+  maqsum       xx.xx.x.            5/8   cyc 2  acc  Egyptian maqsum — DUM on 1 and 5, taks between
+  misrachapu   x..x.x.             3/7   cyc 1.75       Carnatic misra chapu, 7 (3+2+2)
+  polka2       x.x.                2/4   cyc 1  acc  duple 2/4 dance pulse — polka, csardas, kamarinskaya
+  polska       x..x.x..            3/8   cyc 2       Swedish/Norwegian polska — three beats of DELIBERATELY uneven length, the shape a euclidean generator can never produce
+  reel         x...x...            2/8   cyc 2  acc  Irish/Scots reel — straight 4/4, the bar's two halves unequal in weight
+  rumba32      x..x...x..x.x...    5/16  cyc 4       rumba clave, 3-2
+  rupak        xxxxxxx             7/7   cyc 1.75  acc  rupak, 7 matras (3+2+2) — begins on khali, sam is unaccented
+  sesquialtera x..xx.x.xx..        6/12  cyc 4  acc  the 6/8-against-3/4 hemiola of son jarocho / huapango — the union of both groupings' accents in one 12-pulse cycle
+  sheshohasht  x..x.x              3/6   cyc 2  acc  Persian shesh-o-hasht — the 6/8 dombak figure
+  shiko        x...x.x...x.x...    5/16  cyc 4       shiko bell (Nigeria)
+  soukous      x..x..x...xx....    5/16  cyc 4       soukous bell (Congo)
+  surdo        xx                  2/2   cyc 1  acc  Brazilian surdo — the essential inversion: the DOWNBEAT is the weak one and the stroke that carries samba lands on 2
+  tarantella   xxxxxx              6/6   cyc 2  acc  southern Italian tarantella — a continuous 6/8 tambourine stream carried by accent, like gnawa one ring west
+  teental      xxxxxxxxxxxxxxxx   16/16  cyc 4  acc  tintal, 16 matras (4+4+4+4) — sam on 1, KHALI (open) at 9
+  tresillo     x..x..x.            3/8   cyc 2       3+3+2 — the ubiquitous West African / Cuban cell
+  waltz3       x..                 1/3   cyc 1  acc  3/4 — waltz, laendler
