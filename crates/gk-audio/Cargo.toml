@@ -2,7 +2,7 @@
 name = "gk-audio"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Seam 1 of the grainneukeln Rust port: audio I/O (WAV decode and encode)."
 
 [dependencies]

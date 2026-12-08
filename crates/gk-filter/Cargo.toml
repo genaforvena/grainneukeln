@@ -2,7 +2,7 @@
 name = "gk-filter"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Seam 7 band-pass of the grainneukeln Rust port: port of pydub's high_pass_filter and low_pass_filter (first-order recurrences, int16 state) and band_pass_filer. Pure Rust, depends only on gk-audio."
 
 [dependencies]

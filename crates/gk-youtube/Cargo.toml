@@ -2,7 +2,7 @@
 name = "gk-youtube"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "YouTube input classification, query parsing, the native search and the yt-dlp fallback for the grainneukeln Rust port (seam 9). Pure Rust: TLS is rustls on the ring provider (owner approved, 2026-12-08), roots are webpki-roots."
 
 [dependencies]

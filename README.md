@@ -175,6 +175,12 @@ and it does not call `yt-dlp` or `ffmpeg` for it. Use a local file for now.
 Build and test with `tools/gate.sh fast` (format, lint with `-D warnings`, tests). `tools/gate.sh full` also
 checks every delivery target.
 
+## License
+
+grainneukeln's own code is dedicated to the public domain under [CC0 1.0](LICENSE). Bundled third-party
+components keep their own licences; `THIRD-PARTY-NOTICES.txt` lists them (LAME is LGPL-3.0, symphonia is MPL-2.0).
+Release archives contain `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
+
 ## Contributing
 
 Pull requests are welcome.

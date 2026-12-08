@@ -2,7 +2,7 @@
 name = "gk-feedback"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Closed-loop Uxn feedback of the Rust port (beats, density profile, feedback bytes), below both gk-cli and gk-tui so the TUI preview can measure a loaded source. Pure Rust, no dependencies beyond the seam crates."
 
 [lib]

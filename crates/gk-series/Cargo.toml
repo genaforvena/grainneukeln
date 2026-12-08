@@ -2,7 +2,7 @@
 name = "gk-series"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Series runs of the grainneukeln Rust port: bracketed amc values expanded into one token list per combination (pure Rust, no dependencies)."
 
 [dependencies]

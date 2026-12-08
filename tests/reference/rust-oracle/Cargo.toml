@@ -7,7 +7,7 @@ name = "rust-oracle"
 version = "0.0.1"
 default-run = "oracle-audio-io"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Compares gk Rust outputs with the Python/soundfile golden data in tests/reference/."
 
 [[bin]]

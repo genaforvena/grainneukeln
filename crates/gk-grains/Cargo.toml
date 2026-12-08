@@ -2,7 +2,7 @@
 name = "gk-grains"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Seam 4 of the grainneukeln Rust port: grain placement on the beat grid for the rw mixer (pure Rust, no runtime dependencies)."
 
 [dependencies]

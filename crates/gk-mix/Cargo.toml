@@ -2,7 +2,7 @@
 name = "gk-mix"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Seam 5 of the grainneukeln Rust port: the rw_nobpf output mix (grain slots from a gk-grains Plan, concatenated and cut to target_ms). Pure Rust, depends only on gk-audio and gk-grains."
 
 [dependencies]

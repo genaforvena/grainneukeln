@@ -2,7 +2,7 @@
 name = "gk-tui"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "The grainneukeln TUI of the Rust port: app model (screens, focus, key bindings, amc bar) separated from ratatui rendering, so the oracle can drive it headless with scripted keys."
 
 [dependencies]

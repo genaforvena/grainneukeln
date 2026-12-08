@@ -89,7 +89,7 @@ jobs:
           out=dist/${{ matrix.asset }}
           mkdir -p "$out"
           cp target/${{ matrix.target }}/release/gk "$out/"
-          cp README.md LICENSE "$out/"
+          cp README.md LICENSE THIRD-PARTY-NOTICES.txt "$out/"
           tar -C dist -czf "dist/${{ matrix.asset }}.tar.gz" "${{ matrix.asset }}"
 
       - name: Package (Windows)
@@ -99,7 +99,7 @@ jobs:
           $out = "dist/${{ matrix.asset }}"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/gk.exe" $out
-          Copy-Item README.md, LICENSE $out
+          Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt $out
           Compress-Archive -Path $out -DestinationPath "dist/${{ matrix.asset }}.zip"
 
       - name: Verify the Windows exes need no VC++ redistributable

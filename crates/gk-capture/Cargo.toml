@@ -2,7 +2,7 @@
 name = "gk-capture"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Live capture of grainneukeln (Python capture/mic.py, seam 8): the backend ladder and its argv, the device-free WAV measurement and the one-line description. Pure Rust; the one dependency is libc (Unix SIGINT), already in Cargo.lock through other crates."
 
 [dependencies]

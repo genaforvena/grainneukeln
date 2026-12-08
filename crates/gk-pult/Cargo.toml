@@ -2,7 +2,7 @@
 name = "gk-pult"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "The LAN pult of the Rust port (Python pult/server.py): a std-only HTTP server with the token gate, the realpath jail and the state read model. Record, source load and grind are not wired yet and answer 501."
 
 [dependencies]

@@ -2,7 +2,7 @@
 name = "gk-stretch"
 version = "0.0.1"
 edition = "2021"
-license = "MIT"
+license = "CC0-1.0"
 description = "Seam 5 time stretch of the grainneukeln Rust port: phase vocoder matching librosa 0.11 time_stretch. Pure Rust, depends only on gk-audio."
 
 [dependencies]
