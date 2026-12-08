@@ -1,0 +1,236 @@
+{
+ "command": ".venv/bin/python -I tests/reference/make_pat_names_reference.py",
+ "fixture": "tests/reference/m1/m1_F1_canonical.wav",
+ "generator": "tests/reference/make_pat_names_reference.py",
+ "names": {
+  "adi": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "cd0718d54ca473da22355978090e2828ac102b4271abbb4d63f80bf05d6bf220"
+  },
+  "aksak5": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "f370cdea21eb8201309660640dbb8592e4182a363d66b255a3d564bcd2648be1"
+  },
+  "aksak7": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "71282523108ec2bfb382b2a7e21de68b9580abfc9852e97c4a0b2c5dfe82c3f0"
+  },
+  "aksak9": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "6934eb32df3caa14a341e1a285975cc2e7491e63afb6ddf6dfa5f79d2e8e57b8"
+  },
+  "bell6": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "3275eee02c1103d871617eb17588401eb1f6690a3e1d7312a4af464a2194a296"
+  },
+  "bembe": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "adadbd66453c060ea99834d9ece7787ffab45c68c9aedcf509243be9282da739"
+  },
+  "bossa": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "c511476f7f6a80e9a560c0b3845c9ba9081ee8d27ddab6bc5c1533a2e630afc1"
+  },
+  "buleria": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "bbea6b58389b1ef36a98a89383e9ba8eeafd558ae91417b875d76f11a726942c"
+  },
+  "cinquillo": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "47477e7b394ff3c107efd281b3cb8f275ecdacb12465076030cd4039f644e333"
+  },
+  "clave23": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "5e060992f9e682959f91ddaec26ce79017f751b666a260975e70a566dadd156a"
+  },
+  "clave32": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "f2a60b66fba609e361e0e1052b380270c2e7ce82c6e4cce9214841706f776c0e"
+  },
+  "colotomic": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "fb226815f43c61437999f0799fb153b7552781e0b25f9113dd0e52efe1ea7ce1"
+  },
+  "dadra": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "1d2c1d76eb47998ff89d50547a0f22727bb7382e1b023ee352336bf20a5748d7"
+  },
+  "freylekhs": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "8f6e30aa4760d78c0cf9e737aff7ec59bce70a72f77df4aff441e80fa91bcca6"
+  },
+  "gnawa": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "12a22a288f4aa9dbcf5c28656327b19a8db3c0342871c6e0563e687a74632c15"
+  },
+  "habanera": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "5d93989c831bd3e1f0ad6d2c8e7ce0e25e2ee8ca13b6fec74434c9d6c90cf030"
+  },
+  "huayno": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "de334412888dd6e06051f91c4c2f5f22a7d070ed54cafa499f08466c74df1364"
+  },
+  "jajinmori": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "29f8a9287db5c9a2604b7d8eb1d35bab44d379898d60a3f2946f55fe5d61a5f0"
+  },
+  "jhaptal": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "b2cd9e2e106112c0305947f2c95145265163f94eeed53a22fab26dfa6b025d2e"
+  },
+  "jig": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "8218bf8cdc28ee8cb9b271c79bc8f507076c0aeb23b643f8b7849eb5fa165464"
+  },
+  "keherwa": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "4e0de0a019287ba8581c98409f1cca544258ffd3fdadf41d3ade2cead4bce962"
+  },
+  "khandachapu": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "f370cdea21eb8201309660640dbb8592e4182a363d66b255a3d564bcd2648be1"
+  },
+  "maqsum": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "2b742d9d82623957446ed65e3ecb5cc71058a1c7cdabc5e202e29ae393997fc1"
+  },
+  "misrachapu": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "5b980e71090910fa3daf1b575685ce0cec4a6253570037e1ae2a610a270a3a4a"
+  },
+  "polka2": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "95a7b1937a846c6aa052722ee0d3de51f8f857d12405f0338238054f881bb901"
+  },
+  "polska": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "835af2e3ff26218ebd209f41f9effb08c8ade2fc695437c08ef794593f41afde"
+  },
+  "reel": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "c36da186f4025f4ac1f781bcb94a050bf91fd3911f5f043c83d1d3895e967d93"
+  },
+  "rumba32": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "b33fab09ac66115a55515eefa83eea505aaa3f8f46e2004986fbc2965797328e"
+  },
+  "rupak": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "8c731ca1914f69dcb18e088f109010cdee183dd6e82703da8a757b6d452f6a57"
+  },
+  "sesquialtera": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "c3031a4831dd29c76682b8575b5a10884ef95a77fb6be741a5b66ce01aff2400"
+  },
+  "sheshohasht": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "11f547d687a7948ebfa149cd171c49d51bae17b19deec46238ac46749ea80c91"
+  },
+  "shiko": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "9513fbf4276aa8a08afabab95e96b47ef86df3b5369bb47d96ecd96951c00057"
+  },
+  "soukous": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "a8983efff053330ee85c1544a157d3f9ac48a602151a572ee0e14bd9b390e0bd"
+  },
+  "surdo": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 79291,
+   "leveled_full_sha256_i16le": "df8d1796ac5b9f31b21115db201df54cf6de830e2c52890768c17e336453cda9"
+  },
+  "tarantella": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "7e160877e42620506158dbf97245e937c1c3974320ff8ccee0a18776d564fe31"
+  },
+  "teental": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "6872bd70b2ccec92c9e03dc86cdfb7ce47d7665945516860c15467fcde04c345"
+  },
+  "tresillo": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 74925,
+   "leveled_full_sha256_i16le": "8f6e30aa4760d78c0cf9e737aff7ec59bce70a72f77df4aff441e80fa91bcca6"
+  },
+  "waltz3": {
+   "channel_count": 1,
+   "frame_rate": 22050,
+   "frames": 76381,
+   "leveled_full_sha256_i16le": "c5d5b86f5d4903995fca6d96fff97ead0c16b4e8d24e05c765d3c2a57f6e994e"
+  }
+ },
+ "seed": 24204
+}
