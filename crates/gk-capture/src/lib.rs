@@ -199,6 +199,21 @@ pub const BACKENDS: &[Rung] = &[
     },
 ];
 
+/// The native rung (macOS and Windows only): cpal records the default input device. No binary is looked up and no
+/// argv is built; `record_take` runs the take in-process.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub const NATIVE_RUNG: Rung = Rung {
+    name: "native",
+    binary: "cpal",
+    why: "native input through CoreAudio (macOS) or WASAPI (Windows), default device",
+    argv: no_argv,
+};
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn no_argv(_: &str, _: &str, _: Option<&str>, _: u32, _: u32) -> Vec<String> {
+    Vec::new()
+}
+
 /// Python `pick_backend`: the first rung whose binary `which` finds, or the named rung when `preferred`
 /// is set. Never falls through to a default that cannot record: no rung is a `CaptureError` naming what was looked for.
 pub fn pick_backend<F>(preferred: Option<&str>, which: F) -> Result<(Rung, String), CaptureError>
@@ -1075,6 +1090,17 @@ pub fn plan_take<R>(
 where
     R: Fn(&str, &[&str]) -> Option<String>,
 {
+    // macOS and Windows record natively (owner order #705) when no source is named and the backend is not pinned to
+    // a platform recorder. A named source goes through the ladder, since the native take reads the default input.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if device.is_none() && preferred.is_none_or(|p| p.is_empty() || p == NATIVE_RUNG.name) {
+        return Ok(TakePlan {
+            rung: NATIVE_RUNG,
+            binary: NATIVE_RUNG.binary.to_string(),
+            device: None,
+            argv: Vec::new(),
+        });
+    }
     let (rung, binary) = pick_backend(preferred, which)?;
     let server = SERVER_ADDRESSED.contains(&rung.name);
     let device = match device {
@@ -1123,6 +1149,15 @@ pub fn record_take(
     channels: u32,
     stop: &std::sync::atomic::AtomicBool,
 ) -> Result<Measurement, CaptureError> {
+    // The native take (macOS, Windows) records the default input itself; there is no recorder process to spawn.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if backend == NATIVE_RUNG.name {
+        native::record_wav(&path, seconds, stop).map_err(CaptureError)?;
+        let bytes = std::fs::read(&path).map_err(|e| {
+            CaptureError(format!("could not read the take {}: {e}", path.display()))
+        })?;
+        return measure_wav(&bytes);
+    }
     let want = (seconds * rate as f64 * channels as f64 * 2.0) as u64;
     let deadline = std::time::Instant::now()
         + std::time::Duration::from_secs_f64((seconds * 3.0 + 5.0).max(0.0));
