@@ -1303,7 +1303,7 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
         }
     };
     for (i, line) in lines.iter().enumerate() {
-        let request = match check_m1_scope_line(&format!("amc {line}"), None) {
+        let request = match check_m1_scope_line(&format!("amc {line}"), cli.seed) {
             Ok(r) => r,
             Err(msg) => {
                 eprintln!("UNSUPPORTED: {msg}");
