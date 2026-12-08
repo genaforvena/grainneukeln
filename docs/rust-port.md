@@ -390,6 +390,13 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    /mnt/mishe-scratch/grainneukeln/live-porter-1620/run.log). So the 403 is per video, not host-wide: the same build and
    network succeed on two other videos in the same minute. Cause still open (not a stall, not throttling `n`, not a
    missing `pot` in the urls seen). Next experiment: TVHTML5 with the watch-page cookies on aqz-KE-bpKQ and 9bZkp7q19f0.
+   TVHTML5 AND WEB PROBE 12-08 16:37Z (porter, curl, not kept): with the watch-page cookies and visitorData of
+   9bZkp7q19f0, the TVHTML5 and WEB player requests both answer `playabilityStatus` UNPLAYABLE, reason "The page needs
+   to be reloaded." (no streaming data). The ANDROID request answers OK, with a `serverAbrStreamingUrl` and plain urls
+   that carry no `pot=` parameter, and those urls still answer 403. So the block is most likely a missing PO token
+   (BotGuard attestation) for this video, not a client choice. Not added to `PLAYER_CLIENTS`. Probe files: scratch
+   /mnt/mishe-scratch/grainneukeln/tv-exp. Owner decision if confirmed: a PO token is out of pure-Rust scope for this
+   release; 9bZkp7q19f0 stays a known per-video failure and the gate is the two working videos.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
