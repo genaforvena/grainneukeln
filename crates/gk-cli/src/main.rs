@@ -433,6 +433,7 @@ pub fn render_lib(
     env_pct: f64,
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
+    reverse_prob: f64,
 ) -> Result<Audio, String> {
     // Features are measured on the channel mean (as Python's `_to_mono_float`); the render keeps every
     // channel, and `ss` tempo-changes the interleaved grain.
@@ -461,6 +462,8 @@ pub fn render_lib(
         env_pct,
         bands,
         grain_speed,
+        reverse_prob,
+        seed,
     )
     .map_err(|e| format!("band filter: {e}"))
 }
@@ -1374,12 +1377,6 @@ fn render_request(
             }
             None => vec![request.band],
         };
-        if request.reverse_prob.unwrap_or(0.0) > 0.0 {
-            eprintln!(
-                "UNSUPPORTED: amc m lib with rv is not ported yet: Python's reverse gate is unseeded (docs/parity-matrix.md)"
-            );
-            return ExitCode::from(2);
-        }
         let grain_len = match request_length_ms(request, source).and_then(whole_ms) {
             Ok(v) => v,
             Err(msg) => {
@@ -1400,6 +1397,7 @@ fn render_request(
             env_pct,
             &bands,
             request.grain_speed.unwrap_or(1.0),
+            request.reverse_prob.unwrap_or(0.0),
         )
         .and_then(|mix| apply_whole_track_speed(mix, request.speed))
         {
@@ -2283,8 +2281,8 @@ mod tests {
             std::fs::read_to_string(format!("{root}/tests/reference/lib_stereo_golden.json"))
                 .expect("stereo lib golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let rendered =
-            render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0).expect("stereo fixture renders");
+        let rendered = render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0, 0.0)
+            .expect("stereo fixture renders");
         // The golden is the leveled file: quantise (floor) and normalise as `write_output` does.
         let mut out = rendered.clone();
         for s in out.samples.iter_mut() {
@@ -2324,8 +2322,8 @@ mod tests {
         ))
         .expect("lib golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out =
-            render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0, 0.0)
+            .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2352,8 +2350,8 @@ mod tests {
         ))
         .expect("lk 3 golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out =
-            render_lib(&src, 0, 3, false, 120, 0.0, &[None], 1.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 3, false, 120, 0.0, &[None], 1.0, 0.0)
+            .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2382,8 +2380,8 @@ mod tests {
         ))
         .expect("250 ms golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out =
-            render_lib(&src, 0, 6, false, 250, 0.0, &[None], 1.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 6, false, 250, 0.0, &[None], 1.0, 0.0)
+            .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()
@@ -2411,8 +2409,8 @@ mod tests {
             std::fs::read_to_string(format!("{root}/tests/reference/lib_contrast_6_golden.json"))
                 .expect("lib contrast golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out =
-            render_lib(&src, 0, 6, true, 120, 0.0, &[None], 1.0).expect("mono fixture renders");
+        let out = render_lib(&src, 0, 6, true, 120, 0.0, &[None], 1.0, 0.0)
+            .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
             .iter()

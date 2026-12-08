@@ -21,6 +21,10 @@ use gk_audio::Audio;
 /// Number of library axes, in the golden column order: centroid, rms, rhythm_density, hpss_ratio.
 pub const AXES: usize = 4;
 
+/// Salt of the `rv` reverse stream of the library mixer (see [`render_lib`]); keeps it apart from the
+/// grain-sequence stream seeded by the same `seed`.
+const REVERSE_STREAM_SALT: u64 = 0x5256_5245_5253_4521;
+
 /// Raw axes of one grain (mono samples, already cut): `measure_grain` in Python's order.
 pub fn measure_grain(grain: &[f32], rate: u32) -> [f64; AXES] {
     let y = mono_peak_normalised(grain, 1);
@@ -110,6 +114,12 @@ pub fn lib_sequence(
 /// length), overlaid once per band (Python `_render_grain`: every channel reads the same position, is
 /// band-passed unless `None`, and is overlaid), then enveloped by `env_pct`. The slots are concatenated in
 /// sequence order. `[None]` is the plain grain.
+///
+/// `reverse_prob` (`amc rv`): per grain, one draw from a stream of its own (`seed`, salted, so the grain
+/// sequence is untouched); a won draw reverses the source slice before the band-pass, as Python
+/// `maybe_reverse` does in `_render_grain`. Python's draw is unseeded, so this stream makes the reversal
+/// reproducible; the oracle's check is the rate and that the grid does not move (`make_lib_rv_stats_reference.py`).
+/// No draw at `reverse_prob == 0`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_lib(
     source: &Audio,
@@ -119,11 +129,14 @@ pub fn render_lib(
     env_pct: f64,
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
+    reverse_prob: f64,
+    seed: u64,
 ) -> Result<Audio, &'static str> {
     let rate = source.sample_rate;
     let ch = source.channels as usize;
     let slot_frames = ms_to_frames(grain_len_ms, rate);
     let mut samples: Vec<f32> = Vec::with_capacity(seq.len() * slot_frames * ch);
+    let mut reverse_rng = DefaultRng::new(seed ^ REVERSE_STREAM_SALT);
     for &gi in seq {
         let begin = ms_to_frames(positions[gi], rate).min(source.frames());
         let end = ms_to_frames(positions[gi] + grain_len_ms, rate).min(source.frames());
@@ -131,8 +144,16 @@ pub fn render_lib(
         // floor(a+b)-floor(a) can exceed the slot's floor(b) by one frame when grain_len_ms is not a whole
         // number of frames (250 ms at 22050 Hz): clamp to the slot instead of panicking.
         let n = ((end - begin) * ch).min(slot.len());
+        let reversed = reverse_prob > 0.0 && reverse_rng.next_f64() < reverse_prob;
         for band in bands {
-            let cut = &source.samples[begin * ch..begin * ch + n];
+            let cut_src = &source.samples[begin * ch..begin * ch + n];
+            let cut_rev: Vec<f32>;
+            let cut: &[f32] = if reversed {
+                cut_rev = cut_src.chunks_exact(ch).rev().flatten().copied().collect();
+                &cut_rev
+            } else {
+                cut_src
+            };
             let piece = match band {
                 Some((low, high)) if !cut.is_empty() => {
                     let piece = Audio {
@@ -188,7 +209,7 @@ mod band_tests {
         let seq = [0usize, 1];
         let band = (100.0, 300.0);
         let render = |bands: &[Option<(f64, f64)>]| {
-            render_lib(&src, &positions, 6, &seq, 0.0, bands, 1.0)
+            render_lib(&src, &positions, 6, &seq, 0.0, bands, 1.0, 0.0, 0)
                 .unwrap()
                 .samples
         };
@@ -212,7 +233,7 @@ mod band_tests {
             sample_rate: rate,
         };
         let render = |speed| {
-            render_lib(&src, &[0, 500], 250, &[0, 1], 8.0, &[None], speed)
+            render_lib(&src, &[0, 500], 250, &[0, 1], 8.0, &[None], speed, 0.0, 0)
                 .unwrap()
                 .samples
                 .len()
