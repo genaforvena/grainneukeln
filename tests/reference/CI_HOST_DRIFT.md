@@ -42,3 +42,17 @@ Neither was run within this wake budget.
 Resolver: oracle (owns the CI check). Next check: the first CI run after any change to `constraints-ci.txt` or
 the runner image. The ci duty stays RED until bit-identity passes on the runner or the test is explicitly
 re-scoped by the operator.
+
+## Wake 2026-12-08 03:15Z (oracle): local probes, no CI change
+
+- CI red on every push since 00:59Z (9 runs). Every failure is `test_bit_identity_each_mode`, same modes, same
+  sha256 pattern. The CI-resolved versions (numpy 2.4.6, librosa 0.11.0, numba 0.66.0, llvmlite 0.48.0,
+  scipy 1.18.0, soundfile 0.14.0, pydub 0.25.1, audioread 3.1.0) equal the local .venv exactly.
+- Local `tests/test_bit_identity.py` alone: passes (6.9 s). Full local `pytest tests/`: bit-identity passes; one
+  unrelated failure, `test_perf_no_regression[bpf-off-lib]` (0.210 s against a 0.198 s budget) with load average 7.5.
+  The budget is not changed. The perf test is load-sensitive; rerun on a quiet host before judging it.
+- Codegen target probe: `NUMBA_CPU_NAME=generic` and `NUMBA_CPU_NAME=znver3` both pass locally. So numba's
+  CPU-name choice does not, by itself, reproduce the CI sha256. The feature-list experiment above is still open.
+- Not yet tested: glibc/libm (CI glibc 2.43, local 2.39), and the runner's full llvmlite feature list (the CI step
+  prints only the count). Next cheap step: have the CI CPU step print the full feature list and run the bit-identity
+  test with `NUMBA_CPU_NAME=generic` on the runner, so the one-variable change is measured on the failing host.
