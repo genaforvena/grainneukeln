@@ -260,14 +260,17 @@ pub(crate) fn envelope_interleaved_i16(
         return apply_envelope_i16(samples, rate, length_ms, pct);
     }
     let ch = usize::from(channels);
-    let frames = samples.len() / ch;
+    // The envelope pads or trims each channel to `length_ms` (pydub `len`), which can differ from the input frame count.
+    let per_channel: Vec<Vec<i16>> = (0..ch)
+        .map(|c| {
+            let mono: Vec<i16> = samples.iter().skip(c).step_by(ch).copied().collect();
+            apply_envelope_i16(&mono, rate, length_ms, pct)
+        })
+        .collect();
+    let frames = per_channel.iter().map(Vec::len).min().unwrap_or(0);
     let mut out = vec![0i16; frames * ch];
-    for c in 0..ch {
-        let mono: Vec<i16> = samples.iter().skip(c).step_by(ch).copied().collect();
-        for (f, v) in apply_envelope_i16(&mono, rate, length_ms, pct)
-            .into_iter()
-            .enumerate()
-        {
+    for (c, mono) in per_channel.iter().enumerate() {
+        for (f, &v) in mono.iter().take(frames).enumerate() {
             out[f * ch + c] = v;
         }
     }
