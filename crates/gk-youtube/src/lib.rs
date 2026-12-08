@@ -21,6 +21,11 @@ pub const AUDIO_EXTS: &[&str] = &[
     "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "wma", "aiff", "aif",
 ];
 
+/// What a URL or a picked search hit gets while YouTube download is open work (owner ruling, 2026-12-08: no external
+/// programs). Printed by the CLI and shown on the TUI status line; nothing is downloaded.
+pub const DOWNLOAD_UNSUPPORTED: &str =
+    "YouTube download is not supported yet in this release; save the audio file yourself and pass its path.";
+
 /// Python `is_url`: an `http://` or `https://` prefix after stripping whitespace.
 pub fn is_url(value: &str) -> bool {
     let v = value.trim();
