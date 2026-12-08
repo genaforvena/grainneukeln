@@ -65,7 +65,8 @@ pub struct Cli {
     /// Seed for the random generator (default: taken from the clock).
     #[arg(long)]
     pub seed: Option<u64>,
-    /// Debug: write the grain log (`window start_ms length_ms`, one line per grain) to PATH.
+    /// Debug: write the grain log to PATH, one line per grain: `window start_ms length_ms` for `rw`,
+    /// `place_ms source_ms reversed` for `m q`, `m poly` and `m lib` (enough to cut picture like the sound).
     #[arg(long)]
     pub dump_grains: Option<PathBuf>,
     /// Name this render as one combination of a series (the label `describe_combination` gives it), as the TUI's
@@ -231,6 +232,15 @@ fn grain_base_ms(source: &Audio) -> i64 {
     beat_period_and_total_ms(source).0 as i64
 }
 
+/// Edit list of the last grid, polyrhythm or library render: (place_ms on the output, source_ms, reversed).
+static EDITS: std::sync::Mutex<Vec<(i64, i64, bool)>> = std::sync::Mutex::new(Vec::new());
+
+fn record_edits(edits: impl Iterator<Item = (i64, i64, bool)>) {
+    if let Ok(mut log) = EDITS.lock() {
+        *log = edits.collect();
+    }
+}
+
 /// Python `PolyphonicAutoMixer.mix` on decoded mono audio (`m poly`, with `pr` streams or the default
 /// 4 against 3). Onsets are snapped to the finest grid the streams share (beat / lcm of the ratios).
 /// The render is 16-bit exact (Python works on int16 too); stereo renders per channel, and `ss` on stereo
@@ -262,6 +272,7 @@ pub fn render_poly(
         grain_speed != 1.0,
         &mut rng,
     );
+    record_edits(plan.iter().map(|g| (g.place_ms, g.start_ms, g.reverse)));
     // Python cuts every channel from the same grain starts (`_create_grain`), so one plan renders all channels.
     let chans = per_channel_i16(source);
     let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
@@ -394,6 +405,7 @@ pub fn render_q_pattern(
         grain_speed != 1.0,
         &mut rng,
     );
+    record_edits(plan.iter().map(|g| (g.place_ms, g.start_ms, g.reverse)));
     // Python cuts every channel of the stereo AudioSegment from the same grain starts and reverses
     // (`_create_grain`), so one plan (drawn on the mono mix, as onsets are) renders all channels.
     let fill_db = if fill { fill_gain_db } else { 0.0 };
@@ -463,6 +475,12 @@ pub fn render_lib(
     let norm = gk_mix::lib_plan::library_features(source, &positions, grain_len_ms);
     let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
     let seq = gk_mix::lib_plan::lib_sequence(&norm, k, contrast, seed, steps);
+    // The reverse draw of `rv` happens inside the renderer, so the library edit list marks every cut forward.
+    record_edits(
+        seq.iter()
+            .enumerate()
+            .map(|(i, &g)| (i as i64 * grain_len_ms, positions[g], false)),
+    );
     gk_mix::lib_plan::render_lib(
         source,
         &positions,
@@ -1745,6 +1763,22 @@ fn recipe_config(request: &AmcRequest, seed: u64, source: &Audio) -> gk_tui::rec
 /// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
 /// `series` is the label of one series combination and the grain length its name carries.
 fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i64)>) -> ExitCode {
+    if let Some(path) = &cli.dump_grains {
+        let mut log = EDITS.lock().map(|log| log.clone()).unwrap_or_default();
+        log.sort_by_key(|e| e.0);
+        if !log.is_empty() {
+            let text: String = log
+                .iter()
+                .map(|(place, source, reversed)| {
+                    format!("{place} {source} {}\n", u8::from(*reversed))
+                })
+                .collect();
+            if let Err(e) = fs::write(path, text) {
+                eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
+                return ExitCode::from(3);
+            }
+        }
+    }
     let out = match series {
         None => resolve_output(cli.dest_dir(), cli.source()),
         Some((label, grain_ms)) => {
