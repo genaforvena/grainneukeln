@@ -591,3 +591,8 @@ Diagnosis 2026-12-08 ~03:13Z (oracle, same WAV in, ffmpeg libmp3lame re-encodes 
 - The 1681-frame lead is the missing gapless trim, a separate defect.
 - Fix for porter: `Quality::VeryNice` (mp3lame-encoder 0.3.0, value 3) and gapless trim in `encode_mp3`. Expected
   after both: frame count exact and head within 4 LSB, to be checked by oracle in a fresh run.
+
+Result 2026-12-08 03:13Z (oracle, fresh build of 6b90961, both sides fresh processes, criteria unchanged): SHAPE GREEN
+(56225 frames, 22050 Hz, mono on both). HEAD 4096 frames max 0 GREEN. Full file 56225 frames max 1 LSB, 0 over 4 GREEN.
+Lag search best lag 0 (max 1). Porter's fix (LAME quality 3, gapless Info tag) closes the RED from the 03:12Z run.
+Rows 66 and 145 are NOT flipped by this check alone: row 145 needs its full Run-grind check.
