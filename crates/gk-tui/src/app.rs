@@ -1907,8 +1907,10 @@ mod tests {
     }
 
     /// Enter on the RECORD button starts a take, the second Enter sets its stop flag, and the worker's answer lands
-    /// in the status. No recorder is on PATH here (`take_which` is `None`), so no mic is touched: the take fails
-    /// with a named reason, which is the wiring this test is for.
+    /// in the status. No recorder is on PATH here (`take_which` is `None`), so the take fails with a named reason,
+    /// which is the wiring this test is for. On macOS and Windows the native rung still plans and probes the default
+    /// input before it gives up, so the reason may be the dead-source refusal ("Record failed to start: ...") rather
+    /// than the planning failure ("Record failed: ..."); both are named failures.
     #[test]
     fn enter_on_the_record_button_starts_a_take_and_reports_its_outcome() {
         let mut app = App::new();
@@ -1932,7 +1934,7 @@ mod tests {
         assert!(
             app.source_status
                 .as_deref()
-                .is_some_and(|s| s.starts_with("Record failed:")),
+                .is_some_and(|s| s.starts_with("Record failed")),
             "a take with no recorder must name the failure, not stay silent: {:?}",
             app.source_status
         );
