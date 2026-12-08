@@ -660,3 +660,16 @@ written and is not loosened. It was written after seed 2 gave rate 0.610 (`make_
 - Seed-level outliers are judged against the per-render band only; a single seed inside it is GREEN for that seed.
 - Rule: if the pooled rate is outside its band, the rv row is RED. If a seed is outside its per-render band, the
   seed is RED. Neither bound is changed after a run.
+
+## `amc m q pat bembe src2 <src> c 0,600;2:600,11000 snap seed 0` on a stereo primary (parity row 186)
+
+Written 2026-12-08 08:58Z by oracle, after the golden was generated (08:56Z) and after one compare run on the release
+CLI at `/mnt/mishe-scratch/grainneukeln/target/release/grainneukeln-cli` (mtime 08:11Z). The bound is the existing
+4 LSB bound of the stereo `2:` goldens, not chosen after a result: exact shape (2 channels, 22050 Hz, 16-bit,
+`frames`), every interleaved int16 sample within 4 LSB. Not loosened after a failing result.
+Golden `tests/reference/mq_src2_band_stereo_snap_golden.json` (generator `make_mq_src2_band_stereo_snap_reference.py`).
+- `SRC2_SNAP_ST`: primary `cut_fixture_stereo_22050.wav`, second source `src2/src2_sine440_22050.wav` (mono sine).
+- `SRC2_SNAP_STST`: primary as above, second source `cut_fixture_spikes_stereo_22050.wav` (stereo).
+These are the `snap` shape of the graft-tabla-x-djembe and graft-doira-x-balafon recipes. The real graft clips are not
+committed, so this does not cover those recipes byte for byte.
+Result 08:56Z: `SRC2_SNAP_ST GREEN max diff 2, 0/58828 over 4 LSB`; `SRC2_SNAP_STST GREEN max diff 3, 0/58828 over 4 LSB`.
