@@ -9,7 +9,7 @@
 //! - No results hide the picker and say so; a failed search says `Search failed: …`.
 //!
 //! The search itself is injected (`SourceSearcher`), as the loader is: a headless test passes a fake, and the TUI binary
-//! passes `gk_youtube::ytdlp::search`.
+//! passes `gk_youtube::native::search`.
 
 use gk_youtube::{score::format_result_line, Ranked};
 

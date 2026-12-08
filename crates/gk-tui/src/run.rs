@@ -42,8 +42,9 @@ pub fn run(
         app.params_text = crate::params::mount_text_from_values(&app.params);
     }
     app.session_path = Some(session_path);
-    // yt-dlp is optional: found on PATH when a search or a URL asks for it, and named in the status line if absent.
-    app.searcher = gk_youtube::ytdlp::search;
+    // Free-text search is native HTTPS (no external program). A URL download still asks for yt-dlp on PATH, and the
+    // status line names it when it is absent.
+    app.searcher = gk_youtube::native::search;
     app.downloader = Some(gk_youtube::ytdlp::download);
     app.apply_launch(&launch);
     let result = event_loop(&mut terminal, app);
