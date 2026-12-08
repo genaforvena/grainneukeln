@@ -1,7 +1,7 @@
 //! Input classification, query parsing and the small formatters of Python `youtube/search.py`
 //! (seam 9). Pure Rust, no dependencies. The ranking (`score`: `rank_entries`, `format_result_line`)
-//! and `difflib` (the `SequenceMatcher` ratio it uses) are here. The yt-dlp `ytsearch` call and the
-//! download are not here yet.
+//! and `difflib` (the `SequenceMatcher` ratio it uses) are here. The HTTPS search and download
+//! live in `native` (no external program).
 //!
 //! Each function is the Python function of the same name. The unit tests carry the cases of
 //! `youtube/test_search.py` that pin them, so the expectations come from Python, not from this code.
@@ -10,7 +10,6 @@ pub mod difflib;
 pub mod http;
 pub mod native;
 pub mod score;
-pub mod ytdlp;
 pub use score::{
     channel_score, duration_score, entry_score, format_result_line, norm, rank_entries, similarity,
     title_score, variant_adjustment, Entry, Ranked,
@@ -57,11 +56,6 @@ pub fn download_native(
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(path)
 }
-
-/// What a URL or a picked search hit gets while YouTube download is open work (owner ruling, 2026-12-08: no external
-/// programs). Printed by the CLI and shown on the TUI status line; nothing is downloaded.
-pub const DOWNLOAD_UNSUPPORTED: &str =
-    "YouTube download is not supported yet in this release; save the audio file yourself and pass its path.";
 
 /// Python `is_url`: an `http://` or `https://` prefix after stripping whitespace.
 pub fn is_url(value: &str) -> bool {

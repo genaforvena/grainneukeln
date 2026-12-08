@@ -266,6 +266,17 @@ fn no_renderer(_: &str, _: &[String], _: &str, _: Option<&str>, _: bool) -> Resu
 /// (Python: the beat period, else the navigation step); `Err` carries why the file did not load.
 pub type SourceLoader = fn(&str) -> Result<(String, i64), String>;
 
+/// Downloads the audio of a YouTube URL into a directory and returns the file (`gk_youtube::download_native`, wired
+/// by `run.rs`). Unwired, a URL says so.
+pub type SourceDownloader = fn(&str, &std::path::Path) -> Result<PathBuf, String>;
+
+fn no_downloader(_: &str, _: &std::path::Path) -> Result<PathBuf, String> {
+    Err("no YouTube downloader is wired into this TUI".to_string())
+}
+
+/// The status line while a URL downloads on its worker thread.
+pub const DOWNLOADING: &str = "Downloading the audio of this URL…";
+
 fn no_loader(_: &str) -> Result<(String, i64), String> {
     Err("no source loader is wired into this TUI".to_string())
 }
@@ -278,6 +289,7 @@ pub struct LiveSource {
 /// What a source worker reports back.
 enum SourceEvent {
     Searched(String, Result<Vec<gk_youtube::Ranked>, String>),
+    Downloaded(Result<PathBuf, String>),
 }
 
 /// A RECORD take on a worker thread: the stop flag the second press sets, and the worker's answer (the file and its
@@ -466,6 +478,8 @@ pub struct App {
     pub source_picker: SourcePicker,
     /// The injected YouTube search (Python `_searcher`). Unwired, a search says so.
     pub searcher: SourceSearcher,
+    /// The injected YouTube download: a URL's audio lands in `output_dir/downloads` and is then loaded as a source.
+    pub downloader: SourceDownloader,
     /// The search or download in flight; one at a time.
     pub source_job: Option<LiveSource>,
     /// Source B (optional) as typed, and whether Tab has put the focus on it (Python `source2_path` input).
@@ -665,6 +679,7 @@ impl App {
             record_devices: list_capture_devices,
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
+            downloader: no_downloader,
             source_job: None,
             source2_text: String::new(),
             source2_focus: false,
@@ -1009,25 +1024,42 @@ impl App {
         }
         self.source_status = Some(match classify_source(&text) {
             _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
-            // Download is open work: the status line says so, nothing is fetched.
-            SourceKind::Url => gk_youtube::DOWNLOAD_UNSUPPORTED.to_string(),
-            SourceKind::Path => match (self.loader)(&text) {
-                Ok((summary, base_ms)) => {
-                    // Python `on_source_panel_loaded`: the grain length starts at the source's beat.
-                    if base_ms > 0 {
-                        self.params.sample_length_ms = base_ms;
-                        self.params_text[SAMPLE_LENGTH] = base_ms.to_string();
-                    }
-                    self.source_loaded = true;
-                    self.source_path = text.clone();
-                    // Python saves the session when a source finishes loading, so a restart recovers the path.
-                    self.checkpoint();
-                    format!("✓ Loaded: {summary}")
-                }
-                Err(reason) => format!("Load failed: {reason}"),
-            },
+            SourceKind::Path => self.load_source(&text),
+            SourceKind::Url => self.download_source(&text),
             SourceKind::Search => self.search_source(&text),
         });
+    }
+
+    /// Loads a local file as the source (Python `on_source_panel_loaded`) and returns the status line.
+    fn load_source(&mut self, text: &str) -> String {
+        match (self.loader)(text) {
+            Ok((summary, base_ms)) => {
+                // Python `on_source_panel_loaded`: the grain length starts at the source's beat.
+                if base_ms > 0 {
+                    self.params.sample_length_ms = base_ms;
+                    self.params_text[SAMPLE_LENGTH] = base_ms.to_string();
+                }
+                self.source_loaded = true;
+                self.source_path = text.to_string();
+                // Python saves the session when a source finishes loading, so a restart recovers the path.
+                self.checkpoint();
+                format!("✓ Loaded: {summary}")
+            }
+            Err(reason) => format!("Load failed: {reason}"),
+        }
+    }
+
+    /// A URL's audio is downloaded on a worker thread into `output_dir/downloads`, then loaded as the source.
+    fn download_source(&mut self, url: &str) -> String {
+        let (tx, events) = std::sync::mpsc::channel();
+        let (downloader, url) = (self.downloader, url.to_string());
+        let dest = self.output_dir.clone();
+        std::thread::spawn(move || {
+            let result = downloader(&url, &dest);
+            let _ = tx.send(SourceEvent::Downloaded(result));
+        });
+        self.source_job = Some(LiveSource { events });
+        DOWNLOADING.to_string()
     }
 
     /// A free-text source is a YouTube search (Python `_search`), run on a worker thread.
@@ -1072,6 +1104,13 @@ impl App {
 
     fn apply_source_event(&mut self, event: SourceEvent) {
         match event {
+            SourceEvent::Downloaded(result) => {
+                self.source_job = None;
+                self.source_status = Some(match result {
+                    Ok(path) => self.load_source(&path.to_string_lossy()),
+                    Err(reason) => format!("Download failed: {reason}"),
+                });
+            }
             SourceEvent::Searched(query, result) => {
                 self.source_job = None;
                 self.source_status = Some(match result {
@@ -2084,10 +2123,7 @@ mod tests {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
-        assert_eq!(
-            app.source_status.as_deref(),
-            Some(gk_youtube::DOWNLOAD_UNSUPPORTED)
-        );
+        assert_eq!(app.source_status.as_deref(), Some(DOWNLOADING));
 
         for _ in 0.."https://example.org/v".len() {
             app.handle_key(press(KeyCode::Backspace, KeyModifiers::NONE));
@@ -2245,10 +2281,7 @@ mod tests {
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
         assert!(!app.source_picker.visible());
         assert_eq!(app.source_text, "https://youtu.be/blue");
-        assert_eq!(
-            app.source_status.as_deref(),
-            Some(gk_youtube::DOWNLOAD_UNSUPPORTED)
-        );
+        assert_eq!(app.source_status.as_deref(), Some(DOWNLOADING));
     }
 
     #[test]
@@ -2271,15 +2304,42 @@ mod tests {
     }
 
     #[test]
-    fn a_url_is_not_downloaded_and_the_status_says_so() {
-        let mut app = App::with_wiring(accept_only_amc, |path| Ok((path.to_string(), 500)));
+    fn a_url_downloads_then_loads_the_file_it_got() {
+        fn fake_download(url: &str, dest: &std::path::Path) -> Result<PathBuf, String> {
+            assert_eq!(url, "https://www.example.org/v");
+            assert_eq!(dest, std::path::Path::new("output"));
+            Ok(PathBuf::from("output/downloads/take.m4a"))
+        }
+        fn load_seen(path: &str) -> Result<(String, i64), String> {
+            assert_eq!(path, "output/downloads/take.m4a");
+            Ok(("44100 frames · 44100 Hz".to_string(), 500))
+        }
+        let mut app = App::with_wiring(accept_only_amc, load_seen);
+        app.downloader = fake_download;
         app.source_text = "https://www.example.org/v".to_string();
         app.submit_source();
-        assert!(!app.source_loaded);
+        assert_eq!(app.source_status.as_deref(), Some(DOWNLOADING));
+        app.wait_source();
         assert!(app.source_job.is_none());
+        assert!(app.source_loaded);
+        assert_eq!(app.source_path, "output/downloads/take.m4a");
+        assert_eq!(app.params.sample_length_ms, 500);
         assert_eq!(
             app.source_status.as_deref(),
-            Some(gk_youtube::DOWNLOAD_UNSUPPORTED)
+            Some("✓ Loaded: 44100 frames · 44100 Hz")
+        );
+    }
+
+    #[test]
+    fn an_unwired_or_failed_download_is_reported_and_nothing_loads() {
+        let mut app = App::with_wiring(accept_only_amc, fake_loader);
+        app.source_text = "https://www.example.org/v".to_string();
+        app.submit_source();
+        app.wait_source();
+        assert!(!app.source_loaded);
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("Download failed: no YouTube downloader is wired into this TUI")
         );
     }
 
@@ -2302,10 +2362,7 @@ mod tests {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
-        assert_eq!(
-            app.source_status.as_deref(),
-            Some(gk_youtube::DOWNLOAD_UNSUPPORTED)
-        );
+        assert_eq!(app.source_status.as_deref(), Some(DOWNLOADING));
     }
 
     #[test]

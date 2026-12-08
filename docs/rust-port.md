@@ -353,8 +353,12 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    not Python's mp3: no encoder needed to fetch; the decoder reads both). Live: `gk https://www.youtube.com/watch?v=jNQXAC9IVRw
    /tmp/porter-yt/out amc m rw` downloaded `Me at the zoo.m4a` (309288 bytes) and wrote the WAV and MP3. Not yet: the TUI
    (`gk-tui` app.rs still answers `DOWNLOAD_UNSUPPORTED` and runs yt-dlp for search/download on its worker), the
-   free-text search still uses yt-dlp in the TUI, and the `gk-youtube` yt-dlp download path is still compiled in. Next:
-   TUI wiring, then remove the yt-dlp download path (owner: no external program).
+   free-text search still uses yt-dlp in the TUI, and the `gk-youtube` yt-dlp download path is still compiled in.
+   TUI WIRED 12-08 14:35Z: `App.downloader` (default `no_downloader`, set to `gk_youtube::download_native` in run.rs)
+   runs on a worker thread into `output_dir`, then the file loads as the source (`download_source`, `load_source`).
+   The yt-dlp module (`gk-youtube/src/ytdlp.rs`, its fake-binary test) and `DOWNLOAD_UNSUPPORTED` are deleted; no
+   external program is called anywhere in the workspace. Still open: a second live video and a search hit (only
+   jNQXAC9IVRw has been downloaded live); parity rows 153, 158, 159 still cite yt-dlp (oracle asked to re-verify).
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
