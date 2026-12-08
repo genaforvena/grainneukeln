@@ -9,7 +9,7 @@
 //! drawn.
 
 use crate::pyrandom::PyRandom;
-use crate::q_plan::{pick_grain, stretch_grain_i16};
+use crate::q_plan::{pick_grain, stretch_grain_channels_i16, stretch_grain_i16};
 use crate::shape::cut_grain_channels_i16;
 
 /// One grain of a polyrhythm stream: stream index, placement on that stream's grid, source cut start, length,
@@ -164,9 +164,6 @@ pub fn render_poly_channels_i16(
         return Err("no source channel");
     }
     let stretch_allowed = grain_speed != 1.0;
-    if stretch_allowed && ch > 1 {
-        return Err("ss with more than one channel is not ported");
-    }
     let frames = crate::ms_to_frames(total_ms, rate) * ch;
     let mut streams = vec![vec![0i16; frames]; n_streams];
     for g in plan {
@@ -213,7 +210,7 @@ pub fn render_poly_channels_i16(
                     g.start_ms,
                     g.len_ms,
                     g.reverse,
-                    g.shaped,
+                    g.shaped && !stretch,
                     env_pct,
                     grain_bands,
                 )?);
@@ -224,6 +221,11 @@ pub fn render_poly_channels_i16(
                 for cut in &cuts {
                     flat.push(cut[k]);
                 }
+            }
+            // Python `_create_grain` on the stereo segment: the interleaved grain gets the tempo change, then the
+            // envelope (the same order as `q_plan`'s stereo `ss` branch).
+            if stretch {
+                flat = stretch_grain_channels_i16(&flat, ch as u16, rate, grain_speed, env_pct)?;
             }
         }
         let at = (g.place_ms.max(0) as u128 * ch as u128 * rate as u128 / 1000) as usize;
@@ -452,10 +454,22 @@ mod stereo_tests {
         assert_eq!(&out[..4], &[2, 20, 4, 40]);
     }
 
+    /// `ss` on stereo tempo-changes the interleaved shaped grain (as `q_plan` does) instead of refusing it.
     #[test]
-    fn stretch_with_two_channels_is_refused() {
+    fn stretch_with_two_channels_renders_interleaved() {
         let (l, r) = stereo_1khz();
-        let plan = [grain(0, 0, 0, false)];
-        assert!(render_poly_channels_i16(&[&l, &r], 1000, &plan, 1, 4, 0.0, &[None], 1.5).is_err());
+        let plan = [PolyGrain {
+            stream: 0,
+            place_ms: 0,
+            start_ms: 0,
+            len_ms: 8,
+            reverse: false,
+            shaped: true,
+            band: None,
+        }];
+        let out =
+            render_poly_channels_i16(&[&l, &r], 1000, &plan, 1, 8, 0.0, &[None], 1.5).unwrap();
+        assert_eq!(out.len(), 16);
+        assert!(out.iter().any(|&v| v != 0));
     }
 }

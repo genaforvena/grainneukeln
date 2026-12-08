@@ -232,7 +232,8 @@ fn grain_base_ms(source: &Audio) -> i64 {
 
 /// Python `PolyphonicAutoMixer.mix` on decoded mono audio (`m poly`, with `pr` streams or the default
 /// 4 against 3). Onsets are snapped to the finest grid the streams share (beat / lcm of the ratios).
-/// The render is 16-bit exact (Python works on int16 too); stereo renders per channel, `ss` on stereo is refused.
+/// The render is 16-bit exact (Python works on int16 too); stereo renders per channel, and `ss` on stereo
+/// tempo-changes the interleaved grain as `q` does.
 #[allow(clippy::too_many_arguments)]
 pub fn render_poly(
     source: &Audio,
@@ -243,9 +244,6 @@ pub fn render_poly(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
 ) -> Result<Audio, String> {
-    if source.channels > 1 && grain_speed != 1.0 {
-        return Err("UNSUPPORTED: amc m poly with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
-    }
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
     let cycle = gk_mix::poly_plan::cycle_of(streams)
@@ -437,10 +435,7 @@ pub fn render_lib(
     grain_speed: f64,
 ) -> Result<Audio, String> {
     // Features are measured on the channel mean (as Python's `_to_mono_float`); the render keeps every
-    // channel. `ss` on a stereo source is refused, as for `m poly` and `m q`.
-    if source.channels != 1 && grain_speed != 1.0 {
-        return Err("UNSUPPORTED: amc m lib with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
-    }
+    // channel, and `ss` tempo-changes the interleaved grain.
     let rate = source.sample_rate;
     let total_ms = pydub_len_ms(source.frames(), rate);
     let (_tempo, frames) = {

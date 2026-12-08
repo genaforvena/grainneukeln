@@ -79,8 +79,9 @@ What the Python does, and so what the Rust must do, in order:
    The `m q` mixer keeps the source's channels: one plan on the mono mix, every channel cut from the same starts,
    a reversed grain swapping channels (pydub `reverse` is `audioop.reverse` on the interleaved bytes), and grains
    placed on the flat interleaved canvas at `floor(ms * channels * rate / 1000)`. Checked bit-exact against Python
-   for stereo at env 0 and with `rv 0.5` (porter 2026-12-07, probe outside the repo). `ss` on stereo is refused
-   until ported. `m poly` and `m lib` still refuse stereo.
+   for stereo at env 0 and with `rv 0.5` (porter 2026-12-07, probe outside the repo). `ss` on stereo is ported for
+   `m q`, `m poly` and `m lib` (porter 2026-12-08: the interleaved grain gets the tempo change, as `q` does). No
+   Python golden checks stereo `ss` on `m poly` or `m lib` yet; the 3-tick gong closed loop renders (q, poly, lib).
 2. **`librosa.beat.beat_track` with its defaults:** mel-spectrogram onset strength (hop 512), tempo estimate
    from the onset autocorrelation weighted by the **log-normal prior centred on 120 BPM (`start_bpm=120`)**,
    dynamic-programming beat tracking with `tightness=100`, then `trim=True`. Port this faithfully, including

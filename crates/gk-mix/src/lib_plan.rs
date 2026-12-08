@@ -14,7 +14,7 @@ use crate::features::{
 };
 use crate::ms_to_frames;
 use crate::npgen::DefaultRng;
-use crate::q_plan::stretch_grain_i16;
+use crate::q_plan::stretch_grain_channels_i16;
 use crate::shape::apply_envelope;
 use gk_audio::Audio;
 
@@ -152,13 +152,13 @@ pub fn render_lib(
             apply_envelope(&mut slot, ch, rate, grain_len_ms, env_pct);
             samples.extend_from_slice(&slot);
         } else {
-            // `ss`: the summed int16 slot is tempo-changed, then enveloped over its new length (mono only,
-            // as the caller checks).
+            // `ss`: the summed int16 slot (interleaved) is tempo-changed, then enveloped over its new length.
             let piece: Vec<i16> = slot
                 .iter()
                 .map(|&v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
                 .collect();
-            let piece = stretch_grain_i16(&piece, rate, grain_speed, env_pct)?;
+            let piece =
+                stretch_grain_channels_i16(&piece, source.channels, rate, grain_speed, env_pct)?;
             samples.extend(piece.iter().map(|&v| f32::from(v) / 32768.0));
         }
     }
