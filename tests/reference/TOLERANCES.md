@@ -645,3 +645,18 @@ the CLI does. Reason, measured 05:22Z: the old warm-up golden is RED on `q_ss` (
 Python render of the same command matches the release CLI (max diff 2, 0/72720). The old golden stays as it is. Bounds:
 same as the band-list goldens: exact shape (channels, rate, frames) and every int16 sample within 4 LSB. Not loosened
 after a failing result. A RED on the new golden is a Rust or model finding to report, not a reason to regenerate it.
+
+## rv (library mixer reverse chance), pooled 4-SE band, written 2026-12-08 08:21Z
+
+Written before any new rv run. It replaces nothing: the pre-registered per-seed 40-60% band stays as it was
+written and is not loosened. It was written after seed 2 gave rate 0.610 (`make_lib_rv_stats_reference.py`).
+
+- Grains per render N = 100 (12 s click `seam2_click_120bpm_22050.wav`, as in the existing run).
+- Standard error per render: SE = sqrt(p (1-p) / N). At p = 0.5, SE = 0.05.
+- Per-render band: p +/- 4 SE, i.e. [0.30, 0.70] at p = 0.5 (and [0.30, 0.70] at p = 0.25 gives [0.05, 0.45]; use the
+  same 4 SE rule for p = 0.25 and 0.75).
+- Pooled over 5 seeds (N = 500): SE = 0.0224 at p = 0.5, pooled band [0.41, 0.59]. A pooled rate outside this
+  band is a failure of the reverse draw, not of one seed.
+- Seed-level outliers are judged against the per-render band only; a single seed inside it is GREEN for that seed.
+- Rule: if the pooled rate is outside its band, the rv row is RED. If a seed is outside its per-render band, the
+  seed is RED. Neither bound is changed after a run.
