@@ -70,15 +70,14 @@ speed `ss` in the default `rw` mode needs `env 0` for now.
 
 ### Optional tools
 
-The program grinds files on its own. These add playback, recording and YouTube; each is looked up on `PATH`.
+The program grinds files on its own. These add playback and recording; each is looked up on `PATH`. YouTube search is native HTTPS and needs no tool. YouTube URL download is not supported in this release.
 
 | for | macOS | Linux | without it |
 |-----|-------|-------|------------|
 | playing a render in Outputs | `afplay` (comes with macOS); `ffplay` is used first if installed | `ffplay`, `paplay` or `aplay` | space says no player was found; the file is still on disk |
 | recording the mic | `ffmpeg` (records the default input through AVFoundation) | `pw-record`, `parecord`, `ffmpeg` or `arecord` | recording reports that no capture backend was found |
-| YouTube URL or search | `yt-dlp` | `yt-dlp` | the load fails with a message; local files are not affected |
-
-`GK_YTDLP=/path/to/yt-dlp` points at a copy that is not on `PATH`.
+| YouTube search | none (native HTTPS) | none (native HTTPS) | not affected |
+| YouTube URL | not supported in this release; the load is refused with a message | same | local files are not affected |
 
 ## Run the Python reference (Python 3.12+, no Conda)
 
