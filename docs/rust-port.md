@@ -385,6 +385,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    unavailable` for aqz-KE-bpKQ; ANDROID, IOS and ANDROID_VR still 403 (42 s, 32 url answers, log
    /tmp/porter-trace/yt3/run.log). Reverted, so the client list is unchanged. Next experiment for aqz: TVHTML5 with
    the watch-page cookies, or accept it as a per-video 403 and test a different public video.
+   THIRD AND CONTROL VIDEOS 12-08 16:23Z (porter, live, 59daece build): dQw4w9WgXcQ downloads (3433755 bytes), jNQXAC9IVRw
+   downloads (`Me at the zoo.m4a`), and 9bZkp7q19f0 fails for all four clients (every candidate url 403; exit 1; log
+   /mnt/mishe-scratch/grainneukeln/live-porter-1620/run.log). So the 403 is per video, not host-wide: the same build and
+   network succeed on two other videos in the same minute. Cause still open (not a stall, not throttling `n`, not a
+   missing `pot` in the urls seen). Next experiment: TVHTML5 with the watch-page cookies on aqz-KE-bpKQ and 9bZkp7q19f0.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
