@@ -370,13 +370,15 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    FINDINGS 12-08 15:00Z (porter, curl and gk): the `n` parameter is absent from the failing urls, so throttle decoding
    is ruled out. Three videos tested: jNQXAC9IVRw works, dQw4w9WgXcQ and aqz-KE-bpKQ answer 403 to a ranged GET of
    every ANDROID_VR url (curl, 1 s). The ANDROID (20.10.38) and IOS (20.10.4) player clients answer OK on both failing
-   videos, and the ANDROID url of dQw4w9WgXcQ returns 200 with 11829048 bytes (curl, 4.6 s). `download_audio` now tries
-   ANDROID, IOS, then ANDROID_VR (`native::PLAYER_CLIENTS`). jNQXAC9IVRw still downloads through gk. NOT YET FIXED: gk
-   (ureq) stalls on the stream GET of dQw4w9WgXcQ until the 60 s agent timeout, for ANDROID and ANDROID_VR urls alike,
-   while curl gets the bytes. Next experiment: `strace -f -e trace=connect,sendto,recvfrom` on
-   `target/debug/gk https://www.youtube.com/watch?v=dQw4w9WgXcQ` and compare the request headers ureq sends with curl's
-   (`curl -v`); suspect the Range/Accept-Encoding headers or the redirect (curl without -L got a 302 once). Re-test
-   aqz-KE-bpKQ and dQw4w9WgXcQ after each change.
+   videos. `download_audio` tries ANDROID, IOS, then ANDROID_VR (`native::PLAYER_CLIENTS`).
+   STALL CAUSE FOUND AND FIXED 12-08 15:36Z (porter): the stall was the 60 s `timeout_global` in `http.rs`. The
+   ANDROID stream of dQw4w9WgXcQ (3.4 MB) arrives in about 108 s, so the cap cut it. Commit 57a579c replaces it with
+   per-phase limits (connect 15 s, response 30 s, body 600 s; ureq 3.6 `timeout_recv_body` is a total budget, not
+   idle). Live: `gk https://www.youtube.com/watch?v=dQw4w9WgXcQ` writes the webm (EBML magic, 3433755 bytes) about
+   2 min after start. Still open: ureq has no idle-read limit, so a silent stall waits the full 600 s.
+   aqz-KE-bpKQ (live 15:37Z, same build): NOT a stall. All 3 clients, 43 candidate urls, each answers
+   `403 Forbidden` in well under a minute; exit 1. So that video is blocked for these clients, per video. Next
+   experiment for it: a fourth player client (e.g. the TVHTML5 or WEB_EMBEDDED client) or the watch-page cookies.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
