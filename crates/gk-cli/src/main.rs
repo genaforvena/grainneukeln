@@ -70,6 +70,9 @@ pub struct Cli {
     /// Run panel does for each render of a series. Written as Python's `name_suffix`: `grain_cut<ms>_<label>_<stamp>.wav`.
     #[arg(long, value_name = "LABEL", hide = true)]
     pub series_label: Option<String>,
+    /// Write only the MP3 (the pult and TUI's Run panel with WAV off, Python `wav_export` false). Hidden: TUI-only.
+    #[arg(long, hide = true)]
+    pub mp3_only: bool,
     /// Accepted for compatibility; the output is the same with or without it.
     #[arg(long)]
     pub low_memory: bool,
@@ -715,11 +718,19 @@ fn render_for_tui(
     tokens: &[String],
     dest_dir: &str,
     label: Option<&str>,
+    wav_export: bool,
 ) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let cli = exe.with_file_name(format!("grainneukeln-cli{}", std::env::consts::EXE_SUFFIX));
     // An empty label names the file `grain_cut<ms>_<stamp>.wav`, as Python's TUI does, so a Run keeps earlier renders.
-    gk_cli::tui_render::render_with_cli(&cli, source, tokens, dest_dir, label.or(Some("")))
+    gk_cli::tui_render::render_with_cli(
+        &cli,
+        source,
+        tokens,
+        dest_dir,
+        label.or(Some("")),
+        wav_export,
+    )
 }
 
 /// Python `pult.server.serve`: bind, print the banner (where the phone opens the pult), then serve until killed.
@@ -1628,16 +1639,26 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
     }
     gk_audio::loudness::normalize_loudness(&mut leveled.samples);
+    let wav_out = !cli.mp3_only;
     let result = parent
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|_| File::create(&out))
+        .and_then(|_| {
+            if wav_out {
+                File::create(&out).map(Some)
+            } else {
+                Ok(None)
+            }
+        })
         .map_err(gk_audio::AudioError::Io)
-        .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &leveled))
+        .and_then(|f| match f {
+            Some(f) => gk_audio::encode_wav_i16(BufWriter::new(f), &leveled),
+            None => Ok(()),
+        })
         .and_then(|()| {
             // Python `tui/engine.py` `run` writes an mp3 for every TUI series output (320k, `mp3_export_kwargs`),
             // next to the WAV with the same stem. Only the TUI passes `--series-label`; plain `amc` runs, `amc w`
             // combinations and Uxn tick files keep WAV only (the pult default is row 145).
-            if cli.series_label.is_none() {
+            if cli.series_label.is_none() && !cli.mp3_only {
                 return Ok(());
             }
             let mp3 = gk_audio::encode_mp3(&leveled)?;
@@ -1645,13 +1666,23 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
         });
     match result {
         Ok(()) => {
-            println!(
-                "wrote {} ({} frames at {} Hz, seed {seed})",
-                out.display(),
-                rendered.frames(),
-                rendered.sample_rate
-            );
-            if cli.series_label.is_some() {
+            if wav_out {
+                println!(
+                    "wrote {} ({} frames at {} Hz, seed {seed})",
+                    out.display(),
+                    rendered.frames(),
+                    rendered.sample_rate
+                );
+            } else {
+                // MP3 only: the line names the MP3, so the caller reads the path it can open.
+                println!(
+                    "wrote {} ({} frames at {} Hz, seed {seed})",
+                    out.with_extension("mp3").display(),
+                    rendered.frames(),
+                    rendered.sample_rate
+                );
+            }
+            if cli.series_label.is_some() && wav_out {
                 println!("wrote {}", out.with_extension("mp3").display());
             }
             ExitCode::SUCCESS

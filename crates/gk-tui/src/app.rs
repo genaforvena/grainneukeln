@@ -151,7 +151,7 @@ fn no_parser(_: &str) -> Result<String, String> {
 /// source path, the amc words, the output directory, and the series label of one combination (`None` for a
 /// plain grind), which names the output file as Python's `name_suffix` does. `Ok` carries the written file,
 /// `Err` the reason.
-pub type RenderRunner = fn(&str, &[String], &str, Option<&str>) -> Result<String, String>;
+pub type RenderRunner = fn(&str, &[String], &str, Option<&str>, bool) -> Result<String, String>;
 
 /// A series on a worker thread: the log lines it sends, in order. The worker drops its sender when the series ends
 /// (done, or stopped by a failed render), which is how `poll_series` knows it is over.
@@ -173,13 +173,14 @@ fn render_series(
     source: &str,
     output_dir: &str,
     jobs: &[(Vec<String>, String)],
+    wav_export: bool,
     events: &std::sync::mpsc::Sender<SeriesEvent>,
 ) {
     let n = jobs.len();
     let mut last = None;
     for (i, (tokens, label)) in jobs.iter().enumerate() {
         let _ = events.send(SeriesEvent::Line(format!("[{}/{n}] {label}", i + 1)));
-        match renderer(source, tokens, output_dir, Some(label)) {
+        match renderer(source, tokens, output_dir, Some(label), wav_export) {
             Ok(path) => {
                 let _ = events.send(SeriesEvent::Line(format!("[{}/{n}] done → {path}", i + 1)));
                 last = Some(path);
@@ -202,7 +203,12 @@ struct UxnJob {
     output_dir: String,
 }
 
-fn render_uxn(renderer: RenderRunner, job: &UxnJob, events: &std::sync::mpsc::Sender<SeriesEvent>) {
+fn render_uxn(
+    renderer: RenderRunner,
+    job: &UxnJob,
+    wav_export: bool,
+    events: &std::sync::mpsc::Sender<SeriesEvent>,
+) {
     let say = |line: String| {
         let _ = events.send(SeriesEvent::Line(line));
     };
@@ -226,7 +232,13 @@ fn render_uxn(renderer: RenderRunner, job: &UxnJob, events: &std::sync::mpsc::Se
                 let mut tokens = run_panel::uxn_preseed_tokens(&job.session, &mode);
                 tokens.extend(line.split_whitespace().map(str::to_string));
                 let label = format!("tick{i}");
-                if let Err(e) = renderer(&job.source, &tokens, &job.output_dir, Some(&label)) {
+                if let Err(e) = renderer(
+                    &job.source,
+                    &tokens,
+                    &job.output_dir,
+                    Some(&label),
+                    wav_export,
+                ) {
                     say(format!("Uxn run failed: {e}"));
                     failed = true;
                     break;
@@ -245,7 +257,7 @@ fn rom_is_file(path: &str) -> bool {
     std::path::Path::new(path).is_file()
 }
 
-fn no_renderer(_: &str, _: &[String], _: &str, _: Option<&str>) -> Result<String, String> {
+fn no_renderer(_: &str, _: &[String], _: &str, _: Option<&str>, _: bool) -> Result<String, String> {
     Err("no render engine is wired into this TUI".to_string())
 }
 
@@ -1572,7 +1584,13 @@ impl App {
             self.run_series(&session, &tokens);
             return;
         }
-        match (self.renderer)(&self.source_path, &tokens, &session.output_dir, None) {
+        match (self.renderer)(
+            &self.source_path,
+            &tokens,
+            &session.output_dir,
+            None,
+            session.wav_export,
+        ) {
             Ok(path) => {
                 self.run.log.push(format!("Done: {path}"));
                 self.finish_grind(path);
@@ -1618,7 +1636,8 @@ impl App {
         };
         let (tx, events) = std::sync::mpsc::channel();
         let renderer = self.renderer;
-        std::thread::spawn(move || render_uxn(renderer, &job, &tx));
+        let wav_export = session.wav_export;
+        std::thread::spawn(move || render_uxn(renderer, &job, wav_export, &tx));
         self.series = Some(SeriesRun { events });
     }
 
@@ -1648,8 +1667,9 @@ impl App {
         let renderer = self.renderer;
         let source = self.source_path.clone();
         let output_dir = session.output_dir.clone();
+        let wav_export = session.wav_export;
         std::thread::spawn(move || {
-            render_series(renderer, &source, &output_dir, &jobs, &tx);
+            render_series(renderer, &source, &output_dir, &jobs, wav_export, &tx);
         });
         self.series = Some(SeriesRun { events });
     }
@@ -3106,11 +3126,18 @@ mod run_panel_tests {
         tokens: &[String],
         _: &str,
         _: Option<&str>,
+        _: bool,
     ) -> Result<String, String> {
         Ok(tokens.join(" "))
     }
 
-    fn failing_renderer(_: &str, _: &[String], _: &str, _: Option<&str>) -> Result<String, String> {
+    fn failing_renderer(
+        _: &str,
+        _: &[String],
+        _: &str,
+        _: Option<&str>,
+        _: bool,
+    ) -> Result<String, String> {
         Err("the render failed: bad source".to_string())
     }
 
@@ -3120,6 +3147,7 @@ mod run_panel_tests {
         tokens: &[String],
         _: &str,
         label: Option<&str>,
+        _: bool,
     ) -> Result<String, String> {
         Ok(format!(
             "{} named {}",
@@ -3134,6 +3162,7 @@ mod run_panel_tests {
         tokens: &[String],
         _: &str,
         label: Option<&str>,
+        _: bool,
     ) -> Result<String, String> {
         std::thread::sleep(std::time::Duration::from_millis(300));
         Ok(format!(
@@ -3179,7 +3208,7 @@ mod run_panel_tests {
     #[test]
     fn self_feed_reloads_the_finished_grind_as_the_source() {
         // Python test_self_feed_reloads_exported_mix_as_source: with Self-feed on, a finished grind is the next source.
-        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _| {
+        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _, _| {
             Ok("out/grind.wav".to_string())
         });
         app.focus = Focus::Panel('1');
@@ -3202,7 +3231,7 @@ mod run_panel_tests {
         // Each render returns a distinct path, so the assertion tells the last render from the first.
         static RENDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         RENDERS.store(0, std::sync::atomic::Ordering::SeqCst);
-        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _| {
+        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _, _| {
             let n = RENDERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             Ok(format!("out/series-{n}.wav"))
         });
@@ -3231,7 +3260,7 @@ mod run_panel_tests {
 
     #[test]
     fn self_feed_off_keeps_the_source_after_a_grind() {
-        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _| {
+        let mut app = App::with_engine(no_parser, fake_loader, |_, _, _, _, _| {
             Ok("out/grind.wav".to_string())
         });
         app.focus = Focus::Panel('1');
@@ -3629,7 +3658,7 @@ mod uxn_panel_tests {
 
     #[test]
     fn a_uxn_run_renders_one_grind_per_rom_tick_with_the_panel_seed_first() {
-        let mut app = App::with_engine(no_parser, no_loader, |_, tokens, _, label| {
+        let mut app = App::with_engine(no_parser, no_loader, |_, tokens, _, label, _| {
             Ok(format!("{}|{}", label.unwrap_or("-"), tokens.join(" ")))
         });
         app.source_loaded = true;

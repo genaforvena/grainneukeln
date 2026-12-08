@@ -214,6 +214,8 @@ pub struct GrindJob {
     pub source: String,
     pub tokens: Vec<String>,
     pub dest: String,
+    /// Python `wav_export`: write the WAV beside the MP3 (off writes the MP3 only).
+    pub wav_export: bool,
 }
 
 impl Pult {
@@ -395,6 +397,7 @@ impl Pult {
             source: self.state.source_path.clone(),
             tokens,
             dest: self.output_dir.to_string_lossy().into_owned(),
+            wav_export: self.state.wav_export,
         })
     }
 
@@ -757,7 +760,7 @@ fn run_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<Resp
         Ok(job) => {
             let shared = Arc::clone(pult);
             thread::spawn(move || {
-                let result = runner(&job.source, &job.tokens, &job.dest, None);
+                let result = runner(&job.source, &job.tokens, &job.dest, None, job.wav_export);
                 if let Ok(mut p) = shared.lock() {
                     p.finish_grind(result);
                 }

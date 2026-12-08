@@ -32,6 +32,7 @@ fn a_run_from_the_tui_writes_the_wav_the_cli_writes() {
         &tokens,
         tui_dir.to_str().unwrap(),
         None,
+        true,
     )
     .expect("the TUI render writes a file");
     assert!(Path::new(&path).is_file(), "{path} is written");
@@ -70,6 +71,7 @@ fn a_bad_amc_word_is_reported_with_the_cli_reason() {
         &tokens,
         dir.to_str().unwrap(),
         None,
+        true,
     )
     .unwrap_err();
     assert!(!err.is_empty(), "a refusal carries the CLI's reason");
@@ -92,6 +94,7 @@ fn series_renders_with_different_labels_write_distinct_files() {
             &tokens,
             dir.to_str().unwrap(),
             Some(label),
+            true,
         )
         .expect("a labelled series render writes a file");
         written.push(path);
@@ -122,9 +125,10 @@ fn cli_renderer(
     tokens: &[String],
     dest_dir: &str,
     label: Option<&str>,
+    wav_export: bool,
 ) -> Result<String, String> {
     let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
-    render_with_cli(cli, source, tokens, dest_dir, label)
+    render_with_cli(cli, source, tokens, dest_dir, label, wav_export)
 }
 
 fn accept_line(line: &str) -> Result<String, String> {
@@ -190,6 +194,8 @@ fn a_ctrl_r_run_from_the_tui_matches_the_cli_bytes_for_the_same_recipe() {
     app.submit_source();
     assert!(app.source_loaded, "source: {:?}", app.source_status);
     app.params_text[3] = "120".to_string();
+    // WAV on (Python `wav_export`): the TUI writes the same WAV bytes as the CLI. With WAV off it writes the MP3 only.
+    app.run_options[0] = true;
     app.run_grind();
     let done = app
         .run
@@ -207,6 +213,7 @@ fn a_ctrl_r_run_from_the_tui_matches_the_cli_bytes_for_the_same_recipe() {
         &tokens,
         cli_dir.to_str().unwrap(),
         None,
+        true,
     )
     .expect("the CLI render writes a file");
     let cli_bytes = std::fs::read(&cli_path).expect("the CLI render is readable");
@@ -221,4 +228,29 @@ fn a_ctrl_r_run_from_the_tui_matches_the_cli_bytes_for_the_same_recipe() {
     );
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&cli_dir);
+}
+
+/// Python `wav_export` off: the render writes the MP3 alone, and the path it reports is the MP3 it wrote.
+#[test]
+fn wav_export_off_writes_the_mp3_only() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_grainneukeln-cli"));
+    let dir = scratch("wav_off");
+    let tokens = words("amc m rw l 120 w 2 env 8 rv 0 seed 0");
+    let path = render_with_cli(
+        cli,
+        reference_wav().to_str().unwrap(),
+        &tokens,
+        dir.to_str().unwrap(),
+        Some(""),
+        false,
+    )
+    .expect("the MP3-only render writes a file");
+    assert!(path.ends_with(".mp3"), "reported path: {path}");
+    assert!(Path::new(&path).is_file(), "{path} was not written");
+    let wavs: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "wav"))
+        .collect();
+    assert!(wavs.is_empty(), "WAV written with wav_export off: {wavs:?}");
 }

@@ -14,10 +14,14 @@ pub fn render_with_cli(
     tokens: &[String],
     dest_dir: &str,
     label: Option<&str>,
+    wav_export: bool,
 ) -> Result<String, String> {
     let mut command = Command::new(cli);
     if let Some(label) = label {
         command.arg("--series-label").arg(label);
+    }
+    if !wav_export {
+        command.arg("--mp3-only");
     }
     let out = command
         .arg(source)
