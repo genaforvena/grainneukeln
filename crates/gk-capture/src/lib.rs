@@ -1349,6 +1349,41 @@ mod device_tests {
             .contains(&"alsa_input.pci-0000_2d_00.4.analog-stereo".to_string()));
     }
 
+    // macOS and Windows: with no source named, the native rung records the default input (no argv, no device name).
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn plan_take_defaults_to_the_native_rung_on_macos_and_windows() {
+        let plan = plan_take(
+            None,
+            None,
+            44100,
+            1,
+            "/tmp/take.wav",
+            which_pw_pactl_arecord,
+            fake_run,
+        )
+        .unwrap();
+        assert_eq!(plan.rung.name, "native");
+        assert_eq!(plan.device, None);
+        assert!(plan.argv.is_empty());
+        // A named source still goes through the ladder, which addresses the server's source list.
+        let named = plan_take(
+            None,
+            Some("alsa_input.usb-camera.analog-mono"),
+            44100,
+            1,
+            "/tmp/take.wav",
+            which_pw_pactl_arecord,
+            fake_run,
+        )
+        .unwrap();
+        assert_ne!(named.rung.name, "native");
+        assert_eq!(
+            named.device.as_deref(),
+            Some("alsa_input.usb-camera.analog-mono")
+        );
+    }
+
     #[test]
     fn plan_take_refuses_a_named_source_the_server_does_not_offer() {
         let err = plan_take(
