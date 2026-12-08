@@ -1287,6 +1287,8 @@ mod device_tests {
 
     // Python `--list-inputs` text, worked out from main.py's print calls for this PATH (pw-record and pactl
     // found, nothing else) and the fixed pactl transcript above. Not a live run of the Python.
+    // macOS and Windows always list the native rung too, so this exact text is Linux-only there.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
     fn list_inputs_report_lines_match_python_print_calls() {
         fn which_pw_and_pactl(name: &str) -> Option<String> {
@@ -1306,7 +1308,8 @@ mod device_tests {
             ]
         );
     }
-
+    // No backend at all is a Linux-only premise: macOS and Windows always have the native rung.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
     fn list_inputs_report_with_no_backend_exits_one_and_names_the_holder() {
         let holders = [Holder {
