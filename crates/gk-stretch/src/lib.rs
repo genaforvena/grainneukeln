@@ -89,60 +89,92 @@ fn hann() -> Vec<f64> {
         .collect()
 }
 
-/// librosa `stft(y, n_fft, hop, window="hann", center=True, pad_mode="constant")`:
-/// returns `n_frames` rows of `BINS` complex values.
-fn stft(y: &[f64]) -> Vec<Vec<C>> {
-    let pad = N_FFT / 2;
-    let mut padded = vec![0.0f64; y.len() + 2 * pad];
-    padded[pad..pad + y.len()].copy_from_slice(y);
-    let n_frames = 1 + (padded.len() - N_FFT) / HOP;
-    let w = hann();
-    (0..n_frames)
-        .map(|t| {
-            let mut buf: Vec<C> = (0..N_FFT)
-                .map(|i| C {
-                    re: padded[t * HOP + i] * w[i],
-                    im: 0.0,
-                })
-                .collect();
-            fft_in_place(&mut buf, false);
-            buf.truncate(BINS);
-            // librosa returns complex64 for float32 input.
-            buf.iter()
-                .map(|c| C {
-                    re: c.re as f32 as f64,
-                    im: c.im as f32 as f64,
-                })
-                .collect()
+/// One STFT frame of librosa `stft(y, n_fft, hop, window="hann", center=True, pad_mode="constant")`:
+/// frame `t` of the zero-padded signal, rounded to complex64. Frames are computed on demand so the
+/// whole-file spectrogram is never held in memory.
+fn stft_frame(padded: &[f64], w: &[f64], t: usize) -> Vec<C> {
+    let mut buf: Vec<C> = (0..N_FFT)
+        .map(|i| C {
+            re: padded[t * HOP + i] * w[i],
+            im: 0.0,
+        })
+        .collect();
+    fft_in_place(&mut buf, false);
+    buf.truncate(BINS);
+    // librosa returns complex64 for float32 input.
+    buf.iter()
+        .map(|c| C {
+            re: c.re as f32 as f64,
+            im: c.im as f32 as f64,
         })
         .collect()
 }
 
-/// librosa `phase_vocoder(D, rate, hop_length=HOP)`.
-fn phase_vocoder(d: &[Vec<C>], rate: f64) -> Vec<Vec<C>> {
-    let n_frames = d.len();
-    if n_frames == 0 {
-        return Vec::new();
+/// Finalise output sample `p` of the overlap-add: divide by the window-square sum when it is positive and
+/// write it to `out` at its centred position (librosa `istft(center=True)` drops `N_FFT / 2` leading samples).
+/// The accumulator slot is cleared so the ring can take a later frame.
+fn finalize_sample(p: usize, acc_y: &mut [f64], acc_w: &mut [f64], out: &mut [f64]) {
+    let s = p % N_FFT;
+    let (yv, wv) = (acc_y[s], acc_w[s]);
+    acc_y[s] = 0.0;
+    acc_w[s] = 0.0;
+    let start = N_FFT / 2;
+    if p >= start && p - start < out.len() {
+        out[p - start] = if wv > f64::MIN_POSITIVE { yv / wv } else { yv };
     }
+}
+
+/// librosa `phase_vocoder(D, rate, hop_length=HOP)` then `istft(center=True, length)`, streamed. Each
+/// output frame reads only the two analysis frames around its source position, and the overlap-add keeps
+/// a ring of `N_FFT` accumulators. Every sample is summed in frame order and every operation matches the
+/// whole-spectrogram form, so the output is bit-identical to it.
+fn stretch_stream(x: &[f64], rate: f64, length: usize) -> Vec<f64> {
+    let pad = N_FFT / 2;
+    let mut padded = vec![0.0f64; x.len() + 2 * pad];
+    padded[pad..pad + x.len()].copy_from_slice(x);
+    let n_frames = 1 + (padded.len() - N_FFT) / HOP;
+    let w = hann();
     let steps = (n_frames as f64 / rate).ceil() as usize;
     // np.linspace(0, pi * hop, BINS): expected phase advance per bin.
     let phi: Vec<f64> = (0..BINS)
         .map(|k| k as f64 * (PI * HOP as f64) / (BINS - 1) as f64)
         .collect();
     let zero = C::default();
-    let mut phase: Vec<f64> = d[0].iter().map(|c| c.angle() as f32 as f64).collect();
-    let mut out = Vec::with_capacity(steps);
+    // The analysis frames `lo` (index `lo_idx`) and `hi` (`lo_idx + 1`, absent past the last frame).
+    let mut lo_idx = 0usize;
+    let mut lo = stft_frame(&padded, &w, 0);
+    let mut hi = if n_frames > 1 {
+        Some(stft_frame(&padded, &w, 1))
+    } else {
+        None
+    };
+    let mut phase: Vec<f64> = lo.iter().map(|c| c.angle() as f32 as f64).collect();
+    let mut acc_y = vec![0.0f64; N_FFT];
+    let mut acc_w = vec![0.0f64; N_FFT];
+    let mut out = vec![0.0f64; length];
+    let exp_len = N_FFT + HOP * (steps - 1);
+    let mut next_final = 0usize;
     for i in 0..steps {
         let step = i as f64 * rate;
         let idx = step.floor() as usize;
         let alpha = step - step.floor();
+        while lo_idx < idx {
+            lo_idx += 1;
+            lo = hi
+                .take()
+                .expect("phase vocoder reads analysis frames in order");
+            hi = if lo_idx + 1 < n_frames {
+                Some(stft_frame(&padded, &w, lo_idx + 1))
+            } else {
+                None
+            };
+        }
         let mut col = vec![C::default(); BINS];
         for k in 0..BINS {
-            let c0 = d[idx][k];
-            let c1 = if idx + 1 < n_frames {
-                d[idx + 1][k]
-            } else {
-                zero
+            let c0 = lo[k];
+            let c1 = match &hi {
+                Some(h) => h[k],
+                None => zero,
             };
             let mag = (1.0 - alpha) * c0.abs() + alpha * c1.abs();
             col[k] = C {
@@ -153,7 +185,22 @@ fn phase_vocoder(d: &[Vec<C>], rate: f64) -> Vec<Vec<C>> {
             dphase -= 2.0 * PI * (dphase / (2.0 * PI)).round_ties_even();
             phase[k] = (phase[k] + phi[k] + dphase) as f32 as f64;
         }
-        out.push(col);
+        // istft overlap-add of this frame at `i * HOP`.
+        let frame = irfft(&col);
+        for k in 0..N_FFT {
+            let s = (i * HOP + k) % N_FFT;
+            acc_y[s] += w[k] * frame[k];
+            acc_w[s] += w[k] * w[k];
+        }
+        // Samples before (i + 1) * HOP can receive no later frame.
+        while next_final < (i + 1) * HOP {
+            finalize_sample(next_final, &mut acc_y, &mut acc_w, &mut out);
+            next_final += 1;
+        }
+    }
+    while next_final < exp_len {
+        finalize_sample(next_final, &mut acc_y, &mut acc_w, &mut out);
+        next_final += 1;
     }
     out
 }
@@ -179,35 +226,6 @@ fn irfft(frame: &[C]) -> Vec<f64> {
     buf.iter().map(|c| c.re / N_FFT as f64).collect()
 }
 
-/// librosa `istft(S, hop, window="hann", center=True, length=length)`.
-fn istft(frames: &[Vec<C>], length: usize) -> Vec<f64> {
-    let n_frames = frames.len();
-    if n_frames == 0 {
-        return vec![0.0; length];
-    }
-    let w = hann();
-    let exp_len = N_FFT + HOP * (n_frames - 1);
-    let mut y = vec![0.0f64; exp_len];
-    let mut wsq = vec![0.0f64; exp_len];
-    for (t, f) in frames.iter().enumerate() {
-        let x = irfft(f);
-        for i in 0..N_FFT {
-            y[t * HOP + i] += w[i] * x[i];
-            wsq[t * HOP + i] += w[i] * w[i];
-        }
-    }
-    for i in 0..exp_len {
-        if wsq[i] > f64::MIN_POSITIVE {
-            y[i] /= wsq[i];
-        }
-    }
-    // center=True: drop n_fft/2 leading samples, then fix_length (zero pad or trim).
-    let start = N_FFT / 2;
-    (0..length)
-        .map(|j| y.get(start + j).copied().unwrap_or(0.0))
-        .collect()
-}
-
 /// Stretch one channel. `rate > 1` shortens, `rate < 1` lengthens. Output length is
 /// `round(len / rate)` (round half to even, as Python's `round`).
 pub fn time_stretch_channel(y: &[f32], rate: f64) -> Result<Vec<f32>, &'static str> {
@@ -216,9 +234,7 @@ pub fn time_stretch_channel(y: &[f32], rate: f64) -> Result<Vec<f32>, &'static s
     }
     let x: Vec<f64> = y.iter().map(|&v| v as f64).collect();
     let out_len = (x.len() as f64 / rate).round_ties_even() as usize;
-    let spec = stft(&x);
-    let stretched = phase_vocoder(&spec, rate);
-    Ok(istft(&stretched, out_len)
+    Ok(stretch_stream(&x, rate, out_len)
         .into_iter()
         .map(|v| v as f32)
         .collect())
