@@ -526,3 +526,11 @@ levelled by `normalize_loudness`, int16, zlib, base64). Input: the committed 1 s
 - Samples: every interleaved int16 sample within 4 LSB of the golden (`max_abs_diff <= 4`). Shape RED on any
   frame or channel mismatch. Not loosened after a failing result.
 - Negative control: a golden with the snap cut changed by one frame must produce RED on samples.
+
+## `amc m q pat bembe ss 1.15 seed 0` on a stereo clip (ss stereo)
+
+Written 2026-12-08 00:45Z by oracle, BEFORE any Rust stereo ss is compared. Golden `tests/reference/mq_ss_stereo_golden.json`
+(generator `make_mq_ss_stereo_reference.py`, Python m q export levelled by `normalize_loudness`, int16, zlib, base64).
+Input: `cut_fixture_stereo_22050.wav` (22050 Hz, 2 channels). Bounds as the stereo snap golden: exact shape
+(2 channels, 22050 Hz, 16-bit, `frames` interleaved frames), every interleaved int16 sample within 4 LSB. Not loosened
+after a failing result. This is the ss value most ethnic recipes use; other ss values are not covered by this golden.
