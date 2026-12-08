@@ -513,3 +513,16 @@ Written before any Rust comparison of m q snap. Generator: `make_mq_snap_referen
 and compare of `make_mq_reference.py`). Bounds: exact output shape (frames, rate, channels, 16-bit), and every
 sample within 4 LSB of the levelled Python export. Compare exit: 0 GREEN, 2 RED. Status at write time: RED,
 the Rust CLI refuses m q with snap (UNSUPPORTED), so the golden is a target, not a pass.
+
+## `amc m q pat bembe snap seed 0` on a stereo clip (snap stereo)
+
+Written 2026-12-08 00:44Z by oracle, BEFORE any Rust stereo snap is compared (porter asked for it, #606). Golden
+`tests/reference/mq_snap_stereo_golden.json` (generator `make_mq_snap_stereo_reference.py`, Python m q export
+levelled by `normalize_loudness`, int16, zlib, base64). Input: the committed 1 s stereo fixture
+`cut_fixture_stereo_22050.wav` (22050 Hz, 2 channels, 16-bit). Same bounds as the mono snap golden:
+
+- Channels, frame rate and sample width: exact (2 / 22050 / 16-bit).
+- Frame count: exact, as stored in the golden (`frames`, interleaved stereo frames).
+- Samples: every interleaved int16 sample within 4 LSB of the golden (`max_abs_diff <= 4`). Shape RED on any
+  frame or channel mismatch. Not loosened after a failing result.
+- Negative control: a golden with the snap cut changed by one frame must produce RED on samples.
