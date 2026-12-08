@@ -31,5 +31,9 @@ sha2 = "0.10"
 serde_json = "1"
 
 [[bin]]
+name = "oracle-pattern-sha"
+path = "src/bin/pattern_sha.rs"
+
+[[bin]]
 name = "oracle-audio-encode"
 path = "src/bin/audio_encode.rs"
