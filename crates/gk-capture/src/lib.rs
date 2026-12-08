@@ -5,7 +5,12 @@
 //!
 //! The argv builders and `describe` are the Python functions of the same names. The tests carry
 //! the exact outputs Python gives for the same inputs, so the expectations come from Python.
-//! Pure Rust, no dependencies: capture shells out to the platform recorder, as the owner decided.
+//! Pure Rust. Linux and the rest shell out to the platform recorder, as the owner decided; macOS and Windows record
+//! natively through cpal (`native`, owner order #705).
+
+/// Native cpal recorder: macOS and Windows only (owner order #705). Linux never builds it.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod native;
 
 /// Below this RMS (16-bit scale) a capture carries no signal a grinder could use (Python `SILENCE_RMS`).
 pub const SILENCE_RMS: u32 = 8;

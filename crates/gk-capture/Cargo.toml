@@ -3,10 +3,16 @@ name = "gk-capture"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "Live capture of grainneukeln (Python capture/mic.py, seam 8): the backend ladder and its argv, the device-free WAV measurement and the one-line description. Pure Rust; the one dependency is libc (Unix SIGINT), already in Cargo.lock through other crates."
+description = "Live capture of grainneukeln (Python capture/mic.py, seam 8): the backend ladder and its argv, the device-free WAV measurement and the one-line description. Pure Rust. Dependencies: libc (Unix SIGINT); cpal and hound only on macOS and Windows (native recording)."
 
 [dependencies]
 
 [target.'cfg(unix)'.dependencies]
 # Bindings only: kill(2) for the SIGINT that stops a recorder. No C code is compiled here.
 libc = "0.2"
+
+# Native recording on macOS (CoreAudio) and Windows (WASAPI) only, owner order #705 (2026-12-08). Linux keeps the
+# platform-recorder ladder: cpal there pulls alsa-sys, which links libasound.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = "0.18"
+hound = "3.5"
