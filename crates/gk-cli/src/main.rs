@@ -197,9 +197,15 @@ fn target_ms_for(request: &AmcRequest, source: &Audio) -> Option<i64> {
     }
 }
 
+/// Python `len(audio)` in milliseconds: pydub returns `round(1000 * frame_count / frame_rate)` (half to even),
+/// not a truncating integer division. Truncating lost up to 1 ms (44 frames at 44.1 kHz) on every render.
+fn pydub_len_ms(frames: usize, rate: u32) -> i64 {
+    (1000.0 * frames as f64 / f64::from(rate)).round_ties_even() as i64
+}
+
 fn beat_period_and_total_ms(source: &Audio) -> (f64, i64) {
     let rate = source.sample_rate;
-    let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
+    let total_ms = pydub_len_ms(source.frames(), rate);
     let grid = beats_ms(source);
     let beat_period = gk_grains::beat_interval(&grid);
     let beat_period = if beat_period > 0 {
@@ -432,7 +438,7 @@ pub fn render_lib(
         return Err("UNSUPPORTED: amc m lib with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
     }
     let rate = source.sample_rate;
-    let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
+    let total_ms = pydub_len_ms(source.frames(), rate);
     let (_tempo, frames) = {
         let mono = gk_onset::mono(&source.samples, source.channels);
         let env = gk_onset::beat_onset_envelope(&mono, rate);
@@ -3103,5 +3109,18 @@ mod mq_ss_golden {
     #[test]
     fn mq_ss2_env8_matches_golden_head() {
         check("mq_ss2_env8", 8.0);
+    }
+}
+
+#[cfg(test)]
+mod pydub_len_tests {
+    use super::pydub_len_ms;
+
+    #[test]
+    fn total_ms_rounds_like_pydub_len() {
+        // gonggede-besakih: 9869301 frames at 44100 Hz is 223793.67 ms; pydub len() rounds to 223794
+        // (truncating gave 223793 and cut 44 frames from every stereo m q render).
+        assert_eq!(pydub_len_ms(9_869_301, 44_100), 223_794);
+        assert_eq!(pydub_len_ms(44_100, 44_100), 1000);
     }
 }
