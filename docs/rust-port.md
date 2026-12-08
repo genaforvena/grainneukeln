@@ -113,7 +113,7 @@ check also requires that the Rust render of every hallucination fixture is non-e
 The first thing that must work is one vertical slice, not a wide horizontal layer. **One source
 file in, one rendered WAV out, through the default mixer, no filters:**
 
-    grainneukeln-cli SOURCE DEST_DIR amc [seed N]      # the Rust binary, same positional grammar as main.py
+    gk SOURCE DEST_DIR amc [seed N]      # the one Rust program (gk, gk.exe); no args = TUI, `gk cut` = cutter
 
 - **In scope:** decode one audio file (WAV/mp3/flac/ogg, seam 1, done), onset envelope, tempo and beat
   tracking (seam 2), beat grid and snapping (seam 3), grain slicing and shapes (seam 4), the
