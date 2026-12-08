@@ -45,7 +45,9 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   Owner ruling 2026-12-08 (#705): some videos are refused by YouTube (403, a proof-of-origin token is needed).
   Known limit for this release, open follow-up. Probed 12-08: dQw4w9WgXcQ and jNQXAC9IVRw download; 9bZkp7q19f0 and
   aqz-KE-bpKQ are refused by every client tried (MWEB, ANDROID_MUSIC, WEB_CREATOR, TVHTML5, WEB, ANDROID). Probing
-  stopped at 17:00Z 12-08. Free-text search stays native.
+  stopped at 17:00Z 12-08. Re-test 17:19Z 12-08, one `gk <url> <dir> amc` run each: 9bZkp7q19f0 still
+  403 on every client (ANDROID, IOS, ANDROID_VR and the rest); dQw4w9WgXcQ downloaded a 3.4 MB webm into
+  `downloads/`, and the run was then cut by a 150 s timeout in the render step (not the download). Free-text search stays native.
 - The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The TUI and the CLI are the
   interfaces; the GUI rows stay in the parity matrix as `dropped (owner)` with the date, so the decision is visible.
 
