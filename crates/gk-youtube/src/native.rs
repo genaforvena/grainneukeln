@@ -61,11 +61,19 @@ pub fn player_response(html: &str) -> Result<Value, String> {
 /// The best audio-only stream with a plain `url`, highest bitrate first. A stream that only has
 /// a `signatureCipher` is skipped: it needs the player JS to decipher, which is not ported.
 pub fn pick_audio(player: &Value) -> Result<AudioChoice, String> {
+    audio_candidates(player)?.into_iter().next().ok_or_else(|| {
+        "no audio stream with a plain url (cipher-only streams are not ported)".into()
+    })
+}
+
+/// Every audio stream with a plain url, highest bitrate first. A stream URL can answer 403 on its GET (seen for one
+/// video's webm stream while its m4a stream served), so the download tries them in this order.
+pub fn audio_candidates(player: &Value) -> Result<Vec<AudioChoice>, String> {
     let formats = player
         .pointer("/streamingData/adaptiveFormats")
         .and_then(Value::as_array)
         .ok_or("player response has no streamingData.adaptiveFormats")?;
-    formats
+    let mut choices: Vec<AudioChoice> = formats
         .iter()
         .filter_map(|f| {
             let mime = f.get("mimeType")?.as_str()?;
@@ -80,10 +88,12 @@ pub fn pick_audio(player: &Value) -> Result<AudioChoice, String> {
                 bitrate,
             })
         })
-        .max_by_key(|c| c.bitrate)
-        .ok_or_else(|| {
-            "no audio stream with a plain url (cipher-only streams are not ported)".into()
-        })
+        .collect::<Vec<_>>();
+    if choices.is_empty() {
+        return Err("no audio stream with a plain url (cipher-only streams are not ported)".into());
+    }
+    choices.sort_by_key(|c| std::cmp::Reverse(c.bitrate));
+    Ok(choices)
 }
 
 /// One result of a YouTube search page, in page order.
@@ -366,8 +376,18 @@ pub fn download_audio(video_id: &str) -> Result<Audio, String> {
             .unwrap_or("no reason given");
         return Err(format!("YouTube says {status}: {reason}"));
     }
-    let choice = pick_audio(&player)?;
-    let bytes = crate::http::get_bytes(&choice.url, VR_USER_AGENT)?;
+    let mut failures = Vec::new();
+    let mut fetched = None;
+    for choice in audio_candidates(&player)? {
+        match crate::http::get_bytes(&choice.url, VR_USER_AGENT) {
+            Ok(bytes) => {
+                fetched = Some((bytes, choice));
+                break;
+            }
+            Err(e) => failures.push(e),
+        }
+    }
+    let (bytes, choice) = fetched.ok_or_else(|| failures.join("; "))?;
     let title = player
         .pointer("/videoDetails/title")
         .and_then(Value::as_str)
@@ -406,5 +426,27 @@ mod http_tests {
             audio.bytes.len()
         );
         assert!(!audio.bytes.starts_with(b"<"), "got a page, not media");
+    }
+}
+
+#[cfg(test)]
+mod candidate_tests {
+    use super::*;
+
+    #[test]
+    fn audio_candidates_are_plain_urls_highest_bitrate_first() {
+        let player = serde_json::json!({"streamingData": {"adaptiveFormats": [
+            {"mimeType": "video/mp4", "url": "https://v/1", "bitrate": 9000},
+            {"mimeType": "audio/mp4", "url": "https://a/140", "bitrate": 128000},
+            {"mimeType": "audio/webm", "url": "https://a/251", "bitrate": 160000},
+            {"mimeType": "audio/webm", "signatureCipher": "s=x", "bitrate": 999999}
+        ]}});
+        let urls: Vec<String> = audio_candidates(&player)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.url)
+            .collect();
+        assert_eq!(urls, ["https://a/251", "https://a/140"]);
+        assert_eq!(pick_audio(&player).unwrap().url, "https://a/251");
     }
 }

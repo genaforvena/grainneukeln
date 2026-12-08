@@ -359,6 +359,14 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    The yt-dlp module (`gk-youtube/src/ytdlp.rs`, its fake-binary test) and `DOWNLOAD_UNSUPPORTED` are deleted; no
    external program is called anywhere in the workspace. Still open: a second live video and a search hit (only
    jNQXAC9IVRw has been downloaded live); parity rows 153, 158, 159 still cite yt-dlp (oracle asked to re-verify).
+   SECOND VIDEO FAILS 14:37Z (porter, dQw4w9WgXcQ): the ANDROID_VR player answers OK, and all four audio streams (itags
+   139, 140, 249, 251) answer `403 Forbidden` on their GET, with and without `Range: bytes=0-` (the Range header was
+   tried and reverted: no change). So the failure is per video, not per itag. `download_audio` now tries every plain
+   audio url, highest bitrate first (`native::audio_candidates`), and reports all failures. Cause open: candidate
+   hypotheses are the `n` throttling parameter (not decoded here), a video-specific session check, or the watch-page
+   visitorData. Next experiment: fetch the same video's watch page with the `n` parameter inspected in the stream url
+   (is `n=` present and does the player js need decoding?), or compare a third video. Owner-level decision if the 403
+   is video-wide: a PO token or the SABR path, both out of scope for this release.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
