@@ -287,7 +287,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    such as `boa` is fine). TLS is rustls with no OpenSSL; if no pure-Rust TLS provider works, the owner is asked
    before `ring` is added. Before depending on a YouTube crate (`rusty_ytdl` is the first candidate), its
    maintenance state is recorded here. `yt-dlp` stays an optional fallback when present, with a clear message when
-   the native path fails, because YouTube changes often. Proof is a live download of one short public video in a
+   the native path fails, because YouTube changes often. Status 12-08 04:3xZ (porter): `rusty_ytdl` 0.7.4 is not
+   usable as is: its reqwest dependency enables default features, so native-tls and OpenSSL come in. No HTTP or TLS
+   crate is in Cargo.lock. The pure parsers are in `crates/gk-youtube/src/native.rs` (watch-page player JSON, the
+   plain-url audio pick); the fetch waits for the owner's answer on `ring` (C/asm) or a pure-Rust TLS provider.
+   Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
 | By (UTC) | Work | One row per commit |
