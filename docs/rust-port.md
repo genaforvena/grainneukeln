@@ -38,8 +38,11 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
 - The YouTube path is native Rust inside the binary (owner order #634, see "Deadline" below). Owner ruled
   against external programs for it, so `yt-dlp` is not a shipped dependency. Capture and playback keep the
   shell-out decisions recorded in "Capture" below. No Python anywhere in the shipped program.
-- URL download is not supported in this release (owner ruling #669, commit f837f54). The CLI and TUI say so
-  for a URL or a picked search hit and ask for a saved audio file path. Free-text search stays native.
+- URL download works for many videos (native, no external program; the download is wired in the CLI and TUI).
+  Owner ruling 2026-12-08 (#705): some videos are refused by YouTube (403, a proof-of-origin token is needed).
+  Known limit for this release, open follow-up. Probed 12-08: dQw4w9WgXcQ and jNQXAC9IVRw download; 9bZkp7q19f0 and
+  aqz-KE-bpKQ are refused by every client tried (MWEB, ANDROID_MUSIC, WEB_CREATOR, TVHTML5, WEB, ANDROID). Probing
+  stopped at 17:00Z 12-08. Free-text search stays native.
 - The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The TUI and the CLI are the
   interfaces; the GUI rows stay in the parity matrix as `dropped (owner)` with the date, so the decision is visible.
 
@@ -426,6 +429,10 @@ Process work that is not the recorder itself goes native (owner decision 2026-12
 `/proc/<pid>/fd` instead of running `fuser`, and the SIGINT that stops a recorder is `libc::kill` (Unix; the
 libc crate is bindings only), and the LAN addresses come from `/proc/net/fib_trie` instead of `ip addr`.
 `yt-dlp` and the platform recorder and player stay external tools.
+Owner order #705 (12-08): macOS (CoreAudio) and Windows (WASAPI) record natively through cpal, target-gated so Linux
+never builds it (`crates/gk-capture/src/native.rs`, commit d1e9dc6). Status 12-08 17:08Z: the recorder function exists
+and checks on the Windows and macOS targets; it is not yet the rung `record_take` uses (wiring is next). Playback
+native through cpal is not started. Hard stop 19:30Z: revert if not green.
 
 Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
 (3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.

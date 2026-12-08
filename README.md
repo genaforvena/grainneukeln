@@ -144,10 +144,12 @@ The program runs on its own. These add playback and recording. Each one is looke
 |-----|-------|-------|------------|
 | playing a render | `afplay` (ships with macOS); `ffplay` first if installed | `ffplay`, `paplay` or `aplay` | the TUI says no player was found; the file is still on disk |
 | recording the mic | `ffmpeg` (AVFoundation) | `pw-record`, `parecord`, `ffmpeg` or `arecord` | recording reports that no capture backend was found |
-| YouTube | **not supported yet** | **not supported yet** | a YouTube URL is refused with a message; local files and searches are not affected |
+| YouTube | built in (no external program) | built in (no external program) | a URL that YouTube refuses says so (see below); local files and searches are not affected |
 
-**YouTube download is not supported in this release.** The Rust program does not download from YouTube yet,
-and it does not call `yt-dlp` or `ffmpeg` for it. Use a local file for now.
+**YouTube URL download works for many videos.** The program downloads the audio itself, with no `yt-dlp` or
+`ffmpeg`. Some videos are refused by YouTube (HTTP 403: the video needs a proof-of-origin token, which this
+program does not make). The program reports the failure and loads nothing. This is a known limit of this
+release and stays an open follow-up. Local files and searches work as before.
 
 ## Learn more
 
