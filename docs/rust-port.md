@@ -35,8 +35,9 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   to ffplay, afplay, paplay or aplay, as the owner decided, see `gk-tui/src/player.rs`), TUI with `ratatui` + `crossterm`, CLI with `clap`, server with a
   small pure-Rust HTTP stack. A new dependency that needs a C toolchain or a system library
   needs a written reason and a cross-target check.
-- `yt-dlp` stays an **optional external tool**, found on PATH at run time; the binary works
-  without it. No Python anywhere in the shipped program.
+- The YouTube path is native Rust inside the binary (owner order #634, see "Deadline" below). Owner ruled
+  against external programs for it, so `yt-dlp` is not a shipped dependency. Capture and playback keep the
+  shell-out decisions recorded in "Capture" below. No Python anywhere in the shipped program.
 - The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The TUI and the CLI are the
   interfaces; the GUI rows stay in the parity matrix as `dropped (owner)` with the date, so the decision is visible.
 
