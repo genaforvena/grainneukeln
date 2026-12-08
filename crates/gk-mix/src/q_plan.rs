@@ -233,9 +233,12 @@ pub(crate) fn stretch_grain_i16(
 }
 
 /// Python `snap_to_length(grain, grain_len)` then `change_audioseg_tempo` (when `ss` is not 1) and `apply_envelope`
-/// on one mono int16 snapped slot: the grain is stretched to exactly `target_ms`, quantised as the tempo change is.
+/// on one snapped slot, interleaved over `channels`: the grain is stretched to exactly `target_ms`, quantised as the
+/// tempo change is. Stereo is stretched per channel (`gk_stretch::time_stretch`) and enveloped per channel; the gain
+/// depends only on the frame index, so this equals pydub's frame-wise fade on the interleaved segment.
 pub(crate) fn snap_grain_i16(
     piece: &[i16],
+    channels: u16,
     rate: u32,
     target_ms: i64,
     speed: f64,
@@ -243,7 +246,7 @@ pub(crate) fn snap_grain_i16(
 ) -> Result<Vec<i16>, &'static str> {
     let audio = gk_audio::Audio {
         samples: piece.iter().map(|&x| f32::from(x) / 32768.0).collect(),
-        channels: 1,
+        channels,
         sample_rate: rate,
     };
     let snapped = gk_stretch::snap_to_length(&audio, target_ms as u32)?;
@@ -252,10 +255,27 @@ pub(crate) fn snap_grain_i16(
         .iter()
         .map(|&v| (v * 32768.0).round_ties_even().clamp(-32767.0, 32767.0) as i16)
         .collect();
-    if speed != 1.0 {
-        return stretch_grain_i16(&samples, rate, speed, env_pct);
+    if channels == 1 {
+        if speed != 1.0 {
+            return stretch_grain_i16(&samples, rate, speed, env_pct);
+        }
+        return Ok(apply_envelope_i16(&samples, rate, target_ms, env_pct));
     }
-    Ok(apply_envelope_i16(&samples, rate, target_ms, env_pct))
+    if speed != 1.0 {
+        return Err("ss with more than one channel is not ported");
+    }
+    let ch = usize::from(channels);
+    let mut out = vec![0i16; samples.len()];
+    for c in 0..ch {
+        let mono: Vec<i16> = samples.iter().skip(c).step_by(ch).copied().collect();
+        for (f, v) in apply_envelope_i16(&mono, rate, target_ms, env_pct)
+            .into_iter()
+            .enumerate()
+        {
+            out[f * ch + c] = v;
+        }
+    }
+    Ok(out)
 }
 
 /// Frames for `ms` at `rate` Hz, floored (pydub slicing and silence; same as `crate::ms_to_frames`).
@@ -377,9 +397,35 @@ pub fn render_q_channels_i16_speed(
         // and enveloped (Python `_create_grain`: snap_to_length, change_audioseg_tempo, apply_envelope).
         let snapped = g.shaped && g.cut_ms != grain_len;
         if snapped && ch > 1 {
-            return Err("UNSUPPORTED: amc m q with snap on a stereo source is not ported yet (docs/parity-matrix.md)");
-        }
-        if ch == 1 {
+            // Python `_create_grain` with snap on a stereo segment: the unshaped cut of every channel (same start,
+            // same cut length, reversed as one), snapped back to `grain_len` on the interleaved segment, then enveloped.
+            let mut cuts = Vec::with_capacity(ch);
+            for c in 0..ch {
+                let src = if g.reverse {
+                    sources[ch - 1 - c]
+                } else {
+                    sources[c]
+                };
+                cuts.push(cut_grain_channels_i16(
+                    src, rate, g.start_ms, g.cut_ms, g.reverse, false, env_pct, bands,
+                )?);
+            }
+            let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
+            let mut interleaved = Vec::with_capacity(frames * ch);
+            for k in 0..frames {
+                for cut in &cuts {
+                    interleaved.push(cut[k]);
+                }
+            }
+            flat = snap_grain_i16(
+                &interleaved,
+                ch as u16,
+                rate,
+                grain_len,
+                grain_speed,
+                env_pct,
+            )?;
+        } else if ch == 1 {
             let piece = cut_grain_channels_i16(
                 sources[0],
                 rate,
@@ -391,7 +437,7 @@ pub fn render_q_channels_i16_speed(
                 bands,
             )?;
             flat = if snapped {
-                snap_grain_i16(&piece, rate, grain_len, grain_speed, env_pct)?
+                snap_grain_i16(&piece, 1, rate, grain_len, grain_speed, env_pct)?
             } else if stretch && g.shaped {
                 stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
             } else {
