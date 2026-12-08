@@ -119,7 +119,19 @@ pub fn lib_sequence(
 /// sequence is untouched); a won draw reverses the source slice before the band-pass, as Python
 /// `maybe_reverse` does in `_render_grain`. Python's draw is unseeded, so this stream makes the reversal
 /// reproducible; the oracle's check is the rate and that the grid does not move (`make_lib_rv_stats_reference.py`).
-/// No draw at `reverse_prob == 0`.
+/// No draw at `reverse_prob == 0`. [`reverse_draws`] is that stream, for a caller that logs the draws.
+///
+/// The reverse draws of a render, one per slot of its sequence, in draw order: a stream of its own
+/// (`seed` salted), so a caller can log exactly which cuts were reversed without re-deriving the render.
+/// Empty when `reverse_prob == 0` (no draw happens then).
+pub fn reverse_draws(slots: usize, reverse_prob: f64, seed: u64) -> Vec<bool> {
+    if reverse_prob <= 0.0 {
+        return Vec::new();
+    }
+    let mut rng = DefaultRng::new(seed ^ REVERSE_STREAM_SALT);
+    (0..slots).map(|_| rng.next_f64() < reverse_prob).collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_lib(
     source: &Audio,
@@ -136,15 +148,15 @@ pub fn render_lib(
     let ch = source.channels as usize;
     let slot_frames = ms_to_frames(grain_len_ms, rate);
     let mut samples: Vec<f32> = Vec::with_capacity(seq.len() * slot_frames * ch);
-    let mut reverse_rng = DefaultRng::new(seed ^ REVERSE_STREAM_SALT);
-    for &gi in seq {
+    let reverses = reverse_draws(seq.len(), reverse_prob, seed);
+    for (slot_idx, &gi) in seq.iter().enumerate() {
         let begin = ms_to_frames(positions[gi], rate).min(source.frames());
         let end = ms_to_frames(positions[gi] + grain_len_ms, rate).min(source.frames());
         let mut slot = vec![0.0f32; slot_frames * ch];
         // floor(a+b)-floor(a) can exceed the slot's floor(b) by one frame when grain_len_ms is not a whole
         // number of frames (250 ms at 22050 Hz): clamp to the slot instead of panicking.
         let n = ((end - begin) * ch).min(slot.len());
-        let reversed = reverse_prob > 0.0 && reverse_rng.next_f64() < reverse_prob;
+        let reversed = reverses.get(slot_idx).copied().unwrap_or(false);
         for band in bands {
             let cut_src = &source.samples[begin * ch..begin * ch + n];
             let cut_rev: Vec<f32>;

@@ -475,12 +475,16 @@ pub fn render_lib(
     let norm = gk_mix::lib_plan::library_features(source, &positions, grain_len_ms);
     let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
     let seq = gk_mix::lib_plan::lib_sequence(&norm, k, contrast, seed, steps);
-    // The reverse draw of `rv` happens inside the renderer, so the library edit list marks every cut forward.
-    record_edits(
-        seq.iter()
-            .enumerate()
-            .map(|(i, &g)| (i as i64 * grain_len_ms, positions[g], false)),
-    );
+    // The reverse draws happen inside the renderer; log the same salted stream so the edit list records
+    // which cuts were reversed instead of marking every cut forward.
+    let reverses = gk_mix::lib_plan::reverse_draws(seq.len(), reverse_prob, seed);
+    record_edits(seq.iter().enumerate().map(|(i, &g)| {
+        (
+            i as i64 * grain_len_ms,
+            positions[g],
+            reverses.get(i).copied().unwrap_or(false),
+        )
+    }));
     gk_mix::lib_plan::render_lib(
         source,
         &positions,
