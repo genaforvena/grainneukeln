@@ -275,6 +275,30 @@
    },
    "replaces": [],
    "covers": "the latest Rust CI verdict on HEAD from gh: RED when the run concluded failure, UNKNOWN while it is in progress"
+  },
+  {
+   "name": "release-checklist",
+   "command": [
+    "{python}",
+    "{home}/../checks/build-only-release.py"
+   ],
+   "every": 3600,
+   "timeout": 900,
+   "max_age": 7300,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "oracle",
+   "signal": {
+    "max_age": 7300,
+    "subscribers": [
+     "oracle",
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "build-only release checklist (owner #668): the release CLI with an empty PATH renders noise, silence and stereo WAV, writes an MP3 and reads it back. Windows import and macOS floor are always UNKNOWN here (no cross toolchain; cross-target is the authority), so this never reports GREEN on this host"
   }
  ],
  "retired": [],
