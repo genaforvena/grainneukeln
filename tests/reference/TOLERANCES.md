@@ -635,3 +635,13 @@ grammar in `amc`": "no Python golden for `s` with `m q`"). Golden `tests/referen
 base64). Input F1 (mono, 22050 Hz, the canonical fixture of the m q seed 0 golden). Bounds as the mq seed 0 golden:
 exact shape (channels, rate, `frames`), every int16 sample within 4 LSB. Not loosened after a failing result.
 The release CLI runs at its build time, so each RED names the binary used.
+
+## Fresh-process stretch goldens (`s`/`ss` band-list cases, 2026-12-08)
+
+Written 05:24Z by oracle, BEFORE the release CLI is compared with `band_list_stretch_fresh_golden.json`. Generator
+`make_band_list_stretch_fresh_reference.py`: each of the six `STRETCH` cases (same command strings as
+`band_list_stretch_golden.json`) is rendered in its own fresh Python process with NO warm-up tempo change, which is what
+the CLI does. Reason, measured 05:22Z: the old warm-up golden is RED on `q_ss` (max diff 32393), while a fresh-process
+Python render of the same command matches the release CLI (max diff 2, 0/72720). The old golden stays as it is. Bounds:
+same as the band-list goldens: exact shape (channels, rate, frames) and every int16 sample within 4 LSB. Not loosened
+after a failing result. A RED on the new golden is a Rust or model finding to report, not a reason to regenerate it.
