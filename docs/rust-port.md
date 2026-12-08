@@ -367,6 +367,16 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    visitorData. Next experiment: fetch the same video's watch page with the `n` parameter inspected in the stream url
    (is `n=` present and does the player js need decoding?), or compare a third video. Owner-level decision if the 403
    is video-wide: a PO token or the SABR path, both out of scope for this release.
+   FINDINGS 12-08 15:00Z (porter, curl and gk): the `n` parameter is absent from the failing urls, so throttle decoding
+   is ruled out. Three videos tested: jNQXAC9IVRw works, dQw4w9WgXcQ and aqz-KE-bpKQ answer 403 to a ranged GET of
+   every ANDROID_VR url (curl, 1 s). The ANDROID (20.10.38) and IOS (20.10.4) player clients answer OK on both failing
+   videos, and the ANDROID url of dQw4w9WgXcQ returns 200 with 11829048 bytes (curl, 4.6 s). `download_audio` now tries
+   ANDROID, IOS, then ANDROID_VR (`native::PLAYER_CLIENTS`). jNQXAC9IVRw still downloads through gk. NOT YET FIXED: gk
+   (ureq) stalls on the stream GET of dQw4w9WgXcQ until the 60 s agent timeout, for ANDROID and ANDROID_VR urls alike,
+   while curl gets the bytes. Next experiment: `strace -f -e trace=connect,sendto,recvfrom` on
+   `target/debug/gk https://www.youtube.com/watch?v=dQw4w9WgXcQ` and compare the request headers ureq sends with curl's
+   (`curl -v`); suspect the Range/Accept-Encoding headers or the redirect (curl without -L got a 302 once). Re-test
+   aqz-KE-bpKQ and dQw4w9WgXcQ after each change.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
