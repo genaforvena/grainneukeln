@@ -278,6 +278,32 @@ one deletion group per commit, gate after each, history kept (no force-push):
    status. Python is mentioned only as the `python-final` tag.
 5. `docs/` keeps architecture, the parity matrix as a record and this file condensed to what is true.
 
+### Python still in gate, CI, workflows and release (oracle inventory, 2026-12-08 08:20Z)
+
+Checked by reading the tracked tree (`git ls-files '*.py'`: 223 files; 106 outside `tests/reference/` and `checks/`).
+Each row names the Python that a gate, workflow, duty or release step still runs, and its replacement. Nothing here is
+deleted yet; the `python-final` tag is not created.
+
+| Where | What runs Python | Replacement | Cost |
+|---|---|---|---|
+| `.github/workflows/ci.yml` (whole file) | pytest over `tests/`, `automixer/`, `cutter/`, `capture/`, `pult/`, plus `.github/test_verify_macos_min.py`; uses the Python toolchain and the uxn build | Delete with the Python tree. `rust.yml` already runs fmt, clippy and `cargo test --workspace`. Any pytest case still wanted must be a cargo test first | medium: list each pytest module, port or record as gap |
+| `.github/workflows/rust-release.yml:122` | `python3 .github/verify_macos_min.py` checks the macOS minimum version of each binary | Shell with `otool -l` (LC_BUILD_VERSION minos) run on the macOS runner | cheap |
+| `.github/workflows/rust-release.yml:131` | `python3 -I tests/reference/release_smoke.py BIN OUTDIR` (exit 0 GREEN, 3 UNKNOWN, 2 RED) | Shell with the same exit contract, or a cargo integration test that runs the built binary | medium |
+| `tools/gate.sh:32-37` | `GK_ORACLE_PY` venv runs `tests/reference/compare_m1_dist40.py` for F1, F2, F3; UNKNOWN when the venv is missing | Rust comparator in `tests/reference/rust-oracle` reading the same golden data | medium |
+| `tools/release-sync.sh:9` | copies `checks/*.py` into the release `checks/` directory | Copy `checks/*.sh` once they exist | cheap after the duties are ported |
+| `duties.json` (9 duties) | producers `checks/disk-floor.py`, `push-lag.py`, `parity.py`, `pult-routes.py`, `signal-coverage.py`, `repo-tidy.py`, `cross-target.py`, `series-counts.py`, `rust-ci.py` | `.sh` producers with the same exit contract (0 GREEN, 2 RED, other UNKNOWN); change the paths in `duties.json` in the same commit | cheap each; `parity.sh` and `cross-target.sh` need the matrix and the cargo check |
+| `tools/post-commit-push.sh:6` | comment naming `checks/push-lag.py` | Update the comment when the duty is ported | trivial |
+| `tests/reference/*.py` (about 120 files: `make_*`, `compare_*`, `pilot_*`, `*_probe.py`) | golden generators and comparators | Goldens stay as data. Generators become Rust tests or shell (`make_world_plan_reference.sh` is already shell). Generators that only ever ran against the Python program are deleted with it | large; each generator is one row of the parity matrix |
+| `scripts/grinds/*.sh` (13 files) | run `main.py` through `$PY` for the grind presets | Named presets in the Rust CLI (W4 step 1) | medium |
+| Python program: `main.py`, `automixer/`, `cutter/`, `capture/`, `pult/`, `tui/`, `youtube/`, `utils.py`, `rthook_ffmpeg.py` | the Python program itself, the reference for every golden | Deleted in W4 step 1, after the tag. Parity matrix rows must be `verified` or owner-decision-pending first | blocked by the parity matrix |
+
+Outside the project, not counted here: `tools/release-sync.sh:11` runs the Mishe plant tool
+(`mishe_tauftauf` in the Mishe venv). That is Mishe's own tooling, not project code.
+
+Cheapest replacements, in the order to do them: `verify_macos_min` shell, the `post-commit-push` comment, then the
+`checks/*.py` to `.sh` ports one duty at a time (each keeps the duty id and exit contract, so signals stay GREEN).
+The `release_smoke` and `compare_m1_dist40` replacements and the pytest audit come after.
+
 ## Plan of record: owner goals and schedule (owner, 2026-12-07 evening)
 
 Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were added to the W1-W4 plan above:
