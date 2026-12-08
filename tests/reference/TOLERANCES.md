@@ -626,3 +626,12 @@ failing result.
 - Finding 05:20Z, before the Rust fix: the release CLI refuses `SRC2_ST` (mono second source on a stereo primary) with
   "amc src2 must match the primary's channels and sample rate so far", while Python writes a stereo mix (golden channels 2).
   This is a Rust gap (Python accepts it), not a golden problem. The golden stays as generated.
+
+## `amc m q seed 0 s 1.3` and `s 0.5` on F1 (whole-track speed with m q)
+
+Written 2026-12-08 05:22Z by oracle, BEFORE any Rust `s` with `m q` is compared against Python (parity row 52 "Pattern
+grammar in `amc`": "no Python golden for `s` with `m q`"). Golden `tests/reference/mq_speed_golden.json` (generator
+`make_mq_speed_reference.py`; Python export of `AutoMixerRunner.run` levelled by `normalize_loudness`, int16, zlib,
+base64). Input F1 (mono, 22050 Hz, the canonical fixture of the m q seed 0 golden). Bounds as the mq seed 0 golden:
+exact shape (channels, rate, `frames`), every int16 sample within 4 LSB. Not loosened after a failing result.
+The release CLI runs at its build time, so each RED names the binary used.
