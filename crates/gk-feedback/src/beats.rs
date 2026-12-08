@@ -16,6 +16,7 @@ pub fn beats_ms(source: &Audio) -> Vec<i64> {
         .iter()
         .map(|t| (t * 1000.0) as i64)
         .collect();
-    let total_ms = (source.frames() as i64) * 1000 / i64::from(rate);
+    // Python `len(cutter.audio)` (pydub): the length in ms rounds, it does not truncate.
+    let total_ms = (1000.0 * source.frames() as f64 / f64::from(rate)).round_ties_even() as i64;
     gk_grid::grid_ms(&beats_ms, total_ms as f64)
 }
