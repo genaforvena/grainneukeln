@@ -375,8 +375,11 @@ pub fn render_q_pattern(
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
     let slot_ms = beat_period * cycle_beats / pattern.len().max(1) as f64;
     let grain_len = gk_mix::q_plan::grain_len_for(slot_ms);
-    let mono = gk_onset::mono(&source.samples, source.channels);
-    let onsets = gk_onset::detect::onset_positions_ms(&mono, rate, slot_ms);
+    // The mono mix is only for onset detection: scope it so it is freed before the render holds its copies.
+    let onsets = {
+        let mono = gk_onset::mono(&source.samples, source.channels);
+        gk_onset::detect::onset_positions_ms(&mono, rate, slot_ms)
+    };
     let mut rng = gk_mix::pyrandom::PyRandom::seed(seed);
     let plan = gk_mix::q_plan::plan_q(
         beat_period,
@@ -395,6 +398,7 @@ pub fn render_q_pattern(
     // (`_create_grain`), so one plan (drawn on the mono mix, as onsets are) renders all channels.
     let fill_db = if fill { fill_gain_db } else { 0.0 };
     let chans = per_channel_i16(source);
+    let channels = chans.len() as u16;
     let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
     let src2 = src2.map(|(channels, band_source2)| gk_mix::q_plan::Src2 {
         channels,
@@ -415,9 +419,12 @@ pub fn render_q_pattern(
         src2,
     )
     .map_err(|e| format!("band filter: {e}"))?;
+    // The i16 channel copies are not needed once the render is done: free them before the f32 output is built.
+    drop(refs);
+    drop(chans);
     Ok(Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
-        channels: chans.len() as u16,
+        channels,
         sample_rate: rate,
     })
 }
