@@ -10,7 +10,7 @@
 
 use crate::pyrandom::PyRandom;
 use crate::quantize::{euclidean, grid_slots};
-use crate::shape::{apply_envelope_i16, cut_grain_channels_i16};
+use crate::shape::{apply_envelope_i16, band_i16, cut_grain_channels_i16, slice_source};
 
 /// One grain of the plan: placed at `place_ms` on the output, cut from the source at `start_ms`, `len_ms` long.
 /// `reverse` is the reverse draw; `shaped` is false when the source is no longer than one grain (Python
@@ -206,6 +206,60 @@ pub fn plan_q(
         }
     }
     out
+}
+
+/// The second source of a `m q` `c` list with `2:` bands (Python `slice_source` with `source2=True`): `audio` is
+/// mono int16 at the primary's rate, and `band_source2[k]` is true when band `k` cuts from it instead of the primary.
+#[derive(Clone, Copy, Debug)]
+pub struct Src2<'a> {
+    pub audio: &'a [i16],
+    pub band_source2: &'a [bool],
+}
+
+/// One mono grain with `2:` bands (Python `_create_grain`): every band cuts `[start, start + len)` from its own
+/// source (src2 with `slice_source`'s modulo wrap), the whole grain is reversed or not as one, each band is
+/// band-filtered and the bands are overlaid with int16 saturation, then the envelope applies when `shaped`.
+#[allow(clippy::too_many_arguments)]
+fn cut_grain_src2_i16(
+    primary: &[i16],
+    src2: Src2,
+    rate: u32,
+    start_ms: i64,
+    len_ms: i64,
+    reverse: bool,
+    shaped: bool,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+) -> Result<Vec<i16>, &'static str> {
+    let slot = crate::ms_to_frames(len_ms, rate);
+    let begin = crate::ms_to_frames(start_ms, rate).min(primary.len());
+    let end = crate::ms_to_frames(start_ms + len_ms, rate)
+        .min(primary.len())
+        .max(begin);
+    let mut grain = vec![0i16; slot];
+    for (k, band) in bands.iter().enumerate() {
+        let mut piece = if src2.band_source2.get(k).copied().unwrap_or(false) {
+            slice_source(primary, Some(src2.audio), rate, true, start_ms, len_ms)
+        } else {
+            primary[begin..end].to_vec()
+        };
+        if reverse {
+            piece.reverse();
+        }
+        if let Some(band) = band {
+            piece = band_i16(&piece, rate, *band)?;
+        }
+        piece.truncate(slot);
+        piece.resize(slot, 0);
+        for (dst, &v) in grain.iter_mut().zip(&piece) {
+            *dst = dst.saturating_add(v);
+        }
+    }
+    Ok(if shaped {
+        apply_envelope_i16(&grain, rate, len_ms, env_pct)
+    } else {
+        grain
+    })
 }
 
 /// Python `change_audioseg_tempo` then `apply_envelope` on one mono int16 slot: the phase-vocoder stretch
@@ -409,9 +463,45 @@ pub fn render_q_channels_i16_speed(
     grain_speed: f64,
     accents: Option<&[f64]>,
 ) -> Result<Vec<i16>, &'static str> {
+    render_q_channels_i16_src2(
+        sources,
+        rate,
+        plan,
+        total_ms,
+        slot_ms,
+        grain_len,
+        fill_gain_db,
+        env_pct,
+        bands,
+        grain_speed,
+        accents,
+        None,
+    )
+}
+
+/// `render_q_channels_i16_speed` with an optional second source for the `2:` bands (`src2`).
+#[allow(clippy::too_many_arguments)]
+pub fn render_q_channels_i16_src2(
+    sources: &[&[i16]],
+    rate: u32,
+    plan: &[QGrain],
+    total_ms: i64,
+    slot_ms: f64,
+    grain_len: i64,
+    fill_gain_db: f64,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
+    accents: Option<&[f64]>,
+    src2: Option<Src2>,
+) -> Result<Vec<i16>, &'static str> {
     let ch = sources.len();
     if ch == 0 {
         return Err("no source channel");
+    }
+    let band_from_src2 = src2.is_some_and(|s| s.band_source2.iter().any(|&b| b));
+    if band_from_src2 && ch > 1 {
+        return Err("amc m q with a 2: band on a stereo source is not ported yet");
     }
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate) * ch];
@@ -453,16 +543,30 @@ pub fn render_q_channels_i16_speed(
                 env_pct,
             )?;
         } else if ch == 1 {
-            let piece = cut_grain_channels_i16(
-                sources[0],
-                rate,
-                g.start_ms,
-                g.cut_ms,
-                g.reverse,
-                g.shaped && !stretch && !snapped,
-                env_pct,
-                bands,
-            )?;
+            let mono_shaped = g.shaped && !stretch && !snapped;
+            let piece = match src2 {
+                Some(s2) if band_from_src2 => cut_grain_src2_i16(
+                    sources[0],
+                    s2,
+                    rate,
+                    g.start_ms,
+                    g.cut_ms,
+                    g.reverse,
+                    mono_shaped,
+                    env_pct,
+                    bands,
+                )?,
+                _ => cut_grain_channels_i16(
+                    sources[0],
+                    rate,
+                    g.start_ms,
+                    g.cut_ms,
+                    g.reverse,
+                    mono_shaped,
+                    env_pct,
+                    bands,
+                )?,
+            };
             flat = if snapped {
                 snap_grain_i16(&piece, 1, rate, grain_len, grain_speed, env_pct)?
             } else if stretch && g.shaped {

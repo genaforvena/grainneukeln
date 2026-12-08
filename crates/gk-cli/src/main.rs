@@ -291,6 +291,7 @@ pub fn render_q(
     grain_speed: f64,
     accent_map: Option<&str>,
     snap: bool,
+    src2: Option<(&[i16], &[bool])>,
 ) -> Result<Audio, String> {
     let pattern = gk_mix::quantize::euclidean(k, n);
     // Python cycles a short `acc` map to the pattern length (`resolve_pattern` does the same for `pat`).
@@ -319,6 +320,7 @@ pub fn render_q(
         grain_speed,
         accents.as_deref(),
         snap,
+        src2,
     )
 }
 
@@ -356,6 +358,7 @@ pub fn render_q_pattern(
     grain_speed: f64,
     accents: Option<&[f64]>,
     snap: bool,
+    src2: Option<(&[i16], &[bool])>,
 ) -> Result<Audio, String> {
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
@@ -381,7 +384,11 @@ pub fn render_q_pattern(
     let fill_db = if fill { fill_gain_db } else { 0.0 };
     let chans = per_channel_i16(source);
     let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
-    let out = gk_mix::q_plan::render_q_channels_i16_speed(
+    let src2 = src2.map(|(audio, band_source2)| gk_mix::q_plan::Src2 {
+        audio,
+        band_source2,
+    });
+    let out = gk_mix::q_plan::render_q_channels_i16_src2(
         &refs,
         rate,
         &plan,
@@ -393,6 +400,7 @@ pub fn render_q_pattern(
         bands,
         grain_speed,
         accents,
+        src2,
     )
     .map_err(|e| format!("band filter: {e}"))?;
     Ok(Audio {
@@ -1030,6 +1038,51 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The `src2` clip of an `m q` request, as mono int16 at the primary's rate (the same conversion as `m rw`).
+/// `None` when no `src2` is named. A named `src2` needs a `2:` band, and a `2:` band with no `src2` reads the
+/// primary (Python `slice_source` falls back when no second source is loaded).
+fn load_mq_src2(
+    request: &AmcRequest,
+    source: &Audio,
+    band_source2: &[bool],
+) -> Result<Option<Vec<i16>>, ExitCode> {
+    let refuse = |msg: &str| {
+        eprintln!("UNSUPPORTED: {msg} (docs/parity-matrix.md)");
+        ExitCode::from(2)
+    };
+    let Some(path) = request.src2.as_deref() else {
+        return Ok(None);
+    };
+    if !band_source2.iter().any(|&b| b) {
+        return Err(refuse(
+            "amc src2 needs a c band list naming the 2: channels",
+        ));
+    }
+    if source.channels != 1 {
+        return Err(refuse(
+            "amc m q with a 2: band renders mono sources only so far",
+        ));
+    }
+    let a = match gk_audio::read_source(path) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("UNKNOWN: cannot decode {}: {e:?}", path.display());
+            return Err(ExitCode::from(3));
+        }
+    };
+    if a.channels != 1 || a.sample_rate != source.sample_rate {
+        return Err(refuse(
+            "amc src2 must be mono at the primary's sample rate so far",
+        ));
+    }
+    Ok(Some(
+        a.samples
+            .iter()
+            .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+            .collect(),
+    ))
+}
+
 /// Render one checked amc request from the already-decoded source and write it.
 /// `rw` with a `c` band list and/or `src2` (Python `default_mixer` with several channels): each grain draws a
 /// start per channel, cuts it from the primary or from `src2`, bands it and overlays. Only mono `rw`, with
@@ -1287,7 +1340,9 @@ fn render_request(
     if request.swing.is_some() && !request.quantized && !request.lib && !request.poly {
         eprintln!("note: sw has no effect with m rw (as in the Python)");
     }
-    if request.src2.is_some() || (request.channels.is_some() && !request.quantized && !request.lib)
+    // `m q` takes its own `2:` bands (below); every other mode with src2 goes to the band-list renderer.
+    if (request.src2.is_some() && !request.quantized)
+        || (request.channels.is_some() && !request.quantized && !request.lib)
     {
         return render_channels_request(cli, source, request, label);
     }
@@ -1391,17 +1446,27 @@ fn render_request(
         // A `c` band list on `m q` (Python `quantized_mixer` `_create_grain`) overlays every channel into one grain,
         // then tempo-changes that grain (`ss`), then envelopes it. `2:` (src2) is refused.
         let bands: Vec<Option<(f64, f64)>> = match request.channels.as_ref() {
-            Some(channels) => {
-                if channels.iter().any(|c| c.source2) {
-                    eprintln!(
-                        "UNSUPPORTED: amc m q with a 2: band is not ported yet (docs/parity-matrix.md)"
-                    );
-                    return ExitCode::from(2);
-                }
-                channels.iter().map(|c| c.band).collect()
-            }
+            Some(channels) => channels.iter().map(|c| c.band).collect(),
             None => vec![request.band],
         };
+        // `2:` bands cut from `src2` (Python `slice_source`, `source2=True`), mono sources only so far.
+        let band_source2: Vec<bool> = request
+            .channels
+            .as_ref()
+            .map_or_else(Vec::new, |cs| cs.iter().map(|c| c.source2).collect());
+        let src2_pcm = match load_mq_src2(request, source, &band_source2) {
+            Ok(v) => v,
+            Err(code) => return code,
+        };
+        // `snap` with a `2:` band is not ported: the snapped src2 render differs from the Python golden
+        // (tests/reference/mq_src2_band_golden.json SRC2_SNAP, RED). Refused rather than rendered wrong.
+        if request.snap && src2_pcm.is_some() {
+            eprintln!(
+                "UNSUPPORTED: amc m q with snap and a 2: band is not ported yet (SRC2_SNAP golden RED; docs/parity-matrix.md)"
+            );
+            return ExitCode::from(2);
+        }
+        let src2 = src2_pcm.as_deref().map(|a| (a, band_source2.as_slice()));
         let fill = request.fill.unwrap_or(true);
         let swing = request.swing.unwrap_or(0.0);
         let rendered = if let Some(spec) = request.pattern.as_deref() {
@@ -1431,6 +1496,7 @@ fn render_request(
                 request.grain_speed.unwrap_or(1.0),
                 accents.as_deref(),
                 request.snap,
+                src2,
             )
         } else {
             let k = request.euclid_k.unwrap_or(3);
@@ -1450,6 +1516,7 @@ fn render_request(
                 request.grain_speed.unwrap_or(1.0),
                 request.accents.as_deref(),
                 request.snap,
+                src2,
             )
         };
         let rendered = match rendered {
@@ -2424,6 +2491,7 @@ mod tests {
             1.0,
             None,
             false,
+            None,
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
@@ -2442,6 +2510,7 @@ mod tests {
             1.0,
             None,
             false,
+            None,
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
@@ -2997,6 +3066,7 @@ mod mq_ss_golden {
             2.0,
             None,
             false,
+            None,
         )
         .expect("m q ss renders");
         let raw: Vec<i16> = rendered
