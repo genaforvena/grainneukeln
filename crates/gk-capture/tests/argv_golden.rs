@@ -58,6 +58,9 @@ fn pw_record_with_device_at_44100_mono_matches_the_golden() {
     );
 }
 
+// macOS and Windows take the native rung first (owner order #705), so the pw-record ladder golden is
+// Linux-only there. Same gate as the lib.rs ladder test changed in ce2dd13.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[test]
 fn pw_record_without_device_at_16000_stereo_matches_the_golden_shape() {
     // The golden's nodevice row is 16000 Hz stereo with no source named; the default source is the
