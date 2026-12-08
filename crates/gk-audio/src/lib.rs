@@ -568,7 +568,7 @@ pub const MP3_BITRATE_KBPS: u16 = 320;
 /// Encode audio as an mp3 (LAME, CBR at `MP3_BITRATE_KBPS`), same 16-bit quantisation as
 /// `encode_wav_i16`. Interleaved input with 1 or 2 channels.
 pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
-    use mp3lame_encoder::{Bitrate, Builder, FlushNoGap, InterleavedPcm, MonoPcm, Quality};
+    use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, MonoPcm, Quality};
     let bad = |what: &str| AudioError::Unsupported(format!("mp3 encode: {what}"));
     let bitrate = match MP3_BITRATE_KBPS {
         320 => Bitrate::Kbps320,
@@ -581,8 +581,14 @@ pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
         .map_err(|e| bad(&format!("sample rate: {e:?}")))?;
     b.set_brate(bitrate)
         .map_err(|e| bad(&format!("bitrate: {e:?}")))?;
-    b.set_quality(Quality::Best)
+    // ffmpeg's libmp3lame default is `-compression_level 3` (Quality::VeryNice here); Python's
+    // `_save_mix` MP3 is that encoder, and quality 0 (Best) differs from it by up to 932 LSB.
+    b.set_quality(Quality::VeryNice)
         .map_err(|e| bad(&format!("quality: {e:?}")))?;
+    // LAME writes a placeholder Info frame first and fills it at flush. It carries the encoder delay and
+    // padding that a decoder such as ffmpeg (Python's pydub path) uses to trim the gapless lead and tail.
+    b.set_to_write_vbr_tag(true)
+        .map_err(|e| bad(&format!("lame tag: {e:?}")))?;
     let mut enc = b.build().map_err(|e| bad(&format!("build: {e:?}")))?;
     let pcm: Vec<i16> = audio
         .samples
@@ -609,8 +615,15 @@ pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
         n => return Err(bad(&format!("{n} channels"))),
     }
     out.reserve(mp3lame_encoder::max_required_buffer_size(0).max(7200));
-    enc.flush_to_vec::<FlushNoGap>(&mut out)
+    // FlushGap pads the last frame, so the decoded length is the input length plus the LAME tag's trim.
+    // FlushNoGap dropped about 1458 tail frames (decoded 54767 of 56225).
+    enc.flush_to_vec::<FlushGap>(&mut out)
         .map_err(|e| bad(&format!("flush: {e:?}")))?;
+    // Replace the placeholder frame at the head of the stream with the filled Info frame.
+    let mut tag = Vec::with_capacity(enc.lame_tag_size());
+    if enc.lame_tag_encode_to_vec(&mut tag).is_some() && tag.len() <= out.len() {
+        out[..tag.len()].copy_from_slice(&tag);
+    }
     Ok(out)
 }
 
@@ -644,6 +657,17 @@ mod mp3_encode_tests {
                 .any(|w| w[0] == 0xFF && (w[1] & 0xE0) == 0xE0);
             assert!(sync, "ch {ch}: no mpeg frame sync");
         }
+    }
+
+    #[test]
+    fn info_tag_trims_the_gapless_lead_and_tail() {
+        // The LAME Info tag carries the encoder delay and padding, so a decoder that honours it
+        // (symphonia does, as ffmpeg does) returns the input length, not the padded stream length.
+        let frames = 22050;
+        let bytes = encode_mp3(&tone(1, 22050, frames)).expect("encode");
+        let back =
+            decode_symphonia(Box::new(std::io::Cursor::new(bytes)), Some("mp3")).expect("decode");
+        assert_eq!(back.samples.len(), frames, "decoded frames");
     }
 
     #[test]
