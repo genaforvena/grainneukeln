@@ -550,4 +550,12 @@ the primary so the slice_source wrap is exercised). Two cases:
 Bounds, same as the stereo goldens: exact shape (channels 1, 22050 Hz, 16-bit, `frames` exact), every int16 sample
 within 4 LSB of the golden (`max abs diff <= 4`). Shape RED on any frame or channel mismatch. Not loosened after a
 failing result. Compare exit: 0 GREEN, 2 RED. Status at write time: RED expected (Rust refuses `2:` on m q).
-Negative control: NOT YET RUN. Owed before this golden is used as a pass: the golden with one sample of the snap case changed by 5 LSB must produce RED.
+Negative control: RUN 2026-12-08 ~03:20Z. Golden with one SNAP sample moved by 5 LSB: `SRC2_SNAP RED max diff 5, 1/74925 over 4 LSB`, exit 2. Golden restored, compare exit 0.
+
+Golden regenerated 2026-12-08 (oracle), tolerance unchanged at 4 LSB. Reason: the generator rendered SNAP and SS in ONE
+Python process, so SNAP's first `librosa.effects` import (one `getrandbits(32)`) leaked into SS and SS never drew the
+word. The CLI runs each render in a fresh process, and porter's Rust draws the word on SS (e1bceae), so the old SS
+golden went RED (max 42193). The generator now renders each case in its own fresh interpreter (`--render-one`).
+Evidence: a fresh-process Python SS render vs the Rust CLI is max 2 LSB, 0 over 4 (and SNAP max 2, 0 over 4). The
+regenerated SRC2_SS is GREEN (max 2 LSB, 0/76381 over 4 LSB). SRC2_SNAP bytes are unchanged. The previous in-process
+golden is kept at a site scratch path, not in the repo.
