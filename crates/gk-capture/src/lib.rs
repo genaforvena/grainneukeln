@@ -1037,6 +1037,16 @@ where
             lines.push(format!("  {:<10} {}  — {}", rung.name, path, rung.why));
         }
     }
+    // The native take needs no binary on PATH, so on macOS and Windows it is always an available backend (the
+    // same rung `plan_take` picks first). Without this line the report said "(none …)" on a machine that can record.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        backends += 1;
+        lines.push(format!(
+            "  {:<10} cpal  — {}",
+            NATIVE_RUNG.name, NATIVE_RUNG.why
+        ));
+    }
     if backends == 0 {
         lines.push(
             "  (none — install pipewire-utils, pulseaudio-utils, ffmpeg or alsa-utils)".into(),
@@ -1317,6 +1327,20 @@ mod device_tests {
         );
         // The command is cut to 80 characters, as Python's command[:80].
         assert_eq!(lines[4].chars().count(), "  pcm0c  pid 4242: ".len() + 80);
+    }
+
+    // macOS and Windows record through cpal with no binary on PATH, so the native rung must still be listed and the
+    // report must exit 0. Before this, the report fell to "(none …)" and exit 1 on a machine that can record.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn list_inputs_report_lists_the_native_backend_without_a_binary() {
+        let (lines, code) = list_inputs_report(no_pactl, |_, _| None, &[]);
+        assert_eq!(code, 0);
+        assert_eq!(
+            lines[1],
+            format!("  native     cpal  — {}", NATIVE_RUNG.why)
+        );
+        assert!(!lines.iter().any(|l| l.starts_with("  (none")));
     }
 
     fn which_pw_pactl_arecord(name: &str) -> Option<String> {
