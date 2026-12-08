@@ -4,6 +4,11 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// True once this process has rendered through the CLI. Python's TUI renders every mix in one process, so only
+/// the first render draws the `librosa.effects` import word; later renders say so with `--effects-imported`.
+static RENDERED: AtomicBool = AtomicBool::new(false);
 
 /// Run `cli [--series-label LABEL] <source> <dest_dir> <tokens...>` and return the path it wrote. `label` names
 /// one combination of a series (Python `name_suffix`), so each combination's file is distinct. A failed run gives
@@ -23,12 +28,16 @@ pub fn render_with_cli(
     if !wav_export {
         command.arg("--mp3-only");
     }
+    if RENDERED.load(Ordering::Relaxed) {
+        command.arg("--effects-imported");
+    }
     let out = command
         .arg(source)
         .arg(dest_dir)
         .args(tokens)
         .output()
         .map_err(|e| format!("cannot start {}: {e}", cli.display()))?;
+    RENDERED.store(true, Ordering::Relaxed);
     let stdout = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);

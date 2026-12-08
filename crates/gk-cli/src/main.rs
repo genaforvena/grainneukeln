@@ -74,6 +74,10 @@ pub struct Cli {
     /// Write only the MP3 (the pult and TUI's Run panel with WAV off, Python `wav_export` false). Hidden: TUI-only.
     #[arg(long, hide = true)]
     pub mp3_only: bool,
+    /// The Python process that renders this already imported `librosa.effects` (the TUI's Run panel sends it after
+    /// its first render), so the import word is not drawn again. Hidden: TUI-only.
+    #[arg(long, hide = true)]
+    pub effects_imported: bool,
     /// Accepted for compatibility; the output is the same with or without it.
     #[arg(long)]
     pub low_memory: bool,
@@ -826,6 +830,9 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
 
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
+    if cli.effects_imported {
+        gk_mix::pyrandom::mark_effects_imported();
+    }
     // A bare launch from an interactive terminal (a double-click on Windows, or `gk` typed alone) opens the TUI,
     // where the source is picked. Anything else with no arguments keeps the usage line and exit 2 below.
     if std::env::args_os().len() == 1

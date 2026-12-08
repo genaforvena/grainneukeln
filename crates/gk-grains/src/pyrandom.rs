@@ -6,7 +6,20 @@
 //!
 //! Reference values are from `python3 -I` (CPython 3), see the tests.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 const N: usize = 624;
+
+/// Set once this process has already imported `librosa.effects` in the Python it models: later seeds start with
+/// the word already spent. The TUI's Run panel (and the pult) render each mix in a new CLI process, but Python
+/// renders them all in one process, so the TUI passes `--effects-imported` after its first render.
+static EFFECTS_IMPORTED: AtomicBool = AtomicBool::new(false);
+
+/// Model a Python process whose `librosa.effects` is already imported: every [`PyRandom::seed`] after this call
+/// draws no import word. Process-wide, as the Python process is.
+pub fn mark_effects_imported() {
+    EFFECTS_IMPORTED.store(true, Ordering::Relaxed);
+}
 const M: usize = 397;
 
 /// Python-compatible Mersenne Twister.
@@ -33,7 +46,7 @@ impl PyRandom {
             key.push(0);
         }
         let mut r = Self::init_by_array(&key);
-        r.effects_import_pending = true;
+        r.effects_import_pending = !EFFECTS_IMPORTED.load(Ordering::Relaxed);
         r
     }
 
