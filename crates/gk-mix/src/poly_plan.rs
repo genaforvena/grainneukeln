@@ -77,6 +77,7 @@ pub fn plan_poly(
     total_ms: i64,
     onsets: &[i64],
     reverse_prob: f64,
+    tempo_change: bool,
     rng: &mut PyRandom,
 ) -> Vec<PolyGrain> {
     let mut out = Vec::new();
@@ -101,6 +102,11 @@ pub fn plan_poly(
         while pos < total_ms as f64 {
             let (start_ms, reverse, shaped) =
                 pick_grain(rng, &cand, total_ms, grain_len, reverse_prob);
+            // Python `_create_grain` tempo-changes every grain when `ss` is set; the first `librosa.effects`
+            // import of the process draws its word right after that grain's start and reverse draws.
+            if tempo_change {
+                rng.consume_effects_import();
+            }
             out.push(PolyGrain {
                 stream,
                 place_ms: pos.round_ties_even() as i64,
@@ -264,7 +270,15 @@ mod tests {
     #[test]
     fn three_against_four_counts_and_lengths_match_python() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, 0.0, &mut rng);
+        let plan = plan_poly(
+            395.0,
+            &default_streams(),
+            3200,
+            &ONSETS,
+            0.0,
+            false,
+            &mut rng,
+        );
         let s0: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 0).collect();
         let s1: Vec<&PolyGrain> = plan.iter().filter(|g| g.stream == 1).collect();
         assert_eq!(s0.len(), 33);
@@ -277,7 +291,15 @@ mod tests {
     #[test]
     fn three_against_four_starts_match_python_draw_order() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, 0.0, &mut rng);
+        let plan = plan_poly(
+            395.0,
+            &default_streams(),
+            3200,
+            &ONSETS,
+            0.0,
+            false,
+            &mut rng,
+        );
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
         assert_eq!(starts, PY_STARTS.to_vec());
     }
@@ -285,7 +307,15 @@ mod tests {
     #[test]
     fn placement_is_stream_grid_with_python_rounding() {
         let mut rng = PyRandom::seed(0);
-        let plan = plan_poly(395.0, &default_streams(), 3200, &ONSETS, 0.0, &mut rng);
+        let plan = plan_poly(
+            395.0,
+            &default_streams(),
+            3200,
+            &ONSETS,
+            0.0,
+            false,
+            &mut rng,
+        );
         let s0: Vec<i64> = plan
             .iter()
             .filter(|g| g.stream == 0)
@@ -332,9 +362,9 @@ mod tests {
             band: None,
         }];
         let mut rng = PyRandom::seed(7);
-        let plan_b = plan_poly(395.0, &banded, 3200, &ONSETS, 0.0, &mut rng);
+        let plan_b = plan_poly(395.0, &banded, 3200, &ONSETS, 0.0, false, &mut rng);
         let mut rng = PyRandom::seed(7);
-        let plan_f = plan_poly(395.0, &full, 3200, &ONSETS, 0.0, &mut rng);
+        let plan_f = plan_poly(395.0, &full, 3200, &ONSETS, 0.0, false, &mut rng);
         assert_eq!(plan_b.len(), plan_f.len());
         let out_b =
             render_poly_channels_i16(&[&src], 1000, &plan_b, 1, 3200, 0.0, &[None], 1.0).unwrap();
@@ -370,7 +400,7 @@ mod tests {
                 band: None,
             },
         ];
-        let plan = plan_poly(395.0, &streams, 3200, &ONSETS, 0.0, &mut rng);
+        let plan = plan_poly(395.0, &streams, 3200, &ONSETS, 0.0, false, &mut rng);
         assert!(plan
             .iter()
             .filter(|g| g.stream == 0)

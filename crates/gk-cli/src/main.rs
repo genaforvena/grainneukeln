@@ -258,6 +258,7 @@ pub fn render_poly(
         total_ms,
         &onsets,
         reverse_prob,
+        grain_speed != 1.0,
         &mut rng,
     );
     // Python cuts every channel from the same grain starts (`_create_grain`), so one plan renders all channels.
