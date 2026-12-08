@@ -534,3 +534,20 @@ Written 2026-12-08 00:45Z by oracle, BEFORE any Rust stereo ss is compared. Gold
 Input: `cut_fixture_stereo_22050.wav` (22050 Hz, 2 channels). Bounds as the stereo snap golden: exact shape
 (2 channels, 22050 Hz, 16-bit, `frames` interleaved frames), every interleaved int16 sample within 4 LSB. Not loosened
 after a failing result. This is the ss value most ethnic recipes use; other ss values are not covered by this golden.
+
+## `amc m q ... src2 ... c <lo,hi>;2:<lo,hi>` with snap and with ss 0.9 (mono, two sources)
+
+Written 2026-12-08 01:19Z by oracle, BEFORE any Rust m q with a `2:` band is compared (porter asked for it, #609;
+the 4 graft recipes in the ethnic grind are refused by Rust with "amc m q with a 2: band is not ported yet").
+Golden `tests/reference/mq_src2_band_golden.json` (generator `make_mq_src2_band_reference.py`, Python m q export
+levelled by `normalize_loudness`, int16, zlib, base64). Inputs: primary `tests/reference/m1/m1_F1_canonical.wav`
+(mono 22050 Hz), second source `tests/reference/src2/src2_sine440_22050.wav` (mono 22050 Hz, 1.5 s, shorter than
+the primary so the slice_source wrap is exercised). Two cases:
+
+- `SRC2_SNAP`: `amc m q pat teental src2 <src2> c 1,600;2:600,13000 snap seed 0`
+- `SRC2_SS`: `amc m q pat bembe src2 <src2> c 1,600;2:600,13000 ss 0.9 seed 0`
+
+Bounds, same as the stereo goldens: exact shape (channels 1, 22050 Hz, 16-bit, `frames` exact), every int16 sample
+within 4 LSB of the golden (`max abs diff <= 4`). Shape RED on any frame or channel mismatch. Not loosened after a
+failing result. Compare exit: 0 GREEN, 2 RED. Status at write time: RED expected (Rust refuses `2:` on m q).
+Negative control: NOT YET RUN. Owed before this golden is used as a pass: the golden with one sample of the snap case changed by 5 LSB must produce RED.
