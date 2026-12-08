@@ -240,7 +240,7 @@ if __name__ == "__main__":
                                                    low_memory=args.low_memory)
             lines = run_uxn_sequence(cutter, args.uxn_ticks or 8, rom_path=rom,
                                      closed_loop=args.uxn_feedback, stride=args.uxn_stride,
-                                     start=args.uxn_start)
+                                     start=args.uxn_start, seed=args.seed)
             for i, line in enumerate(lines):
                 print(f"[uxn tick {i}] {line}")
             sys.exit(0)

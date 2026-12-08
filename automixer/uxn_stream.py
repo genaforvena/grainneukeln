@@ -153,7 +153,7 @@ def describe_line(line):
 
 
 def run_uxn_sequence(cutter, ticks, rom_path=DEFAULT_ROM, uxncli_path=None, closed_loop=False,
-                     on_tick=None, stride=1, start=0):
+                     on_tick=None, stride=1, start=0, seed=None):
     """Drive `ticks` renders of `cutter` from the Uxn param stream.
 
     Each tick's line is handed to config_automix/automix exactly as a human-typed `amc ...`
@@ -180,7 +180,10 @@ def run_uxn_sequence(cutter, ticks, rom_path=DEFAULT_ROM, uxncli_path=None, clos
         line = uxn_tick(tick, feedback=feedback, rom_path=rom_path, uxncli_path=uxncli_path)
         if on_tick:
             on_tick(i, line, "start")
-        cutter.config_automix("amc " + line)
+        # `seed N` right after `amc` is the same injection main.py makes for typed commands, so
+        # a seeded run is reproducible on both sides of the oracle (Rust `--seed` on the uxn path).
+        seed_tok = f"seed {seed} " if seed is not None else ""
+        cutter.config_automix("amc " + seed_tok + line)
         cutter.automix("am")
         lines.append(line)
         if on_tick:
