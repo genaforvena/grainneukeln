@@ -295,6 +295,12 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    page's audio formats carry neither `url` nor `signatureCipher`; the stream is `serverAbrStreamingUrl` (SABR). So the
    plain-url pick finds nothing on a watch page today. The download needs an innertube `/player` call with a client
    context that returns direct urls, or SABR. That is the next research step, after TLS.
+   Research 12-08 04:49Z (curl, dev only, test video jNQXAC9IVRw): innertube `POST /youtubei/v1/player` with the
+   public key, ANDROID 19.09.37 and IOS 19.09.3 contexts (with and without `visitorData` taken from the watch page)
+   answers `400 Precondition check failed` (`failedPrecondition`). The WEB and TVHTML5 contexts answer
+   `playabilityStatus: UNPLAYABLE, "The page needs to be reloaded"`. No direct url came back from any client. So
+   the direct-url path needs a proof-of-origin token (PO token) or a SABR client. That is not a pure-Rust
+   one-request fetch; the decision on the download path moves to the owner.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
