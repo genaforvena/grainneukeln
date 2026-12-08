@@ -290,6 +290,7 @@ pub fn render_q(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
     accent_map: Option<&str>,
+    snap: bool,
 ) -> Result<Audio, String> {
     let pattern = gk_mix::quantize::euclidean(k, n);
     // Python cycles a short `acc` map to the pattern length (`resolve_pattern` does the same for `pat`).
@@ -317,6 +318,7 @@ pub fn render_q(
         bands,
         grain_speed,
         accents.as_deref(),
+        snap,
     )
 }
 
@@ -353,6 +355,7 @@ pub fn render_q_pattern(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
     accents: Option<&[f64]>,
+    snap: bool,
 ) -> Result<Audio, String> {
     if source.channels > 1 && grain_speed != 1.0 {
         return Err("UNSUPPORTED: amc m q with ss on a stereo source is not ported yet (docs/parity-matrix.md)".into());
@@ -373,6 +376,7 @@ pub fn render_q_pattern(
         fill,
         swing_pct,
         reverse_prob,
+        snap,
         &mut rng,
     );
     // Python cuts every channel of the stereo AudioSegment from the same grain starts and reverses
@@ -1385,10 +1389,8 @@ fn render_request(
         // Whole-track `s` is applied to the finished mix below (Python `AutoMixerRunner.run`, for every mode).
         // Per-grain `ss` is applied inside the quantized render (Python `quantized_mixer` stretches each grain);
         // the golden is `mq_ss2_env{0,8}` (`mod mq_ss_golden` below), GREEN by porter 2026-12-07.
-        if request.snap {
-            eprintln!("UNSUPPORTED: amc m q with snap is not ported yet (docs/parity-matrix.md)");
-            return ExitCode::from(2);
-        }
+        // Per-grain `snap` (Python `_create_grain`: cut onset to next onset, clamped, snapped to the slot) is
+        // rendered inside `render_q_pattern`/`render_q`; a stereo source with snap is refused there.
         // A `c` band list on `m q` (Python `quantized_mixer` `_create_grain`) overlays every channel into one grain,
         // then tempo-changes that grain (`ss`), then envelopes it. `2:` (src2) is refused.
         let bands: Vec<Option<(f64, f64)>> = match request.channels.as_ref() {
@@ -1431,6 +1433,7 @@ fn render_request(
                 &bands,
                 request.grain_speed.unwrap_or(1.0),
                 accents.as_deref(),
+                request.snap,
             )
         } else {
             let k = request.euclid_k.unwrap_or(3);
@@ -1449,6 +1452,7 @@ fn render_request(
                 &bands,
                 request.grain_speed.unwrap_or(1.0),
                 request.accents.as_deref(),
+                request.snap,
             )
         };
         let rendered = match rendered {
@@ -2372,11 +2376,31 @@ mod tests {
         // Straight (50 and below) and on-beat slots never move; 66 delays odd slots by 0.32 * slot.
         let pattern = gk_mix::quantize::euclidean(8, 8);
         let mut rng = gk_mix::pyrandom::PyRandom::seed(0);
-        let straight =
-            gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 50.0, 0.0, &mut rng);
+        let straight = gk_mix::q_plan::plan_q(
+            395.0,
+            &pattern,
+            1600,
+            1.0,
+            &[],
+            false,
+            50.0,
+            0.0,
+            false,
+            &mut rng,
+        );
         let mut rng = gk_mix::pyrandom::PyRandom::seed(0);
-        let plain =
-            gk_mix::q_plan::plan_q(395.0, &pattern, 1600, 1.0, &[], false, 0.0, 0.0, &mut rng);
+        let plain = gk_mix::q_plan::plan_q(
+            395.0,
+            &pattern,
+            1600,
+            1.0,
+            &[],
+            false,
+            0.0,
+            0.0,
+            false,
+            &mut rng,
+        );
         assert_eq!(straight, plain);
         let slot = 395.0 / 8.0;
         assert!((gk_mix::q_plan::swing_offset(1, 66.0, slot) - 0.32 * slot).abs() < 1e-9);
@@ -2402,6 +2426,7 @@ mod tests {
             &[None],
             1.0,
             None,
+            false,
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
@@ -2419,6 +2444,7 @@ mod tests {
             &[None],
             1.0,
             None,
+            false,
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
@@ -2973,6 +2999,7 @@ mod mq_ss_golden {
             &[None],
             2.0,
             None,
+            false,
         )
         .expect("m q ss renders");
         let raw: Vec<i16> = rendered

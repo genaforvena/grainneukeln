@@ -20,6 +20,9 @@ pub struct QGrain {
     pub place_ms: i64,
     pub start_ms: i64,
     pub len_ms: i64,
+    /// Python `_create_grain`'s cut length: `len_ms`, or the snap cut (onset to next onset, clamped to
+    /// 0.5x..1.5x) when the grain is snapped, which is then stretched back to `len_ms`.
+    pub cut_ms: i64,
     pub fill: bool,
     pub reverse: bool,
     pub shaped: bool,
@@ -120,6 +123,7 @@ pub fn plan_q(
     fill: bool,
     swing_pct: f64,
     reverse_prob: f64,
+    snap: bool,
     rng: &mut PyRandom,
 ) -> Vec<QGrain> {
     let n = pattern.len();
@@ -153,6 +157,11 @@ pub fn plan_q(
     let mut out = Vec::new();
     for pos in grid_slots(beat_period, pattern, total_ms as f64, cycle_beats) {
         let (start, reverse, shaped) = pick_grain(rng, &cand, audio_ms, grain_len, reverse_prob);
+        let cut_ms = if snap && shaped && !cand.is_empty() {
+            snap_cut_len(start, onsets, audio_ms, grain_len)
+        } else {
+            grain_len
+        };
         // Python `int(round(pos + swing_offset(slot_idx, ...)))`: the slot index is round(pos / slot_ms).
         let slot_idx = (pos / slot_ms).round_ties_even() as usize;
         let offset = swing_offset(slot_idx, swing_pct, slot_ms);
@@ -160,6 +169,7 @@ pub fn plan_q(
             place_ms: (pos + offset).round_ties_even() as i64,
             start_ms: start,
             len_ms: grain_len,
+            cut_ms,
             fill: false,
             reverse,
             shaped,
@@ -176,11 +186,18 @@ pub fn plan_q(
             let pos = i as f64 * slot_ms;
             let (start, reverse, shaped) =
                 pick_grain(rng, &rem_cand, audio_ms, grain_len, reverse_prob);
+            // Python `_create_grain` with the remnant pool as `onsets` and `candidates`: the snap cut uses the remnants.
+            let cut_ms = if snap && shaped && !rem_cand.is_empty() {
+                snap_cut_len(start, &rem, audio_ms, grain_len)
+            } else {
+                grain_len
+            };
             let offset = swing_offset(i, swing_pct, slot_ms);
             out.push(QGrain {
                 place_ms: (pos + offset).round_ties_even() as i64,
                 start_ms: start,
                 len_ms: grain_len,
+                cut_ms,
                 fill: true,
                 reverse,
                 shaped,
@@ -213,6 +230,32 @@ pub(crate) fn stretch_grain_i16(
         .collect();
     let len_ms = (samples.len() as f64 * 1000.0 / f64::from(rate)).round_ties_even() as i64;
     Ok(apply_envelope_i16(&samples, rate, len_ms, env_pct))
+}
+
+/// Python `snap_to_length(grain, grain_len)` then `change_audioseg_tempo` (when `ss` is not 1) and `apply_envelope`
+/// on one mono int16 snapped slot: the grain is stretched to exactly `target_ms`, quantised as the tempo change is.
+pub(crate) fn snap_grain_i16(
+    piece: &[i16],
+    rate: u32,
+    target_ms: i64,
+    speed: f64,
+    env_pct: f64,
+) -> Result<Vec<i16>, &'static str> {
+    let audio = gk_audio::Audio {
+        samples: piece.iter().map(|&x| f32::from(x) / 32768.0).collect(),
+        channels: 1,
+        sample_rate: rate,
+    };
+    let snapped = gk_stretch::snap_to_length(&audio, target_ms as u32)?;
+    let samples: Vec<i16> = snapped
+        .samples
+        .iter()
+        .map(|&v| (v * 32768.0).round_ties_even().clamp(-32767.0, 32767.0) as i16)
+        .collect();
+    if speed != 1.0 {
+        return stretch_grain_i16(&samples, rate, speed, env_pct);
+    }
+    Ok(apply_envelope_i16(&samples, rate, target_ms, env_pct))
 }
 
 /// Frames for `ms` at `rate` Hz, floored (pydub slicing and silence; same as `crate::ms_to_frames`).
@@ -330,18 +373,26 @@ pub fn render_q_channels_i16_speed(
         // Python order per grain: cut, reverse, band (`c`), tempo change (`ss`), envelope (in `_create_grain`),
         // then the fill gain. A grain that is not shaped is returned uncut-by-stretch (Python `audio[:grain_len]`).
         let mut flat: Vec<i16> = Vec::new();
+        // A snapped grain (cut length off `grain_len`) is cut unshaped, snapped back to `grain_len`, then tempo-changed
+        // and enveloped (Python `_create_grain`: snap_to_length, change_audioseg_tempo, apply_envelope).
+        let snapped = g.shaped && g.cut_ms != grain_len;
+        if snapped && ch > 1 {
+            return Err("UNSUPPORTED: amc m q with snap on a stereo source is not ported yet (docs/parity-matrix.md)");
+        }
         if ch == 1 {
             let piece = cut_grain_channels_i16(
                 sources[0],
                 rate,
                 g.start_ms,
-                g.len_ms,
+                g.cut_ms,
                 g.reverse,
-                g.shaped && !stretch,
+                g.shaped && !stretch && !snapped,
                 env_pct,
                 bands,
             )?;
-            flat = if stretch && g.shaped {
+            flat = if snapped {
+                snap_grain_i16(&piece, rate, grain_len, grain_speed, env_pct)?
+            } else if stretch && g.shaped {
                 stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
             } else {
                 piece
@@ -421,6 +472,53 @@ mod tests {
     ];
 
     #[test]
+    fn snapped_plan_cuts_off_grid_and_renders_the_canvas() {
+        // `m q` snap on the F1-like layout: every shaped hit or remnant with a pool gets a cut in 0.5x..1.5x the
+        // grain, some are off the slot length, and the render (cut, snap back to the slot, envelope) fills the canvas.
+        let onsets = [395, 790, 1185, 1580, 2024, 2419, 2814];
+        let mut rng = PyRandom::seed(0);
+        let plan = plan_q(
+            395.0,
+            &euclid_pattern(3, 8),
+            3200,
+            1.0,
+            &onsets,
+            true,
+            0.0,
+            0.0,
+            true,
+            &mut rng,
+        );
+        let grain = grain_len_for(395.0 / 8.0);
+        assert!(plan.iter().all(|g| {
+            let g_f = grain as f64;
+            g.cut_ms as f64 >= g_f * 0.5 && g.cut_ms as f64 <= g_f * 1.5
+        }));
+        assert!(
+            plan.iter().any(|g| g.cut_ms != g.len_ms),
+            "snap must cut some grains off the slot length"
+        );
+        let source: Vec<i16> = (0..(3200 * 22050 / 1000))
+            .map(|i| ((i as f64 * 0.05).sin() * 9000.0) as i16)
+            .collect();
+        let out = render_q_mono_i16_speed(
+            &source,
+            22050,
+            &plan,
+            3200,
+            395.0 / 8.0,
+            grain,
+            -6.0,
+            0.0,
+            &[None],
+            1.0,
+            None,
+        )
+        .expect("snapped plan renders");
+        assert!(!out.is_empty());
+    }
+
+    #[test]
     fn snap_cut_len_is_the_transient_unit_clamped_to_half_to_one_and_a_half_grains() {
         // Next onset 100 ms after the start, grain 60 ms: 100 is clamped down to 1.5 x 60 = 90.
         assert_eq!(snap_cut_len(0, &[0, 100], 1000, 60), 90);
@@ -457,7 +555,7 @@ mod tests {
         let pattern = euclid_pattern(3, 8);
         let mut rng = PyRandom::seed(0);
         let plan = plan_q(
-            395.0, &pattern, 3200, 1.0, &onsets, true, 0.0, 0.0, &mut rng,
+            395.0, &pattern, 3200, 1.0, &onsets, true, 0.0, 0.0, false, &mut rng,
         );
         assert_eq!(plan.len(), 64);
         let starts: Vec<i64> = plan.iter().map(|g| g.start_ms).collect();
@@ -480,6 +578,7 @@ mod tests {
             false,
             0.0,
             0.0,
+            false,
             &mut rng,
         );
         assert_eq!(plan.len(), 24);
@@ -515,6 +614,7 @@ mod render_tests {
                 place_ms: 0,
                 start_ms: 0,
                 len_ms: 2,
+                cut_ms: 2,
                 fill: false,
                 reverse: false,
                 shaped: true,
@@ -524,6 +624,7 @@ mod render_tests {
                 place_ms: 1,
                 start_ms: 0,
                 len_ms: 2,
+                cut_ms: 2,
                 fill: false,
                 reverse: false,
                 shaped: true,
@@ -547,6 +648,7 @@ mod render_tests {
             place_ms: 0,
             start_ms: 3,
             len_ms: 20,
+            cut_ms: 20,
             fill: false,
             reverse: true,
             shaped: false,
@@ -575,6 +677,7 @@ mod render_tests {
             place_ms: 0,
             start_ms: 0,
             len_ms: 2,
+            cut_ms: 2,
             fill: true,
             reverse: false,
             shaped: true,
@@ -593,6 +696,7 @@ mod render_tests {
             place_ms: 0,
             start_ms: 0,
             len_ms: 2,
+            cut_ms: 2,
             fill: false,
             reverse: false,
             shaped: true,
@@ -607,6 +711,7 @@ mod render_tests {
             place_ms: 0,
             start_ms: 0,
             len_ms: 2,
+            cut_ms: 2,
             fill: true,
             reverse: false,
             shaped: true,
@@ -669,6 +774,7 @@ mod stereo_tests {
             place_ms,
             start_ms,
             len_ms: 2,
+            cut_ms: 2,
             fill: false,
             reverse,
             shaped: false,
