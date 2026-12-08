@@ -292,7 +292,7 @@ pub fn render_q(
     grain_speed: f64,
     accent_map: Option<&str>,
     snap: bool,
-    src2: Option<(&[i16], &[bool])>,
+    src2: Option<(&[Vec<i16>], &[bool])>,
 ) -> Result<Audio, String> {
     let pattern = gk_mix::quantize::euclidean(k, n);
     // Python cycles a short `acc` map to the pattern length (`resolve_pattern` does the same for `pat`).
@@ -359,7 +359,7 @@ pub fn render_q_pattern(
     grain_speed: f64,
     accents: Option<&[f64]>,
     snap: bool,
-    src2: Option<(&[i16], &[bool])>,
+    src2: Option<(&[Vec<i16>], &[bool])>,
 ) -> Result<Audio, String> {
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
@@ -386,8 +386,8 @@ pub fn render_q_pattern(
     let fill_db = if fill { fill_gain_db } else { 0.0 };
     let chans = per_channel_i16(source);
     let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
-    let src2 = src2.map(|(audio, band_source2)| gk_mix::q_plan::Src2 {
-        audio,
+    let src2 = src2.map(|(channels, band_source2)| gk_mix::q_plan::Src2 {
+        channels,
         band_source2,
     });
     let out = gk_mix::q_plan::render_q_channels_i16_src2(
@@ -1040,14 +1040,14 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The `src2` clip of an `m q` request, as mono int16 at the primary's rate (the same conversion as `m rw`).
+/// The `src2` clip of an `m q` request, as int16 per channel at the primary's rate and channel count (the same conversion as `m rw`).
 /// `None` when no `src2` is named. A named `src2` needs a `2:` band, and a `2:` band with no `src2` reads the
 /// primary (Python `slice_source` falls back when no second source is loaded).
 fn load_mq_src2(
     request: &AmcRequest,
     source: &Audio,
     band_source2: &[bool],
-) -> Result<Option<Vec<i16>>, ExitCode> {
+) -> Result<Option<Vec<Vec<i16>>>, ExitCode> {
     let refuse = |msg: &str| {
         eprintln!("UNSUPPORTED: {msg} (docs/parity-matrix.md)");
         ExitCode::from(2)
@@ -1060,11 +1060,6 @@ fn load_mq_src2(
             "amc src2 needs a c band list naming the 2: channels",
         ));
     }
-    if source.channels != 1 {
-        return Err(refuse(
-            "amc m q with a 2: band renders mono sources only so far",
-        ));
-    }
     let a = match gk_audio::read_source(path) {
         Ok(a) => a,
         Err(e) => {
@@ -1072,15 +1067,23 @@ fn load_mq_src2(
             return Err(ExitCode::from(3));
         }
     };
-    if a.channels != 1 || a.sample_rate != source.sample_rate {
+    if a.channels != source.channels || a.sample_rate != source.sample_rate {
         return Err(refuse(
-            "amc src2 must be mono at the primary's sample rate so far",
+            "amc src2 must match the primary's channels and sample rate so far",
         ));
     }
+    // Per channel, as Python `slice_source` reads each channel of the second AudioSegment.
+    let ch = usize::from(a.channels.max(1));
     Ok(Some(
-        a.samples
-            .iter()
-            .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+        (0..ch)
+            .map(|c| {
+                a.samples
+                    .iter()
+                    .skip(c)
+                    .step_by(ch)
+                    .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
+                    .collect()
+            })
             .collect(),
     ))
 }

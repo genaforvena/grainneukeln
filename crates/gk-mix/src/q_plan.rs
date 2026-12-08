@@ -215,11 +215,12 @@ pub fn plan_q(
     out
 }
 
-/// The second source of a `m q` `c` list with `2:` bands (Python `slice_source` with `source2=True`): `audio` is
-/// mono int16 at the primary's rate, and `band_source2[k]` is true when band `k` cuts from it instead of the primary.
+/// The second source of a `m q` `c` list with `2:` bands (Python `slice_source` with `source2=True`): `channels`
+/// is int16 per channel at the primary's rate and channel count, and `band_source2[k]` is true when band `k` cuts from it instead of the primary.
 #[derive(Clone, Copy, Debug)]
 pub struct Src2<'a> {
-    pub audio: &'a [i16],
+    /// The `src2` clip, one slice per channel (same channel count as the primary).
+    pub channels: &'a [Vec<i16>],
     pub band_source2: &'a [bool],
 }
 
@@ -229,7 +230,8 @@ pub struct Src2<'a> {
 #[allow(clippy::too_many_arguments)]
 fn cut_grain_src2_i16(
     primary: &[i16],
-    src2: Src2,
+    src2: &[i16],
+    band_source2: &[bool],
     rate: u32,
     start_ms: i64,
     len_ms: i64,
@@ -245,8 +247,8 @@ fn cut_grain_src2_i16(
         .max(begin);
     let mut grain = vec![0i16; slot];
     for (k, band) in bands.iter().enumerate() {
-        let mut piece = if src2.band_source2.get(k).copied().unwrap_or(false) {
-            slice_source(primary, Some(src2.audio), rate, true, start_ms, len_ms)
+        let mut piece = if band_source2.get(k).copied().unwrap_or(false) {
+            slice_source(primary, Some(src2), rate, true, start_ms, len_ms)
         } else {
             primary[begin..end].to_vec()
         };
@@ -267,6 +269,54 @@ fn cut_grain_src2_i16(
     } else {
         grain
     })
+}
+
+/// One grain cut per channel (Python `_create_grain` on the stereo `AudioSegment`): channel `c` is read from
+/// `sources[c]`, or from `sources[ch - 1 - c]` when the grain is reversed (`audioop.reverse` swaps the channels).
+/// `2:` bands read the same channel of `src2` (`slice_source`). Each channel is cut with the mono helpers.
+#[allow(clippy::too_many_arguments)]
+fn cut_channels_i16(
+    sources: &[&[i16]],
+    src2: Option<Src2>,
+    rate: u32,
+    start_ms: i64,
+    len_ms: i64,
+    reverse: bool,
+    shaped: bool,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+) -> Result<Vec<Vec<i16>>, &'static str> {
+    let ch = sources.len();
+    let mut cuts = Vec::with_capacity(ch);
+    for c in 0..ch {
+        let idx = if reverse { ch - 1 - c } else { c };
+        let cut = match src2 {
+            Some(s2) if s2.band_source2.iter().any(|&b| b) => cut_grain_src2_i16(
+                sources[idx],
+                &s2.channels[idx],
+                s2.band_source2,
+                rate,
+                start_ms,
+                len_ms,
+                reverse,
+                shaped,
+                env_pct,
+                bands,
+            )?,
+            _ => cut_grain_channels_i16(
+                sources[idx],
+                rate,
+                start_ms,
+                len_ms,
+                reverse,
+                shaped,
+                env_pct,
+                bands,
+            )?,
+        };
+        cuts.push(cut);
+    }
+    Ok(cuts)
 }
 
 /// Python `change_audioseg_tempo` then `apply_envelope` on one mono int16 slot: the phase-vocoder stretch
@@ -507,8 +557,10 @@ pub fn render_q_channels_i16_src2(
         return Err("no source channel");
     }
     let band_from_src2 = src2.is_some_and(|s| s.band_source2.iter().any(|&b| b));
-    if band_from_src2 && ch > 1 {
-        return Err("amc m q with a 2: band on a stereo source is not ported yet");
+    if let Some(s) = src2.filter(|_| band_from_src2) {
+        if s.channels.len() != ch {
+            return Err("amc src2 channel count differs from the primary");
+        }
     }
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate) * ch];
@@ -523,17 +575,9 @@ pub fn render_q_channels_i16_src2(
         if snapped && ch > 1 {
             // Python `_create_grain` with snap on a stereo segment: the unshaped cut of every channel (same start,
             // same cut length, reversed as one), snapped back to `grain_len` on the interleaved segment, then enveloped.
-            let mut cuts = Vec::with_capacity(ch);
-            for c in 0..ch {
-                let src = if g.reverse {
-                    sources[ch - 1 - c]
-                } else {
-                    sources[c]
-                };
-                cuts.push(cut_grain_channels_i16(
-                    src, rate, g.start_ms, g.cut_ms, g.reverse, false, env_pct, bands,
-                )?);
-            }
+            let cuts = cut_channels_i16(
+                sources, src2, rate, g.start_ms, g.cut_ms, g.reverse, false, env_pct, bands,
+            )?;
             let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
             let mut interleaved = Vec::with_capacity(frames * ch);
             for k in 0..frames {
@@ -554,7 +598,8 @@ pub fn render_q_channels_i16_src2(
             let piece = match src2 {
                 Some(s2) if band_from_src2 => cut_grain_src2_i16(
                     sources[0],
-                    s2,
+                    &s2.channels[0],
+                    s2.band_source2,
                     rate,
                     g.start_ms,
                     g.cut_ms,
@@ -584,24 +629,17 @@ pub fn render_q_channels_i16_src2(
         } else {
             // Python order for `ss`: cut unshaped, band, tempo change per channel, then envelope on the segment.
             let stretch_shaped = stretch && g.shaped;
-            let mut cuts = Vec::with_capacity(ch);
-            for c in 0..ch {
-                let src = if g.reverse {
-                    sources[ch - 1 - c]
-                } else {
-                    sources[c]
-                };
-                cuts.push(cut_grain_channels_i16(
-                    src,
-                    rate,
-                    g.start_ms,
-                    g.len_ms,
-                    g.reverse,
-                    g.shaped && !stretch_shaped,
-                    env_pct,
-                    bands,
-                )?);
-            }
+            let cuts = cut_channels_i16(
+                sources,
+                src2,
+                rate,
+                g.start_ms,
+                g.len_ms,
+                g.reverse,
+                g.shaped && !stretch_shaped,
+                env_pct,
+                bands,
+            )?;
             let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
             flat.reserve(frames * ch);
             for k in 0..frames {
