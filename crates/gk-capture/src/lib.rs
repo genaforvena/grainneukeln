@@ -1324,6 +1324,8 @@ mod device_tests {
     }
 
     // The golden's default device (capture_argv_golden.json "default_device") is the first non-monitor source.
+    // macOS and Windows take the native rung first (owner order #705), so this ladder golden is Linux-only there.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
     fn plan_take_fills_the_default_source_and_builds_the_golden_argv() {
         let plan = plan_take(
