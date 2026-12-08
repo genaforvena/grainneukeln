@@ -358,13 +358,19 @@ mod tests {
     #[test]
     fn detection_prefers_ffplay_then_the_platform_players() {
         assert_eq!(detect(|_| true), Some(Backend::Ffplay));
-        assert_eq!(detect(|p| p != "ffplay"), Some(Backend::Afplay));
-        assert_eq!(detect(|p| p == "aplay"), Some(Backend::Aplay));
-        assert_eq!(
-            detect(|p| p == "paplay" || p == "aplay"),
-            Some(Backend::Paplay)
-        );
-        assert_eq!(detect(|_| false), None);
+        if NATIVE_HOST {
+            // macOS and Windows: the in-process rung is always present and comes before the platform players.
+            assert_eq!(detect(|p| p != "ffplay"), Some(Backend::Native));
+            assert_eq!(detect(|_| false), Some(Backend::Native));
+        } else {
+            assert_eq!(detect(|p| p != "ffplay"), Some(Backend::Afplay));
+            assert_eq!(detect(|p| p == "aplay"), Some(Backend::Aplay));
+            assert_eq!(
+                detect(|p| p == "paplay" || p == "aplay"),
+                Some(Backend::Paplay)
+            );
+            assert_eq!(detect(|_| false), None);
+        }
     }
 
     #[test]

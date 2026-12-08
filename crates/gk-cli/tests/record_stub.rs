@@ -114,7 +114,8 @@ fn record_with_the_stub_runs_the_golden_argv_and_makes_a_loud_take_the_source() 
     fs::write(&src, wav(44100, 44100, true)).unwrap();
     let bin = stub_recorder(&dir, "pw-record", &src, &log);
 
-    let out = run_record(&bin, &dest, "0.3", &[]);
+    // Pinned to pw-record: without a pin the native rung wins on macOS and Windows and the stub never runs.
+    let out = run_record(&bin, &dest, "0.3", &["--record-backend=pw-record"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let (argv, take) = logged_argv(&log);
 
@@ -143,7 +144,8 @@ fn record_with_the_stub_refuses_a_silent_take_and_keeps_it() {
     fs::write(&src, wav(44100, 44100, false)).unwrap();
     let bin = stub_recorder(&dir, "pw-record", &src, &log);
 
-    let out = run_record(&bin, &dest, "0.3", &[]);
+    // Pinned to pw-record: without a pin the native rung wins on macOS and Windows and the stub never runs.
+    let out = run_record(&bin, &dest, "0.3", &["--record-backend=pw-record"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
 
     assert_eq!(out.status.code(), Some(1), "stdout: {stdout}");
