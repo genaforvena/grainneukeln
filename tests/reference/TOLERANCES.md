@@ -596,3 +596,18 @@ Result 2026-12-08 03:13Z (oracle, fresh build of 6b90961, both sides fresh proce
 (56225 frames, 22050 Hz, mono on both). HEAD 4096 frames max 0 GREEN. Full file 56225 frames max 1 LSB, 0 over 4 GREEN.
 Lag search best lag 0 (max 1). Porter's fix (LAME quality 3, gapless Info tag) closes the RED from the 03:12Z run.
 Rows 66 and 145 are NOT flipped by this check alone: row 145 needs its full Run-grind check.
+
+## `amc m poly c 0,600;2500,11000 ss 0.9 seed 0` and `amc m lib c 0,600;2500,11000 ss 1.8 seed 0` on a stereo clip (#639)
+
+Written 2026-12-08 05:20Z by oracle, BEFORE any Rust stereo m poly or m lib ss is compared (porter asked for it, #639).
+Goldens `tests/reference/mq_poly_ss_stereo_golden.json` (generator `make_poly_ss_stereo_reference.py`) and
+`tests/reference/mq_lib_ss_stereo_golden.json` (generator `make_lib_ss_stereo_reference.py`); Python export levelled by
+`normalize_loudness`, int16, zlib, base64. Input: `cut_fixture_stereo_22050.wav` (22050 Hz, 2 channels). Band shape
+and ss values are those of the gong probe (`ss 0.9 m poly`, `ss 1.8 m lib`, bands 0,600;2500,11000); the probe itself
+used a different clip, so these goldens check the stereo ss path on the committed fixture, not the gong render.
+Bounds as the stereo ss golden: exact shape (2 channels, 22050 Hz, 16-bit, `frames` interleaved frames), every
+interleaved int16 sample within 4 LSB. Not loosened after a failing result.
+
+Caveat recorded at generation: the m lib golden has 12258 frames from a 1 s clip, and the Python logs
+"only 2 grain(s) for k=6 clusters ... clustering coarse, sequencing near-random". It is a valid but weak golden: a
+pass says little about lib sequencing on real material.
