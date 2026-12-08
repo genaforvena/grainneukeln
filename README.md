@@ -164,6 +164,25 @@ release and stays an open follow-up. Local files and searches work as before.
 | [docs/rust-port.md](docs/rust-port.md) | the port: targets, rules, and what "the same" means |
 | [docs/parity-matrix.md](docs/parity-matrix.md) | row by row, what is verified |
 
+## Video
+
+`gk` itself makes sound. To cut picture the same way, ask it where every grain came from:
+
+```bash
+gk --seed 7 --dump-grains cuts.txt song.wav output amc m q pat bembe
+```
+
+`cuts.txt` has one line per grain. For `m q`, `m poly` and `m lib` it is `place_ms source_ms reversed`: at
+`place_ms` in the mix, show the source from `source_ms`. For the default rework it is
+`window start_ms length_ms`: the grains play back to back, in window order. If `s` or `ss` change the mix's
+length, stretch those times to match it.
+
+The Telegram bot [@grainneukeln_bot](https://t.me/grainneukeln_bot) does this for you: send it a video, or a
+YouTube link, pick a style and get the video back cut with the sound. The bot uses ffmpeg and yt-dlp and is not
+part of this repository.
+
+---
+
 ## Repository layout
 
 | path | what it is |
