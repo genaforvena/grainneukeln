@@ -116,8 +116,8 @@ defaults to `samples`. `gk cut --help` prints the usage.
 
 ```bash
 gk --list-inputs                              # the capture backends and sources this machine has
-gk --record 15 "" output amc l /2             # 15 s off the mic, then grind it
-gk --record 15 --record-device <dev> "" output
+gk --record 15 output amc l /2               # 15 s off the mic, then grind it
+gk --record 15 --record-device <dev> output amc
 ```
 
 Every take is measured before it is used. A silent or too-short take is reported and refused, and kept on
@@ -127,9 +127,9 @@ disk so you can load it by hand. Backends are tried best first: `pw-record`, `pa
 ## Pult: grind from a phone
 
 ```bash
-gk --pult output/                 # prints a URL with a token; open it on the phone
-gk --pult 9000 output/            # another port
-gk --pult --pult-bind 127.0.0.1   # this host only
+gk output/ --pult                   # prints a URL with a token; open it on the phone
+gk output/ --pult 9000              # another port
+gk output/ --pult --pult-bind 127.0.0.1  # this host only
 ```
 
 A single page with record, load and grind, and a player for the output. The token is not optional. Every

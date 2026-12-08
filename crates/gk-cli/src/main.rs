@@ -902,6 +902,13 @@ fn main() -> ExitCode {
     // Python `main.py --record [SECONDS]`: record a take from the mic (or --record-device / --record-backend), refuse a
     // silent or too-short take, and make the file the source. The take is kept, named in the refusal, as Python does.
     if let Some(secs) = cli.record {
+        // The take is the source, so `gk --record 15 OUT amc ...` has no source word: clap fills the source slot
+        // with OUT, the dest slot with `amc` and the commands after it. Shift them back into place. (An empty
+        // string placeholder for the source is refused by clap, so it cannot stand in for it.)
+        if let Some(dest) = cli.dest_dir.take() {
+            cli.commands.insert(0, dest.to_string_lossy().into_owned());
+        }
+        cli.dest_dir = cli.source.take();
         let out = cli
             .dest_dir
             .clone()
