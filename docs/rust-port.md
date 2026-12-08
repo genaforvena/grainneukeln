@@ -377,8 +377,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    idle). Live: `gk https://www.youtube.com/watch?v=dQw4w9WgXcQ` writes the webm (EBML magic, 3433755 bytes) about
    2 min after start. Still open: ureq has no idle-read limit, so a silent stall waits the full 600 s.
    aqz-KE-bpKQ (live 15:37Z, same build): NOT a stall. All 3 clients, 43 candidate urls, each answers
-   `403 Forbidden` in well under a minute; exit 1. So that video is blocked for these clients, per video. Next
-   experiment for it: a fourth player client (e.g. the TVHTML5 or WEB_EMBEDDED client) or the watch-page cookies.
+   `403 Forbidden` in well under a minute; exit 1. So that video is blocked for these clients, per video.
+   FOURTH CLIENT 12-08 15:41Z (porter, live, not kept): WEB_EMBEDDED_PLAYER answers `ERROR: This video is
+   unavailable` for aqz-KE-bpKQ; ANDROID, IOS and ANDROID_VR still 403 (42 s, 32 url answers, log
+   /tmp/porter-trace/yt3/run.log). Reverted, so the client list is unchanged. Next experiment for aqz: TVHTML5 with
+   the watch-page cookies, or accept it as a per-video 403 and test a different public video.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
