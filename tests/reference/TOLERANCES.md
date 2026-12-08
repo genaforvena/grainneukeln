@@ -653,8 +653,8 @@ written and is not loosened. It was written after seed 2 gave rate 0.610 (`make_
 
 - Grains per render N = 100 (12 s click `seam2_click_120bpm_22050.wav`, as in the existing run).
 - Standard error per render: SE = sqrt(p (1-p) / N). At p = 0.5, SE = 0.05.
-- Per-render band: p +/- 4 SE, i.e. [0.30, 0.70] at p = 0.5 (and [0.30, 0.70] at p = 0.25 gives [0.05, 0.45]; use the
-  same 4 SE rule for p = 0.25 and 0.75).
+- Per-render band: p +/- 4 SE. At p = 0.5 that is [0.30, 0.70]; at p = 0.25 (SE 0.0433) it is [0.077, 0.423]; at
+  p = 0.75 it is [0.577, 0.923].
 - Pooled over 5 seeds (N = 500): SE = 0.0224 at p = 0.5, pooled band [0.41, 0.59]. A pooled rate outside this
   band is a failure of the reverse draw, not of one seed.
 - Seed-level outliers are judged against the per-render band only; a single seed inside it is GREEN for that seed.
