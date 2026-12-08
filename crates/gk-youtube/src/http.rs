@@ -18,8 +18,12 @@ fn ensure_provider() {
 
 fn agent() -> ureq::Agent {
     ensure_provider();
+    // Per-phase limits instead of one 60 s global cap: the ANDROID stream of a 3.4 MB video needs
+    // about 108 s to arrive, and ureq's recv_body budget is total for the body (not idle per read).
     ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(Duration::from_secs(600)))
         .http_status_as_error(false)
         .user_agent("grainneukeln")
         .build()
