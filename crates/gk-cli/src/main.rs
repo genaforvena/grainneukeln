@@ -1078,20 +1078,25 @@ fn load_mq_src2(
             return Err(ExitCode::from(3));
         }
     };
-    if a.channels != source.channels || a.sample_rate != source.sample_rate {
+    // A mono second source on a stereo primary is widened the way Python does it: `slice_source` returns the mono
+    // segment, `_create_grain` overlays it on the stereo grain, and pydub `_sync` converts it with `audioop.tostereo`
+    // (the same samples in both channels). Any other channel mismatch stays refused.
+    if a.sample_rate != source.sample_rate || (a.channels != source.channels && a.channels != 1) {
         return Err(refuse(
-            "amc src2 must match the primary's channels and sample rate so far",
+            "amc src2 must match the primary's channels (or be mono) and sample rate so far",
         ));
     }
     // Per channel, as Python `slice_source` reads each channel of the second AudioSegment.
-    let ch = usize::from(a.channels.max(1));
+    let src_ch = usize::from(a.channels.max(1));
+    let ch = usize::from(source.channels.max(1));
     Ok(Some(
         (0..ch)
             .map(|c| {
+                let read = if src_ch == 1 { 0 } else { c };
                 a.samples
                     .iter()
-                    .skip(c)
-                    .step_by(ch)
+                    .skip(read)
+                    .step_by(src_ch)
                     .map(|v| (v * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16)
                     .collect()
             })
