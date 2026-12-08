@@ -332,6 +332,7 @@ pub fn android_vr_player_body(video_id: &str, visitor_data: &str) -> Value {
 pub struct Audio {
     pub bytes: Vec<u8>,
     pub mime_type: String,
+    pub title: Option<String>,
 }
 
 /// Downloads the audio of one video with no external program and no signature cipher: the watch
@@ -367,9 +368,14 @@ pub fn download_audio(video_id: &str) -> Result<Audio, String> {
     }
     let choice = pick_audio(&player)?;
     let bytes = crate::http::get_bytes(&choice.url, VR_USER_AGENT)?;
+    let title = player
+        .pointer("/videoDetails/title")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     Ok(Audio {
         bytes,
         mime_type: choice.mime_type,
+        title,
     })
 }
 

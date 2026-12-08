@@ -21,6 +21,43 @@ pub const AUDIO_EXTS: &[&str] = &[
     "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "wma", "aiff", "aif",
 ];
 
+/// Downloads the audio of a YouTube URL with no external program (`native::download_audio`) into
+/// `<output_dir>/downloads/`, named after the video title (or its id), and returns that file's path.
+/// The container is the stream's own (`.m4a` or `.webm`), not Python's mp3: no encoder is needed to
+/// fetch, and the decoder reads both.
+pub fn download_native(
+    url: &str,
+    output_dir: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let id = video_id_of(url).ok_or_else(|| format!("not a YouTube video URL: {url}"))?;
+    let audio = native::download_audio(&id).map_err(|e| format!("download of {id} failed: {e}"))?;
+    let ext = if audio.mime_type.starts_with("audio/webm") {
+        "webm"
+    } else {
+        "m4a"
+    };
+    let stem: String = audio
+        .title
+        .unwrap_or_else(|| id.clone())
+        .chars()
+        .map(|c| {
+            if "/\\:*?\"<>|".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(150)
+        .collect();
+    let dl_dir = output_dir.join("downloads");
+    std::fs::create_dir_all(&dl_dir)
+        .map_err(|e| format!("cannot create {}: {e}", dl_dir.display()))?;
+    let path = dl_dir.join(format!("{}.{ext}", stem.trim()));
+    std::fs::write(&path, &audio.bytes)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
 /// What a URL or a picked search hit gets while YouTube download is open work (owner ruling, 2026-12-08: no external
 /// programs). Printed by the CLI and shown on the TUI status line; nothing is downloaded.
 pub const DOWNLOAD_UNSUPPORTED: &str =

@@ -657,16 +657,19 @@ const SEARCH_N: usize = 12;
 
 /// A YouTube search: the query and the number of hits, as ranked results (native HTTPS).
 type SearchFn<'a> = dyn Fn(&str, usize) -> Result<Vec<gk_youtube::score::Ranked>, String> + 'a;
+/// Downloads a URL into `<dest>/downloads/` and returns the file (`gk_youtube::download_native` in the CLI).
+type DownloadFn<'a> = dyn Fn(&str, &Path) -> Result<PathBuf, String> + 'a;
 
-/// Python `main.py` source handling, without the download. Free text is searched on YouTube (native HTTPS) and
-/// the results are printed as Python does; a local path is returned unchanged. A URL, and the search hit at `pick`
-/// (1-based, default 1), cannot be downloaded in this release: `Err` carries `DOWNLOAD_UNSUPPORTED`.
-/// A failure whose text Python prints to stdout (no results, pick out of range) returns an empty `Err`
-/// after printing it, so the caller only sets the exit status.
-fn resolve_source(source: &Path, pick: Option<usize>) -> Result<PathBuf, String> {
+/// Python `main.py` source handling. Free text is searched on YouTube (native HTTPS) and the results are printed
+/// as Python does; a URL, or the search hit at `pick` (1-based, default 1), is downloaded into `<dest>/downloads/`
+/// with no external program; a local path is returned unchanged. A failure whose text Python prints to stdout (no
+/// results, pick out of range) returns an empty `Err` after printing it, so the caller only sets the exit status.
+fn resolve_source(source: &Path, dest: &Path, pick: Option<usize>) -> Result<PathBuf, String> {
     resolve_source_with(
         &|q: &str, n: usize| gk_youtube::native::search(q, n),
+        &|url: &str, dest: &Path| gk_youtube::download_native(url, dest),
         source,
+        dest,
         pick,
     )
 }
@@ -674,13 +677,16 @@ fn resolve_source(source: &Path, pick: Option<usize>) -> Result<PathBuf, String>
 /// `resolve_source` with the search function injected (tests run a fake one).
 fn resolve_source_with(
     search: &SearchFn<'_>,
+    download: &DownloadFn<'_>,
     source: &Path,
+    dest: &Path,
     pick: Option<usize>,
 ) -> Result<PathBuf, String> {
     let text = source.to_string_lossy();
     let text = text.trim();
     if gk_youtube::is_url(text) {
-        return Err(gk_youtube::DOWNLOAD_UNSUPPORTED.to_string());
+        println!("Downloading {text}…");
+        return download(text, dest);
     }
     if gk_youtube::is_local_path(text) {
         return Ok(source.to_path_buf());
@@ -715,7 +721,7 @@ fn resolve_source_with(
     }
     let chosen = &results[pick];
     println!("Loading #{}: {}", pick + 1, chosen.title);
-    Err(gk_youtube::DOWNLOAD_UNSUPPORTED.to_string())
+    download(&chosen.url, dest)
 }
 
 /// Enter on the TUI amc bar: the CLI's own amc parser decides whether the line is valid.
@@ -1051,7 +1057,7 @@ fn main() -> ExitCode {
         eprintln!("UNSUPPORTED: a series amc line needs a directory destination, not a .wav file");
         return ExitCode::from(2);
     }
-    match resolve_source(cli.source(), cli.pick) {
+    match resolve_source(cli.source(), cli.dest_dir(), cli.pick) {
         Ok(path) => cli.source = Some(path),
         Err(msg) => {
             if !msg.is_empty() {
@@ -1306,7 +1312,7 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
         cli.uxn_stride.unwrap_or(1),
         cli.uxn_start.unwrap_or(0),
     );
-    match resolve_source(cli.source(), cli.pick) {
+    match resolve_source(cli.source(), cli.dest_dir(), cli.pick) {
         Ok(path) => cli.source = Some(path),
         Err(msg) => {
             if !msg.is_empty() {
@@ -1981,23 +1987,49 @@ mod tests {
         Ok(Vec::new())
     }
 
+    fn no_download(_: &str, _: &Path) -> Result<PathBuf, String> {
+        Err("no download expected in this test".into())
+    }
+
+    fn fake_download(url: &str, dest: &Path) -> Result<PathBuf, String> {
+        Ok(dest.join("downloads").join(format!("{}.m4a", url.len())))
+    }
+
     #[test]
     fn local_path_is_used_as_given() {
-        let got = resolve_source_with(&no_search, Path::new("in.wav"), None);
+        let got = resolve_source_with(
+            &no_search,
+            &no_download,
+            Path::new("in.wav"),
+            Path::new("out"),
+            None,
+        );
         assert_eq!(got, Ok(PathBuf::from("in.wav")));
     }
 
     #[test]
-    fn a_url_is_not_downloaded_and_says_so() {
-        let got = resolve_source_with(&no_search, Path::new("https://example.com/a.wav"), None);
-        assert_eq!(got, Err(gk_youtube::DOWNLOAD_UNSUPPORTED.to_string()));
+    fn a_url_is_downloaded_into_the_destination() {
+        let got = resolve_source_with(
+            &no_search,
+            &fake_download,
+            Path::new("https://www.youtube.com/watch?v=jNQXAC9IVRw"),
+            Path::new("out"),
+            None,
+        );
+        assert_eq!(got, Ok(PathBuf::from("out/downloads/43.m4a")));
     }
 
     #[test]
-    fn free_text_is_searched_and_the_pick_is_not_downloaded() {
+    fn free_text_is_searched_and_the_pick_is_downloaded() {
         for pick in [None, Some(1)] {
-            let got = resolve_source_with(&one_hit, Path::new("Radiohead - Karma Police"), pick);
-            assert_eq!(got, Err(gk_youtube::DOWNLOAD_UNSUPPORTED.to_string()));
+            let got = resolve_source_with(
+                &one_hit,
+                &fake_download,
+                Path::new("Radiohead - Karma Police"),
+                Path::new("out"),
+                pick,
+            );
+            assert_eq!(got, Ok(PathBuf::from("out/downloads/37.m4a".to_string())));
         }
     }
 
@@ -2005,13 +2037,27 @@ mod tests {
     /// (an empty `Err` here, the message already on stdout).
     #[test]
     fn pick_past_the_last_result_is_an_error() {
-        let err = resolve_source_with(&one_hit, Path::new("Karma Police"), Some(5)).unwrap_err();
+        let err = resolve_source_with(
+            &one_hit,
+            &no_download,
+            Path::new("Karma Police"),
+            Path::new("out"),
+            Some(5),
+        )
+        .unwrap_err();
         assert_eq!(err, "");
     }
 
     #[test]
     fn free_text_with_no_results_is_an_error() {
-        let err = resolve_source_with(&no_hits, Path::new("nothing here"), None).unwrap_err();
+        let err = resolve_source_with(
+            &no_hits,
+            &no_download,
+            Path::new("nothing here"),
+            Path::new("out"),
+            None,
+        )
+        .unwrap_err();
         assert_eq!(err, "");
     }
 

@@ -348,9 +348,13 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    token. DONE in code: `native::download_audio(video_id)` in `crates/gk-youtube/src/native.rs` (watch page ->
    visitorData; ANDROID_VR player POST via `http::post_json`; `pick_audio` (highest bitrate, plain url); whole-file GET
    via `http::get_bytes` with the same User-Agent). Live test `live_audio_download_fetches_a_whole_stream` passes
-   (`cargo test -p gk-youtube --lib -- --ignored live_audio_download`, 13.5 s). NOT YET WIRED: `gk-cli` still answers
-   `DOWNLOAD_UNSUPPORTED` for URLs. Next: wire the CLI and TUI to `download_audio` (destination rules per the Python
-   program), then prove `gk <url>` on a clean machine and record it here.
+   (`cargo test -p gk-youtube --lib -- --ignored live_audio_download`, 13.5 s). CLI WIRED 12-08 14:24Z:
+   `gk_youtube::download_native(url, dest)` writes `<dest>/downloads/<title>.m4a|.webm` (the stream's own container,
+   not Python's mp3: no encoder needed to fetch; the decoder reads both). Live: `gk https://www.youtube.com/watch?v=jNQXAC9IVRw
+   /tmp/porter-yt/out amc m rw` downloaded `Me at the zoo.m4a` (309288 bytes) and wrote the WAV and MP3. Not yet: the TUI
+   (`gk-tui` app.rs still answers `DOWNLOAD_UNSUPPORTED` and runs yt-dlp for search/download on its worker), the
+   free-text search still uses yt-dlp in the TUI, and the `gk-youtube` yt-dlp download path is still compiled in. Next:
+   TUI wiring, then remove the yt-dlp download path (owner: no external program).
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
