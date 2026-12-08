@@ -85,6 +85,18 @@ pub(crate) fn pick_start(
     }
 }
 
+/// Python `_create_grain`'s snap cut length (`snap` on, and the candidate pool non-empty): the natural
+/// transient unit from `start` to the next pool onset (`onsets`, the full pool, not the candidates; `grain_len`
+/// when none is later), capped at the end of the audio, then clamped to 0.5x..1.5x `grain_len` and truncated
+/// as Python's `int(...)`. The grain is then pitch-preservingly stretched back to `grain_len` (not here).
+pub fn snap_cut_len(start: i64, onsets: &[i64], audio_ms: i64, grain_len: i64) -> i64 {
+    let next = onsets.iter().copied().filter(|&o| o > start).min();
+    let raw = next.map_or(grain_len, |o| o - start);
+    let capped = raw.min(audio_ms - start).max(1) as f64;
+    let g = grain_len as f64;
+    capped.min(g * 1.5).max(g * 0.5).trunc() as i64
+}
+
 /// Python `automixer/effects/groove.py` `swing_offset`: off-beats (odd slots) are delayed by
 /// `max(0, (swing - 50) / 50) * sub_ms`; on-beats and `swing <= 50` never move.
 pub fn swing_offset(slot_index: usize, swing_pct: f64, sub_ms: f64) -> f64 {
@@ -407,6 +419,22 @@ mod tests {
         1802, 2221, 1382, 592, 2221, 592, 592, 2616, 1802, 2616, 2616, 2616, 592, 2221, 1802, 1382,
         987, 2616,
     ];
+
+    #[test]
+    fn snap_cut_len_is_the_transient_unit_clamped_to_half_to_one_and_a_half_grains() {
+        // Next onset 100 ms after the start, grain 60 ms: 100 is clamped down to 1.5 x 60 = 90.
+        assert_eq!(snap_cut_len(0, &[0, 100], 1000, 60), 90);
+        // Next onset 40 ms after the start: 40 is above the 30 ms floor, kept.
+        assert_eq!(snap_cut_len(0, &[0, 40], 1000, 60), 40);
+        // Next onset 10 ms after the start: clamped up to half a grain.
+        assert_eq!(snap_cut_len(0, &[0, 10], 1000, 60), 30);
+        // No later onset: the unit is one grain.
+        assert_eq!(snap_cut_len(500, &[0, 100], 1000, 60), 60);
+        // The audio ends 20 ms after the start (the cap wins, then the floor lifts it to 30).
+        assert_eq!(snap_cut_len(980, &[0, 100], 1000, 60), 30);
+        // Fractional floor truncates: grain 61, floor 30.5 -> 30.
+        assert_eq!(snap_cut_len(0, &[0, 1], 1000, 61), 30);
+    }
 
     #[test]
     fn grain_len_rounds_half_even() {
