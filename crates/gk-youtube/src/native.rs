@@ -5,7 +5,7 @@
 //! deciphering (a format with a plain `url`, not a `signatureCipher`). The HTTP fetch and TLS
 //! are not here: they wait for the owner's TLS decision (see `docs/rust-port.md`).
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The audio stream chosen from a player response.
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +292,87 @@ pub fn search(query: &str, n: usize) -> Result<Vec<crate::score::Ranked>, String
     Ok(crate::score::rank_entries(&entries, query))
 }
 
+/// The web player key every YouTube page carries; the player API accepts it for any client.
+const PLAYER_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
+/// The Oculus YouTube client. Its player answers with plain stream urls when it is sent visitor data.
+const VR_USER_AGENT: &str = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+
+/// The `visitorData` value of a watch page. Without it the ANDROID_VR player answers
+/// `LOGIN_REQUIRED` ("not a bot").
+pub fn visitor_data(html: &str) -> Option<String> {
+    let marker = "\"visitorData\":\"";
+    let start = html.find(marker)? + marker.len();
+    let end = html[start..].find('"')?;
+    Some(html[start..start + end].to_string())
+}
+
+/// The ANDROID_VR player request body for one video.
+pub fn android_vr_player_body(video_id: &str, visitor_data: &str) -> Value {
+    json!({
+        "context": {"client": {
+            "clientName": "ANDROID_VR",
+            "clientVersion": "1.65.10",
+            "deviceMake": "Oculus",
+            "deviceModel": "Quest 3",
+            "androidSdkVersion": 32,
+            "osName": "Android",
+            "osVersion": "12L",
+            "hl": "en",
+            "gl": "US",
+            "visitorData": visitor_data,
+        }},
+        "videoId": video_id,
+        "contentCheckOk": true,
+        "racyCheckOk": true,
+    })
+}
+
+/// The audio of one video: its bytes and the mime type of the stream they came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Audio {
+    pub bytes: Vec<u8>,
+    pub mime_type: String,
+}
+
+/// Downloads the audio of one video with no external program and no signature cipher: the watch
+/// page gives the visitor data, the ANDROID_VR player API gives plain stream urls, and the best
+/// audio stream is fetched whole. Verified live 12-08 (curl): itag 139 came back as the full file.
+pub fn download_audio(video_id: &str) -> Result<Audio, String> {
+    let watch = crate::http::get_text(&format!("https://www.youtube.com/watch?v={video_id}"))
+        .map_err(|e| format!("YouTube watch page failed: {e}"))?;
+    let visitor = visitor_data(&watch).ok_or("watch page has no visitorData")?;
+    let body = android_vr_player_body(video_id, &visitor).to_string();
+    let url =
+        format!("https://www.youtube.com/youtubei/v1/player?prettyPrint=false&key={PLAYER_KEY}");
+    let text = crate::http::post_json(
+        &url,
+        &[
+            ("X-Goog-Visitor-Id", visitor.as_str()),
+            ("User-Agent", VR_USER_AGENT),
+        ],
+        &body,
+    )?;
+    let player: Value =
+        serde_json::from_str(&text).map_err(|e| format!("player response is not JSON: {e}"))?;
+    let status = player
+        .pointer("/playabilityStatus/status")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if status != "OK" {
+        let reason = player
+            .pointer("/playabilityStatus/reason")
+            .and_then(Value::as_str)
+            .unwrap_or("no reason given");
+        return Err(format!("YouTube says {status}: {reason}"));
+    }
+    let choice = pick_audio(&player)?;
+    let bytes = crate::http::get_bytes(&choice.url, VR_USER_AGENT)?;
+    Ok(Audio {
+        bytes,
+        mime_type: choice.mime_type,
+    })
+}
+
 #[cfg(test)]
 mod http_tests {
     use super::*;
@@ -306,5 +387,18 @@ mod http_tests {
         assert_eq!(seconds_of("3:45"), Some(225.0));
         assert_eq!(seconds_of("1:02:03"), Some(3723.0));
         assert_eq!(seconds_of("live"), None);
+    }
+
+    /// Live check, not in CI: needs network. Downloads the whole audio of one short public video.
+    #[test]
+    #[ignore]
+    fn live_audio_download_fetches_a_whole_stream() {
+        let audio = download_audio("jNQXAC9IVRw").unwrap_or_else(|e| panic!("ERR {e}"));
+        assert!(
+            audio.bytes.len() > 10_000,
+            "only {} bytes",
+            audio.bytes.len()
+        );
+        assert!(!audio.bytes.starts_with(b"<"), "got a page, not media");
     }
 }

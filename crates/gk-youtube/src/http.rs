@@ -16,30 +16,63 @@ fn ensure_provider() {
     });
 }
 
-/// GET `url` over HTTPS and return the body as text. A non-2xx status is an error that carries the
-/// status line, so a YouTube consent or block page is visible to the caller.
-pub fn get_text(url: &str) -> Result<String, String> {
+fn agent() -> ureq::Agent {
     ensure_provider();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(60)))
         .http_status_as_error(false)
         .user_agent("grainneukeln")
         .build()
-        .into();
-    let mut response = agent
-        .get(url)
-        .header("Accept-Language", "en-US,en;q=0.9")
-        .call()
-        .map_err(|e| format!("GET {url} failed: {e}"))?;
+        .into()
+}
+
+/// Reads the response; a non-2xx status is an error that carries the status line, so a YouTube
+/// consent or block page is visible to the caller.
+fn finish(url: &str, mut response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, String> {
     let status = response.status();
     let body = response
         .body_mut()
-        .read_to_string()
+        .read_to_vec()
         .map_err(|e| format!("reading {url} failed: {e}"))?;
     if !status.is_success() {
         return Err(format!("GET {url} answered {status}"));
     }
     Ok(body)
+}
+
+/// GET `url` over HTTPS and return the body as text.
+pub fn get_text(url: &str) -> Result<String, String> {
+    let response = agent()
+        .get(url)
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .call()
+        .map_err(|e| format!("GET {url} failed: {e}"))?;
+    let body = finish(url, response)?;
+    String::from_utf8(body).map_err(|e| format!("{url} is not UTF-8: {e}"))
+}
+
+/// POST a JSON `body` to `url` with the given extra headers and return the response text.
+pub fn post_json(url: &str, headers: &[(&str, &str)], body: &str) -> Result<String, String> {
+    let mut request = agent().post(url).header("Content-Type", "application/json");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request
+        .send(body)
+        .map_err(|e| format!("POST {url} failed: {e}"))?;
+    let bytes = finish(url, response)?;
+    String::from_utf8(bytes).map_err(|e| format!("{url} is not UTF-8: {e}"))
+}
+
+/// GET `url` as raw bytes with the given User-Agent. Stream URLs from the player API are only
+/// served to the client that asked for them, so the caller passes that client's User-Agent.
+pub fn get_bytes(url: &str, user_agent: &str) -> Result<Vec<u8>, String> {
+    let response = agent()
+        .get(url)
+        .header("User-Agent", user_agent)
+        .call()
+        .map_err(|e| format!("GET {url} failed: {e}"))?;
+    finish(url, response)
 }
 
 #[cfg(test)]

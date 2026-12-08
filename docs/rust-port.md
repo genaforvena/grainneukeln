@@ -339,6 +339,18 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    `playabilityStatus: UNPLAYABLE, "The page needs to be reloaded"`. No direct url came back from any client. So
    the direct-url path needs a proof-of-origin token (PO token) or a SABR client. That is not a pure-Rust
    one-request fetch; the decision on the download path moves to the owner.
+   Research 12-08 14:2xZ (porter, curl, dev only, jNQXAC9IVRw): innertube `/player` with the `ANDROID_VR` client
+   (clientVersion 1.65.10, deviceMake Oculus, deviceModel Quest 3, androidSdkVersion 32, osVersion 12L) answers
+   `LOGIN_REQUIRED "Sign in to confirm you're not a bot"` without visitor data. WITH `visitorData` taken from the watch
+   page (`"visitorData":"..."` in the page HTML, sent in the context and as `X-Goog-Visitor-Id`) it answers OK with 4
+   audio formats carrying plain `url` (itags 139, 140, 249, 251; no signatureCipher). A ranged GET of itag 139 returned
+   206 with the whole 117526-byte file (`ftyp` box, equal to contentLength). So the direct-url path works WITHOUT a PO
+   token. DONE in code: `native::download_audio(video_id)` in `crates/gk-youtube/src/native.rs` (watch page ->
+   visitorData; ANDROID_VR player POST via `http::post_json`; `pick_audio` (highest bitrate, plain url); whole-file GET
+   via `http::get_bytes` with the same User-Agent). Live test `live_audio_download_fetches_a_whole_stream` passes
+   (`cargo test -p gk-youtube --lib -- --ignored live_audio_download`, 13.5 s). NOT YET WIRED: `gk-cli` still answers
+   `DOWNLOAD_UNSUPPORTED` for URLs. Next: wire the CLI and TUI to `download_audio` (destination rules per the Python
+   program), then prove `gk <url>` on a clean machine and record it here.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
