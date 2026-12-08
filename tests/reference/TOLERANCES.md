@@ -582,3 +582,12 @@ max diff 3946 over the first 4096 frames, because the Rust decode starts late. L
 alignment is Rust delayed by 1681 frames, which matches row 145's leading-delay note. Residual at that lag, max 932,
 is not yet explained (possibly the encoder settings differ, or a finer delay). Cause, as far as measured: the Rust
 MP3 has no gapless trim (no encoder-delay trim in `gk_audio::encode_mp3`). Routed to porter.
+
+Diagnosis 2026-12-08 ~03:13Z (oracle, same WAV in, ffmpeg libmp3lame re-encodes of the Rust WAV, same decoder):
+- Python's MP3 matches ffmpeg at its DEFAULT quality within 1 LSB (lag 0, max 1). ffmpeg's default is
+  `-compression_level 3` (byte-identical to explicit 3; 2, 4 and 5 differ).
+- Rust `encode_mp3` uses `Quality::Best` (LAME quality 0). Quality 0 against Python: max 932 at lag 0, which is the
+  residual seen above. So the residual is the encoder quality, not the decoder or the delay.
+- The 1681-frame lead is the missing gapless trim, a separate defect.
+- Fix for porter: `Quality::VeryNice` (mp3lame-encoder 0.3.0, value 3) and gapless trim in `encode_mp3`. Expected
+  after both: frame count exact and head within 4 LSB, to be checked by oracle in a fresh run.
