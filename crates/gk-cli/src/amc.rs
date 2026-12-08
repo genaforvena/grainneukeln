@@ -381,17 +381,20 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
 }
 
 /// Python `parse_stream_spec` for the `pr` token: `ratio[@length]` segments joined by `;`, e.g. `4;3`
-/// or `3@120;2@80`. A banded segment (`:low-high`) is refused until the band filter is ported in poly.
+/// or `3@120;2@80`, each optionally `:low-high` for its one band (Python `parse_stream_spec`).
 fn parse_streams(spec: &str) -> Result<Vec<gk_mix::poly_plan::PolyStream>, String> {
     let bad = || format!("amc token pr takes ratio[@length] segments joined by ';', got {spec:?}");
     let mut streams = Vec::new();
     for seg in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let (head, band) = seg.split_once(':').unwrap_or((seg, ""));
-        if !band.is_empty() {
-            return Err(format!(
-                "UNSUPPORTED: amc pr segment {seg:?} has a band; banded poly streams are not ported yet (docs/parity-matrix.md)"
-            ));
-        }
+        // `:low-high` is the stream's one band (Python `parse_stream_spec`: `ChannelConfig(int(low), int(high))`).
+        let band = if band.is_empty() {
+            None
+        } else {
+            let (low, high) = band.split_once('-').ok_or_else(bad)?;
+            let channels = parse_channels(&format!("{low},{high}")).map_err(|_| bad())?;
+            channels.first().and_then(|c| c.band)
+        };
         let (ratio, length) = head.split_once('@').unwrap_or((head, ""));
         let ratio = ratio.trim().parse::<i64>().map_err(|_| bad())?;
         let length_ms = if length.is_empty() {
@@ -403,7 +406,11 @@ fn parse_streams(spec: &str) -> Result<Vec<gk_mix::poly_plan::PolyStream>, Strin
             }
             Some(l)
         };
-        streams.push(gk_mix::poly_plan::PolyStream { ratio, length_ms });
+        streams.push(gk_mix::poly_plan::PolyStream {
+            ratio,
+            length_ms,
+            band,
+        });
     }
     if streams.is_empty() {
         return Err(bad());

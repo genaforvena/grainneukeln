@@ -14,7 +14,7 @@ use crate::shape::cut_grain_channels_i16;
 
 /// One grain of a polyrhythm stream: stream index, placement on that stream's grid, source cut start, length,
 /// and its reverse draw and shape flag (see [`crate::q_plan::QGrain`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PolyGrain {
     pub stream: usize,
     pub place_ms: i64,
@@ -22,6 +22,8 @@ pub struct PolyGrain {
     pub len_ms: i64,
     pub reverse: bool,
     pub shaped: bool,
+    /// The stream's own band (Python `s["channels"] = [ChannelConfig(low, high)]`); `None` reads `bands`.
+    pub band: Option<(f64, f64)>,
 }
 
 /// One stream of a polyrhythm mix: `ratio` grains per beat and an optional grain length (Python `pr`
@@ -30,6 +32,9 @@ pub struct PolyGrain {
 pub struct PolyStream {
     pub ratio: i64,
     pub length_ms: Option<f64>,
+    /// `ratio[@length]:low-high` (Python `parse_stream_spec`): the stream's one band in Hz. `None` is full band,
+    /// which reads the mix's `c` channel list.
+    pub band: Option<(f64, f64)>,
 }
 
 /// Python's default streams (`PolyphonicAutoMixer.mix` with `streams=None`): 4 against 3, full band.
@@ -38,10 +43,12 @@ pub fn default_streams() -> Vec<PolyStream> {
         PolyStream {
             ratio: 4,
             length_ms: None,
+            band: None,
         },
         PolyStream {
             ratio: 3,
             length_ms: None,
+            band: None,
         },
     ]
 }
@@ -101,6 +108,7 @@ pub fn plan_poly(
                 len_ms: grain_len,
                 reverse,
                 shaped,
+                band: s.band,
             });
             pos += step_ms;
         }
@@ -165,6 +173,15 @@ pub fn render_poly_channels_i16(
         // Python `_create_grain` order: channel cut, tempo change (`ss`), envelope. A source no longer than
         // one grain (`shaped` false) skips both.
         let stretch = stretch_allowed && g.shaped;
+        // A banded stream reads only its own band (Python `_create_grain` with the stream's channel list).
+        let own: [Option<(f64, f64)>; 1];
+        let grain_bands: &[Option<(f64, f64)>] = match g.band {
+            Some(b) => {
+                own = [Some(b)];
+                &own
+            }
+            None => bands,
+        };
         let mut flat: Vec<i16> = Vec::new();
         if ch == 1 {
             let piece = cut_grain_channels_i16(
@@ -175,7 +192,7 @@ pub fn render_poly_channels_i16(
                 g.reverse,
                 g.shaped && !stretch,
                 env_pct,
-                bands,
+                grain_bands,
             )?;
             flat = if stretch {
                 stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
@@ -191,7 +208,14 @@ pub fn render_poly_channels_i16(
                     sources[c]
                 };
                 cuts.push(cut_grain_channels_i16(
-                    src, rate, g.start_ms, g.len_ms, g.reverse, g.shaped, env_pct, bands,
+                    src,
+                    rate,
+                    g.start_ms,
+                    g.len_ms,
+                    g.reverse,
+                    g.shaped,
+                    env_pct,
+                    grain_bands,
                 )?);
             }
             let len = cuts.iter().map(Vec::len).min().unwrap_or(0);
@@ -282,11 +306,51 @@ mod tests {
         let s = |r| PolyStream {
             ratio: r,
             length_ms: None,
+            band: None,
         };
         assert_eq!(cycle_of(&[s(4), s(6)]), Some(12));
         assert_eq!(cycle_of(&[s(3), s(2)]), Some(6));
         assert_eq!(cycle_of(&[s(5)]), Some(5));
         assert_eq!(cycle_of(&[s(i64::MAX), s(i64::MAX - 1)]), None);
+    }
+
+    #[test]
+    fn a_banded_stream_reads_only_its_band() {
+        // Python: a `pr` stream with `:low-high` gets `channels = [ChannelConfig(low, high)]`, so its grains are
+        // band-passed by that band alone. The same single band as the mix's `c` list must render the same plan.
+        let src: Vec<i16> = (0..3200).map(|i| ((i * 37) % 2000 - 1000) as i16).collect();
+        let banded = [PolyStream {
+            ratio: 4,
+            length_ms: None,
+            band: Some((200.0, 3000.0)),
+        }];
+        let full = [PolyStream {
+            ratio: 4,
+            length_ms: None,
+            band: None,
+        }];
+        let mut rng = PyRandom::seed(7);
+        let plan_b = plan_poly(395.0, &banded, 3200, &ONSETS, 0.0, &mut rng);
+        let mut rng = PyRandom::seed(7);
+        let plan_f = plan_poly(395.0, &full, 3200, &ONSETS, 0.0, &mut rng);
+        assert_eq!(plan_b.len(), plan_f.len());
+        let out_b =
+            render_poly_channels_i16(&[&src], 1000, &plan_b, 1, 3200, 0.0, &[None], 1.0).unwrap();
+        let out_c = render_poly_channels_i16(
+            &[&src],
+            1000,
+            &plan_f,
+            1,
+            3200,
+            0.0,
+            &[Some((200.0, 3000.0))],
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(out_b, out_c);
+        let out_full =
+            render_poly_channels_i16(&[&src], 1000, &plan_f, 1, 3200, 0.0, &[None], 1.0).unwrap();
+        assert_ne!(out_b, out_full, "the band must change the grains");
     }
 
     #[test]
@@ -296,10 +360,12 @@ mod tests {
             PolyStream {
                 ratio: 4,
                 length_ms: Some(50.4),
+                band: None,
             },
             PolyStream {
                 ratio: 3,
                 length_ms: Some(0.0),
+                band: None,
             },
         ];
         let plan = plan_poly(395.0, &streams, 3200, &ONSETS, 0.0, &mut rng);
@@ -332,6 +398,7 @@ mod stereo_tests {
             len_ms: 2,
             reverse,
             shaped: false,
+            band: None,
         }
     }
 

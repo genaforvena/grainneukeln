@@ -2158,15 +2158,20 @@ mod tests {
     }
 
     #[test]
-    fn pr_token_parses_full_band_streams_and_refuses_bands_and_other_modes() {
+    fn pr_token_parses_full_and_banded_streams_and_refuses_other_modes() {
         let p = parse_amc_line("amc m poly pr 3;2@120").unwrap();
         let st = p.streams.clone().unwrap();
         assert_eq!(st.len(), 2);
         assert_eq!((st[0].ratio, st[0].length_ms), (3, None));
         assert_eq!((st[1].ratio, st[1].length_ms), (2, Some(120.0)));
-        assert!(parse_amc_line("amc m poly pr 4:1-2000;3")
-            .unwrap_err()
-            .contains("UNSUPPORTED"));
+        assert_eq!(st[0].band, None);
+        // Python `parse_stream_spec`: `ratio[@length]:low-high`, one band per stream.
+        let p = parse_amc_line("amc m poly pr 4:1-2000;3@90:6000-15000").unwrap();
+        let st = p.streams.clone().unwrap();
+        assert_eq!(st[0].band, Some((1.0, 2000.0)));
+        assert_eq!((st[1].ratio, st[1].length_ms), (3, Some(90.0)));
+        assert_eq!(st[1].band, Some((6000.0, 15000.0)));
+        assert!(parse_amc_line("amc m poly pr 4:1;3").is_err());
         assert!(parse_amc_line("amc m poly pr ;").is_err());
         assert!(parse_amc_line("amc m poly pr x").is_err());
         assert!(parse_amc_line("amc m rw pr 3;2").is_err());
