@@ -304,11 +304,38 @@ pub fn search(query: &str, n: usize) -> Result<Vec<crate::score::Ranked>, String
 
 /// The web player key every YouTube page carries; the player API accepts it for any client.
 const PLAYER_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
-/// The Oculus YouTube client. Its player answers with plain stream urls when it is sent visitor data.
-const VR_USER_AGENT: &str = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+/// One innertube client the player API is asked as. Each answers plain stream urls when it is sent
+/// the watch page's visitor data; which one serves a given video differs (see `PLAYER_CLIENTS`).
+pub struct PlayerClient {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub user_agent: &'static str,
+}
 
-/// The `visitorData` value of a watch page. Without it the ANDROID_VR player answers
-/// `LOGIN_REQUIRED` ("not a bot").
+/// Tried in order. Verified 12-08: for dQw4w9WgXcQ and aqz-KE-bpKQ the ANDROID_VR stream url never
+/// answers the GET in gk (60 s timeout; curl gets 403 on a ranged GET), while the ANDROID url
+/// answers 200 with the whole file (dQw4w9WgXcQ: 11829048 bytes, 4.6 s by curl). ANDROID_VR stays
+/// last as the fallback that served jNQXAC9IVRw.
+pub const PLAYER_CLIENTS: [PlayerClient; 3] = [
+    PlayerClient {
+        name: "ANDROID",
+        version: "20.10.38",
+        user_agent: "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip",
+    },
+    PlayerClient {
+        name: "IOS",
+        version: "20.10.4",
+        user_agent: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    },
+    PlayerClient {
+        name: "ANDROID_VR",
+        version: "1.65.10",
+        user_agent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+    },
+];
+
+/// The `visitorData` value of a watch page. Without it the player answers `LOGIN_REQUIRED`
+/// ("not a bot").
 pub fn visitor_data(html: &str) -> Option<String> {
     let marker = "\"visitorData\":\"";
     let start = html.find(marker)? + marker.len();
@@ -316,21 +343,33 @@ pub fn visitor_data(html: &str) -> Option<String> {
     Some(html[start..start + end].to_string())
 }
 
-/// The ANDROID_VR player request body for one video.
-pub fn android_vr_player_body(video_id: &str, visitor_data: &str) -> Value {
+/// The player request body for one video and one client.
+pub fn player_body(client: &PlayerClient, video_id: &str, visitor_data: &str) -> Value {
+    let device = match client.name {
+        "ANDROID_VR" => json!({
+            "deviceMake": "Oculus", "deviceModel": "Quest 3",
+            "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L",
+        }),
+        "ANDROID" => json!({"androidSdkVersion": 30, "osName": "Android", "osVersion": "11"}),
+        _ => json!({
+            "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+            "osName": "iPhone", "osVersion": "18.3.2.22D82",
+        }),
+    };
+    let mut context = json!({
+        "clientName": client.name,
+        "clientVersion": client.version,
+        "hl": "en",
+        "gl": "US",
+        "visitorData": visitor_data,
+    });
+    if let (Some(base), Some(extra)) = (context.as_object_mut(), device.as_object()) {
+        for (key, value) in extra {
+            base.insert(key.clone(), value.clone());
+        }
+    }
     json!({
-        "context": {"client": {
-            "clientName": "ANDROID_VR",
-            "clientVersion": "1.65.10",
-            "deviceMake": "Oculus",
-            "deviceModel": "Quest 3",
-            "androidSdkVersion": 32,
-            "osName": "Android",
-            "osVersion": "12L",
-            "hl": "en",
-            "gl": "US",
-            "visitorData": visitor_data,
-        }},
+        "context": {"client": context},
         "videoId": video_id,
         "contentCheckOk": true,
         "racyCheckOk": true,
@@ -346,20 +385,36 @@ pub struct Audio {
 }
 
 /// Downloads the audio of one video with no external program and no signature cipher: the watch
-/// page gives the visitor data, the ANDROID_VR player API gives plain stream urls, and the best
-/// audio stream is fetched whole. Verified live 12-08 (curl): itag 139 came back as the full file.
+/// page gives the visitor data, the player API gives plain stream urls, and the best audio stream
+/// is fetched whole. The clients in `PLAYER_CLIENTS` are tried in order; the first whose audio
+/// urls serve the file wins. Verified live 12-08 (curl): itag 139 came back as the full file.
 pub fn download_audio(video_id: &str) -> Result<Audio, String> {
     let watch = crate::http::get_text(&format!("https://www.youtube.com/watch?v={video_id}"))
         .map_err(|e| format!("YouTube watch page failed: {e}"))?;
     let visitor = visitor_data(&watch).ok_or("watch page has no visitorData")?;
-    let body = android_vr_player_body(video_id, &visitor).to_string();
+    let mut failures = Vec::new();
+    for client in &PLAYER_CLIENTS {
+        match download_with_client(client, video_id, &visitor) {
+            Ok(audio) => return Ok(audio),
+            Err(e) => failures.push(format!("{}: {e}", client.name)),
+        }
+    }
+    Err(failures.join("; "))
+}
+
+fn download_with_client(
+    client: &PlayerClient,
+    video_id: &str,
+    visitor: &str,
+) -> Result<Audio, String> {
+    let body = player_body(client, video_id, visitor).to_string();
     let url =
         format!("https://www.youtube.com/youtubei/v1/player?prettyPrint=false&key={PLAYER_KEY}");
     let text = crate::http::post_json(
         &url,
         &[
-            ("X-Goog-Visitor-Id", visitor.as_str()),
-            ("User-Agent", VR_USER_AGENT),
+            ("X-Goog-Visitor-Id", visitor),
+            ("User-Agent", client.user_agent),
         ],
         &body,
     )?;
@@ -379,7 +434,7 @@ pub fn download_audio(video_id: &str) -> Result<Audio, String> {
     let mut failures = Vec::new();
     let mut fetched = None;
     for choice in audio_candidates(&player)? {
-        match crate::http::get_bytes(&choice.url, VR_USER_AGENT) {
+        match crate::http::get_bytes(&choice.url, client.user_agent) {
             Ok(bytes) => {
                 fetched = Some((bytes, choice));
                 break;
