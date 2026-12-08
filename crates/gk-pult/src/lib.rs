@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 
 pub const DEFAULT_PORT: u16 = 8731;
 /// The phone page, the same file the Python pult serves. Compiled in, so the binary carries it.
-pub const PAGE: &[u8] = include_bytes!("../../../pult/index.html");
+pub const PAGE: &[u8] = include_bytes!("../page.html");
 /// Largest request body the pult reads. The POST bodies are a few words; anything bigger is refused.
 pub const MAX_BODY: usize = 64 * 1024;
 /// The POST routes the Python pult has. Rust answers each with 501 until it is wired.

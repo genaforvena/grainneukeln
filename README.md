@@ -79,40 +79,34 @@ The program grinds files on its own. These add playback and recording; each is l
 | YouTube search | none (native HTTPS) | none (native HTTPS) | not affected |
 | YouTube URL | not supported in this release; the load is refused with a message | same | local files are not affected |
 
-## Run the Python reference (Python 3.12+, no Conda)
+## The Python original
 
-```bash
-uv venv .venv && . .venv/bin/activate     # or: python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt           # TUI/GUI extras are optional
-# system prerequisite: ffmpeg  (pydub uses it for mp3/m4a/webm)
-```
-
-Beat detection and time-stretch use **librosa** — no `madmom`/`rubberband` build needed. The Conda
-flow still works but isn't required.
+This program is a Rust port. The Python implementation, with its GUI, is kept at the
+[`python-final`](https://github.com/genaforvena/grainneukeln/tree/python-final) tag and in release v0.1.2.
 
 ---
 
 ## Use it — command line
 
 ```bash
-python main.py <audio file or YouTube URL> <output dir> [amc params]
+gk <audio file or YouTube URL> <output dir> [amc params]
 ```
 
 ```bash
 # default automix — fast path, raw grains (no band-pass filtering)
-python main.py song.mp3 output/
+gk song.mp3 output/
 
 # half-length grains, each grain a touch faster, whole mix a touch slower
-python main.py song.mp3 output/ amc l /2 ss 1.2 s 0.9
+gk song.mp3 output/ amc l /2 ss 1.2 s 0.9
 
 # two frequency bands (bass + air), tighter windows — opts into band-pass filtering
-python main.py song.mp3 output/ amc c 1,250;10000,15000 w 6
+gk song.mp3 output/ amc c 1,250;10000,15000 w 6
 
 # reproducible render — same seed + same params = byte-identical output
-python main.py song.mp3 output/ amc seed 42 l /2 ss 1.2
+gk song.mp3 output/ amc seed 42 l /2 ss 1.2
 
 # a whole sweep at once — one file per grain length
-python main.py song.mp3 output/ amc l [/2,/3,/4]
+gk song.mp3 output/ amc l [/2,/3,/4]
 ```
 
 You can also pass a YouTube URL or an `"artist - track"` search string in place of a file, and it
@@ -125,9 +119,9 @@ will fetch the audio first.
 The fourth source, a peer of file / URL / search: the room you are sitting in.
 
 ```bash
-python main.py --list-inputs                 # what this node can actually record from
-python main.py --record 15 "" output/ amc l /2   # 15s off the mic, then grind it
-python main.py --record 15 --record-device alsa_input.pci-0000_2d.analog-stereo "" output/
+gk --list-inputs                 # what this node can actually record from
+gk --record 15 "" output/ amc l /2   # 15s off the mic, then grind it
+gk --record 15 --record-device alsa_input.pci-0000_2d.analog-stereo "" output/
 ```
 
 In the TUI it is the **● REC** button in the source panel, or **ctrl+g** from anywhere. Press to
@@ -157,9 +151,9 @@ source (grind your own speakers), which is why the picker labels it instead of h
 ## The pult — grind from your phone
 
 ```bash
-python main.py --pult output/        # prints a URL with a token; open it on the phone
-python main.py --pult 9000 output/   # a different port
-python main.py --pult --pult-bind 127.0.0.1   # this host only
+gk --pult output/        # prints a URL with a token; open it on the phone
+gk --pult 9000 output/   # a different port
+gk --pult --pult-bind 127.0.0.1   # this host only
 ```
 
 ```
@@ -194,10 +188,9 @@ web app.
 ## Use it — TUI (recommended, headless-friendly)
 
 ```bash
-python main.py --tui
-# or: ./run_tui.sh
-python main.py song.mp3 out/ --tui              # preload a source, render into out/
-python main.py "Aphex Twin - Rhubarb" out/ --tui --seed 42
+gk --tui
+gk song.mp3 out/ --tui              # preload a source, render into out/
+gk "Aphex Twin - Rhubarb" out/ --tui --seed 42
 ```
 
 A keyboard-driven terminal UI you can run over SSH inside tmux — no display server needed. It reaches
@@ -221,14 +214,6 @@ on one screen:
 ![grainneukeln TUI help](assets/tui_help.png)
 
 **→ Full walkthrough: [docs/TUI_GUIDE.md](docs/TUI_GUIDE.md).** TUI extra: `textual`.
-
----
-
-## Use it — GUI
-
-`python main.py` with no arguments launches the PySide6 desktop GUI: load from file or YouTube,
-detect beats, configure and run the automixer, play and save. (GUI extras: `PySide6`, `pyqtgraph`.)
-Needs a display server — on a headless box, use the TUI above.
 
 ---
 
@@ -262,14 +247,14 @@ theka or a gnawa qraqeb stream a groove instead of a wash: those traditions carr
 which strokes are *accented*, not in which slots are struck.
 
 ```bash
-python main.py djembe.wav out/ amc m q pat bembe snap        # the 12/8 standard bell
-python main.py tabla.wav  out/ amc m q pat teental snap      # 16 matras, khali at 9
-python main.py doira.wav  out/ amc m q pat aksak9 snap       # 9/8 limping meter
-python main.py song.mp3   out/ amc m q pat clave32 rot 4 acc 0,-9
-python main.py song.mp3   out/ amc m q pat list              # the library, with traditions
+gk djembe.wav out/ amc m q pat bembe snap        # the 12/8 standard bell
+gk tabla.wav  out/ amc m q pat teental snap      # 16 matras, khali at 9
+gk doira.wav  out/ amc m q pat aksak9 snap       # 9/8 limping meter
+gk song.mp3   out/ amc m q pat clave32 rot 4 acc 0,-9
+gk song.mp3   out/ amc m q pat list              # the library, with traditions
 ```
 
-`scripts/grinds/ethnic_grind.sh` is a worked batch: thirteen Asian and African percussion recordings, each ground
+`scripts/grinds/ethnic_grind.sh` (at the `python-final` tag) is a worked batch: thirteen Asian and African percussion recordings, each ground
 on a timeline from its own tradition, plus cross-continental `src2` grafts — every render checked
 against its source before it counts.
 
@@ -292,11 +277,11 @@ Wrap any sweepable param's value in square brackets and `amc` renders the **cart
 one file per combination:
 
 ```bash
-python main.py song.mp3 output/ amc l [/2,/3,/4]        # 3 renders, grain length varies
-python main.py song.mp3 output/ amc l [100:300:50]      # numeric range → 100,150,200,250,300
-python main.py song.mp3 output/ amc s [0.8,1.0,1.2] ss [1.0,1.5]   # 6 renders, speed × sample-speed
-python main.py song.mp3 output/ amc seed [1,2,3,4,5]    # 5 renders, same recipe, different grain picks
-python main.py djembe.wav out/ amc m q pat [bembe,clave32,teental,aksak9]   # the timeline sweep
+gk song.mp3 output/ amc l [/2,/3,/4]        # 3 renders, grain length varies
+gk song.mp3 output/ amc l [100:300:50]      # numeric range → 100,150,200,250,300
+gk song.mp3 output/ amc s [0.8,1.0,1.2] ss [1.0,1.5]   # 6 renders, speed × sample-speed
+gk song.mp3 output/ amc seed [1,2,3,4,5]    # 5 renders, same recipe, different grain picks
+gk djembe.wav out/ amc m q pat [bembe,clave32,teental,aksak9]   # the timeline sweep
 ```
 
 The **timeline sweep** is how you find out which metric universe a recording belongs to: the same
@@ -314,7 +299,7 @@ the same grammar. Full grammar and the sweepable-param list are in
 ### Interactive shell
 
 Run **without** any `amc` params to drop into an interactive cutter
-(`python main.py song.mp3 output/`):
+(`gk song.mp3 output/`):
 
 | command | does |
 |---------|------|
@@ -350,13 +335,11 @@ Run **without** any `amc` params to drop into an interactive cutter
 | path | what it is |
 |------|------------|
 | `crates/`, `Cargo.toml` | the Rust port (workspace); one crate per seam, see [docs/rust-port.md](docs/rust-port.md) |
-| `main.py`, `automixer/`, `cutter/`, `capture/`, `youtube/`, `pult/`, `tui/`, `ui/`, `uxn_ctrl/` | the Python program (reference until the port reaches parity) |
-| `tests/` | Python tests and `tests/reference/`: golden data and tolerances the Rust output is judged against |
-| `scripts/grinds/` | batch "grind" shell workflows (run from anywhere; they `cd` to the repo root) |
-| `scripts/` | harvest and screenshot helpers |
+| `uxn_ctrl/` | Uxn ROMs that can drive a render sequence |
+| `tests/` | `tests/reference/`: golden data and tolerances the Rust output is judged against |
 | `docs/` | user guides, the Rust port plan and the parity matrix |
 | `tools/`, `checks/`, `duties.json`, `AGENTS.md` | the quality gate (`tools/gate.sh`) and the automation that drives the port |
-| `.github/` | CI: Python tests, Rust gate on Linux/Windows/macOS and every delivery target, release bundles |
+| `.github/` | CI: Rust gate on Linux/Windows/macOS and every delivery target, release bundles |
 
 Build and test the Rust side with `tools/gate.sh fast` (format, lint with `-D warnings`, tests);
 `tools/gate.sh full` also checks every delivery target.
