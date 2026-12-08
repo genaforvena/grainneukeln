@@ -375,7 +375,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    ANDROID stream of dQw4w9WgXcQ (3.4 MB) arrives in about 108 s, so the cap cut it. Commit 57a579c replaces it with
    per-phase limits (connect 15 s, response 30 s, body 600 s; ureq 3.6 `timeout_recv_body` is a total budget, not
    idle). Live: `gk https://www.youtube.com/watch?v=dQw4w9WgXcQ` writes the webm (EBML magic, 3433755 bytes) about
-   2 min after start. Still open: ureq has no idle-read limit, so a silent stall waits the full 600 s.
+   2 min after start. IDLE LIMIT 12-08 16:05Z (porter): `http.rs` `read_idle_guarded` reads the body on a worker
+   thread and fails after 30 s without a chunk, so a silent stall no longer waits the 600 s total cap. Unit tests
+   `complete_body_is_returned` and `stalled_body_fails_after_idle_limit_not_total_cap` pass. Live again 16:05Z:
+   `gk <dQw4w9WgXcQ> <dest> amc` wrote `downloads/...webm` of 3433755 bytes (about 1 min).
    aqz-KE-bpKQ (live 15:37Z, same build): NOT a stall. All 3 clients, 43 candidate urls, each answers
    `403 Forbidden` in well under a minute; exit 1. So that video is blocked for these clients, per video.
    FOURTH CLIENT 12-08 15:41Z (porter, live, not kept): WEB_EMBEDDED_PLAYER answers `ERROR: This video is

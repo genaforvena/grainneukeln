@@ -30,18 +30,62 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// Longest silence tolerated between two body chunks. ureq's recv_body limit is a total for the
+/// body, so a stalled transfer would otherwise hold the caller for the full 600 s cap.
+const BODY_IDLE: Duration = Duration::from_secs(30);
+
 /// Reads the response; a non-2xx status is an error that carries the status line, so a YouTube
 /// consent or block page is visible to the caller.
-fn finish(url: &str, mut response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, String> {
+fn finish(url: &str, response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, String> {
     let status = response.status();
-    let body = response
-        .body_mut()
-        .read_to_vec()
-        .map_err(|e| format!("reading {url} failed: {e}"))?;
+    let body = read_idle_guarded(url, response.into_body().into_reader(), BODY_IDLE)?;
     if !status.is_success() {
         return Err(format!("GET {url} answered {status}"));
     }
     Ok(body)
+}
+
+/// Reads `reader` to its end on a worker thread and fails when no chunk arrives for `idle`. The
+/// stalled worker is left to end on its own (ureq's total body cap, or the next write to the
+/// dropped channel); the caller gets its error at once.
+fn read_idle_guarded(
+    url: &str,
+    mut reader: impl std::io::Read + Send + 'static,
+    idle: Duration,
+) -> Result<Vec<u8>, String> {
+    use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+    let (tx, rx) = sync_channel::<std::io::Result<Vec<u8>>>(4);
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => return,
+                Ok(n) => {
+                    if tx.send(Ok(buf[..n].to_vec())).is_err() {
+                        return;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            }
+        }
+    });
+    let mut out = Vec::new();
+    loop {
+        match rx.recv_timeout(idle) {
+            Ok(Ok(chunk)) => out.extend_from_slice(&chunk),
+            Ok(Err(e)) => return Err(format!("reading {url} failed: {e}")),
+            Err(RecvTimeoutError::Disconnected) => return Ok(out),
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!(
+                    "reading {url} stalled: no bytes for {} s",
+                    idle.as_secs()
+                ))
+            }
+        }
+    }
 }
 
 /// GET `url` over HTTPS and return the body as text.
@@ -81,6 +125,46 @@ pub fn get_bytes(url: &str, user_agent: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::read_idle_guarded;
+    use std::io::{self, Read};
+    use std::time::{Duration, Instant};
+
+    /// Yields `head`, then blocks until the test ends (a stalled transfer).
+    struct Stalled {
+        head: Option<Vec<u8>>,
+        gate: std::sync::mpsc::Receiver<()>,
+    }
+    impl Read for Stalled {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if let Some(head) = self.head.take() {
+                buf[..head.len()].copy_from_slice(&head);
+                return Ok(head.len());
+            }
+            let _ = self.gate.recv();
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn complete_body_is_returned() {
+        let body = vec![7u8; 200_000];
+        let got = read_idle_guarded("u", io::Cursor::new(body.clone()), Duration::from_secs(5));
+        assert_eq!(got.unwrap(), body);
+    }
+
+    #[test]
+    fn stalled_body_fails_after_idle_limit_not_total_cap() {
+        let (_keep, gate) = std::sync::mpsc::channel::<()>();
+        let reader = Stalled {
+            head: Some(b"abc".to_vec()),
+            gate,
+        };
+        let started = Instant::now();
+        let err = read_idle_guarded("u", reader, Duration::from_millis(200)).unwrap_err();
+        assert!(err.contains("stalled"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
     /// Live check, not in CI: needs network. Run with `cargo test -p gk-youtube -- --ignored`.
     #[test]
     #[ignore]
