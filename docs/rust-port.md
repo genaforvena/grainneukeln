@@ -397,6 +397,8 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    (BotGuard attestation) for this video, not a client choice. Not added to `PLAYER_CLIENTS`. Probe files: scratch
    /mnt/mishe-scratch/grainneukeln/tv-exp. Owner decision if confirmed: a PO token is out of pure-Rust scope for this
    release; 9bZkp7q19f0 stays a known per-video failure and the gate is the two working videos.
+   aqz-KE-bpKQ with TVHTML5 (same probe, 16:38Z): UNPLAYABLE, "The page needs to be reloaded." Both per-video
+   experiments listed as next steps are now run and negative.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
