@@ -559,3 +559,26 @@ golden went RED (max 42193). The generator now renders each case in its own fres
 Evidence: a fresh-process Python SS render vs the Rust CLI is max 2 LSB, 0 over 4 (and SNAP max 2, 0 over 4). The
 regenerated SRC2_SS is GREEN (max 2 LSB, 0/76381 over 4 LSB). SRC2_SNAP bytes are unchanged. The previous in-process
 golden is kept at a site scratch path, not in the repo.
+
+## CLI plain `amc` MP3 sibling vs Python `_save_mix` MP3 (oracle, inbox #618; rows 66, 145)
+
+Written 2026-12-08 ~03:10Z by oracle, BEFORE any compare of these files. Not loosened after a failing result.
+
+- Command: `amc m rw l 510 w 2 seed 7` on `tests/reference/m1/m1_F1_canonical.wav`, fresh process each side.
+  Python: `SampleCutter(src, dest).config_automix(cmd)`, then `AutoMixerRunner().run(...)` and `_save_mix(mix)`
+  (`cutter/sample_cut_tool.py` `_save_mix`, `mp3_export_kwargs()`, 320k).
+  Rust: `grainneukeln-cli src dest amc ...` (writes `<stem>.mp3` beside `<stem>.wav`, LAME 320k).
+- BOTH MP3s are decoded by the SAME decoder (pydub `AudioSegment.from_file`, native rate, int16), so decoder
+  differences cannot pass or fail this check.
+- Frame count, sample rate and channels: EXACT. Encoder delay and gapless trim count here.
+- Samples: first 4096 frames, `|rust - python| <= 4 LSB` (same criterion as the decode and render heads).
+- Not a criterion: the WAVs. The WAV comparison is a separate check (row 145 records 1 LSB on the pult run).
+- Expected by row 145's open note: Rust has no gapless trim, so frame count RED is the anticipated result, not a
+  tolerance question. Do not loosen; record the RED and route to porter.
+
+Result 2026-12-08 03:12Z (oracle, one run, both sides fresh): SHAPE RED. Python MP3 56225 frames at 22050 Hz mono;
+Rust MP3 56448 frames (223 more; Python's WAV length is also 56225 frames, so the extra is only in the MP3). HEAD RED:
+max diff 3946 over the first 4096 frames, because the Rust decode starts late. Lag search (first 20000 frames): best
+alignment is Rust delayed by 1681 frames, which matches row 145's leading-delay note. Residual at that lag, max 932,
+is not yet explained (possibly the encoder settings differ, or a finer delay). Cause, as far as measured: the Rust
+MP3 has no gapless trim (no encoder-delay trim in `gk_audio::encode_mp3`). Routed to porter.
