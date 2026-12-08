@@ -334,6 +334,22 @@ pub const GONG: &[(&str, &str, &str)] = &[
     ("graft-java-x-bidayuh", "javanese-bronze", "m q pat colotomic src2 downloads/ethnic/gong/full/bidayuh-gongs.wav c 2:1,700;700,12000 s 0.9 seed 933"),
 ];
 
+/// `scripts/grinds/gong_closed_loop.sh`: each source is one closed-loop run of `TICKS` renders at `STRIDE`, and its
+/// `--uxn-start` continues the walk of the previous source (`i * TICKS * STRIDE`). The CLI flags are
+/// `--uxn-ctrl --uxn-feedback --uxn-ticks 3 --uxn-stride 461 --uxn-start <start>`. Derived from the script; the oracle
+/// golden for these runs is not written yet.
+pub const GONG_CLOSED_LOOP_TICKS: i64 = 3;
+pub const GONG_CLOSED_LOOP_STRIDE: i64 = 461;
+/// `(source basename, --uxn-start)` in the script's order.
+pub const GONG_CLOSED_LOOP: &[(&str, i64)] = &[
+    ("gonggede-besakih", 0),
+    ("kulintang-chime", 1383),
+    ("hsaingwaing", 2766),
+    ("vietnam-gong", 4149),
+    ("bidayuh-gongs", 5532),
+    ("javanese-bronze", 6915),
+];
+
 /// `(slug, source, tokens)` for `scripts/grinds/ethnic_grind.sh` (21 recipes), from the oracle golden. The source is the basename the golden names.
 pub const ETHNIC: &[(&str, &str, &str)] = &[
     (
