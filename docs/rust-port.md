@@ -48,6 +48,10 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   stopped at 17:00Z 12-08. Re-test 17:19Z 12-08, one `gk <url> <dir> amc` run each: 9bZkp7q19f0 still
   403 on every client (ANDROID, IOS, ANDROID_VR and the rest); dQw4w9WgXcQ downloaded a 3.4 MB webm into
   `downloads/`, and the run was then cut by a 150 s timeout in the render step (not the download). Free-text search stays native.
+  Timed 17:32Z 12-08 (porter): dQw4w9WgXcQ with a release build (`cargo build --release -p gk-cli`, 8.8 s, incremental),
+  `time gk <url> <dir> amc` = 2 m 08 s real, 17.7 s user. The download (~105 s, network-bound) is most of the wall time;
+  the render is ~20 s CPU. A debug build was killed at 4+ minutes in the render, so do not time with debug.
+  Output: `/mnt/mishe-scratch/porter-yt/timing-rel2-1729/`.
 - The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The TUI and the CLI are the
   interfaces; the GUI rows stay in the parity matrix as `dropped (owner)` with the date, so the decision is visible.
 
