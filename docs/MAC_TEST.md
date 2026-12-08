@@ -90,3 +90,17 @@ sw_vers; echo $TERM $TERM_PROGRAM; uname -m
 - the step number, the command, and everything it printed (copy and paste the text),
 - a screenshot if it was the terminal UI,
 - after a crash in the UI, the contents of `~/.mesh/` log files (`ls ~/.mesh`).
+
+## Verified on real hardware (2026-12-08)
+
+Intel Mac, macOS 10.13.6, release build rc3. Run by the porter on the machine and recorded from its report.
+Not run on any other Mac.
+
+- All four mixers and MP3 output run with an empty `PATH` (no Homebrew, no ffmpeg on the path).
+- Noise, silence and music renders are byte-identical to the Linux build.
+- The terminal UI loads a file, and `Ctrl+R` writes an MP3.
+- Native search works.
+
+Gap: this Mac has no ffmpeg, so recording cannot work there. Playback and recording need the platform
+programs or a native path (see the release notes). Steps 4 and 5 above use `afplay`, which is the macOS
+player and needs no install.
