@@ -291,6 +291,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    usable as is: its reqwest dependency enables default features, so native-tls and OpenSSL come in. No HTTP or TLS
    crate is in Cargo.lock. The pure parsers are in `crates/gk-youtube/src/native.rs` (watch-page player JSON, the
    plain-url audio pick); the fetch waits for the owner's answer on `ring` (C/asm) or a pure-Rust TLS provider.
+   Live check 12-08 04:40Z (curl, dev only): the search page parses to 15 hits (`native::search_hits`), but the watch
+   page's audio formats carry neither `url` nor `signatureCipher`; the stream is `serverAbrStreamingUrl` (SABR). So the
+   plain-url pick finds nothing on a watch page today. The download needs an innertube `/player` call with a client
+   context that returns direct urls, or SABR. That is the next research step, after TLS.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 

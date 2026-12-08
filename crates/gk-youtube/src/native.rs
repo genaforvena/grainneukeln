@@ -86,9 +86,109 @@ pub fn pick_audio(player: &Value) -> Result<AudioChoice, String> {
         })
 }
 
+/// One result of a YouTube search page, in page order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hit {
+    pub video_id: String,
+    pub title: String,
+    pub channel: Option<String>,
+    pub length: Option<String>,
+}
+
+/// Parses `ytInitialData` out of a search results page and returns its `videoRenderer` hits in
+/// page order. The renderers are found anywhere in the tree, so the page layout can change
+/// without this breaking; a hit without a video id is skipped.
+pub fn search_hits(html: &str) -> Result<Vec<Hit>, String> {
+    let text =
+        json_object_after(html, "ytInitialData = ").ok_or("search page has no ytInitialData")?;
+    let data: Value =
+        serde_json::from_str(text).map_err(|e| format!("ytInitialData is not JSON: {e}"))?;
+    let mut hits = Vec::new();
+    collect_renderers(&data, &mut hits);
+    Ok(hits)
+}
+
+fn collect_renderers(v: &Value, out: &mut Vec<Hit>) {
+    match v {
+        Value::Object(map) => {
+            if let Some(r) = map.get("videoRenderer") {
+                if let Some(hit) = hit_of(r) {
+                    out.push(hit);
+                }
+                return;
+            }
+            for child in map.values() {
+                collect_renderers(child, out);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                collect_renderers(child, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn hit_of(r: &Value) -> Option<Hit> {
+    let video_id = r.get("videoId")?.as_str()?.to_string();
+    let title = runs_text(r.get("title")?)?;
+    Some(Hit {
+        video_id,
+        title,
+        channel: r.get("ownerText").and_then(runs_text),
+        length: r
+            .pointer("/lengthText/simpleText")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// The text of a YouTube text object: `runs` joined, or `simpleText`.
+fn runs_text(v: &Value) -> Option<String> {
+    if let Some(s) = v.get("simpleText").and_then(Value::as_str) {
+        return Some(s.to_string());
+    }
+    let runs = v.get("runs")?.as_array()?;
+    Some(
+        runs.iter()
+            .filter_map(|r| r.get("text").and_then(Value::as_str))
+            .collect::<String>(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SEARCH: &str = r#"<html><script>var ytInitialData = {"contents":{"sections":[{"itemSection":{"contents":[{"videoRenderer":{"videoId":"aaa111","title":{"runs":[{"text":"Gong "},{"text":"Besakih } live"}]},"ownerText":{"runs":[{"text":"Chan A"}]},"lengthText":{"simpleText":"3:21"}}},{"adRenderer":{"x":1}},{"videoRenderer":{"title":{"simpleText":"no id"}}},{"videoRenderer":{"videoId":"bbb222","title":{"simpleText":"Second"}}}]}}]}};</script></html>"#;
+
+    #[test]
+    fn search_hits_come_out_in_page_order_and_idless_ones_are_skipped() {
+        let hits = search_hits(SEARCH).unwrap();
+        assert_eq!(
+            hits,
+            vec![
+                Hit {
+                    video_id: "aaa111".into(),
+                    title: "Gong Besakih } live".into(),
+                    channel: Some("Chan A".into()),
+                    length: Some("3:21".into()),
+                },
+                Hit {
+                    video_id: "bbb222".into(),
+                    title: "Second".into(),
+                    channel: None,
+                    length: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn search_page_without_initial_data_is_an_error() {
+        assert!(search_hits("<html></html>").is_err());
+    }
 
     const PAGE: &str = r#"<html><script>var ytInitialPlayerResponse = {"videoDetails":{"title":"a } tricky \" title"},"streamingData":{"adaptiveFormats":[{"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","bitrate":128000,"signatureCipher":"s=abc"},{"itag":140,"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":130000,"url":"https://r.example/140"},{"itag":137,"mimeType":"video/mp4","bitrate":900000,"url":"https://r.example/137"},{"itag":250,"mimeType":"audio/webm","bitrate":70000,"url":"https://r.example/250"}]}};</script></html>"#;
 
