@@ -1,0 +1,300 @@
+{
+ "script": "scripts/grinds/gong_grind.sh",
+ "recorded_from": "gk built at c72fa2c (pin-c72 release), 2026-12-09, run through probe/gong187/run_base.sh",
+ "note": "WAV sha256 of each recipe's *_rw.wav on its real primary (downloads/ethnic/gong/full, gitignored, host-local). Pins the bytes of the existing edit-list path; not a comparison with Python. Tolerance: none.",
+ "recipes": [
+  {
+   "slug": "besakih-colotomic",
+   "source": "gonggede-besakih",
+   "source_sha256": "b9743dc13db1b79f573300e151fdfb0bc163dca4edf0964fd59cb9c5b63e3283",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "env",
+    "16",
+    "s",
+    "0.95",
+    "seed",
+    "901"
+   ],
+   "sha256": "6bd3c3d5a61d1c16ccb51fc1157b89117ca630237b58eafe7dd92fa6b90fcc91"
+  },
+  {
+   "slug": "pura-colo-rot8",
+   "source": "gonggede-pura",
+   "source_sha256": "9e6bb10354d5a4917e0099b51cb0e1bfb7cb3a9e9d5608465579ef857873584e",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "rot",
+    "8",
+    "ss",
+    "1.1",
+    "s",
+    "0.92",
+    "seed",
+    "902"
+   ],
+   "sha256": "8aa86316b76e09cc6ea6855dbbf7b601d45d7c93bf1663dfe145df0d081cabc7"
+  },
+  {
+   "slug": "javanese-colotomic",
+   "source": "javanese-bronze",
+   "source_sha256": "c3c541312c977dc8881e085da95b61dce1756324b313cd44f2eefcaf2d854a82",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "snap",
+    "env",
+    "14",
+    "seed",
+    "903"
+   ],
+   "sha256": "421c648a253b9509dec70836d8561426ea73a76dd30897fa8f13ab067593ba00"
+  },
+  {
+   "slug": "kulintang-colotomic",
+   "source": "kulintang-chime",
+   "source_sha256": "b94215e1d5fd06f2c174c51a0b9aff0b74f9fb04d5854d7781b0eed7f4abb3f1",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "snap",
+    "ss",
+    "1.15",
+    "seed",
+    "904"
+   ],
+   "sha256": "dde34ce89db13039aa032d057946ceb5359e68b905cbfa36c01c653813788098"
+  },
+  {
+   "slug": "kulintangph-binalig",
+   "source": "kulintang-ph",
+   "source_sha256": "b5097deb227152bf6a8650a6948ca463d756b73da453b0364b1090b5aa97f717",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "xx.xx.x.",
+    "cyc",
+    "2",
+    "acc",
+    "0,-13,-13,-6,-13,-13",
+    "c",
+    "300,14000",
+    "seed",
+    "905"
+   ],
+   "sha256": "f7c8340a1f9e0f99d7dbbfd0f5c695926053bdbd214a5506d6fbad87e6b7ab64"
+  },
+  {
+   "slug": "hsaingwaing-siwa",
+   "source": "hsaingwaing",
+   "source_sha256": "ba1ab9e143f37d5b81439a7f42b3f0b023e36cbe4209efcf67289e5a274eb7c9",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "xxxxxxxx",
+    "cyc",
+    "4",
+    "acc",
+    "0,-12,-6,-12,-3,-12,-6,-12",
+    "snap",
+    "seed",
+    "906"
+   ],
+   "sha256": "72c4ff7ecc056abf889b06574ce277ded98a9026c80884509340aa5dace6c5d4"
+  },
+  {
+   "slug": "natpwe-siwa-rot4",
+   "source": "natpwe-kyiwaing",
+   "source_sha256": "610de3bd2a1cafa5e02508677d858caac95037bc311b343eb3704c80c7e4f6a4",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "xxxxxxxx",
+    "cyc",
+    "4",
+    "rot",
+    "4",
+    "acc",
+    "0,-12,-6,-12,-3,-12,-6,-12",
+    "ss",
+    "1.2",
+    "seed",
+    "907"
+   ],
+   "sha256": "e00103a0b54040054b6a99467b558405cbb6cd5398001aba72384352c5f190fd"
+  },
+  {
+   "slug": "vietnam-hocket",
+   "source": "vietnam-gong",
+   "source_sha256": "7cc31fd0a301af178b6b1ce64a935209ece75a0499d8324a6e33cddaa7081952",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "xx.xx.",
+    "cyc",
+    "2",
+    "acc",
+    "0,-10,-5",
+    "snap",
+    "seed",
+    "908"
+   ],
+   "sha256": "48412b2b9b4295818c767e4c34fe985869b198b053fee32389d5d8f984960f55"
+  },
+  {
+   "slug": "bidayuh-hocket-rot2",
+   "source": "bidayuh-gongs",
+   "source_sha256": "5aaa08a8aa0dfd704c80b7e8f148cbf0b255dae92c018120806b2cee1632174a",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "xx.xx.",
+    "cyc",
+    "2",
+    "rot",
+    "2",
+    "acc",
+    "0,-10,-5",
+    "s",
+    "0.9",
+    "env",
+    "18",
+    "seed",
+    "909"
+   ],
+   "sha256": "ed719619998f27f0391efcae01d53003e21db6bafb8eb171408f914b2dd8f754"
+  },
+  {
+   "slug": "besakih-slow-r8",
+   "source": "gonggede-besakih",
+   "source_sha256": "b9743dc13db1b79f573300e151fdfb0bc163dca4edf0964fd59cb9c5b63e3283",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "rot",
+    "8",
+    "s",
+    "0.75",
+    "ss",
+    "0.7",
+    "rv",
+    "0.35",
+    "env",
+    "22",
+    "seed",
+    "921"
+   ],
+   "sha256": "81a4bed37be1a6b3352e29498ebe4af43395109ec3b47452eb7de8705e9c0575"
+  },
+  {
+   "slug": "kulintang-aksak9",
+   "source": "kulintang-chime",
+   "source_sha256": "b94215e1d5fd06f2c174c51a0b9aff0b74f9fb04d5854d7781b0eed7f4abb3f1",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "aksak9",
+    "snap",
+    "sw",
+    "58",
+    "seed",
+    "922"
+   ],
+   "sha256": "edb2e02f2571d6db83aff2421bca134192d30a9628260228ec892f3102a1d994"
+  },
+  {
+   "slug": "hsaingwaing-jaji",
+   "source": "hsaingwaing",
+   "source_sha256": "ba1ab9e143f37d5b81439a7f42b3f0b023e36cbe4209efcf67289e5a274eb7c9",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "jajinmori",
+    "snap",
+    "s",
+    "0.88",
+    "env",
+    "16",
+    "seed",
+    "923"
+   ],
+   "sha256": "2b6bc632c4fbeb0fa109e6b07269e378982c71397c5a71e7b9804f7908e949ec"
+  },
+  {
+   "slug": "graft-bali-x-burma",
+   "source": "gonggede-besakih",
+   "source_sha256": "b9743dc13db1b79f573300e151fdfb0bc163dca4edf0964fd59cb9c5b63e3283",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "src2",
+    "downloads/ethnic/gong/full/hsaingwaing.wav",
+    "c",
+    "1,900;2:900,14000",
+    "snap",
+    "seed",
+    "931"
+   ],
+   "sha256": "c7ce6298bd0d71b10ee5ef8ffcf8712b96bd67154ba1227c1272491ecda6e4d8"
+  },
+  {
+   "slug": "graft-kulintang-x-viet",
+   "source": "kulintang-chime",
+   "source_sha256": "b94215e1d5fd06f2c174c51a0b9aff0b74f9fb04d5854d7781b0eed7f4abb3f1",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "src2",
+    "downloads/ethnic/gong/full/vietnam-gong.wav",
+    "c",
+    "1,800;2:800,13000",
+    "seed",
+    "932"
+   ],
+   "sha256": "5c2a827da2943c4e88d743f2dc3105291d2da97e10b85d287eb0c4d8a43fa395"
+  },
+  {
+   "slug": "graft-java-x-bidayuh",
+   "source": "javanese-bronze",
+   "source_sha256": "c3c541312c977dc8881e085da95b61dce1756324b313cd44f2eefcaf2d854a82",
+   "amc_tokens": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "src2",
+    "downloads/ethnic/gong/full/bidayuh-gongs.wav",
+    "c",
+    "2:1,700;700,12000",
+    "s",
+    "0.9",
+    "seed",
+    "933"
+   ],
+   "sha256": "f5af38fdb7b4028791394f4a19d12382aca36b03712181618908a8befca55054"
+  }
+ ]
+}
