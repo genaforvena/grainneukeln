@@ -14,16 +14,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Multichannel MP3 input.** More than two channels are downmixed to stereo with ffmpeg's gains, the normalised
   matrix (73d772e, dffdaa2).
 - **Odd sources are tested.** 0- and 1-frame WAVs, an 8-bit WAV, ogg/vorbis, ogg/opus, m4a/AAC and a minute of
-  silence render under the quantized and library mixers (1f54546, 0c5b13b). The 20-minute mono case renders in 25.7 s
-  with 598 MB peak memory on the release build (measured by hand, not in CI).
+  silence render under the quantized and library mixers (1f54546, 0c5b13b). The 20-minute mono case renders at full
+  length under `q` and `lib` in about 30 s with about 600 MB peak memory on the release build (933b9f7; an ignored test, not run in CI).
+- **Spaced or barred pattern slots parse** (0a6c74b): `x..x.x.. | x.x..x..` works, as in docs/PARAMETERS.md.
 - **`--list-inputs` on macOS and Windows** names the native input (ae6d68a). The Linux-only capture tests are gated
   off there (826dbe7). Not yet run on a Mac or Windows machine.
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).
 
 ## What does not work yet
 
-- **YouTube download** is not working in this build. It is a standing commitment (docs/rust-port.md); not re-tested
-  for this draft.
+- **YouTube download** works on a re-test of 2026-12-09: two public videos download and render on the release build
+  (079c358). A per-video 403 was not re-run, so a blocked video can still fail. Standing commitment (docs/rust-port.md).
 - **Parity:** 16 of 141 rows in `docs/parity-matrix.md` are not verified (Uxn panel, Source/Bands/Run panels, several
   grind batches, release binaries per target). Row 76 (pattern-run output name) is an owner decision.
 - **stretch (`lib_s`):** the librosa 0.11 complex rounding is matched (ba27c38), but the oracle still reports the
@@ -38,4 +39,5 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 - The Telegram bot (@grainneukeln_bot) speaks English and Russian, by the sender's language setting.
 - Video bitrate is sized to the length: a 5-minute video is about 40 MB at worst (471c65f). Measured: a 60-second
-  clip is 3.9 MB; the 5-minute high-motion case is not yet measured.
+  clip is 3.9 MB; a 5-minute high-motion test clip at the 900 kbit/s maxrate is 39,976,653 bytes (99e207b in gk-bot;
+  the bot's own repo, not gk).
