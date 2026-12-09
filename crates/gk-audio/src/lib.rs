@@ -98,8 +98,54 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
 
 /// Decode a WAV file from disk.
 pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let path = path.as_ref();
     let file = std::fs::File::open(path)?;
-    decode_wav(std::io::BufReader::new(file))
+    match decode_wav(std::io::BufReader::new(file)) {
+        // hound cannot open a file with an odd-sized chunk before `data` (it does not skip the
+        // RIFF pad byte), while Python's readers accept it. Walk the chunk list ourselves and
+        // decode only the `fmt ` and `data` chunks; the file is read again only in this case.
+        Err(AudioError::Wav(e)) => match canonical_wav(&std::fs::read(path)?) {
+            Some(bytes) => decode_wav(std::io::Cursor::new(bytes)),
+            None => Err(AudioError::Wav(e)),
+        },
+        other => other,
+    }
+}
+
+/// Rebuild a WAV as `RIFF` + `fmt ` + `data`, with the chunk list walked as the RIFF spec says
+/// (an odd-sized chunk is followed by one pad byte). Other chunks are dropped. `None` when the
+/// bytes are not a RIFF/WAVE file or have no `fmt ` or `data` chunk.
+fn canonical_wav(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let (mut fmt, mut data) = (None, None);
+    let mut at = 12usize;
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = at + 8;
+        let end = body.saturating_add(size).min(bytes.len());
+        match id {
+            b"fmt " if fmt.is_none() => fmt = Some(&bytes[body..end]),
+            b"data" if data.is_none() => data = Some(&bytes[body..end]),
+            _ => {}
+        }
+        at = body.saturating_add(size).saturating_add(size & 1);
+    }
+    let (fmt, data) = (fmt?, data?);
+    let riff_len = 4 + 8 + fmt.len() + 8 + data.len();
+    let mut out = Vec::with_capacity(riff_len + 8);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(riff_len as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+    out.extend_from_slice(fmt);
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(data);
+    Some(out)
 }
 
 /// Codec registry: symphonia's enabled codecs plus the pure-Rust Opus decoder (webm/ogg opus).
@@ -682,6 +728,69 @@ pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
         out[..tag.len()].copy_from_slice(&tag);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod odd_chunk_tests {
+    use super::*;
+
+    /// A 16-bit mono WAV whose `LIST` chunk has an odd size (7) and so a pad byte before `data`,
+    /// the layout some editors write and Python's wave/soundfile read.
+    fn wav_with_odd_list_chunk(samples: &[i16]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(b"WAVE");
+        body.extend_from_slice(b"fmt ");
+        body.extend_from_slice(&16u32.to_le_bytes());
+        body.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        body.extend_from_slice(&1u16.to_le_bytes()); // mono
+        body.extend_from_slice(&22050u32.to_le_bytes());
+        body.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+        body.extend_from_slice(&2u16.to_le_bytes());
+        body.extend_from_slice(&16u16.to_le_bytes());
+        body.extend_from_slice(b"LIST");
+        body.extend_from_slice(&7u32.to_le_bytes());
+        body.extend_from_slice(b"INFOabc");
+        body.push(0); // RIFF pad byte for the odd-sized chunk
+        body.extend_from_slice(b"data");
+        body.extend_from_slice(&((samples.len() * 2) as u32).to_le_bytes());
+        for s in samples {
+            body.extend_from_slice(&s.to_le_bytes());
+        }
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    #[test]
+    fn odd_sized_chunk_before_data_decodes_through_the_chunk_walk() {
+        let samples = [0i16, 16384, -16384, 32767];
+        let bytes = wav_with_odd_list_chunk(&samples);
+        let canonical = canonical_wav(&bytes).expect("a RIFF/WAVE file with fmt and data");
+        let a = decode_wav(std::io::Cursor::new(canonical)).unwrap();
+        assert_eq!(a.channels, 1);
+        assert_eq!(a.sample_rate, 22050);
+        let want: Vec<f32> = samples.iter().map(|&s| s as f32 / 32768.0).collect();
+        assert_eq!(a.samples, want);
+    }
+
+    #[test]
+    fn read_wav_opens_the_odd_chunk_file_from_disk() {
+        let path =
+            std::env::temp_dir().join(format!("gk-audio-odd-chunk-{}.wav", std::process::id()));
+        std::fs::write(&path, wav_with_odd_list_chunk(&[8192, -8192])).unwrap();
+        let a = read_wav(&path);
+        let _ = std::fs::remove_file(&path);
+        let a = a.expect("read_wav falls back to the chunk walk");
+        assert_eq!(a.frames(), 2);
+        assert_eq!(a.samples, vec![0.25, -0.25]);
+    }
+
+    #[test]
+    fn canonical_wav_refuses_what_is_not_a_wave_file() {
+        assert!(canonical_wav(b"RIFF\0\0\0\0AVI ").is_none());
+        assert!(canonical_wav(b"not a wav at all").is_none());
+    }
 }
 
 #[cfg(test)]
