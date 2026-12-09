@@ -155,6 +155,35 @@ fn parse_speed(key: &str, arg: &str) -> Result<f64, String> {
     }
 }
 
+/// A slot string may be written with spaces and bars (`pat "x..x.x.. | x.x..x.."`, docs/PARAMETERS.md). The line
+/// is split on whitespace, so the pieces after `pat` are glued back while they are slot glyphs and a bar is
+/// involved. An unbarred slot string is left alone, so a number after it stays its own token.
+fn join_barred_slots(tokens: Vec<&str>) -> Vec<String> {
+    const GLYPHS: &str = "xX1#o.-_0|";
+    let is_piece = |t: &str| !t.is_empty() && t.chars().all(|c| GLYPHS.contains(c));
+    let mut out: Vec<String> = Vec::with_capacity(tokens.len());
+    let mut i = 0;
+    while i < tokens.len() {
+        let t = tokens[i];
+        i += 1;
+        out.push(t.to_string());
+        if t == "pat" && i < tokens.len() && is_piece(tokens[i]) {
+            let mut spec = tokens[i].to_string();
+            i += 1;
+            while i < tokens.len()
+                && is_piece(tokens[i])
+                && (spec.contains('|') || tokens[i].contains('|'))
+            {
+                spec.push(' ');
+                spec.push_str(tokens[i]);
+                i += 1;
+            }
+            out.push(spec);
+        }
+    }
+    out
+}
+
 /// Parse the amc command line for M1. Accepted: `amc` alone, `amc m rw` (the M1 mixer, stated
 /// explicitly), then any run of the `seed <n>` and `l <ms>|*N|/N` tokens. Every other amc token
 /// (`s`, `m q`, `c`, ...) is outside M1 and is rejected by name, so the parity-matrix row that is
@@ -171,7 +200,8 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
     }
     // The mixer is a state token (Python `m rw|q|poly|lib`), so its place in the line is free: it is taken
     // out wherever it stands and the remaining tokens are read in order.
-    let mut rest: Vec<&str> = tokens.collect();
+    let owned = join_barred_slots(tokens.collect());
+    let mut rest: Vec<&str> = owned.iter().map(String::as_str).collect();
     let mut req = AmcRequest::default();
     if let Some(at) = rest
         .windows(2)
@@ -461,6 +491,25 @@ mod pattern_token_tests {
         assert_eq!(r.pattern.as_deref(), Some("clave32"));
         assert_eq!(r.cycle_beats, Some(2.0));
         assert_eq!(r.rotation, 4);
+    }
+
+    #[test]
+    fn barred_slot_string_with_spaces_parses_as_one_pattern() {
+        // The docs/PARAMETERS.md example: the spaced form is the same pattern as the unspaced one.
+        let spaced = parse_amc_line("amc m q pat x..x.x.. | x.x..x.. cyc 4").expect("parses");
+        let joined = parse_amc_line("amc m q pat x..x.x..|x.x..x.. cyc 4").expect("parses");
+        // Spaces and bars are ignored by the slot reader, so the two spellings must read the same slots.
+        let slots = |r: &super::AmcRequest| r.pattern.as_ref().map(|s| s.replace([' ', '|'], ""));
+        assert_eq!(slots(&spaced), slots(&joined));
+        assert_eq!(slots(&spaced).as_deref(), Some("x..x.x..x.x..x.."));
+        assert_eq!(spaced.cycle_beats, joined.cycle_beats);
+        // An unbarred slot string still stops at the next token, and a named pattern is untouched.
+        let plain = parse_amc_line("amc m q pat x..x..x. 2").is_err();
+        assert!(
+            plain,
+            "a stray number after an unbarred slot string is still rejected"
+        );
+        assert!(parse_amc_line("amc m q pat bembe cyc 4").is_ok());
     }
 
     #[test]
