@@ -17,6 +17,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   silence render under the quantized and library mixers (1f54546, 0c5b13b). The 20-minute mono case renders at full
   length under `q` and `lib` in about 30 s with about 600 MB peak memory on the release build (933b9f7; an ignored test, not run in CI).
 - **Spaced or barred pattern slots parse** (0a6c74b): `x..x.x.. | x.x..x..` works, as in docs/PARAMETERS.md.
+- **`pr` examples quote their `;`** in docs/PARAMETERS.md: unquoted, the shell ends the command at the `;` (`pr '4;3'`).
 - **`--list-inputs` on macOS and Windows** names the native input (ae6d68a). The Linux-only capture tests are gated
   off there (826dbe7). Not yet run on a Mac or Windows machine.
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).

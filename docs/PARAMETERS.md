@@ -177,13 +177,14 @@ cycle-named filename (`…_m-q_pat-bembe_cyc4_acc_seed101.mp3`) is not produced 
 | `pr` | `ratio[@length][:low-high];…` | `4;3` | one stream per `;` segment. `ratio` grains/beat; optional `@length` grain ms; optional `:low-high` band. |
 
 N streams at different subdivisions overlay and phase against each other. `4;3` is 3-against-4,
-coinciding every `LCM(3,4)=12` subdivisions.
+coinciding every `LCM(3,4)=12` subdivisions. Quote a `pr` value that contains `;` (`pr '4;3'`): the shell
+otherwise ends the command at the `;`.
 
 ```bash
-gk song.mp3 out/ amc m poly pr 4;3                        # 3-against-4, full band
-gk song.mp3 out/ amc m poly pr 4:1-2000;3:6000-15000      # low band vs high band
-gk song.mp3 out/ amc m poly pr 5;4;3 ss 0.8               # 3-way phase, grains slowed
-gk song.mp3 out/ amc m poly pr 4@80;3@120                 # staccato, per-stream length
+gk song.mp3 out/ amc m poly pr '4;3'                        # 3-against-4, full band
+gk song.mp3 out/ amc m poly pr '4:1-2000;3:6000-15000'      # low band vs high band
+gk song.mp3 out/ amc m poly pr '5;4;3' ss 0.8               # 3-way phase, grains slowed
+gk song.mp3 out/ amc m poly pr '4@80;3@120'                 # staccato, per-stream length
 ```
 
 ---
