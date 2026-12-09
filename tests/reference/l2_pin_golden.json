@@ -1,0 +1,138 @@
+{
+  "source": "tests/reference/hallucination/real_rhythm_100bpm.wav",
+  "seed": 7,
+  "recorded_from": "c72fa2c",
+  "recipes": [
+    {
+      "name": "rw_default",
+      "keys": [],
+      "sha256": "17d9c34305ee7808c74285060603dcc397e4b55754d214462ebfb24b5a0af725"
+    },
+    {
+      "name": "rw_l_w_s_ss",
+      "keys": [
+        "l",
+        "150",
+        "w",
+        "4",
+        "s",
+        "0.8",
+        "ss",
+        "1.0"
+      ],
+      "sha256": "f71ec7a59cd4fd5dd6453a1de617e3a5572cf2eba7ac3853e2fccfa88bdb2de7"
+    },
+    {
+      "name": "rw_l_w_ss_long",
+      "keys": [
+        "l",
+        "600",
+        "w",
+        "9",
+        "ss",
+        "2.4"
+      ],
+      "sha256": "47023b167a840c4ba08c22c89ce1cba41813d14509e89b6aaecd755b79b902e3"
+    },
+    {
+      "name": "q_pat_tresillo",
+      "keys": [
+        "m",
+        "q",
+        "pat",
+        "tresillo"
+      ],
+      "sha256": "d3966a038c1412512f8b1eb9a7ee6721667ea9999ee35d2f2b340a519ffcbc1c"
+    },
+    {
+      "name": "q_ek_en",
+      "keys": [
+        "m",
+        "q",
+        "ek",
+        "3",
+        "en",
+        "8"
+      ],
+      "sha256": "34acfd2ed08fa2e6c15d63d354ab78429fb6b820dc3edfd2cca80afe5dbbacc7"
+    },
+    {
+      "name": "poly_pr_4_3",
+      "keys": [
+        "m",
+        "poly",
+        "pr",
+        "4;3"
+      ],
+      "sha256": "11b8f52b1b10086805cca61cbfe450a4d7bd5b6a513ecfdadda4aac02546e984"
+    },
+    {
+      "name": "lib_sim",
+      "keys": [
+        "m",
+        "lib",
+        "sim",
+        "lk",
+        "5"
+      ],
+      "sha256": "bd6173846740d551cc5b53ae2360533f332f3d754b2f7cc5ee3016666107cbdc"
+    },
+    {
+      "name": "lib_con",
+      "keys": [
+        "m",
+        "lib",
+        "con",
+        "lk",
+        "8"
+      ],
+      "sha256": "b500685ac4b195e98d35bb1e6350c1554be352e0e51c10e16cff13f7d60d8ed3"
+    },
+    {
+      "name": "lib_rv",
+      "keys": [
+        "m",
+        "lib",
+        "sim",
+        "lk",
+        "5",
+        "rv",
+        "0.5"
+      ],
+      "sha256": "5d3b1d9cd60d244ff1d881d2f8cfdbdf0179a959ce56d2a7f7e73dfcc44b3f93"
+    },
+    {
+      "name": "bands_two",
+      "keys": [
+        "c",
+        "0,200;1200,6000"
+      ],
+      "sha256": "bed6567d28dd2620e420afc942c3ee25912f67e6ce276f961c4a08491b87192d"
+    },
+    {
+      "name": "bands_rw_l",
+      "keys": [
+        "c",
+        "0,2000;6000,16000",
+        "l",
+        "150"
+      ],
+      "sha256": "a735fcb1084cbbbd854d4cac82fdee852d6d6ebb8b09cf7c43dbf6b6629d8bad"
+    },
+    {
+      "name": "rw_snap_sw",
+      "keys": [
+        "m",
+        "q",
+        "ek",
+        "7",
+        "en",
+        "16",
+        "snap",
+        "sw",
+        "66"
+      ],
+      "sha256": "67c88d89ab8b1571b6ebe3afac66b8646b3279e9a49c769db268ae8b1fbf3399"
+    }
+  ]
+}
