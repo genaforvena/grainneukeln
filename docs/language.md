@@ -37,13 +37,14 @@ the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous 
 ## Syntax
 
 - A script is statements separated by `|` (one line) or by newlines (a file). `#` starts a comment to the
-  end of the line. **decided:** no braces and no nesting in v1 (`layer` is cut). Every statement is one
+  end of the line. **decided:** no braces and no nesting in v1; the one place a script sits inside another is
+  the quoted argument of `mix`, which is one level deep. Every statement is one
   line of the form `operator arguments`.
 - A `|` inside a double-quoted string does not separate statements. Pattern slot strings need the quotes:
   `pat "x..x | x.x."`.
 
 ```
-grid 2 | pick random | reverse 0.2 | stretch 0.9
+grid 2 | pick random | backwards 0.2 | stretch 0.9
 ```
 
 ```
@@ -65,7 +66,7 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   window of N beats, identity source, speed 1.0. `grid` must come first.
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots, one cycle per grid
   window (`cyc C` overrides the cycle length). `poly` does the same with phasing streams.
-- **Transforms** (`pick`, `reverse`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
+- **Transforms** (`pick`, `backwards`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
   `reversed`, `speed`.
 - **Whole-mix** (`stretch`) multiplies every `out_ms` once at the end. It commutes with the other statements.
 
@@ -86,9 +87,10 @@ Before `stretch` the placements are 0, 187.5 and 375 ms; `stretch 0.5` doubles e
 is not stretched.
 No random numbers are drawn, so no seed is needed.
 
-## Operators (10 in v1)
+## Operators (12 in v1)
 
-`seed` is a setting, not an operator. The ten operators are:
+`seed` is a setting, not an operator. The twelve operators are (rev 3: `backwards` renamed from `reverse`,
+`mirror` and `mix` added from novice findings LANGUAGE #949 and #950; the ten-operator count was rev 2):
 
 | operator | arguments | what it does |
 |---|---|---|
@@ -98,12 +100,14 @@ No random numbers are drawn, so no seed is needed.
 | `euclid K N [cyc C]` | hits, slots | places grains on a euclidean pattern; `N-K` rests are filled by default (`nofill` flag). |
 | `pat NAME` / `pat SLOTS` / `pat +g,g,g` | a library name (`tresillo`, `bembe`, `aksak9`, …), a slot string, or an additive meter | places grains on a named or explicit cycle. Owns what `pat` does today (PARAMETERS.md:101-109), including `cyc` and `acc` defaults. This is the operator that writes the 9/8 aksak: `pat +2,2,2,3`. |
 | `poly A/B …` | phasing streams | runs streams at different rates; `A/B` means A grains against B. The `/` avoids `pr`'s band colon (`4:1-2000`), which is a band, not a ratio. |
-| `reverse P` | probability 0..1 | sets `reversed` per grain with probability P. |
+| `backwards P` | probability 0..1 | sets `reversed` per grain with probability P: each grain plays backwards. Does not change the order of the hits. |
+| `mirror` | — | reverses the order of the list in time: the last hit plays first, each grain keeps its own direction. `tresillo` (`x..x..x.`) mirrors to `.x..x..x`. No draw. |
+| `mix "SCRIPT"` | a quoted script | evaluates SCRIPT against the same source and seed, and merges its placements into the current list, sorted by output time. Gives two patterns at once: `grid 1 \| pat tresillo \| mix "pat bembe"`. The quoted script may not contain `mix` (no nesting). Grains that overlap are summed by the renderer as today; no per-layer gain in v1. |
 | `ss R` | ratio | per-grain speed, pitch kept (`ss`). Sets `speed`. |
 | `snap` | flag | pitch-preserving stretch of each grain to its slot (PARAMETERS.md:61). Sets `speed`. |
 | `stretch R` | ratio | whole-mix speed, pitch kept (`s`). |
 
-Not in v1: `layer` and `repeat` (cut: no example needs them), second source (`source2`), `lib` (separate
+Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: no example needs it), second source (`source2`), `lib` (separate
 tool, see open questions), output format names, live edits.
 
 ## Errors (decided)
@@ -124,7 +128,7 @@ tool, see open questions), output format names, live edits.
 
 One seed, one RNG stream, drawn in statement order. The same script, the same source and the same seed
 give the same bytes. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `ss`, `snap`,
-`stretch`) leave the stream alone. `reverse` and `pick random` draw. **Parity caveat:** the existing modes
+`stretch`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
 draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, PARAMETERS.md:25-26); the
 desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).
 
@@ -137,15 +141,15 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 3. Named tresillo cycle on eighth-beat grains (the bot's `tr` preset):
    `grid 1 | pat tresillo | snap | slice /8`
 4. Half-speed mix with reversed grains:
-   `grid 2 | pick random | reverse 0.5 | stretch 0.5`
+   `grid 2 | pick random | backwards 0.5 | stretch 0.5`
 5. Phasing 4 against 3:
    `grid 1 | poly 4/3 | slice 80ms`
 6. A 9/8 aksak, uneven gaps that euclid cannot give:
    `grid 2 | pat +2,2,2,3 | slice 250ms`
 7. Seeded, reversed grains across four beats:
-   `seed 7 | grid 4 | pick random | reverse 0.3`
+   `seed 7 | grid 4 | pick random | backwards 0.3`
 8. Sparse, mostly reversed, long grains with a soft edge:
-   `grid 2 | euclid 2 8 | reverse 0.8 | slice 400ms env 12%`
+   `grid 2 | euclid 2 8 | backwards 0.8 | slice 400ms env 12%`
 9. Slowed, staccato grains phasing 5 against 4:
    `grid 1 | poly 5/4 | slice 60ms | stretch 0.8`
 10. A bad line, kept with a note:
@@ -166,7 +170,7 @@ the first things the bot will be able to send as scripts.
 | `m q pat NAME` | `grid 1 \| pat NAME` | the `pat` operator (oracle point 2). |
 | bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4/3` | `pr` ratios map to `poly A/B`; `pr` bands (`:low-high`) are not in v1 (see open questions). |
 | `env P` | `slice LEN env P` | an argument of `slice`, not its own operator. |
-| `rv P` | `reverse P` | draw order: legacy order kept (see Determinism). |
+| `rv P` | `backwards P` | draw order: legacy order kept (see Determinism). |
 | `snap` | `snap` | operator. |
 | bot `ls`: `m lib sim lk 6` | not in v1 | `lib` is a separate tool (open question 1). |
 | bot `lc`: `m lib con lk 8` | not in v1 | same. |
@@ -179,7 +183,7 @@ so they can be scripted in v1 once L2 lands. Anything outside the list above sta
 
 ## Open questions
 
-Decided here (were open in rev 1): `lib` is not a v1 operator; second source is not in v1, `layer` is cut;
+Decided here (were open in rev 1): `lib` is not a v1 operator; second source is not in v1, `layer` is replaced by `mix`;
 named patterns are their own `pat` operator; `ss`, `snap` and `env` are in v1 (`env` as a `slice` argument);
 an unreadable source fails the script; the CLI keeps its `--mp3` and `--wav` flags and scripts name no output
 format in v1; `repeat` is cut and there are no loops in v1.
