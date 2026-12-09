@@ -67,6 +67,11 @@ impl AudioError {
     pub fn plain(&self) -> String {
         match self {
             AudioError::Io(e) => plain_io(e),
+            AudioError::Decode(s) => s.clone(),
+            AudioError::Wav(_) => {
+                "not a readable WAV (truncated or damaged; the header or audio data is incomplete)"
+                    .to_string()
+            }
             other => other.to_string(),
         }
     }
@@ -257,6 +262,13 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.is_file() && meta.len() == 0 {
+            return Err(AudioError::Decode(
+                "the file is empty (0 bytes), so there is no audio in it".to_string(),
+            ));
+        }
+    }
     match ext.as_str() {
         "wav" => read_wav(path),
         "mp3" => read_mp3(path),
@@ -907,5 +919,38 @@ mod mp3_encode_tests {
         // 6ch: the 5ch gains with LFE (index 3) dropped.
         assert!(unit(6, 3).iter().all(|&x| x == 0.0), "6ch LFE dropped");
         assert!(close(unit(6, 0)[0], 0.4142) && close(unit(6, 4)[0], 0.2929));
+    }
+}
+
+#[cfg(test)]
+mod empty_file_tests {
+    use super::*;
+
+    #[test]
+    fn empty_wav_says_the_file_is_empty() {
+        let dir = std::env::temp_dir().join(format!("gk-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("empty.wav");
+        std::fs::write(&path, b"").unwrap();
+        let err = read_source(&path).expect_err("empty file must fail");
+        let text = err.plain();
+        assert!(text.contains("empty (0 bytes)"), "got: {text}");
+        assert!(!text.contains("enough bytes"), "got: {text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn truncated_wav_is_not_called_enough_bytes() {
+        let dir = std::env::temp_dir().join(format!("gk-trunc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("short.wav");
+        std::fs::write(&path, b"RIFF\x10\0\0\0WAVEfmt ").unwrap();
+        let err = read_source(&path).expect_err("truncated file must fail");
+        let text = err.plain();
+        assert!(
+            text.contains("truncated") && !text.contains("enough bytes"),
+            "got: {text}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -62,7 +62,7 @@ script is the second argument (`gk SRC OUT 'script'`). A file is `gk run FILE` (
 Statements run left to right. Each one is a setting, a placement, or a transform:
 
 - **Settings** (`seed`, `slice`, `grid`) change the state for the statements after them and do not touch
-  the list. `grid N` is the one exception: it creates the list, one grain per slice length across each
+  the list; a `slice` placed after a placement does not reach it, so put `slice` before `euclid`, `pat` or `poly`. `grid N` is the one exception: it creates the list, one grain per slice length across each
   window of N beats, identity source, speed 1.0. `grid` must come first.
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots, one cycle per grid
   window (`cyc C` overrides the cycle length). `poly` does the same with phasing streams.
@@ -141,21 +141,21 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 2. Euclidean tresillo, 8 slots, grains of a quarter beat:
    `grid 1 | slice /4 | euclid 3 8`
 3. Named tresillo cycle on eighth-beat grains (the bot's `tr` preset):
-   `grid 1 | pat tresillo | snap | slice /8`
+   `grid 1 | slice /8 | pat tresillo | snap`
 4. Half-speed mix with reversed grains:
    `grid 2 | pick random | backwards 0.5 | stretch 0.5`
 5. Phasing 4 against 3:
-   `grid 1 | poly 4 against 3 | slice 80ms`
+   `grid 1 | slice 80ms | poly 4 against 3`
 6. A 9/8 aksak, uneven gaps that euclid cannot give:
-   `grid 2 | pat +2,2,2,3 | slice 250ms`
+   `grid 2 | slice 250ms | pat +2,2,2,3`
 7. Seeded, reversed grains across four beats:
    `seed 7 | grid 4 | pick random | backwards 0.3`
 8. Sparse, mostly reversed, long grains with a soft edge:
-   `grid 2 | euclid 2 8 | backwards 0.8 | slice 400ms env 12%`
+   `grid 2 | slice 400ms env 12% | euclid 2 8 | backwards 0.8`
 9. Slowed, staccato grains phasing 5 against 4:
-   `grid 1 | poly 5 against 4 | slice 60ms | stretch 0.8`
+   `grid 1 | slice 60ms | poly 5 against 4 | stretch 0.8`
 10. A bad line, kept with a note:
-    `grid 2 | eucld 3 8 | slice 200ms` → the middle statement is dropped with a note, the other two run.
+    `grid 2 | slice 200ms | eucld 3 8 | backwards 0.5` → `eucld` is dropped with a note, the other three run.
 
 ## Existing modes as scripts
 
