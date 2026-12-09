@@ -34,8 +34,8 @@ def find_cli() -> Path | None:
         p = Path(env)
         return p if p.is_file() else None
     for cand in (
-        Path("/mnt/mishe-scratch/grainneukeln/target-oracle/debug/grainneukeln-cli"),
-        REPO / "target" / "debug" / "grainneukeln-cli",
+        Path("/mnt/mishe-scratch/grainneukeln/target-oracle/debug/gk"),
+        REPO / "target" / "debug" / "gk",
     ):
         if cand.is_file():
             return cand
@@ -52,7 +52,7 @@ def main() -> int:
         return 3
     cli = find_cli()
     if cli is None:
-        print("UNKNOWN series-counts: no grainneukeln-cli binary (set GK_CLI or build gk-cli)")
+        print("UNKNOWN series-counts: no gk binary (set GK_CLI or build gk-cli)")
         return 3
     if not SOURCE.is_file():
         print(f"UNKNOWN series-counts: missing {SOURCE}")

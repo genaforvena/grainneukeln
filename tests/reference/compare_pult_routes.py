@@ -1,6 +1,6 @@
 """Pult HTTP route comparison (oracle): the Rust `--pult` server against pult_routes_golden.json.
 
-Owned by oracle. Starts the Rust CLI as `grainneukeln-cli --pult 0` with GRAINNEUKELN_PULT_TOKEN set to the
+Owned by oracle. Starts the Rust CLI as `gk --pult 0` with GRAINNEUKELN_PULT_TOKEN set to the
 golden token, in a temporary working directory (never the operator's session), then issues the same 14
 requests that make_pult_routes_reference.py issued against the Python server, and compares every recorded
 field with the golden. Exact equality; no field is skipped except the port, which the OS picks.

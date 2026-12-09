@@ -28,7 +28,7 @@ import sys
 import wave
 
 SCRATCH = "/mnt/mishe-scratch/grainneukeln/release-checklist"
-DEFAULT_CLI = "/mnt/mishe-scratch/grainneukeln/target/release/grainneukeln-cli"
+DEFAULT_CLI = "/mnt/mishe-scratch/grainneukeln/target-oracle/release/gk"
 RATE = 44100
 RUN_TIMEOUT = 240
 RENDER_ARGS = ["amc", "m", "q", "pat", "gnawa", "snap", "s", "0.95", "env", "12", "--seed", "1"]

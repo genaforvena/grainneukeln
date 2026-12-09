@@ -1,4 +1,4 @@
-"""Release smoke check (oracle). Run on each built grainneukeln-cli before a release is accepted.
+"""Release smoke check (oracle). Run on each built gk before a release is accepted.
 
 Checks, one verdict line each:
   render F1 `amc m rw l 120 seed 0 env 0`  frame count and rate exact vs m1_golden.json (F1_seed0)
@@ -13,7 +13,7 @@ never GREEN.
 
 Usage (from the repository root, with the venv that has numpy/soundfile if needed):
 
-    python3 -I tests/reference/release_smoke.py <path/to/grainneukeln-cli> [work_dir]
+    python3 -I tests/reference/release_smoke.py <path/to/gk> [work_dir]
 
 Exit: 0 every check GREEN, 2 any check RED, 3 any check UNKNOWN (and none RED).
 """
@@ -172,7 +172,7 @@ def check_tui(binary):
 
 def main(argv):
     if len(argv) not in (2, 3):
-        print("usage: release_smoke.py <grainneukeln-cli> [work_dir]")
+        print("usage: release_smoke.py <gk> [work_dir]")
         return 3
     binary = os.path.abspath(argv[1])
     if not os.access(binary, os.X_OK):

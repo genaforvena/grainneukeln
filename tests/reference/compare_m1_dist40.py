@@ -3,7 +3,7 @@
 make_m1_dist40_reference.py).
 
 Usage: compare_m1_dist40.py <rust_root> <fixture F1|F2|F3>
-<rust_root>/<fixture>/s<N>/*.wav is one render per seed for N in 0..39 (grainneukeln-cli ... amc --seed N).
+<rust_root>/<fixture>/s<N>/*.wav is one render per seed for N in 0..39 (gk ... amc --seed N).
 Prints one verdict line per criterion. Exit: 0 PASS, 2 RED (any criterion fails), 3 UNKNOWN (missing golden,
 missing or unreadable render, or a seed with no render).
 """
