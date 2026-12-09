@@ -38,6 +38,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   7 s per source minute, so a 61-minute source needs about 7.7 GB and roughly 7 minutes on one core. Snap is not the
   cause (the no-snap run stalls too). Until the mix streams, keep sources under about 40 minutes on the 5 GiB plant.
   The bot already trims sources to 25 minutes.
+- **Missing output directory:** when the output's directory cannot be created, the error now names that directory
+  (`cannot write OUT: the directory DIR could not be created: permission denied`) instead of blaming the file.
+  A missing directory that can be created is still created as before.
 - **Cross-target builds:** the host lacks the C cross toolchain, so the musl, Windows and macOS checks are UNKNOWN
   locally. CI is the authority.
 

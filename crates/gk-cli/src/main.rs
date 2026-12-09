@@ -1832,15 +1832,25 @@ fn write_output(
     let wav_out = !cli.mp3_only;
     // Every amc render also gets its MP3 except Uxn tick files (row 109), which keep WAV only.
     let mp3_out = cli.mp3_only || cli.series_label.is_some() || cli.uxn_ctrl.is_none();
-    let result = parent
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|_| {
-            if wav_out {
-                File::create(&out).map(Some)
-            } else {
-                Ok(None)
-            }
-        })
+    // The output's directory is created when missing. If that fails, say which directory could not
+    // be made: "permission denied" on the output file itself points at the wrong thing (2026-12-09 #1004).
+    if let Some(dir) = parent {
+        if let Err(e) = fs::create_dir_all(dir) {
+            eprintln!(
+                "UNKNOWN: cannot write {}: the directory {} could not be created: {}",
+                out.display(),
+                dir.display(),
+                gk_audio::plain_io(&e)
+            );
+            return ExitCode::from(3);
+        }
+    }
+    let created = if wav_out {
+        File::create(&out).map(Some)
+    } else {
+        Ok(None)
+    };
+    let result = created
         .map_err(gk_audio::AudioError::Io)
         .and_then(|f| match f {
             Some(f) => gk_audio::encode_wav_i16(BufWriter::new(f), &leveled),
