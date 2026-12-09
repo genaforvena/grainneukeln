@@ -1769,19 +1769,17 @@ fn recipe_config(request: &AmcRequest, seed: u64, source: &Audio) -> gk_tui::rec
 /// `series` is the label of one series combination and the grain length its name carries.
 fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i64)>) -> ExitCode {
     if let Some(path) = &cli.dump_grains {
+        // An empty log is still written (an empty file), so a render with no grains leaves the same file
+        // as the rw path does for its grain log.
         let mut log = EDITS.lock().map(|log| log.clone()).unwrap_or_default();
         log.sort_by_key(|e| e.0);
-        if !log.is_empty() {
-            let text: String = log
-                .iter()
-                .map(|(place, source, reversed)| {
-                    format!("{place} {source} {}\n", u8::from(*reversed))
-                })
-                .collect();
-            if let Err(e) = fs::write(path, text) {
-                eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
-                return ExitCode::from(3);
-            }
+        let text: String = log
+            .iter()
+            .map(|(place, source, reversed)| format!("{place} {source} {}\n", u8::from(*reversed)))
+            .collect();
+        if let Err(e) = fs::write(path, text) {
+            eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
+            return ExitCode::from(3);
         }
     }
     let out = match series {

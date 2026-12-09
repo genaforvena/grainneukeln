@@ -74,3 +74,34 @@ fn empty_source_renders_under_library_mixer_with_reverse() {
 fn one_frame_source_renders_under_library_mixer_with_reverse() {
     render_ok(1, &["l", "120", "m", "lib", "rv", "0.5"], "lib1");
 }
+
+/// `--dump-grains` writes its file for a render with no grains too (an empty file), as the rw path does. A
+/// caller that reads the log after the render (the gk-bot video step) needs the file to exist.
+#[test]
+fn one_frame_source_writes_an_empty_grain_log_under_quantized_mixer() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf = std::env::temp_dir().join(format!("gk-odd-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("odd.wav");
+    write_silent_wav(&src, 1);
+    let out_dir = dir.join("out");
+    std::fs::create_dir_all(&out_dir).expect("output dir");
+    let log = dir.join("grains.txt");
+    let out = Command::new(cli)
+        .arg("--seed")
+        .arg("3")
+        .arg("--dump-grains")
+        .arg(&log)
+        .arg(&src)
+        .arg(&out_dir)
+        .args(["amc", "l", "120", "m", "q"])
+        .output()
+        .expect("the CLI runs");
+    assert!(out.status.success(), "must render: {:?}", out.status);
+    assert!(
+        log.exists(),
+        "the grain log file is written even with no grains"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
