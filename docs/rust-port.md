@@ -415,6 +415,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    answers UNPLAYABLE for 9bZkp7q19f0 and also for dQw4w9WgXcQ, which ANDROID serves, so it is not a usable fallback;
    ANDROID_MUSIC and WEB_CREATOR answer LOGIN_REQUIRED for both. No untested client remains in the cheap set. Next
    real option is a PO token (BotGuard), which needs the owner decision above.
+   RE-TEST 12-09 05:40Z (porter, release gk at master 4025644 build, live, two videos in parallel): `gk <url> <dest> amc m rw`
+   exits 0 for jNQXAC9IVRw (`Me at the zoo_rw.wav`, 584740 frames at 44100 Hz) and for dQw4w9WgXcQ (webm downloaded,
+   `beats 400 ... grains 301`). Logs /mnt/mishe-scratch/yt-NZ3E/log.txt and /mnt/mishe-scratch/yt-NMEV/log.txt. The
+   per-video 403 for 9bZkp7q19f0 and aqz-KE-bpKQ was not re-run this wake. Work is still open: the two-video result is
+   a sample, not a clean-machine proof.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
 
