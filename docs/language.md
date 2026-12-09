@@ -102,8 +102,10 @@ No random numbers are drawn, so no seed is needed.
 | `pat NAME` / `pat SLOTS` / `pat +g,g,g` | a library name (`tresillo`, `bembe`, `aksak9`, …), a slot string, or an additive meter | places grains on a named or explicit cycle. Owns what `pat` does today (PARAMETERS.md:101-109), including `cyc` and `acc` defaults. This is the operator that writes the 9/8 aksak: `pat +2,2,2,3`. |
 | `poly A against B …` | phasing streams | runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them (a ratio of two pulses, not a fraction). Write the word `against`; a slash is not used, because `pr`'s band colon (`4:1-2000`) is a band, not a ratio. More than two streams: `poly 4 against 3 against 5`. |
 | `mute K,K …` | 1-based beat positions in each window | removes the grains that start on the listed beats of each window, so the rest of the rhythm stays. `grid 1 \| pat tresillo \| mute 1` plays tresillo without its first hit. Draws no random numbers. |
-| `backwards P` | probability 0..1 | sets `reversed` per grain with probability P: each grain plays backwards. Does not change the order of the hits. |
-| `mirror` | — | reverses the order of the list in time: the last hit plays first, each grain keeps its own direction. `tresillo` (`x..x..x.`) mirrors to `.x..x..x`. No draw. |
+| `backwards P` | probability 0..1 | the sound: sets `reversed` per grain with probability P, so each grain plays backwards. The hits keep their order. |
+| `mirror` | — | the order: reverses the list in time, so the last hit plays first. Each grain keeps its own direction (no sound is reversed). `tresillo` (`x..x..x.`) mirrors to `.x..x..x`. No draw. |
+
+Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write `backwards 1`, not `mirror`.
 | `mix "SCRIPT"` | a quoted script | evaluates SCRIPT against the same source and seed, and merges its placements into the current list, sorted by output time. Gives two patterns at once: `grid 1 \| pat tresillo \| mix "pat bembe"`. The quoted script may not contain `mix` (no nesting). Grains that overlap are summed by the renderer as today; no per-layer gain in v1. |
 | `ss R` | ratio | per-grain speed, pitch kept (`ss`). Sets `speed`. |
 | `snap` | flag | pitch-preserving stretch of each grain to its slot (PARAMETERS.md:61). Sets `speed`. |
