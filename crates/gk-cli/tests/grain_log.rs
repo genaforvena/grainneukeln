@@ -64,6 +64,7 @@ fn q_poly_and_lib_log_place_source_and_reverse() {
         ("q", &["m", "q", "ek", "3", "en", "8"][..]),
         ("poly", &["m", "poly"][..]),
         ("lib", &["m", "lib"][..]),
+        ("q-pat", &["m", "q", "pat", "clave32", "rot", "2"][..]),
     ] {
         let lines = grain_log(line, tag);
         let rows = columns(&lines, 3);
