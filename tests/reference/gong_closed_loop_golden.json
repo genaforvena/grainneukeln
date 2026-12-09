@@ -1,0 +1,97 @@
+{
+  "script": "scripts/grinds/gong_closed_loop.sh (removed in ba13e5e; git show ba13e5e^:scripts/grinds/gong_closed_loop.sh)",
+  "ticks": 3,
+  "stride": 461,
+  "sources": [
+    {
+      "source": "gonggede-besakih",
+      "source_sha256": "b9743dc13db1b79f573300e151fdfb0bc163dca4edf0964fd59cb9c5b63e3283",
+      "start": 0,
+      "tick_lines": [
+        "l 120 w 2 s 0.55 c 0,600;2500,11000 ss 0.6 m q",
+        "l 450 w 12 s 0.55 c 0,600;2500,11000 ss 0.9 m poly",
+        "l 1100 w 7 s 0.85 c 0,600;2500,11000 ss 1.8 m lib"
+      ],
+      "frames": [
+        17953511,
+        17944209,
+        6434861
+      ]
+    },
+    {
+      "source": "kulintang-chime",
+      "source_sha256": "b94215e1d5fd06f2c174c51a0b9aff0b74f9fb04d5854d7781b0eed7f4abb3f1",
+      "start": 1383,
+      "tick_lines": [
+        "l 2000 w 4 s 1.35 c 0,0;1000,15000 ss 0.9 m lib",
+        "l 120 w 4 s 2.1 c 0,0;1000,15000 ss 1.8 m poly",
+        "l 450 w 2 s 0.55 c 0,0;1000,15000 ss 0.9 m poly"
+      ],
+      "frames": [
+        8710222,
+        5024922,
+        19186065
+      ]
+    },
+    {
+      "source": "hsaingwaing",
+      "source_sha256": "ba1ab9e143f37d5b81439a7f42b3f0b023e36cbe4209efcf67289e5a274eb7c9",
+      "start": 2766,
+      "tick_lines": [
+        "l 1100 w 12 s 0.55 c 0,600;2500,11000 ss 1.3 m lib",
+        "l 2000 w 7 s 0.85 c 0,1500;5000,18000 ss 0.6 m lib",
+        "l 120 w 7 s 1.35 c 0,0;1000,15000 ss 1.3 m poly"
+      ],
+      "frames": [
+        15668940,
+        21961288,
+        8314124
+      ]
+    },
+    {
+      "source": "vietnam-gong",
+      "source_sha256": "7cc31fd0a301af178b6b1ce64a935209ece75a0499d8324a6e33cddaa7081952",
+      "start": 4149,
+      "tick_lines": [
+        "l 450 w 4 s 2.1 c 0,0;1000,15000 ss 0.6 m poly",
+        "l 1100 w 2 s 0.55 c 0,120;700,7000 ss 1.3 m lib",
+        "l 2000 w 12 s 0.55 c 0,600;2500,11000 ss 1.8 m q"
+      ],
+      "frames": [
+        4317075,
+        12684380,
+        16492516
+      ]
+    },
+    {
+      "source": "bidayuh-gongs",
+      "source_sha256": "5aaa08a8aa0dfd704c80b7e8f148cbf0b255dae92c018120806b2cee1632174a",
+      "start": 5532,
+      "tick_lines": [
+        "l 120 w 12 s 0.85 c 0,0;1000,15000 ss 0.9 m poly",
+        "l 450 w 7 s 1.35 c 0,120;700,7000 ss 1.8 m lib",
+        "l 1100 w 4 s 2.1 c 0,0;1000,15000 ss 0.9 m lib"
+      ],
+      "frames": [
+        12311578,
+        4303833,
+        5542869
+      ]
+    },
+    {
+      "source": "javanese-bronze",
+      "source_sha256": "c3c541312c977dc8881e085da95b61dce1756324b313cd44f2eefcaf2d854a82",
+      "start": 6915,
+      "tick_lines": [
+        "l 2000 w 2 s 0.55 c 0,0;1000,15000 ss 1.8 m q",
+        "l 120 w 2 s 0.85 c 0,1500;5000,18000 ss 0.6 m poly",
+        "l 450 w 12 s 0.85 c 0,600;2500,11000 ss 1.3 m lib"
+      ],
+      "frames": [
+        13597393,
+        8791879,
+        6766928
+      ]
+    }
+  ]
+}
