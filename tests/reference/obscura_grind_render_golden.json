@@ -1,0 +1,433 @@
+{
+ "primary_sha256": "3d6ee4455022b7b0665ff675a32eabf2ec8ecf906eb2ad72c24ddfce114d35d3",
+ "recipes": [
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "..x.",
+    "cyc",
+    "4",
+    "acc",
+    "0,-12,-3,-12",
+    "s",
+    "0.85",
+    "ss",
+    "0.9",
+    "env",
+    "14",
+    "seed",
+    "801"
+   ],
+   "end_ms": 48000,
+   "feed_sha256": "3f23fdbddb005961f375028b06c6970eb3e495ef50126550bd51a8180b158847",
+   "sha256": "5a85802e91191ac4c0be9238e84729fdba7850bf8458d84ffbd7489bfc9236f3",
+   "start_ms": 0,
+   "tick": 1
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "x.x.x.x.",
+    "cyc",
+    "4",
+    "snap",
+    "s",
+    "1.0",
+    "ss",
+    "0.85",
+    "seed",
+    "802"
+   ],
+   "end_ms": 60838,
+   "feed_sha256": "34dae7012523aa430746ef8f88c3b16d023a10664e33aebe70a70e958b03ddd3",
+   "sha256": "ace25c5acd02d0b512ebbde6ee5d1a359b7f1eeaa8d3e271948a202d95ff63f8",
+   "start_ms": 14838,
+   "tick": 2
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    ".x.x",
+    "cyc",
+    "2",
+    "sw",
+    "62",
+    "fg",
+    "-9",
+    "seed",
+    "803"
+   ],
+   "end_ms": 75676,
+   "feed_sha256": "692751a8833fed1fab6dd1a1ef3d2d6a399dd53046ba92605f11701ce0f35ce0",
+   "sha256": "ef73577d5b0f3a2f66e74b23efcf6f46ee48eff962e1fca9575eaa5635ee588a",
+   "start_ms": 29676,
+   "tick": 3
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "..x.",
+    "cyc",
+    "4",
+    "rot",
+    "2",
+    "acc",
+    "0,-14,-2,-14",
+    "snap",
+    "s",
+    "0.8",
+    "seed",
+    "804"
+   ],
+   "end_ms": 88515,
+   "feed_sha256": "5c5fbdff01c6a1095251959c35fd20e31b1f0145acc9d299d87f11f95ef4656a",
+   "sha256": "f24dfb20be603e667fbea899382e8303dae6b22305b4729fcd93f3ec644e1067",
+   "start_ms": 44515,
+   "tick": 4
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "x..x..x.",
+    "cyc",
+    "4",
+    "acc",
+    "0,-12,-12,-4,-12,-12,-6,-12",
+    "seed",
+    "805"
+   ],
+   "end_ms": 105353,
+   "feed_sha256": "302b0787e49ab2358f89a5c324864c155c978b841053f8d4251ce097389a67bd",
+   "sha256": "9428dd90dbe64ba290c8b3c7c05e02f8f4d7ff377acc650c5fb29486a7b3e5b0",
+   "start_ms": 59353,
+   "tick": 5
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "3",
+    "en",
+    "8",
+    "c",
+    "1,180;180,14000",
+    "s",
+    "0.9",
+    "ss",
+    "0.8",
+    "env",
+    "16",
+    "seed",
+    "806"
+   ],
+   "end_ms": 118191,
+   "feed_sha256": "07ed26b863d34554b7e6db034d7ab4f95af6a2e1bca4591ac2029bd2c0895a28",
+   "sha256": "3116be248b5da6903b23dfc25a61dc9db365842d9f2f834341b980ede25123c0",
+   "start_ms": 74191,
+   "tick": 6
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "..x.",
+    "cyc",
+    "4",
+    "c",
+    "1,120;120,700;700,16000",
+    "snap",
+    "seed",
+    "807"
+   ],
+   "end_ms": 131030,
+   "feed_sha256": "906112e5c638d47ee0543b15dd7e912574bee78efce01e4c4f377374f918d0fd",
+   "sha256": "b8f7626535e9634c1129d426f05eb7c75143eb7fd4b6d00e470710ea50f00a0a",
+   "start_ms": 89030,
+   "tick": 7
+  },
+  {
+   "amc": [
+    "m",
+    "poly",
+    "pr",
+    "4:1-200;3:200-16000",
+    "seed",
+    "808"
+   ],
+   "end_ms": 143868,
+   "feed_sha256": "4250c17e0d2223cce394bf88fc597c39950e6229d07888517125e5d4f27e140e",
+   "sha256": "8c98d04e932103c788d6959b59cb5ebdc7386d69837bd98f10a921087b0829f8",
+   "start_ms": 103868,
+   "tick": 8
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "5",
+    "en",
+    "8",
+    "c",
+    "2000,16000",
+    "fg",
+    "-14",
+    "s",
+    "1.1",
+    "seed",
+    "809"
+   ],
+   "end_ms": 162706,
+   "feed_sha256": "9721f81fc60994bd848c7ee6d0a23a18ec29e6da4522eceed03365539eab0f01",
+   "sha256": "981350e977cd71a258d0af397be89eab6d1949841f1ead903d62cd5af61d1016",
+   "start_ms": 118706,
+   "tick": 9
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "2",
+    "en",
+    "8",
+    "c",
+    "1,300",
+    "s",
+    "0.75",
+    "ss",
+    "0.9",
+    "env",
+    "20",
+    "seed",
+    "810"
+   ],
+   "end_ms": 173545,
+   "feed_sha256": "098d9b684b035182d3cab58dd2f53cd63d0e1e624b48913d4af06425c2604683",
+   "sha256": "575d92986662d3003ef92f5cbd017c097ada342c7671a9cedc090398bac6bdc1",
+   "start_ms": 133545,
+   "tick": 10
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "..x.",
+    "cyc",
+    "4",
+    "rv",
+    "0.45",
+    "env",
+    "22",
+    "s",
+    "0.8",
+    "ss",
+    "0.7",
+    "seed",
+    "811"
+   ],
+   "end_ms": 184383,
+   "feed_sha256": "7dc95d763596e118fbe4cbe5fc11a110380faf4360d9e4ffc585c3c54e551d75",
+   "sha256": "42bd9056a861e0311638250c817b1864f7a4eb65d0708f14f4321f869cceaa19",
+   "start_ms": 148383,
+   "tick": 11
+  },
+  {
+   "amc": [
+    "m",
+    "rw",
+    "rv",
+    "0.7",
+    "env",
+    "26",
+    "ss",
+    "0.75",
+    "tl",
+    "40",
+    "seed",
+    "812"
+   ],
+   "end_ms": 199222,
+   "feed_sha256": "ae29a9f6a9f598db23bda27dc4a832e2d688159c81ee5428ab371a45fb0e9951",
+   "sha256": "a122c4c6e430087be75edb83b78dee0dfb631cf37974bf46d480e07a110568cb",
+   "start_ms": 163222,
+   "tick": 12
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "4",
+    "en",
+    "16",
+    "rv",
+    "0.3",
+    "env",
+    "18",
+    "nofill",
+    "snap",
+    "seed",
+    "813"
+   ],
+   "end_ms": 224060,
+   "feed_sha256": "21ecb3ac1cf0660fe40c3b35e69c49735ae2aac4797ae6ea6351b5c14d51390e",
+   "sha256": "2c741dcba4d6e3f054c59d3b6761b3c60c7c3b669292291d1eb15533cc7cdbfe",
+   "start_ms": 178060,
+   "tick": 13
+  },
+  {
+   "amc": [
+    "m",
+    "lib",
+    "con",
+    "lk",
+    "6",
+    "rv",
+    "0.5",
+    "env",
+    "24",
+    "ss",
+    "0.8",
+    "seed",
+    "814"
+   ],
+   "end_ms": 230898,
+   "feed_sha256": "d52e00b70c7ed482eea02f69b398d7d91520d39795da565ba9eb11da80fbf80e",
+   "sha256": "8a0fda9d7cb72cd909b38ad980fc9c36f8453a0be7838d2c7775a7be64d9fc7d",
+   "start_ms": 192898,
+   "tick": 14
+  },
+  {
+   "amc": [
+    "m",
+    "poly",
+    "pr",
+    "3;2",
+    "s",
+    "1.5",
+    "ss",
+    "0.6",
+    "seed",
+    "815"
+   ],
+   "end_ms": 237737,
+   "feed_sha256": "f0ce11cce4be82aedc3c0737c5f5509db5b7c3986e9f7e7ea704576d4aaa437c",
+   "sha256": "0fe7fdbfb9c2f54408c8e241d2efc817f7dccce637bfb6350d4920cca41c19ee",
+   "start_ms": 207737,
+   "tick": 15
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "7",
+    "en",
+    "16",
+    "snap",
+    "s",
+    "1.3",
+    "ss",
+    "0.65",
+    "seed",
+    "816"
+   ],
+   "end_ms": 254575,
+   "feed_sha256": "6c0d808480e1d0fb2a3c647670c559a9ba62bd117be3fb7298b3a7e9bc7d2559",
+   "sha256": "e36d4c82816921ec366b926b4bd275bd1121de67a4138a5b689b289138da580a",
+   "start_ms": 222575,
+   "tick": 16
+  },
+  {
+   "amc": [
+    "m",
+    "rw",
+    "s",
+    "0.9",
+    "ss",
+    "1.4",
+    "tl",
+    "45",
+    "seed",
+    "817"
+   ],
+   "end_ms": 282413,
+   "feed_sha256": "6eb18290f9756b94179ce2ea7db3c77c0f6b158870430d458cf6941a1f7d4f6f",
+   "sha256": "14341ae848622dfd80733540c459e1e183100a331a7ca624c730c2e4615e1b6a",
+   "start_ms": 237413,
+   "tick": 17
+  },
+  {
+   "amc": [
+    "m",
+    "lib",
+    "sim",
+    "lk",
+    "7",
+    "l",
+    "3",
+    "seed",
+    "818"
+   ],
+   "end_ms": 292252,
+   "feed_sha256": "86dbde0696fa33c8e11dc459686ae9060d93002343bf51c1ae00fb941707b9ba",
+   "sha256": "aa01b055198201a691fbed0a1f1f23c7268888a0e2c8d911eeb056bff13bdcc1",
+   "start_ms": 252252,
+   "tick": 18
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "9",
+    "en",
+    "16",
+    "sw",
+    "66",
+    "fg",
+    "-3",
+    "seed",
+    "819"
+   ],
+   "end_ms": 311090,
+   "feed_sha256": "317155a93bd01001e1eedeeb7f0c5f279191457e998c898c79bb2d939b2fc024",
+   "sha256": "c175dfb521be7359c15d8259f6911147d778af0e2a21c2af83aa0d704258f02d",
+   "start_ms": 267090,
+   "tick": 19
+  },
+  {
+   "amc": [
+    "m",
+    "poly",
+    "pr",
+    "5;4",
+    "l",
+    "2",
+    "s",
+    "1.2",
+    "seed",
+    "820"
+   ],
+   "end_ms": 317929,
+   "feed_sha256": "799915f0575265d15c08f39912324bc265cc8d43a6368358efe7e11a43508d09",
+   "sha256": "979e7f3c1fb346fecbbcbd9921109f56a47610b811db68bd537747c280ff2166",
+   "start_ms": 281929,
+   "tick": 20
+  }
+ ]
+}
