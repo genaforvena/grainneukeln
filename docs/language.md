@@ -13,8 +13,11 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 - `reversed`: whether it plays backwards,
 - `speed`: per-grain speed, 1.0 unless `ss` or `snap` sets it.
 
-`--dump-grains` logs the first three (`place_ms source_ms reversed`). `speed` is new: L2 adds it to the log
-and the oracle checks the format. One renderer plays the list (L2). Nothing else touches audio.
+`--dump-grains` logs the first three for `m q`, `m poly` and `m lib` (`place_ms source_ms reversed`,
+main.rs `record_edits`). It does not yet for `rw`: the rw log is `window start_ms length_ms` (main.rs
+`grain_log`), with no reverse column and a window index, not an output time. L2 makes rw emit the same edit
+list. `speed` is new: L2 adds it to the log and the oracle checks the format. One renderer plays the list
+(L2). Nothing else touches audio.
 
 ## Syntax
 
