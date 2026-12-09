@@ -565,16 +565,21 @@ mod tests {
 /// Full-bandwidth mp3 bitrate, the Python default (`automixer/utils.py` `MP3_BITRATE_DEFAULT`, "320k").
 pub const MP3_BITRATE_KBPS: u16 = 320;
 
-/// Downmix interleaved multichannel audio to stereo for mp3, as ffmpeg's libmp3lame path does
-/// (the Python program's pydub export): centre and surround at -3 dB (1/sqrt 2), LFE dropped.
-/// Channel roles follow the WAVE/ffmpeg order: 3ch FL FR FC; 4ch FL FR BL BR; 5ch FL FR FC BL BR;
-/// 6ch FL FR FC LFE BL BR. Channels past those roles are dropped.
+/// Downmix interleaved multichannel audio to stereo for mp3, as ffmpeg's swresample does for the
+/// Python program's pydub export. Coefficients are ffmpeg's: centre at 1/sqrt 2, back centre at
+/// 1/2, surround at 1/sqrt 2 into its own side, LFE dropped. The whole matrix is then scaled by
+/// the reciprocal of its largest output row sum (ffmpeg's normalisation), so the result never
+/// clips. Measured with `ffmpeg -ac 2` (per-input gains, 1 kHz tone on one channel at a time):
+/// 3ch FL FR LFE (FC is not a 3ch role: it reads as LFE, dropped), gains 1.0;
+/// 4ch FL FR FC BC (not quad), gains FL 0.4531, FC 0.3203 to both, BC 0.2265 to both;
+/// 5ch FL FR FC BL BR, gains FL 0.4142, FC 0.2929 to both, BL 0.2929 to L, BR 0.2929 to R;
+/// 6ch FL FR FC LFE BL BR, the same as 5ch with LFE 0. Channels past those roles are dropped.
 fn mp3_stereo_downmix(samples: &[f32], channels: usize) -> Vec<f32> {
     const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
-    // (left, right) gain per input channel index, by layout.
-    let gains: &[(f32, f32)] = match channels {
-        3 => &[(1.0, 0.0), (0.0, 1.0), (K, K)],
-        4 => &[(1.0, 0.0), (0.0, 1.0), (K, 0.0), (0.0, K)],
+    // (left, right) coefficient per input channel index, by layout, before normalisation.
+    let coeffs: &[(f32, f32)] = match channels {
+        3 => &[(1.0, 0.0), (0.0, 1.0), (0.0, 0.0)],
+        4 => &[(1.0, 0.0), (0.0, 1.0), (K, K), (0.5, 0.5)],
         5 => &[(1.0, 0.0), (0.0, 1.0), (K, K), (K, 0.0), (0.0, K)],
         6 => &[
             (1.0, 0.0),
@@ -586,15 +591,18 @@ fn mp3_stereo_downmix(samples: &[f32], channels: usize) -> Vec<f32> {
         ],
         _ => &[(1.0, 0.0), (0.0, 1.0)],
     };
+    let sum_l: f32 = coeffs.iter().map(|c| c.0).sum();
+    let sum_r: f32 = coeffs.iter().map(|c| c.1).sum();
+    let scale = 1.0 / sum_l.max(sum_r);
     let mut out = Vec::with_capacity(samples.len() / channels * 2);
     for frame in samples.chunks_exact(channels) {
         let (mut l, mut r) = (0.0f32, 0.0f32);
-        for (&s, &(gl, gr)) in frame.iter().zip(gains) {
+        for (&s, &(gl, gr)) in frame.iter().zip(coeffs) {
             l += s * gl;
             r += s * gr;
         }
-        out.push(l);
-        out.push(r);
+        out.push(l * scale);
+        out.push(r * scale);
     }
     out
 }
@@ -733,11 +741,32 @@ mod mp3_encode_tests {
     }
 
     #[test]
-    fn downmix_uses_minus_3db_centre_and_surround_and_drops_lfe() {
-        let k = std::f32::consts::FRAC_1_SQRT_2;
-        // 6ch frame: FL FR FC LFE BL BR; only centre (0.5), LFE (0.5) and BL (0.5) carry signal.
-        let out = mp3_stereo_downmix(&[0.0, 0.0, 0.5, 0.5, 0.5, 0.0], 6);
-        assert!((out[0] - 0.5 * k - 0.5 * k).abs() < 1e-6, "left {}", out[0]);
-        assert!((out[1] - 0.5 * k).abs() < 1e-6, "right {}", out[1]);
+    fn downmix_uses_ffmpeg_gains_and_drops_lfe() {
+        // Per-input stereo gains measured with ffmpeg -ac 2 (see mp3_stereo_downmix).
+        // Stereo output of one frame with a unit signal on input channel `idx`.
+        let unit = |ch: usize, idx: usize| {
+            let mut f = vec![0.0f32; ch];
+            f[idx] = 1.0;
+            mp3_stereo_downmix(&f, ch)
+        };
+        let close = |a: f32, b: f32| (a - b).abs() < 2e-4;
+        // 3ch FL FR LFE: FL and FR unity, LFE dropped.
+        assert!(close(unit(3, 0)[0], 1.0) && close(unit(3, 1)[1], 1.0));
+        assert!(
+            unit(3, 2).iter().all(|&x| x == 0.0),
+            "3ch LFE is not a 3ch role"
+        );
+        // 4ch FL FR FC BC: FL 0.4531, FC 0.3203 to both, BC 0.2265 to both.
+        assert!(close(unit(4, 0)[0], 0.4531) && unit(4, 0)[1] == 0.0);
+        assert!(close(unit(4, 2)[0], 0.3203) && close(unit(4, 2)[1], 0.3203));
+        assert!(close(unit(4, 3)[0], 0.2265) && close(unit(4, 3)[1], 0.2265));
+        // 5ch FL FR FC BL BR: FL 0.4142, FC 0.2929 to both, BL to L, BR to R.
+        assert!(close(unit(5, 0)[0], 0.4142));
+        assert!(close(unit(5, 2)[0], 0.2929) && close(unit(5, 2)[1], 0.2929));
+        assert!(close(unit(5, 3)[0], 0.2929) && unit(5, 3)[1] == 0.0);
+        assert!(close(unit(5, 4)[1], 0.2929) && unit(5, 4)[0] == 0.0);
+        // 6ch: the 5ch gains with LFE (index 3) dropped.
+        assert!(unit(6, 3).iter().all(|&x| x == 0.0), "6ch LFE dropped");
+        assert!(close(unit(6, 0)[0], 0.4142) && close(unit(6, 4)[0], 0.2929));
     }
 }
