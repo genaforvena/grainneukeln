@@ -7,8 +7,6 @@
 //! Accumulation is in f64, where numpy would use the input dtype. That can flip a threshold comparison
 //! that lands exactly on the boundary; the oracle's onset golden is the judge of that.
 
-use crate::onset_envelope;
-
 /// librosa `hop_length` used by `onset_detect` (the same hop as `onset_strength`).
 pub const HOP: usize = 512;
 
@@ -97,7 +95,12 @@ pub fn peak_pick(x: &[f32], p: PeakParams) -> Vec<usize> {
 /// An all-zero or non-finite envelope has no onsets. Times are `frame * HOP / sr` (librosa
 /// `frames_to_samples` then `samples_to_time`).
 pub fn onset_detect_times_s(mono: &[f32], sr: u32) -> Vec<f64> {
-    let mut env = onset_envelope(mono, sr);
+    onset_detect_times_scaled(mono, sr, None)
+}
+
+/// `onset_detect_times_s` on `mono / scale` (each sample divided by `scale`), without a scaled copy.
+fn onset_detect_times_scaled(mono: &[f32], sr: u32, scale: Option<f32>) -> Vec<f64> {
+    let mut env = crate::onset_envelope_scaled(mono, sr, false, scale);
     if env.is_empty() || env.iter().any(|v| !v.is_finite()) || env.iter().all(|&v| v == 0.0) {
         return Vec::new();
     }
@@ -121,12 +124,8 @@ pub fn onset_detect_times_s(mono: &[f32], sr: u32) -> Vec<f64> {
 /// Python's `round` is round-half-even, so `round_ties_even` is used. Empty when nothing latches.
 pub fn onset_positions_ms(mono: &[f32], sr: u32, snap_ms: f64) -> Vec<i64> {
     let peak = mono.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    let scaled: Vec<f32> = if peak > 0.0 {
-        mono.iter().map(|v| v / peak).collect()
-    } else {
-        mono.to_vec()
-    };
-    let mut out: Vec<i64> = onset_detect_times_s(&scaled, sr)
+    let scale = (peak > 0.0).then_some(peak);
+    let mut out: Vec<i64> = onset_detect_times_scaled(mono, sr, scale)
         .into_iter()
         .map(|t| t * 1000.0)
         .filter(|&m| m >= 0.0)

@@ -138,6 +138,17 @@ fn median_of(v: &mut [f64]) -> f64 {
 /// Onset envelope with the band aggregate either mean (`onset_strength` default) or median
 /// (what `beat_track` passes). Both use the same frames and dB values.
 pub(crate) fn onset_envelope_with(mono: &[f32], sample_rate: u32, median: bool) -> Vec<f32> {
+    onset_envelope_scaled(mono, sample_rate, median, None)
+}
+
+/// As `onset_envelope_with`, reading each sample divided by `scale` (`x / scale` in f32, as a peak-normalised
+/// copy would hold it) without making that copy. `None` reads the samples as they are.
+pub(crate) fn onset_envelope_scaled(
+    mono: &[f32],
+    sample_rate: u32,
+    median: bool,
+    scale: Option<f32>,
+) -> Vec<f32> {
     if mono.is_empty() {
         return Vec::new();
     }
@@ -159,7 +170,11 @@ pub(crate) fn onset_envelope_with(mono: &[f32], sample_rate: u32, median: bool) 
             // Zero padding at both ends (librosa `center=True`, `pad_mode="constant"`).
             let idx = centre - half + n as isize;
             let x = if idx >= 0 && (idx as usize) < mono.len() {
-                f64::from(mono[idx as usize])
+                let v = mono[idx as usize];
+                f64::from(match scale {
+                    Some(s) => v / s,
+                    None => v,
+                })
             } else {
                 0.0
             };
