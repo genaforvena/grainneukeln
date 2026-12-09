@@ -105,3 +105,50 @@ fn one_frame_source_writes_an_empty_grain_log_under_quantized_mixer() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The rw path writes its grain log before the output; that log must survive the output step (a 1-second
+/// sine gives grains, so an empty file here would mean the output step overwrote them).
+#[test]
+fn rw_grain_log_keeps_its_grains() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf = std::env::temp_dir().join(format!("gk-odd-rw-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("tone.wav");
+    let frames: u32 = 22050 * 2;
+    let mut b: Vec<u8> = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + frames * 2).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&(frames * 2).to_le_bytes());
+    for i in 0..frames {
+        let v = ((i as f64 * 2.0 * std::f64::consts::PI * 220.0 / 22050.0).sin() * 12000.0) as i16;
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(&src, b).expect("write the tone");
+    let out_dir = dir.join("out");
+    std::fs::create_dir_all(&out_dir).expect("output dir");
+    let log = dir.join("grains.txt");
+    let out = Command::new(cli)
+        .arg("--seed")
+        .arg("7")
+        .arg("--dump-grains")
+        .arg(&log)
+        .arg(&src)
+        .arg(&out_dir)
+        .arg("amc")
+        .output()
+        .expect("the CLI runs");
+    assert!(out.status.success(), "must render: {:?}", out.status);
+    let text = std::fs::read_to_string(&log).expect("the grain log exists");
+    assert!(!text.trim().is_empty(), "the rw grain log keeps its grains");
+    let _ = std::fs::remove_dir_all(&dir);
+}
