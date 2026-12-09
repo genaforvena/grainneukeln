@@ -110,6 +110,38 @@ pub struct Grain {
     /// Whether the grain's source slice is reversed (Python `maybe_reverse` won its draw). Always
     /// `false` unless the plan was built with a `reverse_prob` (`plan_rw_shaped`).
     pub reversed: bool,
+    /// Output length (ms) after the speed stretch (Python `stretched_ms(length_ms)`): the advance of the
+    /// output position this grain causes. Equal to `length_ms` at speed 1.
+    pub out_ms: i64,
+}
+
+/// One row of the edit list: a grain placed at `place_ms` on the output, cut from the source at
+/// `source_ms`, played reversed or not. The `rw` grain log (`--dump-grains`) is the same data with a
+/// window index in place of `place_ms` and no reverse column; this is the form the q, poly and lib logs use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edit {
+    pub place_ms: i64,
+    pub source_ms: i64,
+    pub reversed: bool,
+}
+
+/// The edit list of an `rw` plan: each grain is placed where the previous grains end on the output
+/// (cumulative `out_ms`, the same running position as `Plan::output_ms`). Grains after a `target_ms`
+/// cut are still listed; the cut only truncates the output.
+pub fn edit_list(plan: &Plan) -> Vec<Edit> {
+    let mut at = 0i64;
+    plan.grains
+        .iter()
+        .map(|g| {
+            let e = Edit {
+                place_ms: at,
+                source_ms: g.start_ms,
+                reversed: g.reversed,
+            };
+            at += g.out_ms;
+            e
+        })
+        .collect()
 }
 
 /// The grain plan of one `rw` render. `output_ms` is the length after the optional `target_ms`
@@ -305,6 +337,7 @@ fn plan_rw_core(
                 (slot_ms, sample_length_ms, slot_ms)
             };
             let reversed = reverse_prob > 0.0 && rng.unit() < reverse_prob;
+            let out = stretched_ms(length_ms);
             plan.grains.push(Grain {
                 window: w,
                 start_ms,
@@ -312,8 +345,8 @@ fn plan_rw_core(
                 cut_ms,
                 cut_exact_ms,
                 reversed,
+                out_ms: out,
             });
-            let out = stretched_ms(length_ms);
             plan.output_ms += out;
             filled += out;
             // A grain that stretches to nothing would never fill the window: stop after it.
@@ -334,6 +367,25 @@ fn plan_rw_core(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_list_places_grains_cumulatively() {
+        // Speed 2 halves each grain's output: place advances by out_ms, and the last grain ends at output_ms.
+        let g: Vec<i64> = (0..40).map(|k| k * 400).collect();
+        let half = |l: i64| l / 2;
+        let plan = plan_rw_speed(&g, 2, 120.0, 5, None, &half);
+        let edits = edit_list(&plan);
+        assert_eq!(edits.len(), plan.grains.len());
+        assert_eq!(edits[0].place_ms, 0);
+        let mut at = 0;
+        for (e, grain) in edits.iter().zip(&plan.grains) {
+            assert_eq!(e.place_ms, at);
+            assert_eq!(e.source_ms, grain.start_ms);
+            assert_eq!(e.reversed, grain.reversed);
+            at += grain.out_ms;
+        }
+        assert_eq!(at, plan.output_ms);
+    }
 
     #[test]
     fn snap_cuts_are_in_range_and_slots_are_exact() {

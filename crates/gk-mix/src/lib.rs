@@ -261,6 +261,7 @@ mod tests {
                     cut_ms: length_ms,
                     cut_exact_ms: length_ms as f64,
                     reversed: false,
+                    out_ms: length_ms,
                 })
                 .collect(),
             output_ms,
@@ -280,6 +281,7 @@ mod tests {
                 cut_ms: 80,
                 cut_exact_ms: 80.0,
                 reversed: false,
+                out_ms: 120,
             },
             gk_grains::Grain {
                 window: 0,
@@ -288,6 +290,7 @@ mod tests {
                 cut_ms: 150,
                 cut_exact_ms: 150.0,
                 reversed: false,
+                out_ms: 120,
             },
             gk_grains::Grain {
                 window: 1,
@@ -296,6 +299,7 @@ mod tests {
                 cut_ms: 120,
                 cut_exact_ms: 120.0,
                 reversed: false,
+                out_ms: 120,
             },
         ];
         let plan = Plan {
