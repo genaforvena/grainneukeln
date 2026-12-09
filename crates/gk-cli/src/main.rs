@@ -475,8 +475,8 @@ pub fn render_lib(
     let norm = gk_mix::lib_plan::library_features(source, &positions, grain_len_ms);
     let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
     let seq = gk_mix::lib_plan::lib_sequence(&norm, k, contrast, seed, steps);
-    // The reverse draws happen inside the renderer; log the same salted stream so the edit list records
-    // which cuts were reversed instead of marking every cut forward.
+    // One draw list for the edit list and the render, so the log records the cuts actually reversed
+    // instead of marking every cut forward.
     let reverses = gk_mix::lib_plan::reverse_draws(seq.len(), reverse_prob, seed);
     record_edits(seq.iter().enumerate().map(|(i, &g)| {
         (
@@ -493,8 +493,7 @@ pub fn render_lib(
         env_pct,
         bands,
         grain_speed,
-        reverse_prob,
-        seed,
+        &reverses,
     )
     .map_err(|e| format!("band filter: {e}"))
 }
@@ -1446,6 +1445,8 @@ fn render_request(
         let contrast = request.lib_contrast.unwrap_or(false);
         let env_pct = request.env_pct.unwrap_or(8.0);
         // Python's library mixer ignores `snap`; `s` stretches the finished mix, as in every mode.
+        let reverse_prob = request.reverse_prob.unwrap_or(0.0);
+        // The wrapper draws the reversals once and logs them; `s` stretches the finished mix, as in every mode.
         let rendered = match render_lib(
             source,
             seed,
@@ -1455,7 +1456,7 @@ fn render_request(
             env_pct,
             &bands,
             request.grain_speed.unwrap_or(1.0),
-            request.reverse_prob.unwrap_or(0.0),
+            reverse_prob,
         )
         .and_then(|mix| apply_whole_track_speed(mix, request.speed))
         {

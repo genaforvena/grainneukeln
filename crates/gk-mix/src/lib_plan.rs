@@ -115,14 +115,12 @@ pub fn lib_sequence(
 /// band-passed unless `None`, and is overlaid), then enveloped by `env_pct`. The slots are concatenated in
 /// sequence order. `[None]` is the plain grain.
 ///
-/// `reverse_prob` (`amc rv`): per grain, one draw from a stream of its own (`seed`, salted, so the grain
-/// sequence is untouched); a won draw reverses the source slice before the band-pass, as Python
-/// `maybe_reverse` does in `_render_grain`. Python's draw is unseeded, so this stream makes the reversal
-/// reproducible; the oracle's check is the rate and that the grid does not move (`make_lib_rv_stats_reference.py`).
-/// No draw at `reverse_prob == 0`. [`reverse_draws`] is that stream, for a caller that logs the draws.
+/// `reverses` (`amc rv`, from [`reverse_draws`]): one flag per slot, in draw order; a reversed cut is
+/// flipped before the band-pass, as Python `maybe_reverse` does in `_render_grain`. The caller draws
+/// them once so the grain log and this render read the same list. Empty (or short) means forward.
 ///
 /// The reverse draws of a render, one per slot of its sequence, in draw order: a stream of its own
-/// (`seed` salted), so a caller can log exactly which cuts were reversed without re-deriving the render.
+/// (`seed` salted, so the grain sequence is untouched), for the caller to log and hand to [`render_lib`].
 /// Empty when `reverse_prob == 0` (no draw happens then).
 pub fn reverse_draws(slots: usize, reverse_prob: f64, seed: u64) -> Vec<bool> {
     if reverse_prob <= 0.0 {
@@ -141,14 +139,12 @@ pub fn render_lib(
     env_pct: f64,
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
-    reverse_prob: f64,
-    seed: u64,
+    reverses: &[bool],
 ) -> Result<Audio, &'static str> {
     let rate = source.sample_rate;
     let ch = source.channels as usize;
     let slot_frames = ms_to_frames(grain_len_ms, rate);
     let mut samples: Vec<f32> = Vec::with_capacity(seq.len() * slot_frames * ch);
-    let reverses = reverse_draws(seq.len(), reverse_prob, seed);
     for (slot_idx, &gi) in seq.iter().enumerate() {
         let begin = ms_to_frames(positions[gi], rate).min(source.frames());
         let end = ms_to_frames(positions[gi] + grain_len_ms, rate).min(source.frames());
@@ -221,7 +217,7 @@ mod band_tests {
         let seq = [0usize, 1];
         let band = (100.0, 300.0);
         let render = |bands: &[Option<(f64, f64)>]| {
-            render_lib(&src, &positions, 6, &seq, 0.0, bands, 1.0, 0.0, 0)
+            render_lib(&src, &positions, 6, &seq, 0.0, bands, 1.0, &[])
                 .unwrap()
                 .samples
         };
@@ -245,7 +241,7 @@ mod band_tests {
             sample_rate: rate,
         };
         let render = |speed| {
-            render_lib(&src, &[0, 500], 250, &[0, 1], 8.0, &[None], speed, 0.0, 0)
+            render_lib(&src, &[0, 500], 250, &[0, 1], 8.0, &[None], speed, &[])
                 .unwrap()
                 .samples
                 .len()
