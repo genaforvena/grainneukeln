@@ -1,7 +1,8 @@
-# gk language: design draft (L1)
+# gk language: design draft (L1, rev 2)
 
-Status: draft for review. Nothing here is implemented. Today's modes (`amc m rw|q|poly|lib`) keep working
-until L2-L3 say otherwise. This page is short on purpose; open questions are listed, not decided.
+Status: draft, revised after oracle's skeptic review (973d480). Nothing here is implemented. Today's modes
+(`amc m rw|q|poly|lib`) keep working until L2-L3 say otherwise. Decided points are marked **decided**; the
+rest are open and listed at the end.
 
 ## The model
 
@@ -9,61 +10,105 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 
 - `out_ms`: where it lands in the output,
 - `src_ms`: where it is read from in the source,
-- `reversed`: whether it plays backwards.
+- `reversed`: whether it plays backwards,
+- `speed`: per-grain speed, 1.0 unless `ss` or `snap` sets it.
 
-This is exactly what `--dump-grains` already logs (`place_ms source_ms reversed`). Every operator reads an
-edit list and returns an edit list, or creates one from the source's beat grid. One renderer plays the list
-(L2). Nothing else touches audio.
+`--dump-grains` logs the first three (`place_ms source_ms reversed`). `speed` is new: L2 adds it to the log
+and the oracle checks the format. One renderer plays the list (L2). Nothing else touches audio.
 
 ## Syntax
 
-A script is statements separated by `|` (one line) or by newlines (a file). A statement is an operator name
-and its arguments. `#` starts a comment.
+- A script is statements separated by `|` (one line) or by newlines (a file). `#` starts a comment to the
+  end of the line. **decided:** no braces and no nesting in v1 (`layer` is cut). Every statement is one
+  line of the form `operator arguments`.
+- A `|` inside a double-quoted string does not separate statements. Pattern slot strings need the quotes:
+  `pat "x..x | x.x."`.
 
 ```
 grid 2 | pick random | reverse 0.2 | stretch 0.9
 ```
 
 ```
-seed 42        # the only source of randomness, drawn in statement order
+seed 42              # setting: the RNG seed
 grid 1
 euclid 3 8
-slice 250ms    # grain length
+slice 250ms env 8%   # grain length and edge taper
 ```
 
 Any text is an input: a file path, a URL or a search string is the source, as the CLI already does. The
 script is the second argument (`gk SRC OUT 'script'`). A file is `gk run FILE` (L3).
 
-## Operators (9 in v1)
+## Evaluation order (decided)
+
+Statements run left to right. Each one is a setting, a placement, or a transform:
+
+- **Settings** (`seed`, `slice`, `grid`) change the state for the statements after them and do not touch
+  the list. `grid N` is the one exception: it creates the list, one grain per slice length across each
+  window of N beats, identity source, speed 1.0. `grid` must come first.
+- **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots, one cycle per grid
+  window (`cyc C` overrides the cycle length). `poly` does the same with phasing streams.
+- **Transforms** (`pick`, `reverse`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
+  `reversed`, `speed`.
+- **Whole-mix** (`stretch`) multiplies every `out_ms` once at the end. It commutes with the other statements.
+
+Identity source means `src_ms` equals the grain's own slot time in the source, until `pick` changes it.
+
+### Worked example
+
+`grid 1 | slice /2 | euclid 3 8 | stretch 0.5`, at 120 BPM (one beat = 500 ms), so one window is 500 ms,
+`/2` gives 250 ms grains, and the 8 slots are 62.5 ms apart. `euclid 3 8` hits slots 0, 3, 6.
+
+| out_ms | src_ms | reversed |
+|---|---|---|
+| 0 | 0 | no |
+| 375 | 187.5 | no |
+| 750 | 375 | no |
+
+Before `stretch` the placements are 0, 187.5 and 375 ms; `stretch 0.5` doubles each `out_ms`, and `src_ms`
+is not stretched.
+No random numbers are drawn, so no seed is needed.
+
+## Operators (10 in v1)
+
+`seed` is a setting, not an operator. The ten operators are:
 
 | operator | arguments | what it does |
 |---|---|---|
-| `grid N` | beats per window (`N`, default 2) | starts a pipeline: the source's beat grid, windows of N beats (replaces `w`). |
-| `slice LEN` | ms, or `/N`, `*N` of a beat | sets the grain length for the grains that follow. |
-| `pick random` / `pick onset` | — | picks a source position per grain: a random beat, or the next onset. |
-| `euclid K N [cyc C]` | hits, slots, beats per cycle | places grains on a euclidean grid; `N-K` rests are filled by default (`nofill` is a flag). |
-| `poly A:B …` | phasing streams | runs streams at different rates; `A:B` means A against B. |
-| `reverse P` | probability 0..1 | reverses each grain with probability P. |
-| `repeat N` | count | plays the current grains N times in order. |
-| `layer { … }` | a block of statements | runs a block on the same grid and overlays its output (bands, `c`). |
+| `grid N` | beats per window (default 2) | creates the list from the source's beat grid (replaces `w`). |
+| `slice LEN [env PCT]` | ms, or `/N`, `*N` of a beat; `env` is the edge taper in % of the grain (default 8) | sets grain length and taper for the grains that follow (`l`, and `env` moved here). `env 0` disables the taper. |
+| `pick random` / `pick onset` | — | sets `src_ms` per grain: a random position (per channel for `rw`), or the next onset. |
+| `euclid K N [cyc C]` | hits, slots | places grains on a euclidean pattern; `N-K` rests are filled by default (`nofill` flag). |
+| `pat NAME` / `pat SLOTS` / `pat +g,g,g` | a library name (`tresillo`, `bembe`, `aksak9`, …), a slot string, or an additive meter | places grains on a named or explicit cycle. Owns what `pat` does today (PARAMETERS.md:101-109), including `cyc` and `acc` defaults. This is the operator that writes the 9/8 aksak: `pat +2,2,2,3`. |
+| `poly A/B …` | phasing streams | runs streams at different rates; `A/B` means A grains against B. The `/` avoids `pr`'s band colon (`4:1-2000`), which is a band, not a ratio. |
+| `reverse P` | probability 0..1 | sets `reversed` per grain with probability P. |
+| `ss R` | ratio | per-grain speed, pitch kept (`ss`). Sets `speed`. |
+| `snap` | flag | pitch-preserving stretch of each grain to its slot (PARAMETERS.md:61). Sets `speed`. |
 | `stretch R` | ratio | whole-mix speed, pitch kept (`s`). |
 
-Per-grain speed (`ss`), envelope (`env`) and `snap` are not in v1 (open question 4).
+Not in v1: `layer` and `repeat` (cut: no example needs them), second source (`source2`), `lib` (separate
+tool, see open questions), output format names, live edits.
 
-## Errors
+## Errors (decided)
 
-A statement that does not parse or fails at run time is **dropped with a note**, and the rest runs:
+- A statement that does not parse (unknown operator, bad arguments) is **dropped with a note**, and the
+  rest runs:
 
-```
-line 3: unknown operator 'eucld' (dropped)
-```
+  ```
+  line 3: unknown operator 'eucld' (dropped)
+  ```
 
-The bot already works like this. The note goes to the terminal or the chat, never to a log with user content.
+- A failure that needs the source (unreadable file, unsupported format, no beat grid) **fails the whole
+  script**. A dropped source gives silent wrong output.
+- Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
+  hide it. The note never carries user content to a log.
 
 ## Determinism
 
 One seed, one RNG stream, drawn in statement order. The same script, the same source and the same seed
-give the same bytes. Operators that draw no random numbers (`grid`, `slice`, `euclid`) leave the stream alone.
+give the same bytes. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `ss`, `snap`,
+`stretch`) leave the stream alone. `reverse` and `pick random` draw. **Parity caveat:** the existing modes
+draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, PARAMETERS.md:25-26); the
+desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).
 
 ## Examples
 
@@ -71,48 +116,67 @@ give the same bytes. Operators that draw no random numbers (`grid`, `slice`, `eu
    `grid 2 | slice /2 | pick random`
 2. Euclidean tresillo, 8 slots, grains of a quarter beat:
    `grid 1 | slice /4 | euclid 3 8`
-3. Clave on a 4-beat cycle (16 pulses):
-   `grid 4 | euclid 5 16 cyc 4 | slice /8`
+3. Named tresillo cycle on eighth-beat grains (the bot's `tr` preset):
+   `grid 1 | pat tresillo | snap | slice /8`
 4. Half-speed mix with reversed grains:
    `grid 2 | pick random | reverse 0.5 | stretch 0.5`
 5. Phasing 4 against 3:
-   `grid 1 | poly 4:3 | slice 80ms`
-6. Two bands, the bass from the primary and the top from a second source (open question 2):
-   `grid 2 | layer { slice 250ms | pick random } | layer { slice 60ms | pick onset }`
-7. Repeat a bar's grains four times, seeded:
-   `seed 7 | grid 4 | pick random | repeat 4`
-8. Sparse, mostly reversed:
-   `grid 2 | euclid 2 8 | reverse 0.8 | slice 400ms`
-9. Slowed, staccato grains on a 5-against-4 cycle:
-   `grid 1 | poly 5:4 | slice 60ms | stretch 0.8`
+   `grid 1 | poly 4/3 | slice 80ms`
+6. A 9/8 aksak, uneven gaps that euclid cannot give:
+   `grid 2 | pat +2,2,2,3 | slice 250ms`
+7. Seeded, reversed grains across four beats:
+   `seed 7 | grid 4 | pick random | reverse 0.3`
+8. Sparse, mostly reversed, long grains with a soft edge:
+   `grid 2 | euclid 2 8 | reverse 0.8 | slice 400ms env 12%`
+9. Slowed, staccato grains phasing 5 against 4:
+   `grid 1 | poly 5/4 | slice 60ms | stretch 0.8`
 10. A bad line, kept with a note:
-    `grid 2 | eucld 3 8 | slice 200ms` → the middle statement is dropped, the other two run.
+    `grid 2 | eucld 3 8 | slice 200ms` → the middle statement is dropped with a note, the other two run.
 
 ## Existing modes as scripts
 
+The bot presets come from `~/gk-bot/bot.py` STYLES (the Telegram buttons; `rn` is random words). They are
+the first things the bot will be able to send as scripts.
+
 | today | script (sketch) | notes |
 |---|---|---|
-| `amc` (default, `rw`) | `grid 2 \| slice /2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice`. |
-| `m q` with `pat` or `ek`/`en` | `grid 1 \| euclid 3 8` | named patterns need a `pat NAME` operator or a `euclid` that accepts a name (open question 3). |
-| `m poly pr 4;3` | `grid 1 \| poly 4:3` | `pr` streams map to `poly`. |
-| `c` bands | `layer { … }` per band | `2:` (second source) is open question 2. |
-| `rv P` | `reverse P` | today's reverse is drawn once per grain in `q`/`poly`/`lib`; the script draws it in statement order. Same stream order changes bytes, so L2 must keep today's order for the parity rows. |
-| `snap` | not in v1 | open question 4. |
-| `lib` (`m lib`) | not in v1 | needs features and clustering; open question 1. |
-| `hs`, `tr`, `bm`, `py`, `ls`, `lc` | **unknown** | the name list came from the wall; I could not find these mode names in the repo at c72fa2c. Owner or oracle to name them before this table is final. |
-| grid modes (`w`, `s`, `ss`) | `grid`, `stretch`, `slice` | direct. |
+| `amc` (default, `rw`, bot `rw`) | `grid 2 \| slice /2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice`. |
+| bot `hs`: `l /2 ss 0.9 s 0.85` | `grid 2 \| slice /2 \| ss 0.9 \| stretch 0.85` | direct. |
+| bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | `grid 1` is the sketch's window; L2 must check the q default. |
+| bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (PARAMETERS.md:105). |
+| `m q ek K en N` | `grid 1 \| euclid K N` | `ek`/`en` become `euclid`. |
+| `m q pat NAME` | `grid 1 \| pat NAME` | the `pat` operator (oracle point 2). |
+| bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4/3` | `pr` ratios map to `poly A/B`; `pr` bands (`:low-high`) are not in v1 (see open questions). |
+| `env P` | `slice LEN env P` | an argument of `slice`, not its own operator. |
+| `rv P` | `reverse P` | draw order: legacy order kept (see Determinism). |
+| `snap` | `snap` | operator. |
+| bot `ls`: `m lib sim lk 6` | not in v1 | `lib` is a separate tool (open question 1). |
+| bot `lc`: `m lib con lk 8` | not in v1 | same. |
+| `s`, `ss` | `stretch`, `ss` | direct. |
+| `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
+| `pr` band `4:1-2000` | not in v1 | the band form needs a band operator; open question 2. |
 
-## Open questions (not decided)
+Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12%`,
+so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
 
-1. `lib` mode: is clustering a language operator (`lib K`) or a separate tool that writes an edit list?
-2. Second source: a `source2` name in the script, or `layer` with a per-block source?
-3. Named patterns: a string argument to `euclid`, or a separate `pat` operator?
-4. Per-grain speed, envelope and `snap`: in v1, or later? They change grain shape, not placement.
-5. Errors that are not per-statement (an unreadable source): fail the whole script, yes or no?
-6. Should a script be able to name an output format, or stay with the CLI's `--mp3` and `--wav`?
-7. Is `repeat` enough for loops, or will a real recipe need a loop? The owner said no loops in v1 unless a
-   recipe cannot be written without one; none of the ten examples needs one.
+## Open questions
+
+Decided here (were open in rev 1): `lib` is not a v1 operator; second source is not in v1, `layer` is cut;
+named patterns are their own `pat` operator; `ss`, `snap` and `env` are in v1 (`env` as a `slice` argument);
+an unreadable source fails the script; the CLI keeps its `--mp3` and `--wav` flags and scripts name no output
+format in v1; `repeat` is cut and there are no loops in v1.
+
+Still open:
+
+1. `lib` mode (bot `ls`/`lc`): a `lib` operator that writes the list, or a separate tool? Lean: separate tool,
+   since it keeps clustering state (PARAMETERS.md:188-192). Owner call.
+2. The band form of `pr` (`4:1-2000`) and two-source layers: a `band` operator and a `source2` name, or
+   later? Needed for `c`-band recipes; no v1 example uses them.
+3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
+   q default from the code before the sketch is final.
+4. The `speed` column in `--dump-grains`: L2 adds it, and the oracle checks the log format and the tests that
+   read it.
 
 ## What this draft deliberately leaves out
 
-No variables, no functions, no conditionals, no live editing. A live loop is L4 at the earliest.
+No variables, no functions, no conditionals, no loops, no live editing. A live loop is L4 at the earliest.

@@ -175,6 +175,10 @@ Rust location is `none` until a seam lands code for it. Seam numbers follow `doc
 Each script drives `main.py` with a fixed source, an `amc` recipe list and an output directory.
 Rows are grouped; the Rust port must reproduce the same CLI surface before the scripts are retired.
 
+The `scripts/...` paths in this section were removed with the Python in ba13e5e (2026-12-08); the tree no
+longer holds them. Cite them at the last commit that had them, `git show ba13e5e^:<path>`, e.g.
+`ba13e5e^:scripts/grinds/world_grind.sh`. Their recipes are the oracle's reference for the rows below.
+
 | Capability | Python entry point | CLI / TUI | Rust location | Oracle check | Status |
 |---|---|---|---|---|---|
 | Sasha Vnov grind batches (3 scripts) | `scripts/grinds/sasha_vnov_grind.sh`, `scripts/grinds/sasha_vnov_c_grind.sh`, `scripts/grinds/sasha_dontbesad_grind.sh` | `main.py <wav> <out>/ amc ...` | `crates/gk-cli/src/grind_presets.rs` `SASHA_VNOV_B`, `SASHA_VNOV_C`, `SASHA_DONTBESAD` (25 rows each) checked by `crates/gk-cli/tests/grind_presets_golden.rs` (porter 2026-12-07, passes; the tables are generated from the golden; the renders themselves are not run) | preset golden `tests/reference/sasha_grind_presets_golden.json` (oracle 2026-12-07 10:10Z: the 75 PARAMS entries of the three scripts, 25 each, checked against each script's N=25; label before the tab and amc tokens after it, as the worker reads them; generator `make_sasha_grind_presets_reference.py`). Renders not covered | todo |
