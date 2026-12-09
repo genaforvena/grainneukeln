@@ -113,14 +113,16 @@ fn stft_frame(padded: &[f64], w: &[f64], t: usize) -> Vec<C> {
 /// Finalise output sample `p` of the overlap-add: divide by the window-square sum when it is positive and
 /// write it to `out` at its centred position (librosa `istft(center=True)` drops `N_FFT / 2` leading samples).
 /// The accumulator slot is cleared so the ring can take a later frame.
-fn finalize_sample(p: usize, acc_y: &mut [f64], acc_w: &mut [f64], out: &mut [f64]) {
+fn finalize_sample(p: usize, acc_y: &mut [f32], acc_w: &mut [f32], out: &mut [f64]) {
     let s = p % N_FFT;
     let (yv, wv) = (acc_y[s], acc_w[s]);
     acc_y[s] = 0.0;
     acc_w[s] = 0.0;
     let start = N_FFT / 2;
     if p >= start && p - start < out.len() {
-        out[p - start] = if wv > f64::MIN_POSITIVE { yv / wv } else { yv };
+        // istft normalises the float32 output in place and returns float32.
+        let v = if wv > f32::MIN_POSITIVE { yv / wv } else { yv };
+        out[p - start] = f64::from(v);
     }
 }
 
@@ -148,9 +150,12 @@ fn stretch_stream(x: &[f64], rate: f64, length: usize) -> Vec<f64> {
     } else {
         None
     };
-    let mut phase: Vec<f64> = lo.iter().map(|c| c.angle() as f32 as f64).collect();
-    let mut acc_y = vec![0.0f64; N_FFT];
-    let mut acc_w = vec![0.0f64; N_FFT];
+    // The phase accumulator is float32 in librosa (complex64 arithmetic): the accumulated phase is
+    // rounded to f32 after every frame, and that rounding is part of the reference output.
+    let mut phase: Vec<f32> = lo.iter().map(|c| c.angle() as f32).collect();
+    // istft builds its output as float32 (complex64 input) and rounds every overlap-add.
+    let mut acc_y = vec![0.0f32; N_FFT];
+    let mut acc_w = vec![0.0f32; N_FFT];
     let mut out = vec![0.0f64; length];
     let exp_len = N_FFT + HOP * (steps - 1);
     let mut next_final = 0usize;
@@ -177,20 +182,25 @@ fn stretch_stream(x: &[f64], rate: f64, length: usize) -> Vec<f64> {
                 None => zero,
             };
             let mag = (1.0 - alpha) * c0.abs() + alpha * c1.abs();
+            // util.phasor: the unit phasor is complex64 (cos/sin of a float32 angle rounded to
+            // float32), then scaled by mag with the result cast back to complex64.
+            let (co, si) = (phase[k].cos(), phase[k].sin());
             col[k] = C {
-                re: mag * phase[k].cos(),
-                im: mag * phase[k].sin(),
+                re: (f64::from(co) * mag) as f32 as f64,
+                im: (f64::from(si) * mag) as f32 as f64,
             };
-            let mut dphase = (c1.angle() as f32 as f64) - (c0.angle() as f32 as f64) - phi[k];
+            // dphase is float64 (float32 angles promoted by the float64 phi_advance); only the
+            // accumulator sum is stored back as float32.
+            let mut dphase = f64::from(c1.angle() as f32) - f64::from(c0.angle() as f32) - phi[k];
             dphase -= 2.0 * PI * (dphase / (2.0 * PI)).round_ties_even();
-            phase[k] = (phase[k] + phi[k] + dphase) as f32 as f64;
+            phase[k] = (f64::from(phase[k]) + phi[k] + dphase) as f32;
         }
         // istft overlap-add of this frame at `i * HOP`.
         let frame = irfft(&col);
         for k in 0..N_FFT {
             let s = (i * HOP + k) % N_FFT;
-            acc_y[s] += w[k] * frame[k];
-            acc_w[s] += w[k] * w[k];
+            acc_y[s] = (f64::from(acc_y[s]) + w[k] * frame[k]) as f32;
+            acc_w[s] = (f64::from(acc_w[s]) + w[k] * w[k]) as f32;
         }
         // Samples before (i + 1) * HOP can receive no later frame.
         while next_final < (i + 1) * HOP {
