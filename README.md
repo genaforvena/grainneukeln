@@ -19,6 +19,18 @@ Feed it a real click track and it locks to the real tempo. It never says "no rhy
 instrument, not a bug. A source with fewer than 4 detected beats gets an even 500 ms grid, so noise and
 silence still grind.
 
+## A small language
+
+gk is becoming a minimal rhythmic scripting language. A script is a few statements, one per line or
+separated by `|`, each of the form `operator arguments` (for example `grid 2 | pick random | backwards 0.2`).
+The script turns one source into one edit list: each grain's output time, its read position in the
+source, whether it plays backwards and its speed. The design is in [docs/language.md](docs/language.md).
+
+Status: design only. Nothing in that document is implemented yet, and the modes in
+[Command line](#command-line) keep working unchanged. The planned order is: the design reviewed and
+frozen; every mode emitting the same edit list with unchanged audio; a `gk-lang` crate with
+`gk run FILE`; then the terminal UI, the Telegram bot and the command line reworked around the language.
+
 ## Install
 
 Download the archive for your machine from the Releases page of
