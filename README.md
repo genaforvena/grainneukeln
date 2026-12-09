@@ -6,7 +6,8 @@ in a shuffled, re-filtered order. The result keeps the source's pulse and textur
 new. That is **granular resynthesis**, driven by the source's own rhythm.
 
 Two runs with the same settings give two different tracks (grain picks are random), and both stay locked
-to the groove. Renders are **16-bit WAV and 320 kbps MP3** with the same name. The MP3 is stereo: a render with more than two channels is downmixed the way ffmpeg does it (centre and surround at -3 dB, LFE dropped, the matrix normalised so it does not clip) and the WAV keeps every channel.
+to the groove. Renders are **16-bit WAV and 320 kbps MP3** with the same name. The MP3 is stereo: a render with more than two channels is downmixed the way ffmpeg does it (centre and surround at -3 dB, LFE dropped, the matrix normalised so it does not clip) and the WAV keeps every channel. There is no `--mp3` or `--wav` flag: `amc --mp3` is rejected. The only
+hidden switch is `--mp3-only` (TUI-internal, not in `gk --help`): it writes just the MP3 and is not meant for typing.
 
 It is one self-contained program, `gk` (`gk.exe` on Windows), written in Rust. Nothing else has to be
 installed for the core path: no Python, no ffmpeg, no runtime.
