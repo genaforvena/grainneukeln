@@ -709,6 +709,12 @@ fn resolve_source_with(
         println!("Downloading {text}…");
         return download(text, dest);
     }
+    // An existing directory is never an audio file or search text: refuse it before the path and search rules.
+    if Path::new(text).is_dir() {
+        return Err(format!(
+            "UNKNOWN: {text} is a directory, not an audio file; give a file, a YouTube URL or search words"
+        ));
+    }
     if gk_youtube::is_local_path(text) {
         return Ok(source.to_path_buf());
     }
@@ -2047,6 +2053,23 @@ mod tests {
             None,
         );
         assert_eq!(got, Ok(PathBuf::from("in.wav")));
+    }
+
+    #[test]
+    fn an_existing_directory_is_refused_not_searched() {
+        let dir = std::env::temp_dir().join(format!("gk-srcdir-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let name = dir.to_string_lossy().into_owned();
+        let got = resolve_source_with(
+            &no_search,
+            &no_download,
+            Path::new(&name),
+            Path::new("out"),
+            None,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let msg = got.expect_err("a directory must be refused");
+        assert!(msg.starts_with("UNKNOWN: "), "clear message, got: {msg}");
     }
 
     #[test]
