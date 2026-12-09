@@ -260,3 +260,55 @@ fn long_silence_renders() {
         "silent input renders as silence"
     );
 }
+
+/// A 20-minute mono 22050 Hz WAV of deterministic noise (an LCG, no RNG crate). Long enough for the
+/// full-length path: about 53 MB, rendered in about 30 s and 600 MB peak on the release build (porter,
+/// 2026-12-09: `l 120 m q` 28.8 s / 598 MB, `l 120 m lib lk 6` 32.5 s / 599 MB).
+fn write_twenty_minute_noise_wav(path: &Path) {
+    let frames: u32 = 22050 * 1200;
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&1u16.to_le_bytes()); // mono
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    let mut state: u32 = 0x1234_5678;
+    for _ in 0..frames {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let v = ((state >> 16) as i16) / 4; // about a quarter of full scale
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(path, b).expect("write the 20-minute fixture WAV");
+}
+
+/// A 20-minute mono file renders under both mixers with its full length (about 1200 s), not an error.
+/// Ignored by default (about 30 s each on release): `cargo test --release -p gk-cli --test odd_sources -- --ignored`.
+#[test]
+#[ignore = "20-minute render: run with --release -- --ignored"]
+fn twenty_minute_mono_renders_at_full_length() {
+    let dir: PathBuf = std::env::temp_dir().join(format!("gk-odd-20min-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("noise20min.wav");
+    write_twenty_minute_noise_wav(&src);
+    for (amc, tag) in [
+        (&["l", "120", "m", "q"][..], "q"),
+        (&["l", "120", "m", "lib", "lk", "6"][..], "lib"),
+    ] {
+        let bytes = render_file(&src, amc, tag);
+        let frames = (bytes.len() - 44) / 2;
+        let secs = frames as f64 / 22050.0;
+        assert!(
+            (1190.0..=1210.0).contains(&secs),
+            "{tag}: a 20-minute source renders about 1200 s, got {secs:.1} s"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
