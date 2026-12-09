@@ -179,6 +179,9 @@ pub struct M1Trace {
     pub grid_ms: Vec<i64>,
     /// Grain plan (window index, start, length).
     pub plan: gk_grains::Plan,
+    /// The rw edit list of `plan` (output place, source start, reversed): the same cuts as `plan`, in the
+    /// shape `--dump-grains` logs for the other modes. The rw dump itself stays the window log.
+    pub edits: Vec<gk_grains::Edit>,
 }
 
 /// Whole-track speed (Python `AutoMixerRunner.run`): `change_audioseg_tempo` on the finished mix,
@@ -590,6 +593,7 @@ pub fn render_m1_traced(
         tempo_bpm: tempo,
         beats_ms,
         grid_ms: grid,
+        edits: gk_grains::edit_list(&plan),
         plan,
     };
     (rendered, trace)
