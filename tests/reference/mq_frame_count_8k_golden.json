@@ -1,0 +1,21 @@
+{
+  "case": "amc m q on a 16000-frame mono 8000 Hz source, --seed 3",
+  "source": "generated: numpy default_rng(1234).standard_normal(16000)*3000, int16 LE, mono, 8000 Hz (not committed; regenerate with the same numpy call)",
+  "command": "main.py --seed 3 SRC OUTDIR amc m q (python-final 77cd1b0, PYTHONPATH with a stub yt_dlp module)",
+  "python": {
+    "output": "mp3 only; decodes via ffmpeg to 23417 samples at 11025 Hz",
+    "rate_hz": 11025,
+    "frames": 23417,
+    "duration_s": 2.12390,
+    "note": "quantized_mixer resamples to max(11025, source rate), so the frame count is in 11025 Hz units"
+  },
+  "gk": {
+    "output": "rw wav 16992 frames at 8000 Hz (rw suffix for m q output name in gk)",
+    "rate_hz": 8000,
+    "frames": 16992,
+    "duration_s": 2.124
+  },
+  "source_duration_s": 2.0,
+  "tail_s": {"python": 0.1239, "gk": 0.124},
+  "verdict": "same tail in both: ~124 ms past the source end, equal to within one 11025 Hz sample. The frame count differs only by the sample rate. Tail is reference behaviour, not an overhang bug."
+}
