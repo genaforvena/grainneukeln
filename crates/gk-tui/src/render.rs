@@ -247,7 +247,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         let value = app
             .record_device
             .as_deref()
-            .unwrap_or("auto (default input)");
+            .map(device_label)
+            .unwrap_or_else(|| "auto (default input)".to_string());
         let mut lines = vec![Line::from(format!("      Record device {mark} [{value}]"))];
         if focused {
             let options = std::iter::once("auto (default input)".to_string())
@@ -258,7 +259,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     Some(device) => device == option,
                 };
                 let at = if chosen { "›" } else { " " };
-                lines.push(Line::from(format!("        {at} {option}")));
+                let label = device_label(&option);
+                lines.push(Line::from(format!("        {at} {label}")));
             }
         }
         lines
@@ -370,6 +372,16 @@ fn describe_focus(focus: Focus) -> String {
     }
 }
 
+/// The Select's text for one device: a monitor (a loopback of this node's own playback) is marked `⟲ … (what this
+/// node plays)`, as the Python Source panel and `docs/TUI_GUIDE.md` say, so it is never mistaken for the room.
+fn device_label(id: &str) -> String {
+    if gk_capture::is_monitor_id(id) {
+        format!("⟲ {id} (what this node plays)")
+    } else {
+        id.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,6 +459,27 @@ mod tests {
             screen.contains("Record device ▾ [mic-a]"),
             "value and focus mark drawn"
         );
+    }
+
+    #[test]
+    fn a_monitor_is_marked_as_what_this_node_plays() {
+        let mut app = App::new();
+        app.record_devices = || {
+            vec![
+                "mic-a".to_string(),
+                "alsa_output.pci.analog-stereo.monitor".to_string(),
+            ]
+        };
+        app.focus = Focus::Panel('1');
+        app.source_stop = SourceStop::RecordButton;
+        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        let screen = screen_text(&app);
+        assert!(
+            screen.contains("⟲ alsa_output.pci.analog-stereo.monitor (what this node plays)"),
+            "the monitor is marked in the open list"
+        );
+        assert!(screen.contains("  mic-a"), "the room mic is not marked");
+        assert!(!screen.contains("⟲ mic-a"), "the room mic is not marked");
     }
 
     #[test]

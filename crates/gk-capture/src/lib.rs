@@ -459,6 +459,11 @@ pub fn run_stdout(binary: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// The monitor rule (Python `list_devices` `monitor`): a PulseAudio loopback of an output, by its source name.
+pub fn is_monitor_id(id: &str) -> bool {
+    id.ends_with(".monitor")
+}
+
 /// Python `list_devices`: the sources the audio server exposes, from `pactl list short sources` (tab-separated,
 /// the name in field 2). Empty when pactl is not on PATH or fails. The server's list, not the kernel's: a card held
 /// by a raw ALSA client is absent from it.
@@ -478,7 +483,7 @@ where
             let name = fields.get(1)?;
             Some(Source {
                 id: name.to_string(),
-                monitor: name.ends_with(".monitor"),
+                monitor: is_monitor_id(name),
             })
         })
         .collect()
