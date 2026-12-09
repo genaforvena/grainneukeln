@@ -232,10 +232,10 @@ fn grain_base_ms(source: &Audio) -> i64 {
     beat_period_and_total_ms(source).0 as i64
 }
 
-/// Edit list of the last grid, polyrhythm or library render: (place_ms on the output, source_ms, reversed).
-static EDITS: std::sync::Mutex<Vec<(i64, i64, bool)>> = std::sync::Mutex::new(Vec::new());
+/// Edit list of the last grid, polyrhythm or library render (`--dump-grains` writes it).
+static EDITS: std::sync::Mutex<Vec<gk_grains::Edit>> = std::sync::Mutex::new(Vec::new());
 
-fn record_edits(edits: impl Iterator<Item = (i64, i64, bool)>) {
+fn record_edits(edits: impl Iterator<Item = gk_grains::Edit>) {
     if let Ok(mut log) = EDITS.lock() {
         *log = edits.collect();
     }
@@ -272,7 +272,11 @@ pub fn render_poly(
         grain_speed != 1.0,
         &mut rng,
     );
-    record_edits(plan.iter().map(|g| (g.place_ms, g.start_ms, g.reverse)));
+    record_edits(plan.iter().map(|g| gk_grains::Edit {
+        place_ms: g.place_ms,
+        source_ms: g.start_ms,
+        reversed: g.reverse,
+    }));
     // Python cuts every channel from the same grain starts (`_create_grain`), so one plan renders all channels.
     let chans = per_channel_i16(source);
     let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
@@ -405,7 +409,11 @@ pub fn render_q_pattern(
         grain_speed != 1.0,
         &mut rng,
     );
-    record_edits(plan.iter().map(|g| (g.place_ms, g.start_ms, g.reverse)));
+    record_edits(plan.iter().map(|g| gk_grains::Edit {
+        place_ms: g.place_ms,
+        source_ms: g.start_ms,
+        reversed: g.reverse,
+    }));
     // Python cuts every channel of the stereo AudioSegment from the same grain starts and reverses
     // (`_create_grain`), so one plan (drawn on the mono mix, as onsets are) renders all channels.
     let fill_db = if fill { fill_gain_db } else { 0.0 };
@@ -478,12 +486,10 @@ pub fn render_lib(
     // One draw list for the edit list and the render, so the log records the cuts actually reversed
     // instead of marking every cut forward.
     let reverses = gk_mix::lib_plan::reverse_draws(seq.len(), reverse_prob, seed);
-    record_edits(seq.iter().enumerate().map(|(i, &g)| {
-        (
-            i as i64 * grain_len_ms,
-            positions[g],
-            reverses.get(i).copied().unwrap_or(false),
-        )
+    record_edits(seq.iter().enumerate().map(|(i, &g)| gk_grains::Edit {
+        place_ms: i as i64 * grain_len_ms,
+        source_ms: positions[g],
+        reversed: reverses.get(i).copied().unwrap_or(false),
     }));
     gk_mix::lib_plan::render_lib(
         source,
@@ -1779,13 +1785,11 @@ fn write_output(cli: &Cli, rendered: Audio, seed: u64, series: Option<(&str, i64
         // must not overwrite it. With no edits and no file yet (a grid render with no grains), write an empty
         // file so the path named by --dump-grains exists, as the rw path's does.
         let mut log = EDITS.lock().map(|log| log.clone()).unwrap_or_default();
-        log.sort_by_key(|e| e.0);
+        log.sort_by_key(|e| e.place_ms);
         if !log.is_empty() || !path.exists() {
             let text: String = log
                 .iter()
-                .map(|(place, source, reversed)| {
-                    format!("{place} {source} {}\n", u8::from(*reversed))
-                })
+                .map(|e| format!("{} {} {}\n", e.place_ms, e.source_ms, u8::from(e.reversed)))
                 .collect();
             if let Err(e) = fs::write(path, text) {
                 eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
