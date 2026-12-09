@@ -42,6 +42,7 @@ fn a_two_axis_series_from_the_tui_writes_four_labelled_files() {
     app.output_dir = dir.clone();
     app.source_text = reference_wav().to_string_lossy().into_owned();
     app.submit_source();
+    app.wait_source();
     assert!(app.source_loaded, "source: {:?}", app.source_status);
     app.params_text[3] = "120".to_string();
     app.series_text = "w [2,4] s [0.9,1.1]".to_string();

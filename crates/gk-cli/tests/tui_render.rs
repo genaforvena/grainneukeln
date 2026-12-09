@@ -148,6 +148,7 @@ fn a_series_run_from_the_tui_worker_writes_one_wav_per_combination() {
     app.output_dir = dir.clone();
     app.source_text = reference_wav().to_string_lossy().into_owned();
     app.submit_source();
+    app.wait_source();
     assert!(app.source_loaded, "source: {:?}", app.source_status);
     app.params_text[3] = "120".to_string();
     app.series_text = "l [120,250]".to_string();
@@ -192,6 +193,7 @@ fn a_ctrl_r_run_from_the_tui_matches_the_cli_bytes_for_the_same_recipe() {
     app.output_dir = dir.clone();
     app.source_text = reference_wav().to_string_lossy().into_owned();
     app.submit_source();
+    app.wait_source();
     assert!(app.source_loaded, "source: {:?}", app.source_status);
     app.params_text[3] = "120".to_string();
     // WAV on (Python `wav_export`): the TUI writes the same WAV bytes as the CLI. With WAV off it writes the MP3 only.

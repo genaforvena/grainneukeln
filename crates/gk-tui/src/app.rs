@@ -276,6 +276,8 @@ fn no_downloader(_: &str, _: &std::path::Path) -> Result<PathBuf, String> {
 
 /// The status line while a URL downloads on its worker thread.
 pub const DOWNLOADING: &str = "Downloading the audio of this URL…";
+/// The status while a local file is read on a worker thread (Python `load()` shows "Loading…").
+pub const LOADING: &str = "Loading…";
 
 fn no_loader(_: &str) -> Result<(String, i64), String> {
     Err("no source loader is wired into this TUI".to_string())
@@ -290,6 +292,7 @@ pub struct LiveSource {
 enum SourceEvent {
     Searched(String, Result<Vec<gk_youtube::Ranked>, String>),
     Downloaded(Result<PathBuf, String>),
+    Loaded(String, Result<(String, i64), String>),
 }
 
 /// A RECORD take on a worker thread: the stop flag the second press sets, and the worker's answer (the file and its
@@ -1080,15 +1083,28 @@ impl App {
         }
         self.source_status = Some(match classify_source(&text) {
             _ if text.is_empty() => "empty: type a path, a URL or an artist - track".to_string(),
-            SourceKind::Path => self.load_source(&text),
+            SourceKind::Path => self.start_load(&text),
             SourceKind::Url => self.download_source(&text),
             SourceKind::Search => self.search_source(&text),
         });
     }
 
-    /// Loads a local file as the source (Python `on_source_panel_loaded`) and returns the status line.
-    fn load_source(&mut self, text: &str) -> String {
-        match (self.loader)(text) {
+    /// Reads a local file on a worker thread (decoding a long file must not freeze the screen); `poll_source`
+    /// applies the result through `finish_load`.
+    fn start_load(&mut self, text: &str) -> String {
+        let (tx, events) = std::sync::mpsc::channel();
+        let (loader, path) = (self.loader, text.to_string());
+        std::thread::spawn(move || {
+            let result = loader(&path);
+            let _ = tx.send(SourceEvent::Loaded(path, result));
+        });
+        self.source_job = Some(LiveSource { events });
+        LOADING.to_string()
+    }
+
+    /// Makes a loaded local file the source (Python `on_source_panel_loaded`) and returns the status line.
+    fn finish_load(&mut self, text: &str, result: Result<(String, i64), String>) -> String {
+        match result {
             Ok((summary, base_ms)) => {
                 // Python `on_source_panel_loaded`: the grain length starts at the source's beat.
                 if base_ms > 0 {
@@ -1163,9 +1179,13 @@ impl App {
             SourceEvent::Downloaded(result) => {
                 self.source_job = None;
                 self.source_status = Some(match result {
-                    Ok(path) => self.load_source(&path.to_string_lossy()),
+                    Ok(path) => self.start_load(&path.to_string_lossy()),
                     Err(reason) => format!("Download failed: {reason}"),
                 });
+            }
+            SourceEvent::Loaded(path, result) => {
+                self.source_job = None;
+                self.source_status = Some(self.finish_load(&path, result));
             }
             SourceEvent::Searched(query, result) => {
                 self.source_job = None;
@@ -2182,11 +2202,30 @@ mod tests {
             seed: Some(5),
             ..Launch::default()
         });
+        app.wait_source();
         assert!(app.source_loaded);
         assert_eq!(app.params.sample_length_ms, 395);
         let session = app.session_view();
         assert_eq!(session.output_dir, "/tmp/tout");
         assert_eq!(session.seed.as_i64(), Some(5));
+    }
+
+    #[test]
+    fn a_local_load_runs_off_the_ui_thread_and_says_loading_first() {
+        // A slow loader must not hold the Enter key: the status says "Loading…" at once, and the file is the
+        // source only when the worker's result is applied.
+        fn slow_loader(_: &str) -> Result<(String, i64), String> {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            Ok(("slow clip".to_string(), 0))
+        }
+        let mut app = App::with_wiring(accept_only_amc, slow_loader);
+        app.source_text = "./slow.wav".to_string();
+        app.submit_source();
+        assert_eq!(app.source_status.as_deref(), Some(LOADING));
+        assert!(!app.source_loaded);
+        app.wait_source();
+        assert!(app.source_loaded);
+        assert_eq!(app.source_status.as_deref(), Some("✓ Loaded: slow clip"));
     }
 
     #[test]
@@ -2197,6 +2236,7 @@ mod tests {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.wait_source();
         assert_eq!(
             app.source_status.as_deref(),
             Some("✓ Loaded: 44100 frames · 44100 Hz")
@@ -2440,6 +2480,7 @@ mod tests {
             app.handle_key(ch(c));
         }
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.wait_source();
         assert_eq!(
             app.source_status.as_deref(),
             Some("Load failed: ./missing.wav: No such file or directory")
@@ -2637,6 +2678,7 @@ mod tests {
         app.session_path = Some(path.clone());
         app.source_text = "/tmp/the-source.wav".to_string();
         app.submit_source();
+        app.wait_source();
         let saved = SessionState::load(&path).expect("the load checkpoints the session");
         assert_eq!(saved.source_path, "/tmp/the-source.wav");
         let _ = std::fs::remove_dir_all(&dir);
@@ -3245,6 +3287,7 @@ mod run_panel_tests {
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
+        app.wait_source();
         app.params_text[3] = "300".to_string();
         app
     }
@@ -3268,9 +3311,11 @@ mod run_panel_tests {
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
+        app.wait_source();
         app.params_text[3] = "300".to_string();
         app.run_options[2] = true;
         app.handle_key(ctrl('r'));
+        app.wait_source();
         assert_eq!(app.source_path, "out/grind.wav");
         assert!(app
             .run
@@ -3292,9 +3337,11 @@ mod run_panel_tests {
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
+        app.wait_source();
         app.run_options[2] = true;
         app.series_text = "w [2,4]".to_string();
         app.handle_key(ctrl('r'));
+        app.wait_source();
         for _ in 0..200 {
             app.poll_series();
             if app.series.is_none() {
@@ -3303,6 +3350,7 @@ mod run_panel_tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(app.series.is_none());
+        app.wait_source();
         assert_eq!(RENDERS.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert_eq!(app.source_path, "out/series-2.wav");
         assert!(app
@@ -3320,6 +3368,7 @@ mod run_panel_tests {
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
+        app.wait_source();
         app.params_text[3] = "300".to_string();
         app.handle_key(ctrl('r'));
         assert_eq!(app.source_path, "clip.wav");
@@ -3346,6 +3395,7 @@ mod run_panel_tests {
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
+        app.wait_source();
         app.handle_key(ctrl('r'));
         assert_eq!(
             app.run.log.last().map(String::as_str),
@@ -3360,6 +3410,7 @@ mod run_panel_tests {
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
+        app.wait_source();
         app.params_text[3] = "300".to_string();
         app.handle_key(ctrl('5'));
         type_text(&mut app, "l [120,250]");
@@ -3464,6 +3515,7 @@ mod run_panel_tests {
         app.focus = Focus::Panel('1');
         app.source_text = "clip.wav".to_string();
         app.submit_source();
+        app.wait_source();
         app.params_text[3] = "300".to_string();
         app.handle_key(ctrl('5'));
         type_text(&mut app, "l [120,250]");
