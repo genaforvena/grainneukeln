@@ -2790,7 +2790,7 @@ mod tests {
         assert_eq!(parse_amc_line("amc  m   rw "), Ok(AmcRequest::default()));
         // `m q` is the quantized mixer (see quantized_mixer_tokens_parse_and_are_gated_to_m_q); an
         // unknown mixer name is still named in the error, not silently dropped.
-        assert!(parse_amc_line("amc m zz").unwrap_err().contains("\"m\""));
+        assert!(parse_amc_line("amc m zz").unwrap_err().contains("\"zz\""));
         assert_eq!(parse_amc_line("amc ss 4").unwrap().grain_speed, Some(4.0));
         assert!(parse_amc_line("xyz").is_err());
     }

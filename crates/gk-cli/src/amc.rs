@@ -224,6 +224,13 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
         }
         rest.drain(at..at + take);
     }
+    // A valid mode was taken out above, so any `m` left here names a mode that does not exist.
+    if let Some(bad) = rest.windows(2).find(|w| w[0] == "m") {
+        return Err(format!(
+            "amc mode {:?} is not a mixer mode: use m rw, m q, m poly or m lib (see docs/PARAMETERS.md)",
+            bad[1]
+        ));
+    }
     let mut tail: &[&str] = &rest;
     loop {
         if let ["c", "raw", after @ ..] = tail {
@@ -546,5 +553,15 @@ mod pattern_token_tests {
         let r = parse_amc_line("amc m q ek 3 en 8 cyc 4 seed 24204").expect("parses");
         assert_eq!(r.cycle_beats, Some(4.0));
         assert!(r.pattern.is_none());
+    }
+
+    #[test]
+    fn unknown_mixer_mode_names_the_valid_modes() {
+        let err = parse_amc_line("amc m qq seed 1").expect_err("qq is not a mode");
+        assert!(
+            err.contains("\"qq\"") && err.contains("m rw, m q, m poly or m lib"),
+            "{err}"
+        );
+        assert!(!err.contains("M1 scope"), "{err}");
     }
 }

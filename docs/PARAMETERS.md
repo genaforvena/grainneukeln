@@ -162,8 +162,11 @@ gk song.mp3   out/ amc m q pat list                      # print the library
 `cyc`/`rot`/`acc` also work **without** `pat` — they apply to the current `E(ek,en)` pattern, so
 `amc m q ek 5 en 16 cyc 4 acc 0,-8` accents and stretches a euclidean cycle just the same.
 
-Renders name the cycle in the filename (`…_m-q_pat-bembe_cyc4_acc_seed101.mp3`) instead of the
-`k3_n8` euclidean defaults the mixer never used.
+**Current behaviour:** every mode writes `<source stem>_rw.wav` into the destination directory, whatever
+`m` is set to. A second run into the same directory (q, poly or lib after rw, for example) replaces the
+file from the first. Use a separate directory per mode, or give a `.wav` path, to keep each render. The
+cycle-named filename (`…_m-q_pat-bembe_cyc4_acc_seed101.mp3`) is not produced yet (parity-matrix.md row
+"Pattern-run output file name", owner decision pending).
 
 ---
 
