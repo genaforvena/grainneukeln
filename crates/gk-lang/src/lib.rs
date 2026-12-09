@@ -31,6 +31,25 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
         .collect()
 }
 
+/// Edits of a parsed script over one beat and a total length. Only `euclid K N` statements produce
+/// edits in this step (union of their hits, sorted by output time); other operators are ignored
+/// until their evaluator lands. A malformed `euclid` (not two integers) gives no edits, never an error.
+pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
+    let mut edits: Vec<Edit> = script
+        .statements
+        .iter()
+        .filter(|s| s.op == "euclid")
+        .filter_map(|s| {
+            let k = s.args.first()?.parse::<i64>().ok()?;
+            let n = s.args.get(1)?.parse::<i64>().ok()?;
+            Some(euclid_places(k, n, beat_ms, total_ms))
+        })
+        .flatten()
+        .collect();
+    edits.sort_by_key(|e| e.place_ms);
+    edits
+}
+
 /// The operators of language v1 (docs/language.md, "Operators").
 pub const OPERATORS: &[&str] = &[
     "grid",
@@ -188,6 +207,16 @@ mod tests {
         assert!(euclid_places(0, 8, 800.0, 800.0).is_empty());
         assert!(euclid_places(3, 0, 800.0, 800.0).is_empty());
         assert!(euclid_places(3, 8, 0.0, 800.0).is_empty());
+    }
+
+    #[test]
+    fn evaluate_euclid_statements_give_sorted_edits_and_skip_bad_ones() {
+        let s = parse("euclid 3 8 | euclid x 8 | euclid 3");
+        let places: Vec<i64> = evaluate(&s, 800.0, 800.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(places, [0, 300, 600]);
     }
 
     #[test]
