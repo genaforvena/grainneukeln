@@ -15,9 +15,9 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 
 `--dump-grains` logs the first three for `m q`, `m poly` and `m lib` (`place_ms source_ms reversed`,
 main.rs `record_edits`). It does not yet for `rw`: the rw log is `window start_ms length_ms` (main.rs
-`grain_log`), with no reverse column and a window index, not an output time. L2 makes rw emit the same edit
-list as the other modes. `speed` is in memory only until the oracle accepts a log column (open point 4).
-Nothing else touches audio.
+`grain_log`), with no reverse column and a window index, not an output time. Changing it to the edit-list
+columns is a log-format change, so it waits for the oracle too (open point 4). `speed` is in memory only
+until the oracle accepts a log column. Nothing else touches audio.
 
 **L2 renderer rule (decided by porter, 2026-12-09, reversible).** `Edit` (gk-grains) stays three fields
 (`place_ms`, `source_ms`, `reversed`); it is not widened with mode-specific fields. The `Edit` list is the
