@@ -50,8 +50,8 @@ grid 2 | pick random | backwards 0.2 | stretch 0.9
 ```
 seed 42              # setting: the RNG seed
 grid 1
+slice 250ms env 8%   # grain length and edge taper (before the placement it shapes)
 euclid 3 8
-slice 250ms env 8%   # grain length and edge taper
 ```
 
 Any text is an input: a file path, a URL or a search string is the source, as the CLI already does. The
