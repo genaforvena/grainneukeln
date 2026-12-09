@@ -500,6 +500,9 @@ pub struct App {
     pub record_device: Option<String>,
     /// The devices the picker offers after auto, in the order the audio server lists them (Python `_device_options`).
     pub record_devices: fn() -> Vec<String>,
+    /// The devices last listed for the picker, cached so a draw never runs the listing (`pactl`). Refreshed when Tab
+    /// lands on the picker and on each Up, Down or Enter on it; the picker's option list is drawn from this.
+    pub record_device_options: Vec<String>,
 }
 
 /// The capture devices the audio server lists right now (`gk_capture::list_devices`), by id.
@@ -677,6 +680,7 @@ impl App {
             take_which: which_on_path,
             record_device: None,
             record_devices: list_capture_devices,
+            record_device_options: Vec::new(),
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
             downloader: no_downloader,
@@ -867,7 +871,10 @@ impl App {
         if self.focus == Focus::Panel('1') && key.code == KeyCode::Tab {
             match self.source_stop {
                 SourceStop::Input => self.source_stop = SourceStop::RecordButton,
-                SourceStop::RecordButton => self.source_stop = SourceStop::RecordDevice,
+                SourceStop::RecordButton => {
+                    self.source_stop = SourceStop::RecordDevice;
+                    self.record_device_options = (self.record_devices)();
+                }
                 SourceStop::RecordDevice => {
                     self.source_stop = SourceStop::Input;
                     self.source2_focus = true;
@@ -961,7 +968,8 @@ impl App {
     /// Up, Down or Enter on the device picker (Python `Select`): auto first, then each listed device, wrapping.
     fn cycle_record_device(&mut self, back: bool) {
         let mut options: Vec<Option<String>> = vec![None];
-        options.extend((self.record_devices)().into_iter().map(Some));
+        self.record_device_options = (self.record_devices)();
+        options.extend(self.record_device_options.iter().cloned().map(Some));
         let at = options
             .iter()
             .position(|o| *o == self.record_device)

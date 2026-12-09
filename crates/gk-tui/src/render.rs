@@ -239,7 +239,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
     };
     // The Source panel's capture Select (Python `SourcePanel` `_device_options`), drawn under the Source line: the
     // value shown is the chosen device (`auto (default input)` until one is picked), marked `▾` while the picker has
-    // focus. The option list is not drawn here: listing devices runs `pactl`, and a draw must not do that.
+    // focus. While it has focus the option list is drawn under it, from the cached listing in
+    // `app.record_device_options` (a draw never lists devices itself: that runs `pactl`); `›` marks the chosen one.
     let device_select = {
         let focused = app.focus == Focus::Panel('1') && app.source_stop == SourceStop::RecordDevice;
         let mark = if focused { "▾" } else { " " };
@@ -247,14 +248,27 @@ pub fn draw(frame: &mut Frame, app: &App) {
             .record_device
             .as_deref()
             .unwrap_or("auto (default input)");
-        Line::from(format!("      Record device {mark} [{value}]"))
+        let mut lines = vec![Line::from(format!("      Record device {mark} [{value}]"))];
+        if focused {
+            let options = std::iter::once("auto (default input)".to_string())
+                .chain(app.record_device_options.iter().cloned());
+            for option in options {
+                let chosen = match app.record_device.as_deref() {
+                    None => option == "auto (default input)",
+                    Some(device) => device == option,
+                };
+                let at = if chosen { "›" } else { " " };
+                lines.push(Line::from(format!("        {at} {option}")));
+            }
+        }
+        lines
     };
 
     // Each panel's sub-lines are spliced in panel order, immediately under its heading: a splice shifts every
     // later index, so walking PANELS once is what keeps each block under the right panel.
     for (row, (id, _)) in PANELS.iter().enumerate() {
         let lines: Vec<Line> = match *id {
-            '1' => vec![device_select.clone()],
+            '1' => device_select.clone(),
             '4' if !app.tracks.tracks().is_empty() => {
                 let mut table = vec![Line::from(format!(
                     "      {:>3}  {:>7}  {:>7}  {:<4}  {}",
@@ -432,6 +446,29 @@ mod tests {
         assert!(
             screen.contains("Record device ▾ [mic-a]"),
             "value and focus mark drawn"
+        );
+    }
+
+    #[test]
+    fn the_open_record_device_picker_lists_auto_and_the_cached_devices() {
+        // Python `Select` lists its options when focused; the list comes from the cache, not from a draw.
+        let mut app = App::new();
+        app.record_devices = || vec!["mic-a".to_string(), "monitor-b".to_string()];
+        app.focus = Focus::Panel('1');
+        app.source_stop = SourceStop::RecordButton;
+        app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        let screen = screen_text(&app);
+        assert!(
+            screen.contains("› auto (default input)"),
+            "auto is chosen on open"
+        );
+        assert!(screen.contains("  mic-a"), "listed device drawn");
+        assert!(screen.contains("  monitor-b"), "second listed device drawn");
+        app.handle_key(key(KeyCode::Down, KeyModifiers::NONE));
+        let screen = screen_text(&app);
+        assert!(
+            screen.contains("› mic-a"),
+            "the chosen device carries the mark"
         );
     }
 
