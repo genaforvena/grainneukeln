@@ -61,6 +61,26 @@ impl std::fmt::Display for AudioError {
 
 impl std::error::Error for AudioError {}
 
+impl AudioError {
+    /// A short sentence for a person; the caller adds the path. Io errors say what went wrong
+    /// (no such file, permission denied) instead of the Rust debug form.
+    pub fn plain(&self) -> String {
+        match self {
+            AudioError::Io(e) => plain_io(e),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// `no such file`, `permission denied`, or the OS message for any other io error.
+pub fn plain_io(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => "no such file".to_string(),
+        std::io::ErrorKind::PermissionDenied => "permission denied".to_string(),
+        _ => e.to_string(),
+    }
+}
+
 impl From<hound::Error> for AudioError {
     fn from(e: hound::Error) -> Self {
         AudioError::Wav(e)

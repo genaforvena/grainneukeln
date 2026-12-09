@@ -98,7 +98,7 @@ struct Loaded {
 /// is turned off, as Python does.
 fn load_source(path: &str, verbose: bool) -> Result<Loaded, String> {
     let audio = gk_audio::read_source(Path::new(path))
-        .map_err(|e| format!("cannot decode {path}: {e:?}"))?;
+        .map_err(|e| format!("cannot decode {path}: {}", e.plain()))?;
     let beats = beats_ms(&audio);
     let step = gk_grains::calculate_step(&beats);
     let beat = gk_grains::beat_interval(&beats);

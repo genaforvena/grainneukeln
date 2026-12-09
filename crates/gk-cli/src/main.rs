@@ -1094,7 +1094,11 @@ fn main() -> ExitCode {
     let source = match gk_audio::read_source(cli.source()) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source().display());
+            eprintln!(
+                "UNKNOWN: cannot decode {}: {}",
+                cli.source().display(),
+                e.plain()
+            );
             return ExitCode::from(3);
         }
     };
@@ -1130,7 +1134,7 @@ fn load_mq_src2(
     let a = match gk_audio::read_source(path) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("UNKNOWN: cannot decode {}: {e:?}", path.display());
+            eprintln!("UNKNOWN: cannot decode {}: {}", path.display(), e.plain());
             return Err(ExitCode::from(3));
         }
     };
@@ -1205,7 +1209,7 @@ fn render_channels_request(
         Some(path) => match gk_audio::read_source(path) {
             Ok(a) => Some(a),
             Err(e) => {
-                eprintln!("UNKNOWN: cannot decode {}: {e:?}", path.display());
+                eprintln!("UNKNOWN: cannot decode {}: {}", path.display(), e.plain());
                 return ExitCode::from(3);
             }
         },
@@ -1356,7 +1360,11 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
     let source = match gk_audio::read_source(cli.source()) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("UNKNOWN: cannot decode {}: {e:?}", cli.source().display());
+            eprintln!(
+                "UNKNOWN: cannot decode {}: {}",
+                cli.source().display(),
+                e.plain()
+            );
             return ExitCode::from(3);
         }
     };
@@ -1872,7 +1880,7 @@ fn write_output(
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("UNKNOWN: cannot write {}: {e:?}", out.display());
+            eprintln!("UNKNOWN: cannot write {}: {}", out.display(), e.plain());
             ExitCode::from(3)
         }
     }
