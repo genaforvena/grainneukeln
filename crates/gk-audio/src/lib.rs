@@ -656,6 +656,9 @@ fn mp3_stereo_downmix(samples: &[f32], channels: usize) -> Vec<f32> {
 /// Encode audio as an mp3 (LAME, CBR at `MP3_BITRATE_KBPS`), same 16-bit quantisation as
 /// `encode_wav_i16`. Interleaved input; more than two channels are downmixed to stereo first
 /// (`mp3_stereo_downmix`), since libmp3lame only encodes mono and stereo.
+/// Frames per LAME call in `encode_mp3` (about 10 s at 44.1 kHz).
+const MP3_ENCODE_CHUNK_FRAMES: usize = 441_000;
+
 pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
     use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, MonoPcm, Quality};
     let bad = |what: &str| AudioError::Unsupported(format!("mp3 encode: {what}"));
@@ -702,22 +705,29 @@ pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
                 .clamp(-32768.0, 32767.0) as i16
         })
         .collect();
+    // LAME is fed in chunks of MP3_ENCODE_CHUNK_FRAMES frames. One call over a whole 20-minute mix took
+    // superlinear time (2026-12-09 gnawa stall: 15-20 min excerpts encoded in 6-9 s, the 20.8 min clip
+    // in 78 s to over 400 s); LAME keeps its state across calls, so the bitstream is the same.
     // encode_to_vec writes into spare capacity, so reserve LAME's worst case first (the crate's
     // own example does the same); an empty Vec there hands LAME a zero-length output buffer.
     let frames = pcm.len() / audio.channels as usize;
     let mut out = Vec::with_capacity(mp3lame_encoder::max_required_buffer_size(frames));
-    match audio.channels {
-        1 => {
-            enc.encode_to_vec(MonoPcm(&pcm), &mut out)
-                .map_err(|e| bad(&format!("encode: {e:?}")))?;
+    let step = MP3_ENCODE_CHUNK_FRAMES * audio.channels as usize;
+    for chunk in pcm.chunks(step) {
+        let chunk_frames = chunk.len() / audio.channels as usize;
+        out.reserve(mp3lame_encoder::max_required_buffer_size(chunk_frames));
+        match audio.channels {
+            1 => {
+                enc.encode_to_vec(MonoPcm(chunk), &mut out)
+                    .map_err(|e| bad(&format!("encode: {e:?}")))?;
+            }
+            2 => {
+                enc.encode_to_vec(InterleavedPcm(chunk), &mut out)
+                    .map_err(|e| bad(&format!("encode: {e:?}")))?;
+            }
+            n => return Err(bad(&format!("{n} channels"))),
         }
-        2 => {
-            enc.encode_to_vec(InterleavedPcm(&pcm), &mut out)
-                .map_err(|e| bad(&format!("encode: {e:?}")))?;
-        }
-        n => return Err(bad(&format!("{n} channels"))),
     }
-    out.reserve(mp3lame_encoder::max_required_buffer_size(0).max(7200));
     // FlushGap pads the last frame, so the decoded length is the input length plus the LAME tag's trim.
     // FlushNoGap dropped about 1458 tail frames (decoded 54767 of 56225).
     enc.flush_to_vec::<FlushGap>(&mut out)

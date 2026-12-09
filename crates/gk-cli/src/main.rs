@@ -1257,7 +1257,7 @@ fn render_channels_request(
     };
     write_output(
         cli,
-        &rendered,
+        rendered,
         seed,
         label.map(|l| (l, sample_length_ms as i64)),
     )
@@ -1312,7 +1312,7 @@ fn render_poly_channels_request(
     let length_ms = request_length_ms(request, source)
         .and_then(whole_ms)
         .unwrap_or(0);
-    write_output(cli, &rendered, seed, label.map(|l| (l, length_ms as i64)))
+    write_output(cli, rendered, seed, label.map(|l| (l, length_ms as i64)))
 }
 
 /// `--uxn-ctrl` (Python main.py's uxn branch and `run_uxn_sequence`; `--uxn-feedback` sets `closed_loop`, which
@@ -1480,7 +1480,7 @@ fn render_request(
                 return ExitCode::from(2);
             }
         };
-        return write_output(cli, &rendered, seed, series);
+        return write_output(cli, rendered, seed, series);
     }
     if request.poly {
         let default = gk_mix::poly_plan::default_streams();
@@ -1511,7 +1511,7 @@ fn render_request(
                 return ExitCode::from(2);
             }
         };
-        return write_output(cli, &rendered, seed, series);
+        return write_output(cli, rendered, seed, series);
     }
     if request.quantized {
         // Whole-track `s` is applied to the finished mix below (Python `AutoMixerRunner.run`, for every mode).
@@ -1623,7 +1623,7 @@ fn render_request(
                 return ExitCode::from(3);
             }
         };
-        return write_output(cli, &rendered, seed, series);
+        return write_output(cli, rendered, seed, series);
     }
     let sample_length_ms = match request_length_ms(request, source) {
         Ok(v) => v,
@@ -1668,7 +1668,7 @@ fn render_request(
         trace.plan.grains.len(),
         trace.grid_ms.len().saturating_sub(1)
     );
-    write_output(cli, &rendered, seed, series)
+    write_output(cli, rendered, seed, series)
 }
 
 /// Python `engine._record_crash` on the CLI render path: a render that fails appends one record to the crash log
@@ -1773,7 +1773,7 @@ fn recipe_config(request: &AmcRequest, seed: u64, source: &Audio) -> gk_tui::rec
 
 /// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
 /// `series` is the label of one series combination and the grain length its name carries.
-fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i64)>) -> ExitCode {
+fn write_output(cli: &Cli, rendered: Audio, seed: u64, series: Option<(&str, i64)>) -> ExitCode {
     if let Some(path) = &cli.dump_grains {
         // The rw path has already written its grain log (`grain_log`) and has no edits, so an empty edit log
         // must not overwrite it. With no edits and no file yet (a grid render with no grains), write an empty
@@ -1804,7 +1804,10 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
     // Python `_save_mix` (the CLI's `amc` export) and `tui/engine.py` `run` both level the mix with
     // `normalize_loudness` before the WAV or MP3 is written; the raw mixer output is not what the operator gets.
     // The mixer's output is int16 in Python, so quantise (floor, as `encode_wav_i16` does) before the gain.
-    let mut leveled = rendered.clone();
+    // The mix is levelled in place: it is owned here, and a copy of a 20-minute stereo f32 mix doubled the
+    // peak RSS of the post-WAV step (2026-12-09 gnawa stall under gk-wake's 1.5 GiB memory.high).
+    let (frames, sample_rate) = (rendered.frames(), rendered.sample_rate);
+    let mut leveled = rendered;
     for s in leveled.samples.iter_mut() {
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
     }
@@ -1842,16 +1845,16 @@ fn write_output(cli: &Cli, rendered: &Audio, seed: u64, series: Option<(&str, i6
                 println!(
                     "wrote {} ({} frames at {} Hz, seed {seed})",
                     out.display(),
-                    rendered.frames(),
-                    rendered.sample_rate
+                    frames,
+                    sample_rate
                 );
             } else {
                 // MP3 only: the line names the MP3, so the caller reads the path it can open.
                 println!(
                     "wrote {} ({} frames at {} Hz, seed {seed})",
                     out.with_extension("mp3").display(),
-                    rendered.frames(),
-                    rendered.sample_rate
+                    frames,
+                    sample_rate
                 );
             }
             if mp3_out && wav_out {
