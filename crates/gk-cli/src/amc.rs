@@ -483,7 +483,7 @@ fn parse_hz(key: &str, arg: &str) -> Result<f64, String> {
 
 #[cfg(test)]
 mod pattern_token_tests {
-    use super::parse_amc_line;
+    use super::{parse_amc_line, AmcRequest};
 
     #[test]
     fn pat_cyc_rot_parse_with_m_q() {
@@ -499,7 +499,7 @@ mod pattern_token_tests {
         let spaced = parse_amc_line("amc m q pat x..x.x.. | x.x..x.. cyc 4").expect("parses");
         let joined = parse_amc_line("amc m q pat x..x.x..|x.x..x.. cyc 4").expect("parses");
         // Spaces and bars are ignored by the slot reader, so the two spellings must read the same slots.
-        let slots = |r: &super::AmcRequest| r.pattern.as_ref().map(|s| s.replace([' ', '|'], ""));
+        let slots = |r: &AmcRequest| r.pattern.as_ref().map(|s| s.replace([' ', '|'], ""));
         assert_eq!(slots(&spaced), slots(&joined));
         assert_eq!(slots(&spaced).as_deref(), Some("x..x.x..x.x..x.."));
         assert_eq!(spaced.cycle_beats, joined.cycle_beats);
