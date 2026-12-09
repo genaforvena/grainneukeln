@@ -3120,6 +3120,56 @@ mod tests {
         assert_eq!(a.channels, 1);
         assert_eq!(a.sample_rate, 44100);
     }
+
+    #[test]
+    fn rw_trace_edits_follow_the_plan_in_every_rw_variant() {
+        // The rw edit list (M1Trace.edits) must be the plan's grains, in order, for the plain, snap and
+        // shaped (env, rv) renders. The renderer does not play it yet; this pins what it will play.
+        let mut s = 777u64;
+        let samples: Vec<f32> = (0..44100 * 3)
+            .map(|_| {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
+            })
+            .collect();
+        let src = Audio {
+            samples,
+            channels: 1,
+            sample_rate: 44100,
+        };
+        let variants: [(bool, f64, f64); 3] =
+            [(false, 0.0, 0.0), (true, 0.0, 0.0), (false, 10.0, 0.5)];
+        for (snap, env_pct, reverse_prob) in variants {
+            let (_, trace) = render_m1_traced(
+                &src,
+                3,
+                M1_SAMPLE_LENGTH_MS as f64,
+                1.0,
+                None,
+                snap,
+                env_pct,
+                reverse_prob,
+                2,
+                None,
+            );
+            assert!(
+                !trace.plan.grains.is_empty(),
+                "snap={snap} env={env_pct} rv={reverse_prob}: no grains"
+            );
+            assert_eq!(trace.edits.len(), trace.plan.grains.len());
+            let expected = gk_grains::edit_list(&trace.plan);
+            let mut at = 0i64;
+            for ((e, x), g) in trace.edits.iter().zip(&expected).zip(&trace.plan.grains) {
+                assert_eq!(e.place_ms, x.place_ms);
+                assert_eq!(e.source_ms, g.start_ms);
+                assert_eq!(e.reversed, g.reversed);
+                assert_eq!(e.place_ms, at, "placement must be cumulative");
+                at += g.out_ms;
+            }
+        }
+    }
 }
 
 /// Per-grain `ss` with `m q` against the Python golden (`tests/reference/mq_ss2_env{0,8}_golden.json`, oracle).
