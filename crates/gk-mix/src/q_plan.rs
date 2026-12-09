@@ -92,8 +92,14 @@ pub(crate) fn pick_start(
 /// transient unit from `start` to the next pool onset (`onsets`, the full pool, not the candidates; `grain_len`
 /// when none is later), capped at the end of the audio, then clamped to 0.5x..1.5x `grain_len` and truncated
 /// as Python's `int(...)`. The grain is then pitch-preservingly stretched back to `grain_len` (not here).
+/// `onsets` must be sorted ascending: the next onset is found by binary search, so a plan costs O(grains log onsets)
+/// instead of O(grains x onsets).
 pub fn snap_cut_len(start: i64, onsets: &[i64], audio_ms: i64, grain_len: i64) -> i64 {
-    let next = onsets.iter().copied().filter(|&o| o > start).min();
+    debug_assert!(
+        onsets.windows(2).all(|w| w[0] <= w[1]),
+        "snap_cut_len needs sorted onsets"
+    );
+    let next = onsets.get(onsets.partition_point(|&o| o <= start)).copied();
     let raw = next.map_or(grain_len, |o| o - start);
     let capped = raw.min(audio_ms - start).max(1) as f64;
     let g = grain_len as f64;
@@ -155,11 +161,13 @@ pub fn plan_q(
         .filter(|&o| 0 <= o && o <= max_start)
         .collect();
 
+    let mut sorted_onsets = onsets.to_vec();
+    sorted_onsets.sort_unstable();
     let mut out = Vec::new();
     for pos in grid_slots(beat_period, pattern, total_ms as f64, cycle_beats) {
         let (start, reverse, shaped) = pick_grain(rng, &cand, audio_ms, grain_len, reverse_prob);
         let cut_ms = if snap && shaped && !cand.is_empty() {
-            snap_cut_len(start, onsets, audio_ms, grain_len)
+            snap_cut_len(start, &sorted_onsets, audio_ms, grain_len)
         } else {
             grain_len
         };
@@ -751,6 +759,33 @@ mod tests {
         )
         .expect("snapped plan renders");
         assert!(!out.is_empty());
+    }
+
+    /// The linear scan this replaced; kept as the reference for the sorted search.
+    fn snap_cut_len_linear(start: i64, onsets: &[i64], audio_ms: i64, grain_len: i64) -> i64 {
+        let next = onsets.iter().copied().filter(|&o| o > start).min();
+        let raw = next.map_or(grain_len, |o| o - start);
+        let capped = raw.min(audio_ms - start).max(1) as f64;
+        let g = grain_len as f64;
+        capped.min(g * 1.5).max(g * 0.5).trunc() as i64
+    }
+
+    #[test]
+    fn snap_cut_len_sorted_search_matches_the_linear_scan_on_random_pools() {
+        let mut rng = PyRandom::seed(7);
+        for _ in 0..2000 {
+            let n = rng.randint(0, 40) as usize;
+            let mut onsets: Vec<i64> = (0..n).map(|_| rng.randint(-5, 2000)).collect();
+            onsets.sort_unstable();
+            let audio = rng.randint(1, 2000);
+            let grain = rng.randint(1, 300);
+            let start = rng.randint(0, audio.max(1));
+            assert_eq!(
+                snap_cut_len(start, &onsets, audio, grain),
+                snap_cut_len_linear(start, &onsets, audio, grain),
+                "start {start} onsets {onsets:?} audio {audio} grain {grain}"
+            );
+        }
     }
 
     #[test]
