@@ -1,0 +1,131 @@
+{
+ "primary_sha256": "355f944248a08515ca263532abe4bac3554aecdad43507db37d8d3a1ddd289cf",
+ "recipes": [
+  {
+   "line": "l 150 w 2 s 0.5 c 0,0;1000,15000 ss 0.7 m q ek 3 en 8 fg -3",
+   "sha256": "b955ce7aeac6e2c9e561f516693bee0f758e48ce9b9221d9166cb4cf69986c9d",
+   "tick": 0
+  },
+  {
+   "line": "l 600 w 16 s 0.5 c 0,2000;6000,16000 ss 1.0 m poly pr 5;4;3",
+   "sha256": "0cdc36cb40a7c4cc76799941210a9ac55e7fe397199f0a8924690e2b675d3498",
+   "tick": 461
+  },
+  {
+   "line": "l 1400 w 9 s 0.8 c 0,200;1200,6000 ss 2.4 m lib con lk 8",
+   "sha256": "e72e5482f76e440c31cd07bf2a1a827030a1c8b25d0805b86eb78e3ec6072ec7",
+   "tick": 922
+  },
+  {
+   "line": "l 2000 w 5 s 1.25 c 0,80;300,2500 ss 1.0 m lib sim lk 5",
+   "sha256": "2b8057837a49c6fcbaa95e109e4658fb160546687207258b55c942632b1e1692",
+   "tick": 1383
+  },
+  {
+   "line": "l 150 w 5 s 2.0 c 0,0;1000,15000 ss 2.4 m poly pr 3;2",
+   "sha256": "72cc967171d5aa11b280225ae274a982c631237d2a14e054f9019e460358cfe2",
+   "tick": 1844
+  },
+  {
+   "line": "l 600 w 2 s 0.5 c 0,0;1000,15000 ss 1.0 m q ek 7 en 16 snap sw 66",
+   "sha256": "53917cd4cbea1ac989d213afff7b65b4bb4c3b3676d1cdc9d23630f3a19b31d2",
+   "tick": 2305
+  },
+  {
+   "line": "l 1400 w 16 s 0.5 c 0,2000;6000,16000 ss 1.5 m poly pr 3:1-900;2:4000-16000",
+   "sha256": "d8131f65c05734f82a1ea4447041ce2526756a2a8523697838425703a47809bb",
+   "tick": 2766
+  },
+  {
+   "line": "l 2000 w 9 s 0.8 c 0,200;1200,6000 ss 0.7 m poly pr 5;4;3",
+   "sha256": "26479dd99bc9f143524a54ae56d5d821776b4d835dac4a86b15b71b96db5b335",
+   "tick": 3227
+  },
+  {
+   "line": "l 150 w 9 s 1.25 c 0,80;300,2500 ss 1.5 m q ek 3 en 8 fg -3",
+   "sha256": "21cbcbd30d4a65eef9a99173082e01dd4f535d7cf2419bc11950d02865041391",
+   "tick": 3688
+  },
+  {
+   "line": "l 600 w 5 s 2.0 c 0,0;1000,15000 ss 0.7 m lib con lk 8",
+   "sha256": "0b9619cd0a2170ed17d490b5aa299782eded12d7cfb7356ba6449bf946cb4fab",
+   "tick": 4149
+  },
+  {
+   "line": "l 1400 w 2 s 0.5 c 0,0;1000,15000 ss 1.5 m poly pr 3;2",
+   "sha256": "02f5533ed6bdfeb7f279c9154ba61b00b9514ea44417359a801984c0d7776f5a",
+   "tick": 4610
+  },
+  {
+   "line": "l 2000 w 16 s 0.5 c 0,2000;6000,16000 ss 2.4 m lib sim lk 5",
+   "sha256": "9511600b1c1160951030b550e169780d44244a29c9991761f8137a93bee40b51",
+   "tick": 5071
+  },
+  {
+   "line": "l 150 w 16 s 0.8 c 0,200;1200,6000 ss 1.0 m lib sim lk 5",
+   "sha256": "7645d922933d3ef08b128dee76c0922d086d92da1cc5c7be1b1526e8bb810697",
+   "tick": 5532
+  },
+  {
+   "line": "l 600 w 9 s 1.25 c 0,80;300,2500 ss 2.4 m q ek 7 en 16 snap sw 66",
+   "sha256": "86a93c239814e28a78d195514538a123fc2dfe04f62af9395fb5a06e845949a9",
+   "tick": 5993
+  },
+  {
+   "line": "l 1400 w 5 s 2.0 c 0,0;1000,15000 ss 1.0 m q ek 3 en 8 fg -3",
+   "sha256": "79001d0ab68dd829dac413abf6fb1c2f6f8b98a8762cd44d9556ebe042d6dd5a",
+   "tick": 6454
+  },
+  {
+   "line": "l 2000 w 2 s 0.5 c 0,0;1000,15000 ss 2.4 m poly pr 5;4;3",
+   "sha256": "ba0901cbad1c8f3caea6854b65d44fd00fafc2a9a4153bac65396659dea19e5f",
+   "tick": 6915
+  },
+  {
+   "line": "l 150 w 2 s 0.8 c 0,2000;6000,16000 ss 0.7 m poly pr 5;4;3",
+   "sha256": "bbaa203631bdc331e34284ae9d80214ffb1e2a8bac1745117f43f597bd5e1f7b",
+   "tick": 7376
+  },
+  {
+   "line": "l 600 w 16 s 0.8 c 0,200;1200,6000 ss 1.5 m lib con lk 8",
+   "sha256": "250a065c4fa1d08139ee49d1ed1b119f18c1ac548d32f4d6731cd74afcedda4f",
+   "tick": 7837
+  },
+  {
+   "line": "l 1400 w 9 s 1.25 c 0,80;300,2500 ss 0.7 m lib sim lk 5",
+   "sha256": "12f5c5894e3811288ff2ad1142ab258745330a71f7a11aa631e01f0475bef4e2",
+   "tick": 8298
+  },
+  {
+   "line": "l 2000 w 5 s 2.0 c 0,0;1000,15000 ss 1.5 m q ek 7 en 16 snap sw 66",
+   "sha256": "d53a625de142a9e91bd6fecc796528b605d1e87b4758a0906a0103d2bdc97606",
+   "tick": 8759
+  },
+  {
+   "line": "l 150 w 5 s 0.5 c 0,0;1000,15000 ss 0.7 m q ek 7 en 16 snap sw 66",
+   "sha256": "8a5896d668d9663a8dbc294b3d624806d33dd08f40f6a63260ac3f341e228bc9",
+   "tick": 9220
+  },
+  {
+   "line": "l 600 w 2 s 0.8 c 0,2000;6000,16000 ss 1.0 m poly pr 3:1-900;2:4000-16000",
+   "sha256": "2375d65c7e4da71f84b16ad0552109949aa50afaf18872fc4781bb12d0c2f674",
+   "tick": 9681
+  },
+  {
+   "line": "l 1400 w 16 s 0.8 c 0,200;1200,6000 ss 2.4 m q ek 3 en 8 fg -3",
+   "sha256": "2615d7a88a396b8607f59e348c93214d4e99f95251b1a1d107e70a447234682c",
+   "tick": 10142
+  },
+  {
+   "line": "l 2000 w 9 s 1.25 c 0,80;300,2500 ss 1.0 m lib con lk 8",
+   "sha256": "1b509bb690a2a33d8057c703663c4a28efa93fdf4f1f1a189d1f67345b71eafe",
+   "tick": 10603
+  },
+  {
+   "line": "l 150 w 9 s 2.0 c 0,0;1000,15000 ss 2.4 m poly pr 5;4;3",
+   "sha256": "c8750f80d650f7fdc8c3c85f6dc72737790016f0e8e09f947dd65fc91bfb5b0a",
+   "tick": 11064
+  }
+ ],
+ "seed": 901
+}
