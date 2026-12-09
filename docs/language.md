@@ -50,7 +50,7 @@ grid 2 | pick random | backwards 0.2 | stretch 0.9
 ```
 seed 42              # setting: the RNG seed
 grid 1
-slice 250ms env 8%   # grain length and edge taper (before the placement it shapes)
+slice 250ms env 8%   # grain length and edge taper, for the placements below it
 euclid 3 8
 ```
 
@@ -62,7 +62,8 @@ script is the second argument (`gk SRC OUT 'script'`). A file is `gk run FILE` (
 Statements run left to right. Each one is a setting, a placement, or a transform:
 
 - **Settings** (`seed`, `slice`, `grid`) change the state for the statements after them and do not touch
-  the list; a `slice` placed after a placement does not reach it, so put `slice` before `euclid`, `pat` or `poly`. `grid N` is the one exception: it creates the list, one grain per slice length across each
+  the list; a `slice` placed after a placement does not reach it, so put `slice` before `euclid`, `pat` or
+  `poly`. `grid N` is the one exception: it creates the list, one grain per slice length across each
   window of N beats, identity source, speed 1.0. `grid` must come first.
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots, one cycle per grid
   window (`cyc C` overrides the cycle length). `poly` does the same with phasing streams.
