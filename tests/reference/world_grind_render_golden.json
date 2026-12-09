@@ -1,5 +1,5 @@
 {
-  "what": "Render pin for 3 world_grind treatments (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
+  "what": "Render pin for world_grind treatments (7 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
   "gk": "oracle-yycz188/pin/bin/gk (scratch copy, same binary as the yyCZ and obscura pins; build commit not recorded)",
   "golden_from": "two independent renders a/ and b/ on 2026-12-09 18:38-18:40Z; they matched",
   "not_covered": "the other 26 local clips, the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
@@ -46,6 +46,13 @@
       "amc": "m q pat bembe snap s 0.95 env 12 seed 6739",
       "clip_sha256": "3b50113cd1da03597c6156654974f67967fd758a4860a23657012cea60164e29",
       "render_wav_sha256": "be0acfcd23cee47a16b51a75a928e6c16a8e67559addc81fe704ea730df87c9b"
+    },
+    {
+      "slug": "koto-c5a41c40",
+      "tradition": "koto",
+      "amc": "m q pat jajinmori snap s 0.95 env 12 seed 3387",
+      "clip_sha256": "1e2c8881923e0964c37419270839dd08d3b3f3d42e3e427fe2685d49502ff64c",
+      "render_wav_sha256": "cbc3a14bc72fabc1c1900298d40d98aa37b7bae8c9c16bffebe7b7bf4da484bb"
     }
   ]
 }
