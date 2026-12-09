@@ -2,7 +2,7 @@
 //! ROM-driven run is possible (Python `tui/widgets/uxn_panel.py`: `resolved_rom`, `readiness`, `on_input_changed`).
 //!
 //! The Rust port runs the ROM in the `gk-uxn` VM, so there is no external `uxncli` to look for; readiness is the ROM
-//! file alone. The preview (a dry tick of the ROM that prints the plan) is not ported yet.
+//! file alone. The preview (a dry tick of the ROM that prints the plan) is in `app.rs` (`uxn_preview`).
 
 use std::path::Path;
 
