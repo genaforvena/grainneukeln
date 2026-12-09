@@ -290,7 +290,7 @@ fn write_twenty_minute_noise_wav(path: &Path) {
 }
 
 /// A 20-minute mono file renders under both mixers with its full length (about 1200 s), not an error.
-/// Ignored by default (about 30 s each on release): `cargo test --release -p gk-cli --test odd_sources -- --ignored`.
+/// Ignored by default (about 66 s for both renders on release, 2026-12-09 on the plant): `cargo test --release -p gk-cli --test odd_sources -- --ignored`.
 #[test]
 #[ignore = "20-minute render: run with --release -- --ignored"]
 fn twenty_minute_mono_renders_at_full_length() {
