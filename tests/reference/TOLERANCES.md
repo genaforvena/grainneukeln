@@ -647,10 +647,12 @@ same as the band-list goldens: exact shape (channels, rate, frames) and every in
 after a failing result. A RED on the new golden is a Rust or model finding to report, not a reason to regenerate it.
 Result 2026-12-08 23:55Z (oracle, debug `gk` built at b13af06, each case its own process, bounds unchanged):
 q_ss, poly_ss, lib_ss, q_s and poly_s are GREEN (shape exact; max 2, 1, 4, 2, 2 LSB). lib_s is RED: shape exact
-(54955 frames), max 5 LSB, 12 samples over 4 (first at sample 8542). The over-4 samples are isolated single
-samples whose neighbours match exactly, spread across the render, so they read as phase-vocoder rounding between
-the naive radix-2 FFT and numpy pocketfft, not a structural mismatch. That is inference, not measured cause. The
-tolerance stays at 4 LSB; the row stays RED until the porter fixes or explains the code path.
+(54955 frames), max 5 LSB, 12 samples over 4 (first at sample 8542). Cause, measured 2026-12-09 00:35Z: NOT the
+phase vocoder. The pre-removal Python tree (git ba13e5e~1) rendered lib_s with the repo venv (librosa 0.11.0,
+numpy 2.4.6) reproduces this golden exactly (max 0 LSB), so the golden is 0.11.0 output. Porter's isolated
+gk_stretch::time_stretch is within 1.02e-5 of librosa 0.11.0 (DM #734), so the 5 LSB enters after the stretch
+(band filter, envelope, normalize). The tolerance stays at 4 LSB; the row stays RED until the porter fixes or
+explains that path.
 
 ## rv (library mixer reverse chance), pooled 4-SE band, written 2026-12-08 08:21Z
 
