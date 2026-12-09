@@ -1,0 +1,30 @@
+{
+  "what": "Render pin for 3 world_grind treatments (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
+  "gk": "oracle-yycz188/pin/bin/gk (scratch copy, same binary as the yyCZ and obscura pins; build commit not recorded)",
+  "golden_from": "two independent renders a/ and b/ on 2026-12-09 18:38-18:40Z; they matched",
+  "not_covered": "the other 29 local clips, the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
+  "tolerance": "none (sha256 equality); do not edit the golden to pass",
+  "items": [
+    {
+      "slug": "carnatic-6677e027",
+      "tradition": "carnatic",
+      "amc": "m q pat adi snap s 0.95 env 12 seed 3447",
+      "clip_sha256": "e32dd664b52b0c426c624aecdbe954e9aee0bb1d09abe336ca78e08184627b9c",
+      "render_wav_sha256": "0a36193ed6904a9f17dcb0bc1af66b880f94d0128c9ce7e3e7227dbf2cc214a7"
+    },
+    {
+      "slug": "bagpipe-32d5593a",
+      "tradition": "bagpipe",
+      "amc": "m q pat reel snap s 0.95 env 12 seed 3294",
+      "clip_sha256": "f89e7039d36a31a0341a9ce8cd27bd1a3a038cc4fa899d2082d248cb3615f716",
+      "render_wav_sha256": "662badcf04747a1503f833b3f649e94c61bca6963c7ce149d2e345c728419112"
+    },
+    {
+      "slug": "bagpipe-c860ac4c",
+      "tradition": "bagpipe",
+      "amc": "m q pat reel snap s 0.95 env 12 seed 1028",
+      "clip_sha256": "c40cfacac3e2aff7fd2f145faab7083c6c3e418af10f4fa4439ec1b7147b10cc",
+      "render_wav_sha256": "0319cf1585b82864571d12c0a62bbc335259a5aa26c38e3bedcbd357d085a348"
+    }
+  ]
+}
