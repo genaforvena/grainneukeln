@@ -486,22 +486,10 @@ pub fn render_lib(
     // One draw list for the edit list and the render, so the log records the cuts actually reversed
     // instead of marking every cut forward.
     let reverses = gk_mix::lib_plan::reverse_draws(seq.len(), reverse_prob, seed);
-    record_edits(seq.iter().enumerate().map(|(i, &g)| gk_grains::Edit {
-        place_ms: i as i64 * grain_len_ms,
-        source_ms: positions[g],
-        reversed: reverses.get(i).copied().unwrap_or(false),
-    }));
-    gk_mix::lib_plan::render_lib(
-        source,
-        &positions,
-        grain_len_ms,
-        &seq,
-        env_pct,
-        bands,
-        grain_speed,
-        &reverses,
-    )
-    .map_err(|e| format!("band filter: {e}"))
+    let edits = gk_mix::lib_plan::lib_edits(&positions, grain_len_ms, &seq, &reverses);
+    record_edits(edits.iter().copied());
+    gk_mix::lib_plan::render_lib(source, &edits, grain_len_ms, env_pct, bands, grain_speed)
+        .map_err(|e| format!("band filter: {e}"))
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.

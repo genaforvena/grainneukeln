@@ -17,6 +17,7 @@ use crate::npgen::DefaultRng;
 use crate::q_plan::stretch_grain_channels_i16;
 use crate::shape::apply_envelope;
 use gk_audio::Audio;
+use gk_grains::Edit;
 
 /// Number of library axes, in the golden column order: centroid, rms, rhythm_density, hpss_ratio.
 pub const AXES: usize = 4;
@@ -130,29 +131,46 @@ pub fn reverse_draws(slots: usize, reverse_prob: f64, seed: u64) -> Vec<bool> {
     (0..slots).map(|_| rng.next_f64() < reverse_prob).collect()
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn render_lib(
-    source: &Audio,
+/// The edit list of a `m lib` render: slot `i` plays the grain `seq[i]` (cut at `positions[seq[i]]`)
+/// at `i * grain_len_ms`, reversed when `reverses[i]` says so. Empty `reverses` means all forward.
+pub fn lib_edits(
     positions: &[i64],
     grain_len_ms: i64,
     seq: &[usize],
+    reverses: &[bool],
+) -> Vec<Edit> {
+    seq.iter()
+        .enumerate()
+        .map(|(i, &g)| Edit {
+            place_ms: i as i64 * grain_len_ms,
+            source_ms: positions[g],
+            reversed: reverses.get(i).copied().unwrap_or(false),
+        })
+        .collect()
+}
+
+/// Plays an edit list (see [`lib_edits`]): one slot per edit, cut from `source_ms`, reversed if flagged.
+#[allow(clippy::too_many_arguments)]
+pub fn render_lib(
+    source: &Audio,
+    edits: &[Edit],
+    grain_len_ms: i64,
     env_pct: f64,
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
-    reverses: &[bool],
 ) -> Result<Audio, &'static str> {
     let rate = source.sample_rate;
     let ch = source.channels as usize;
     let slot_frames = ms_to_frames(grain_len_ms, rate);
-    let mut samples: Vec<f32> = Vec::with_capacity(seq.len() * slot_frames * ch);
-    for (slot_idx, &gi) in seq.iter().enumerate() {
-        let begin = ms_to_frames(positions[gi], rate).min(source.frames());
-        let end = ms_to_frames(positions[gi] + grain_len_ms, rate).min(source.frames());
+    let mut samples: Vec<f32> = Vec::with_capacity(edits.len() * slot_frames * ch);
+    for edit in edits {
+        let begin = ms_to_frames(edit.source_ms, rate).min(source.frames());
+        let end = ms_to_frames(edit.source_ms + grain_len_ms, rate).min(source.frames());
         let mut slot = vec![0.0f32; slot_frames * ch];
         // floor(a+b)-floor(a) can exceed the slot's floor(b) by one frame when grain_len_ms is not a whole
         // number of frames (250 ms at 22050 Hz): clamp to the slot instead of panicking.
         let n = ((end - begin) * ch).min(slot.len());
-        let reversed = reverses.get(slot_idx).copied().unwrap_or(false);
+        let reversed = edit.reversed;
         for band in bands {
             let cut_src = &source.samples[begin * ch..begin * ch + n];
             let cut_rev: Vec<f32>;
@@ -217,9 +235,16 @@ mod band_tests {
         let seq = [0usize, 1];
         let band = (100.0, 300.0);
         let render = |bands: &[Option<(f64, f64)>]| {
-            render_lib(&src, &positions, 6, &seq, 0.0, bands, 1.0, &[])
-                .unwrap()
-                .samples
+            render_lib(
+                &src,
+                &lib_edits(&positions, 6, &seq, &[]),
+                6,
+                0.0,
+                bands,
+                1.0,
+            )
+            .unwrap()
+            .samples
         };
         let a = render(&[None]);
         let b = render(&[Some(band)]);
@@ -241,7 +266,8 @@ mod band_tests {
             sample_rate: rate,
         };
         let render = |speed| {
-            render_lib(&src, &[0, 500], 250, &[0, 1], 8.0, &[None], speed, &[])
+            let edits = lib_edits(&[0, 500], 250, &[0, 1], &[]);
+            render_lib(&src, &edits, 250, 8.0, &[None], speed)
                 .unwrap()
                 .samples
                 .len()
