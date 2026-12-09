@@ -19,6 +19,11 @@ main.rs `record_edits`). It does not yet for `rw`: the rw log is `window start_m
 list. `speed` is new: L2 adds it to the log and the oracle checks the format. One renderer plays the list
 (L2). Nothing else touches audio.
 
+**Channels (found reading gk-grains `plan_rw_core`, lib.rs:236-262):** `rw` draws the source position once
+per channel per grain, so its grains have no single `src_ms`. Decided: a list is shared by all channels
+unless the mode draws per channel; `rw` yields one edit list per channel. `out_ms` in `rw` is cumulative over
+the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous one ended, across windows.
+
 ## Syntax
 
 - A script is statements separated by `|` (one line) or by newlines (a file). `#` starts a comment to the
