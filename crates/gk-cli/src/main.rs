@@ -235,15 +235,6 @@ fn grain_base_ms(source: &Audio) -> i64 {
     beat_period_and_total_ms(source).0 as i64
 }
 
-/// Edit list of the last grid, polyrhythm or library render (`--dump-grains` writes it).
-static EDITS: std::sync::Mutex<Vec<gk_grains::Edit>> = std::sync::Mutex::new(Vec::new());
-
-fn record_edits(edits: impl Iterator<Item = gk_grains::Edit>) {
-    if let Ok(mut log) = EDITS.lock() {
-        *log = edits.collect();
-    }
-}
-
 /// Python `PolyphonicAutoMixer.mix` on decoded mono audio (`m poly`, with `pr` streams or the default
 /// 4 against 3). Onsets are snapped to the finest grid the streams share (beat / lcm of the ratios).
 /// The render is 16-bit exact (Python works on int16 too); stereo renders per channel, and `ss` on stereo
@@ -257,7 +248,7 @@ pub fn render_poly(
     reverse_prob: f64,
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
-) -> Result<Audio, String> {
+) -> Result<(Audio, Vec<gk_grains::Edit>), String> {
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
     let cycle = gk_mix::poly_plan::cycle_of(streams)
@@ -275,11 +266,14 @@ pub fn render_poly(
         grain_speed != 1.0,
         &mut rng,
     );
-    record_edits(plan.iter().map(|g| gk_grains::Edit {
-        place_ms: g.place_ms,
-        source_ms: g.start_ms,
-        reversed: g.reverse,
-    }));
+    let edits: Vec<gk_grains::Edit> = plan
+        .iter()
+        .map(|g| gk_grains::Edit {
+            place_ms: g.place_ms,
+            source_ms: g.start_ms,
+            reversed: g.reverse,
+        })
+        .collect();
     // Python cuts every channel from the same grain starts (`_create_grain`), so one plan renders all channels.
     let chans = per_channel_i16(source);
     let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
@@ -294,11 +288,12 @@ pub fn render_poly(
         grain_speed,
     )
     .map_err(|e| format!("band filter: {e}"))?;
-    Ok(Audio {
+    let audio = Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
         channels: chans.len() as u16,
         sample_rate: rate,
-    })
+    };
+    Ok((audio, edits))
 }
 
 /// Python `QuantizedAutoMixer` on decoded mono audio (`m q`): the beat grid of the M1 pipeline sets the beat
@@ -321,7 +316,7 @@ pub fn render_q(
     accent_map: Option<&str>,
     snap: bool,
     src2: Option<(&[Vec<i16>], &[bool])>,
-) -> Result<Audio, String> {
+) -> Result<(Audio, Vec<gk_grains::Edit>), String> {
     let pattern = gk_mix::quantize::euclidean(k, n);
     // Python cycles a short `acc` map to the pattern length (`resolve_pattern` does the same for `pat`).
     let accents = match accent_map {
@@ -388,7 +383,7 @@ pub fn render_q_pattern(
     accents: Option<&[f64]>,
     snap: bool,
     src2: Option<(&[Vec<i16>], &[bool])>,
-) -> Result<Audio, String> {
+) -> Result<(Audio, Vec<gk_grains::Edit>), String> {
     let rate = source.sample_rate;
     let (beat_period, total_ms) = beat_period_and_total_ms(source);
     let slot_ms = beat_period * cycle_beats / pattern.len().max(1) as f64;
@@ -412,11 +407,14 @@ pub fn render_q_pattern(
         grain_speed != 1.0,
         &mut rng,
     );
-    record_edits(plan.iter().map(|g| gk_grains::Edit {
-        place_ms: g.place_ms,
-        source_ms: g.start_ms,
-        reversed: g.reverse,
-    }));
+    let edits: Vec<gk_grains::Edit> = plan
+        .iter()
+        .map(|g| gk_grains::Edit {
+            place_ms: g.place_ms,
+            source_ms: g.start_ms,
+            reversed: g.reverse,
+        })
+        .collect();
     // Python cuts every channel of the stereo AudioSegment from the same grain starts and reverses
     // (`_create_grain`), so one plan (drawn on the mono mix, as onsets are) renders all channels.
     let fill_db = if fill { fill_gain_db } else { 0.0 };
@@ -445,11 +443,12 @@ pub fn render_q_pattern(
     // The i16 channel copies are not needed once the render is done: free them before the f32 output is built.
     drop(refs);
     drop(chans);
-    Ok(Audio {
+    let audio = Audio {
         samples: out.iter().map(|&v| f32::from(v) / 32768.0).collect(),
         channels,
         sample_rate: rate,
-    })
+    };
+    Ok((audio, edits))
 }
 
 /// Python `LibraryAutoMixer` on decoded mono audio (`m lib`): grains are cut on the beat grid, their four
@@ -466,7 +465,7 @@ pub fn render_lib(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
     reverse_prob: f64,
-) -> Result<Audio, String> {
+) -> Result<(Audio, Vec<gk_grains::Edit>), String> {
     // Features are measured on the channel mean (as Python's `_to_mono_float`); the render keeps every
     // channel, and `ss` tempo-changes the interleaved grain.
     let rate = source.sample_rate;
@@ -490,9 +489,10 @@ pub fn render_lib(
     // instead of marking every cut forward.
     let reverses = gk_mix::lib_plan::reverse_draws(seq.len(), reverse_prob, seed);
     let edits = gk_mix::lib_plan::lib_edits(&positions, grain_len_ms, &seq, &reverses);
-    record_edits(edits.iter().copied());
-    gk_mix::lib_plan::render_lib(source, &edits, grain_len_ms, env_pct, bands, grain_speed)
-        .map_err(|e| format!("band filter: {e}"))
+    let audio =
+        gk_mix::lib_plan::render_lib(source, &edits, grain_len_ms, env_pct, bands, grain_speed)
+            .map_err(|e| format!("band filter: {e}"))?;
+    Ok((audio, edits))
 }
 
 /// Run the M1 pipeline on decoded audio and return the rendered audio.
@@ -1256,6 +1256,7 @@ fn render_channels_request(
     write_output(
         cli,
         rendered,
+        Vec::new(),
         seed,
         label.map(|l| (l, sample_length_ms as i64)),
     )
@@ -1290,7 +1291,7 @@ fn render_poly_channels_request(
     let streams = request.streams.as_deref().unwrap_or(&default);
     let bands: Vec<Option<(f64, f64)>> = channels.iter().map(|c| c.band).collect();
     // Python's poly mixer ignores `snap`; `s` stretches the finished mix, as in every mode.
-    let rendered = match render_poly(
+    let (rendered, edits) = match render_poly(
         source,
         seed,
         streams,
@@ -1299,7 +1300,7 @@ fn render_poly_channels_request(
         &bands,
         request.grain_speed.unwrap_or(1.0),
     )
-    .and_then(|mix| apply_whole_track_speed(mix, request.speed))
+    .and_then(|(mix, edits)| apply_whole_track_speed(mix, request.speed).map(|a| (a, edits)))
     {
         Ok(a) => a,
         Err(msg) => {
@@ -1310,7 +1311,13 @@ fn render_poly_channels_request(
     let length_ms = request_length_ms(request, source)
         .and_then(whole_ms)
         .unwrap_or(0);
-    write_output(cli, rendered, seed, label.map(|l| (l, length_ms as i64)))
+    write_output(
+        cli,
+        rendered,
+        edits,
+        seed,
+        label.map(|l| (l, length_ms as i64)),
+    )
 }
 
 /// `--uxn-ctrl` (Python main.py's uxn branch and `run_uxn_sequence`; `--uxn-feedback` sets `closed_loop`, which
@@ -1451,7 +1458,7 @@ fn render_request(
         // Python's library mixer ignores `snap`; `s` stretches the finished mix, as in every mode.
         let reverse_prob = request.reverse_prob.unwrap_or(0.0);
         // The wrapper draws the reversals once and logs them; `s` stretches the finished mix, as in every mode.
-        let rendered = match render_lib(
+        let (rendered, edits) = match render_lib(
             source,
             seed,
             k,
@@ -1462,7 +1469,7 @@ fn render_request(
             request.grain_speed.unwrap_or(1.0),
             reverse_prob,
         )
-        .and_then(|mix| apply_whole_track_speed(mix, request.speed))
+        .and_then(|(mix, edits)| apply_whole_track_speed(mix, request.speed).map(|a| (a, edits)))
         {
             Ok(a) => a,
             Err(msg) => {
@@ -1478,13 +1485,13 @@ fn render_request(
                 return ExitCode::from(2);
             }
         };
-        return write_output(cli, rendered, seed, series);
+        return write_output(cli, rendered, edits, seed, series);
     }
     if request.poly {
         let default = gk_mix::poly_plan::default_streams();
         let streams = request.streams.as_deref().unwrap_or(&default);
         let bands = [request.band];
-        let rendered = match render_poly(
+        let (rendered, edits) = match render_poly(
             source,
             seed,
             streams,
@@ -1493,7 +1500,7 @@ fn render_request(
             &bands,
             request.grain_speed.unwrap_or(1.0),
         )
-        .and_then(|mix| apply_whole_track_speed(mix, request.speed))
+        .and_then(|(mix, edits)| apply_whole_track_speed(mix, request.speed).map(|a| (a, edits)))
         {
             Ok(a) => a,
             Err(msg) => {
@@ -1509,7 +1516,7 @@ fn render_request(
                 return ExitCode::from(2);
             }
         };
-        return write_output(cli, rendered, seed, series);
+        return write_output(cli, rendered, edits, seed, series);
     }
     if request.quantized {
         // Whole-track `s` is applied to the finished mix below (Python `AutoMixerRunner.run`, for every mode).
@@ -1599,7 +1606,7 @@ fn render_request(
                 src2,
             )
         };
-        let rendered = match rendered {
+        let (rendered, edits) = match rendered {
             Ok(a) => a,
             Err(msg) => {
                 record_render_failure(
@@ -1621,7 +1628,7 @@ fn render_request(
                 return ExitCode::from(3);
             }
         };
-        return write_output(cli, rendered, seed, series);
+        return write_output(cli, rendered, edits, seed, series);
     }
     let sample_length_ms = match request_length_ms(request, source) {
         Ok(v) => v,
@@ -1666,7 +1673,7 @@ fn render_request(
         trace.plan.grains.len(),
         trace.grid_ms.len().saturating_sub(1)
     );
-    write_output(cli, rendered, seed, series)
+    write_output(cli, rendered, Vec::new(), seed, series)
 }
 
 /// Python `engine._record_crash` on the CLI render path: a render that fails appends one record to the crash log
@@ -1771,12 +1778,18 @@ fn recipe_config(request: &AmcRequest, seed: u64, source: &Audio) -> gk_tui::rec
 
 /// Write the rendered audio as 16-bit WAV to the destination and report it, as the M1 path does.
 /// `series` is the label of one series combination and the grain length its name carries.
-fn write_output(cli: &Cli, rendered: Audio, seed: u64, series: Option<(&str, i64)>) -> ExitCode {
+fn write_output(
+    cli: &Cli,
+    rendered: Audio,
+    edits: Vec<gk_grains::Edit>,
+    seed: u64,
+    series: Option<(&str, i64)>,
+) -> ExitCode {
     if let Some(path) = &cli.dump_grains {
         // The rw path has already written its grain log (`grain_log`) and has no edits, so an empty edit log
         // must not overwrite it. With no edits and no file yet (a grid render with no grains), write an empty
         // file so the path named by --dump-grains exists, as the rw path's does.
-        let mut log = EDITS.lock().map(|log| log.clone()).unwrap_or_default();
+        let mut log = edits;
         log.sort_by_key(|e| e.place_ms);
         if !log.is_empty() || !path.exists() {
             let text: String = log
@@ -2344,7 +2357,7 @@ mod tests {
             std::fs::read_to_string(format!("{root}/tests/reference/lib_stereo_golden.json"))
                 .expect("stereo lib golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let rendered = render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0, 0.0)
+        let (rendered, _) = render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0, 0.0)
             .expect("stereo fixture renders");
         // The golden is the leveled file: quantise (floor) and normalise as `write_output` does.
         let mut out = rendered.clone();
@@ -2385,7 +2398,7 @@ mod tests {
         ))
         .expect("lib golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0, 0.0)
+        let (out, _) = render_lib(&src, 0, 6, false, 120, 0.0, &[None], 1.0, 0.0)
             .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
@@ -2413,7 +2426,7 @@ mod tests {
         ))
         .expect("lk 3 golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 3, false, 120, 0.0, &[None], 1.0, 0.0)
+        let (out, _) = render_lib(&src, 0, 3, false, 120, 0.0, &[None], 1.0, 0.0)
             .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
@@ -2443,7 +2456,7 @@ mod tests {
         ))
         .expect("250 ms golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, false, 250, 0.0, &[None], 1.0, 0.0)
+        let (out, _) = render_lib(&src, 0, 6, false, 250, 0.0, &[None], 1.0, 0.0)
             .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
@@ -2472,7 +2485,7 @@ mod tests {
             std::fs::read_to_string(format!("{root}/tests/reference/lib_contrast_6_golden.json"))
                 .expect("lib contrast golden is committed");
         let g: serde_json::Value = serde_json::from_str(&text).expect("golden is JSON");
-        let out = render_lib(&src, 0, 6, true, 120, 0.0, &[None], 1.0, 0.0)
+        let (out, _) = render_lib(&src, 0, 6, true, 120, 0.0, &[None], 1.0, 0.0)
             .expect("mono fixture renders");
         assert_eq!(out.frames() as i64, g["frames"].as_i64().unwrap());
         let head: Vec<i64> = out.samples[..4096]
@@ -2565,7 +2578,7 @@ mod tests {
     fn quantized_and_poly_heads_match_oracle_goldens_exactly() {
         // Oracle goldens: `m q ek 3 en 8` (fill and nofill, 120 ms) and `m poly` (default streams), seed 0.
         let src = f1_source();
-        let fill = render_q(
+        let (fill, _) = render_q(
             &src,
             0,
             3,
@@ -2584,7 +2597,7 @@ mod tests {
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&fill), golden_head("q_e3_8_fill_golden.json"));
-        let nofill = render_q(
+        let (nofill, _) = render_q(
             &src,
             0,
             3,
@@ -2603,7 +2616,7 @@ mod tests {
         )
         .expect("mono fixture renders");
         assert_eq!(f1_head(&nofill), golden_head("q_e3_8_nofill_golden.json"));
-        let poly = render_poly(
+        let (poly, _) = render_poly(
             &src,
             0,
             &gk_mix::poly_plan::default_streams(),
@@ -3190,7 +3203,7 @@ mod mq_ss_golden {
                 .expect("golden reads"),
         )
         .expect("golden parses");
-        let rendered = render_q(
+        let (rendered, _) = render_q(
             &src,
             24204,
             3,
