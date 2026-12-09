@@ -60,6 +60,13 @@
       "amc": "m q pat tarantella snap s 0.95 env 12 seed 7914",
       "clip_sha256": "c8aff121b6865f5b21be8e71005500368593dca415764c8b23f70efc949d4d1b",
       "render_wav_sha256": "5bf16cf1e762e246f1a7adb91f380bced525e1fac5f96574f8642e1911e5ab25"
+    },
+    {
+      "slug": "balalaika-bd6a2be1",
+      "tradition": "balalaika",
+      "amc": "m q pat polka2 snap s 0.95 env 12 seed 4281",
+      "clip_sha256": "bcbf0b9c643d1f2de5d4fbe1286cd75e04b377983372de3272cf7d3853caf615",
+      "render_wav_sha256": "8ff894724d191a881009948fc078d0fb2ac9a9f677a2b3080b9bb11ffffcad2c"
     }
   ]
 }
