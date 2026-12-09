@@ -152,3 +152,111 @@ fn rw_grain_log_keeps_its_grains() {
     assert!(!text.trim().is_empty(), "the rw grain log keeps its grains");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Render `src` (any format gk reads) with `amc` args into a fresh temp dir; returns the rendered rw WAV bytes.
+fn render_file(src: &Path, amc: &[&str], tag: &str) -> Vec<u8> {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf = std::env::temp_dir().join(format!("gk-render-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out_dir = dir.join("out");
+    std::fs::create_dir_all(&out_dir).expect("output dir");
+    let out = Command::new(cli)
+        .arg("--seed")
+        .arg("3")
+        .arg(src)
+        .arg(&out_dir)
+        .arg("amc")
+        .args(amc)
+        .output()
+        .expect("the CLI runs");
+    assert!(
+        out.status.success(),
+        "{} with amc {amc:?} must render: {:?}\n{}",
+        src.display(),
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = std::fs::read(out_dir.join(format!(
+        "{}_rw.wav",
+        src.file_stem().unwrap().to_string_lossy()
+    )))
+    .expect("the render writes the rw WAV");
+    let _ = std::fs::remove_dir_all(&dir);
+    bytes
+}
+
+/// A 2-second 440 Hz tone as an unsigned 8-bit mono 22050 Hz WAV (the 8-bit PCM format, not 16-bit).
+fn write_u8_tone_wav(path: &Path) {
+    let frames: u32 = 22050 * 2;
+    let mut b: Vec<u8> = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + frames).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&1u16.to_le_bytes()); // mono
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&22050u32.to_le_bytes()); // 1 byte per sample
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&8u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&frames.to_le_bytes());
+    for i in 0..frames {
+        let v = (i as f64 * 2.0 * std::f64::consts::PI * 440.0 / 22050.0).sin();
+        b.push((128.0 + v * 100.0) as u8);
+    }
+    std::fs::write(path, b).expect("write the 8-bit tone");
+}
+
+/// An 8-bit WAV renders with its tone in the output (not silence, not an error).
+#[test]
+fn eight_bit_wav_renders_its_tone() {
+    let dir: PathBuf = std::env::temp_dir().join(format!("gk-odd-u8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("tone8.wav");
+    write_u8_tone_wav(&src);
+    let bytes = render_file(&src, &["l", "120", "m", "q"], "u8");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        bytes[44..].iter().any(|&b| b != 0),
+        "the 8-bit tone must reach the output"
+    );
+}
+
+/// Compressed inputs the bot's users can send (ogg/vorbis, ogg/opus, AAC in m4a) decode and render. The fixtures are
+/// 2-second tones made with a desktop encoder and committed (small; no encoder runs in the test).
+#[test]
+fn compressed_odd_containers_render() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (name, tag) in [
+        ("odd_vorbis_2s.ogg", "vorbis"),
+        ("odd_opus_2s.ogg", "opus"),
+        ("odd_aac_2s.m4a", "aac"),
+    ] {
+        let bytes = render_file(&fixtures.join(name), &["l", "120", "m", "q"], tag);
+        assert!(
+            bytes[44..].iter().any(|&b| b != 0),
+            "{name} must decode to audible samples"
+        );
+    }
+}
+
+/// A 60-second silent WAV renders (silence by contract) with its full length of grid output, not an error.
+#[test]
+fn long_silence_renders() {
+    let dir: PathBuf = std::env::temp_dir().join(format!("gk-odd-silence-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("silence60.wav");
+    write_silent_wav(&src, 22050 * 60);
+    let bytes = render_file(&src, &["l", "120", "m", "q"], "silence");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        bytes.len() > 44 + 22050 * 2 * 50,
+        "a minute of silence renders"
+    );
+    assert!(
+        bytes[44..].iter().all(|&b| b == 0),
+        "silent input renders as silence"
+    );
+}
