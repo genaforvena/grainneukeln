@@ -32,6 +32,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Frame count, settled as reference behaviour:** a 16000-frame source at 8000 Hz with `amc m q` writes 16992 frames
   (2.124 s). The Python reference (python-final 77cd1b0) gives the same ~124 ms tail past the 2.0 s end, in its
   11025 Hz units (057b3cb). Not a bug.
+- **Long sources (issue #986):** `m q` holds the whole source and the whole render in memory, so memory and time grow
+  with the source length. Measured on HEAD 9ca2e48, `m q pat bell6 snap s 0.95 env 12 seed 1833`:
+  5 min of the ethiopian clip took 35 s and 634 MB peak RSS; 10 min took 69 s and 1.26 GB. That is about 125 MB and
+  7 s per source minute, so a 61-minute source needs about 7.7 GB and roughly 7 minutes on one core. Snap is not the
+  cause (the no-snap run stalls too). Until the mix streams, keep sources under about 40 minutes on the 5 GiB plant.
+  The bot already trims sources to 25 minutes.
 - **Cross-target builds:** the host lacks the C cross toolchain, so the musl, Windows and macOS checks are UNKNOWN
   locally. CI is the authority.
 
