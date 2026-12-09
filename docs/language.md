@@ -1,4 +1,4 @@
-# gk language: design draft (L1, rev 2)
+# gk language: design draft (L1, rev 4)
 
 Status: draft, revised after oracle's skeptic review (973d480). Nothing here is implemented. Today's modes
 (`amc m rw|q|poly|lib`) keep working until L2-L3 say otherwise. Decided points are marked **decided**; the
@@ -87,19 +87,21 @@ Before `stretch` the placements are 0, 187.5 and 375 ms; `stretch 0.5` doubles e
 is not stretched.
 No random numbers are drawn, so no seed is needed.
 
-## Operators (12 in v1)
+## Operators (13 in v1)
 
-`seed` is a setting, not an operator. The twelve operators are (rev 3: `backwards` renamed from `reverse`,
-`mirror` and `mix` added from novice findings LANGUAGE #949 and #950; the ten-operator count was rev 2):
+`seed` is a setting, not an operator. The thirteen operators are (rev 3: `backwards` renamed from `reverse`,
+`mirror` and `mix` added from novice findings LANGUAGE #949 and #950; rev 4: `mute` added and `poly` written
+`poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2):
 
 | operator | arguments | what it does |
 |---|---|---|
 | `grid N` | beats per window (default 2) | creates the list from the source's beat grid (replaces `w`). |
 | `slice LEN [env PCT]` | ms, or `/N`, `*N` of a beat; `env` is the edge taper in % of the grain (default 8) | sets grain length and taper for the grains that follow (`l`, and `env` moved here). `env 0` disables the taper. |
-| `pick random` / `pick onset` | — | sets `src_ms` per grain: a random position (per channel for `rw`), or the next onset. |
+| `pick random` / `pick onset` | — | sets `src_ms` per grain. `random`: a random position in the source (per channel for `rw`). `onset`: the grain starts at the first detected onset in the source at or after the grain's own source time (the onset detector the `onset` mode uses; L2 confirms the exact rule against the code). |
 | `euclid K N [cyc C]` | hits, slots | places grains on a euclidean pattern; `N-K` rests are filled by default (`nofill` flag). |
 | `pat NAME` / `pat SLOTS` / `pat +g,g,g` | a library name (`tresillo`, `bembe`, `aksak9`, …), a slot string, or an additive meter | places grains on a named or explicit cycle. Owns what `pat` does today (PARAMETERS.md:101-109), including `cyc` and `acc` defaults. This is the operator that writes the 9/8 aksak: `pat +2,2,2,3`. |
-| `poly A/B …` | phasing streams | runs streams at different rates; `A/B` means A grains against B. The `/` avoids `pr`'s band colon (`4:1-2000`), which is a band, not a ratio. |
+| `poly A against B …` | phasing streams | runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them (a ratio of two pulses, not a fraction). Write the word `against`; a slash is not used, because `pr`'s band colon (`4:1-2000`) is a band, not a ratio. More than two streams: `poly 4 against 3 against 5`. |
+| `mute K,K …` | 1-based beat positions in each window | removes the grains that start on the listed beats of each window, so the rest of the rhythm stays. `grid 1 \| pat tresillo \| mute 1` plays tresillo without its first hit. Draws no random numbers. |
 | `backwards P` | probability 0..1 | sets `reversed` per grain with probability P: each grain plays backwards. Does not change the order of the hits. |
 | `mirror` | — | reverses the order of the list in time: the last hit plays first, each grain keeps its own direction. `tresillo` (`x..x..x.`) mirrors to `.x..x..x`. No draw. |
 | `mix "SCRIPT"` | a quoted script | evaluates SCRIPT against the same source and seed, and merges its placements into the current list, sorted by output time. Gives two patterns at once: `grid 1 \| pat tresillo \| mix "pat bembe"`. The quoted script may not contain `mix` (no nesting). Grains that overlap are summed by the renderer as today; no per-layer gain in v1. |
@@ -127,8 +129,8 @@ tool, see open questions), output format names, live edits.
 ## Determinism
 
 One seed, one RNG stream, drawn in statement order. The same script, the same source and the same seed
-give the same bytes. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `ss`, `snap`,
-`stretch`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
+give the same bytes. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `ss`,
+`snap`, `stretch`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
 draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, PARAMETERS.md:25-26); the
 desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).
 
@@ -143,7 +145,7 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 4. Half-speed mix with reversed grains:
    `grid 2 | pick random | backwards 0.5 | stretch 0.5`
 5. Phasing 4 against 3:
-   `grid 1 | poly 4/3 | slice 80ms`
+   `grid 1 | poly 4 against 3 | slice 80ms`
 6. A 9/8 aksak, uneven gaps that euclid cannot give:
    `grid 2 | pat +2,2,2,3 | slice 250ms`
 7. Seeded, reversed grains across four beats:
@@ -151,7 +153,7 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 8. Sparse, mostly reversed, long grains with a soft edge:
    `grid 2 | euclid 2 8 | backwards 0.8 | slice 400ms env 12%`
 9. Slowed, staccato grains phasing 5 against 4:
-   `grid 1 | poly 5/4 | slice 60ms | stretch 0.8`
+   `grid 1 | poly 5 against 4 | slice 60ms | stretch 0.8`
 10. A bad line, kept with a note:
     `grid 2 | eucld 3 8 | slice 200ms` → the middle statement is dropped with a note, the other two run.
 
@@ -168,7 +170,7 @@ the first things the bot will be able to send as scripts.
 | bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (PARAMETERS.md:105). |
 | `m q ek K en N` | `grid 1 \| euclid K N` | `ek`/`en` become `euclid`. |
 | `m q pat NAME` | `grid 1 \| pat NAME` | the `pat` operator (oracle point 2). |
-| bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4/3` | `pr` ratios map to `poly A/B`; `pr` bands (`:low-high`) are not in v1 (see open questions). |
+| bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4 against 3` | `pr` ratios map to `poly A against B`; `pr` bands (`:low-high`) are not in v1 (see open questions). |
 | `env P` | `slice LEN env P` | an argument of `slice`, not its own operator. |
 | `rv P` | `backwards P` | draw order: legacy order kept (see Determinism). |
 | `snap` | `snap` | operator. |
