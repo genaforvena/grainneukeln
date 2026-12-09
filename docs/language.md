@@ -190,8 +190,8 @@ so they can be scripted in v1 once L2 lands. Anything outside the list above sta
 
 Decided here (were open in rev 1): `lib` is not a v1 operator; second source is not in v1, `layer` is replaced by `mix`;
 named patterns are their own `pat` operator; `ss`, `snap` and `env` are in v1 (`env` as a `slice` argument);
-an unreadable source fails the script; the CLI keeps its `--mp3` and `--wav` flags and scripts name no output
-format in v1; `repeat` is cut and there are no loops in v1.
+an unreadable source fails the script; the CLI keeps writing a 16-bit WAV and a 320 kbps MP3 per render (there are no
+`--mp3` or `--wav` flags to choose between them) and scripts name no output format in v1; `repeat` is cut and there are no loops in v1.
 
 Still open:
 
