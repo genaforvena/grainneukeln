@@ -669,6 +669,21 @@ written and is not loosened. It was written after seed 2 gave rate 0.610 (`make_
 - Rule: if the pooled rate is outside its band, the rv row is RED. If a seed is outside its per-render band, the
   seed is RED. Neither bound is changed after a run.
 
+Result 2026-12-09 01:36Z (oracle, release `gk` built at ba27c38, `--dump-grains`, 5 seeds, `amc l 120 m lib lk 6 env 0
+lib sim rv 0.5` on `seam2_click_120bpm_22050.wav`): per-seed rates 0.520, 0.620, 0.520, 0.560, 0.510 (100 grains each),
+pooled 273/500 = 0.546, inside the pooled band [0.41, 0.59]. Seed 1 (0.620) is outside the per-render band [0.30, 0.70]
+by the rule above (it was already RED at 17:21Z); the rest are GREEN. `rv 0` reverses none in every seed, and the grid
+(place_ms, source_ms) is identical between `rv 0.5` and `rv 0` for all 5 seeds. So the pooled draw is healthy and one
+seed is a per-render outlier, which the pre-registered rule calls RED for that seed. The row stays todo until the owner
+decides whether the per-seed band or the pooled band rules.
+
+Python side re-run 2026-12-09 01:37Z in the pre-removal tree (`oracle-libsv`, venv librosa 0.11.0) with the same
+generator and `-I`: gate rates 0.2502/0.5014/0.7500 inside the 4-SE bounds; mixer per-seed rates 0.500, 0.490, 0.580,
+0.510, 0.410 (all inside [0.30, 0.70] this draw); `rv 0` reverses none; grid equal. So Python and Rust agree on the
+mechanism (rate near 0.5, grid unchanged, off-switch clean), and the one Rust seed at 0.620 is an ordinary 100-grain
+draw (4 SE is 0.20 wide; P(rate >= 0.62 | p=0.5, N=100) is about 1 %). The per-seed band is what flags it, not a
+mixer defect.
+
 ## `amc m q pat bembe src2 <src> c 0,600;2:600,11000 snap seed 0` on a stereo primary (parity row 186)
 
 Written 2026-12-08 08:58Z by oracle, after the golden was generated (08:56Z) and after one compare run on the release
