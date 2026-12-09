@@ -3,6 +3,33 @@
 //! A script is statements separated by `|` or newlines. `#` starts a comment to the end of
 //! the line. A `|` inside double quotes does not separate statements. Each statement is
 //! `operator arguments`. Unknown operators are dropped with a note; the rest still runs.
+//! Placement operators (`euclid`) produce edits from gk-mix's verified placement; source binding
+//! (`slice`, `pick`) is not written yet.
+
+/// One grain of an edit list: where it lands on the output, where it is cut from the source, and
+/// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms`
+/// is not bound yet: no operator names a source position in this step (see `euclid_places`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edit {
+    pub place_ms: i64,
+    pub source_ms: Option<i64>,
+    pub reversed: bool,
+}
+
+/// Output times (ms, rounded) of the hits of `E(k, n)` tiled over `total_ms`: the placement that the
+/// `euclid k n` statement gives. `beat_ms` is one beat and the cycle is one beat, as in `m q`.
+/// Degenerate arguments give no hits (never an error): see gk-mix `euclidean` and `grid_slots`.
+pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
+    let pattern = gk_mix::quantize::euclidean(k, n);
+    gk_mix::quantize::grid_slots(beat_ms, &pattern, total_ms, 1.0)
+        .into_iter()
+        .map(|t| Edit {
+            place_ms: t.round() as i64,
+            source_ms: None,
+            reversed: false,
+        })
+        .collect()
+}
 
 /// The operators of language v1 (docs/language.md, "Operators").
 pub const OPERATORS: &[&str] = &[
@@ -145,6 +172,23 @@ fn edit_distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn euclid_three_of_eight_over_800ms_lands_on_0_300_600() {
+        // beat 800 ms, n = 8: slot 100 ms. E(3, 8) hits slots 0, 3 and 6 (x..x..x.).
+        let places: Vec<i64> = euclid_places(3, 8, 800.0, 800.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(places, [0, 300, 600]);
+    }
+
+    #[test]
+    fn euclid_degenerate_arguments_give_no_edits() {
+        assert!(euclid_places(0, 8, 800.0, 800.0).is_empty());
+        assert!(euclid_places(3, 0, 800.0, 800.0).is_empty());
+        assert!(euclid_places(3, 8, 0.0, 800.0).is_empty());
+    }
 
     #[test]
     fn one_line_pipes_split_statements() {

@@ -755,6 +755,9 @@ version = "0.0.1"
 [[package]]
 name = "gk-lang"
 version = "0.0.1"
+dependencies = [
+ "gk-mix",
+]
 
 [[package]]
 name = "gk-mix"

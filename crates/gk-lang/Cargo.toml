@@ -3,6 +3,9 @@ name = "gk-lang"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "gk script language, L3 skeleton: splits a script into statements (| or newline, # comments, quoted strings), names the operator of each and drops unknown ones with a note. No dependencies."
+description = "gk script language, L3: splits a script into statements (| or newline, # comments, quoted strings), names the operator of each and drops unknown ones with a note; `euclid` places hits with gk-mix's Python-verified euclidean and grid tiling."
 
 [dependencies]
+gk-mix = { path = "../gk-mix" }
+
+# gk-mix: reuses the euclidean and grid_slots placement already verified against Python (no second copy).
