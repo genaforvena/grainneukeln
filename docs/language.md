@@ -19,6 +19,14 @@ main.rs `record_edits`). It does not yet for `rw`: the rw log is `window start_m
 list. `speed` is new: L2 adds it to the log and the oracle checks the format. One renderer plays the list
 (L2). Nothing else touches audio.
 
+**L2 renderer rule (decided by porter, 2026-12-09, reversible).** `Edit` (gk-grains) stays three fields
+(`place_ms`, `source_ms`, `reversed`); it is not widened with mode-specific fields. The `Edit` list is the
+grain log and the input of the rw and lib renderers. `m poly` and `m q` keep their typed plans
+(`poly_plan` needs `stream`, `len_ms`, `shaped`, `band`; `q_plan` needs `fill`, `cut_ms`, `shaped`,
+`slot_idx`). Their plans are supersets: each is projected to `Edit` for the log, and the log is taken from
+the same plan that renders, so the log still records what plays. Open: the oracle may require one renderer
+for poly too; if so the plan type is extended, not `Edit`.
+
 **Channels (found reading gk-grains `plan_rw_core`, lib.rs:236-262):** `rw` draws the source position once
 per channel per grain, so its grains have no single `src_ms`. Decided: a list is shared by all channels
 unless the mode draws per channel; `rw` yields one edit list per channel. `out_ms` in `rw` is cumulative over
