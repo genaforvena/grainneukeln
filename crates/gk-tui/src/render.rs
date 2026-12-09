@@ -272,9 +272,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
         let lines: Vec<Line> = match *id {
             '1' => device_select.clone(),
             '4' if !app.tracks.tracks().is_empty() => {
+                // Python `add_columns("#", "low Hz", "high Hz", "src", "filter")`.
                 let mut table = vec![Line::from(format!(
                     "      {:>3}  {:>7}  {:>7}  {:<4}  {}",
-                    "#", "low", "high", "src", "filter"
+                    "#", "low Hz", "high Hz", "src", "filter"
                 ))];
                 for i in 0..app.tracks.tracks().len() {
                     let [n, low, high, src, filter] = app.tracks.row(i);
@@ -574,14 +575,14 @@ mod tests {
         // The model always keeps one band (`set_tracks` refills an empty list), so the table is always drawn.
         let mut app = App::new();
         assert!(
-            screen_text(&app).contains("high  src"),
+            screen_text(&app).contains("low Hz  high Hz  src"),
             "header drawn on the default band"
         );
         app.tracks.add_track();
         app.tracks.add_track();
         app.tracks.move_cursor(1);
         let screen = screen_text(&app);
-        assert!(screen.contains("high  src"), "header drawn");
+        assert!(screen.contains("low Hz  high Hz  src"), "header drawn");
         assert!(screen.contains("> "), "cursor row marked");
         let cursor_row = app.tracks.row(1);
         let drawn = format!("> {:>3}", cursor_row[0]);
