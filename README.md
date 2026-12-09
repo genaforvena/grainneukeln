@@ -91,7 +91,7 @@ gk <audio file, or "artist - track" search> <output dir> [amc params]
 ```bash
 gk song.mp3 output amc                         # default automix (raw grains, fast path)
 gk song.mp3 output amc l /2 ss 1.2 s 0.9       # half-length grains, faster grains, slower mix
-gk song.mp3 output amc c 1,250;10000,15000 w 6 # two bands (opts into band-pass filtering)
+gk mono.wav output amc c 1,250;10000,15000 w 6 # two bands; needs a MONO source (a stereo file exits 2 for now)
 gk song.mp3 output amc seed 42 l /2            # same seed and params give the same bytes
 gk song.mp3 output amc l [/2,/3,/4]            # a sweep: one file per grain length
 gk --help                                      # every flag
