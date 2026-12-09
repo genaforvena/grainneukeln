@@ -565,14 +565,63 @@ mod tests {
 /// Full-bandwidth mp3 bitrate, the Python default (`automixer/utils.py` `MP3_BITRATE_DEFAULT`, "320k").
 pub const MP3_BITRATE_KBPS: u16 = 320;
 
+/// Downmix interleaved multichannel audio to stereo for mp3, as ffmpeg's libmp3lame path does
+/// (the Python program's pydub export): centre and surround at -3 dB (1/sqrt 2), LFE dropped.
+/// Channel roles follow the WAVE/ffmpeg order: 3ch FL FR FC; 4ch FL FR BL BR; 5ch FL FR FC BL BR;
+/// 6ch FL FR FC LFE BL BR. Channels past those roles are dropped.
+fn mp3_stereo_downmix(samples: &[f32], channels: usize) -> Vec<f32> {
+    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    // (left, right) gain per input channel index, by layout.
+    let gains: &[(f32, f32)] = match channels {
+        3 => &[(1.0, 0.0), (0.0, 1.0), (K, K)],
+        4 => &[(1.0, 0.0), (0.0, 1.0), (K, 0.0), (0.0, K)],
+        5 => &[(1.0, 0.0), (0.0, 1.0), (K, K), (K, 0.0), (0.0, K)],
+        6 => &[
+            (1.0, 0.0),
+            (0.0, 1.0),
+            (K, K),
+            (0.0, 0.0),
+            (K, 0.0),
+            (0.0, K),
+        ],
+        _ => &[(1.0, 0.0), (0.0, 1.0)],
+    };
+    let mut out = Vec::with_capacity(samples.len() / channels * 2);
+    for frame in samples.chunks_exact(channels) {
+        let (mut l, mut r) = (0.0f32, 0.0f32);
+        for (&s, &(gl, gr)) in frame.iter().zip(gains) {
+            l += s * gl;
+            r += s * gr;
+        }
+        out.push(l);
+        out.push(r);
+    }
+    out
+}
+
 /// Encode audio as an mp3 (LAME, CBR at `MP3_BITRATE_KBPS`), same 16-bit quantisation as
-/// `encode_wav_i16`. Interleaved input with 1 or 2 channels.
+/// `encode_wav_i16`. Interleaved input; more than two channels are downmixed to stereo first
+/// (`mp3_stereo_downmix`), since libmp3lame only encodes mono and stereo.
 pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
     use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, MonoPcm, Quality};
     let bad = |what: &str| AudioError::Unsupported(format!("mp3 encode: {what}"));
     let bitrate = match MP3_BITRATE_KBPS {
         320 => Bitrate::Kbps320,
         _ => return Err(bad("unsupported bitrate")),
+    };
+    if audio.channels == 0 {
+        return Err(bad("0 channels"));
+    }
+    let downmixed;
+    let audio = if audio.channels > 2 {
+        downmixed = Audio {
+            samples: mp3_stereo_downmix(&audio.samples, audio.channels as usize),
+            channels: 2,
+            sample_rate: audio.sample_rate,
+        };
+        &downmixed
+    } else {
+        audio
     };
     let mut b = Builder::new().ok_or_else(|| bad("LAME builder"))?;
     b.set_num_channels(audio.channels as u8)
@@ -671,7 +720,24 @@ mod mp3_encode_tests {
     }
 
     #[test]
-    fn three_channels_are_refused() {
-        assert!(encode_mp3(&tone(3, 44100, 100)).is_err());
+    fn multichannel_encodes_to_a_stereo_mp3() {
+        // libmp3lame takes mono and stereo only; like the Python export (ffmpeg), >2 channels are
+        // downmixed, so a 6-channel input decodes as a 2-channel stream.
+        for ch in [3u16, 4, 5, 6] {
+            let bytes = encode_mp3(&tone(ch, 44100, 22050)).expect("encode");
+            let back = decode_symphonia(Box::new(std::io::Cursor::new(bytes)), Some("mp3"))
+                .expect("decode");
+            assert_eq!(back.channels, 2, "ch {ch}");
+            assert_eq!(back.samples.len() / 2, 22050, "ch {ch} frames");
+        }
+    }
+
+    #[test]
+    fn downmix_uses_minus_3db_centre_and_surround_and_drops_lfe() {
+        let k = std::f32::consts::FRAC_1_SQRT_2;
+        // 6ch frame: FL FR FC LFE BL BR; only centre (0.5), LFE (0.5) and BL (0.5) carry signal.
+        let out = mp3_stereo_downmix(&[0.0, 0.0, 0.5, 0.5, 0.5, 0.0], 6);
+        assert!((out[0] - 0.5 * k - 0.5 * k).abs() < 1e-6, "left {}", out[0]);
+        assert!((out[1] - 0.5 * k).abs() < 1e-6, "right {}", out[1]);
     }
 }

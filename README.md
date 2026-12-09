@@ -6,7 +6,7 @@ in a shuffled, re-filtered order. The result keeps the source's pulse and textur
 new. That is **granular resynthesis**, driven by the source's own rhythm.
 
 Two runs with the same settings give two different tracks (grain picks are random), and both stay locked
-to the groove. Renders are **16-bit WAV and 320 kbps MP3** with the same name.
+to the groove. Renders are **16-bit WAV and 320 kbps MP3** with the same name. The MP3 is stereo: a render with more than two channels is downmixed (centre and surround at -3 dB, LFE dropped) and the WAV keeps every channel.
 
 It is one self-contained program, `gk` (`gk.exe` on Windows), written in Rust. Nothing else has to be
 installed for the core path: no Python, no ffmpeg, no runtime.
