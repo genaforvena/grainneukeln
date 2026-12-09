@@ -57,6 +57,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> io::Resu
         app.poll_take();
         app.poll_source();
         app.poll_series();
+        app.poll_record_devices();
         terminal.draw(|f| draw(f, &app))?;
         if app.quit {
             app.checkpoint();

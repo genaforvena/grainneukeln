@@ -453,7 +453,10 @@ mod tests {
         app.record_devices = || vec!["mic-a".to_string()];
         app.focus = Focus::Panel('1');
         app.source_stop = SourceStop::RecordDevice;
+        app.refresh_record_devices();
+        app.settle_record_devices();
         app.handle_key(key(KeyCode::Down, KeyModifiers::NONE));
+        app.settle_record_devices();
         let screen = screen_text(&app);
         assert!(
             screen.contains("Record device ▾ [mic-a]"),
@@ -473,6 +476,7 @@ mod tests {
         app.focus = Focus::Panel('1');
         app.source_stop = SourceStop::RecordButton;
         app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        app.settle_record_devices();
         let screen = screen_text(&app);
         assert!(
             screen.contains("⟲ alsa_output.pci.analog-stereo.monitor (what this node plays)"),
@@ -490,6 +494,7 @@ mod tests {
         app.focus = Focus::Panel('1');
         app.source_stop = SourceStop::RecordButton;
         app.handle_key(key(KeyCode::Tab, KeyModifiers::NONE));
+        app.settle_record_devices();
         let screen = screen_text(&app);
         assert!(
             screen.contains("› auto (default input)"),
@@ -498,6 +503,7 @@ mod tests {
         assert!(screen.contains("  mic-a"), "listed device drawn");
         assert!(screen.contains("  monitor-b"), "second listed device drawn");
         app.handle_key(key(KeyCode::Down, KeyModifiers::NONE));
+        app.settle_record_devices();
         let screen = screen_text(&app);
         assert!(
             screen.contains("› mic-a"),

@@ -503,6 +503,9 @@ pub struct App {
     /// The devices last listed for the picker, cached so a draw never runs the listing (`pactl`). Refreshed when Tab
     /// lands on the picker and on each Up, Down or Enter on it; the picker's option list is drawn from this.
     pub record_device_options: Vec<String>,
+    /// A device listing running on a worker thread (`pactl` must not run on the UI thread), `None` when none is in
+    /// flight. Its result replaces `record_device_options` when `poll_record_devices` collects it.
+    pub record_devices_job: Option<std::sync::mpsc::Receiver<Vec<String>>>,
 }
 
 /// The capture devices the audio server lists right now (`gk_capture::list_devices`), by id.
@@ -681,6 +684,7 @@ impl App {
             record_device: None,
             record_devices: list_capture_devices,
             record_device_options: Vec::new(),
+            record_devices_job: None,
             source_picker: SourcePicker::new(),
             searcher: source_picker::no_searcher,
             downloader: no_downloader,
@@ -804,6 +808,7 @@ impl App {
         self.poll_take();
         self.poll_source();
         self.poll_series();
+        self.poll_record_devices();
         self.crash_notice = None;
         if self.top() == Screen::Help {
             if matches!(
@@ -873,7 +878,7 @@ impl App {
                 SourceStop::Input => self.source_stop = SourceStop::RecordButton,
                 SourceStop::RecordButton => {
                     self.source_stop = SourceStop::RecordDevice;
-                    self.record_device_options = (self.record_devices)();
+                    self.refresh_record_devices();
                 }
                 SourceStop::RecordDevice => {
                     self.source_stop = SourceStop::Input;
@@ -967,8 +972,9 @@ impl App {
 
     /// Up, Down or Enter on the device picker (Python `Select`): auto first, then each listed device, wrapping.
     fn cycle_record_device(&mut self, back: bool) {
+        self.poll_record_devices();
         let mut options: Vec<Option<String>> = vec![None];
-        self.record_device_options = (self.record_devices)();
+        self.refresh_record_devices();
         options.extend(self.record_device_options.iter().cloned().map(Some));
         let at = options
             .iter()
@@ -986,6 +992,48 @@ impl App {
                 .as_deref()
                 .unwrap_or("auto (default input)")
         ));
+    }
+
+    /// Start a device listing on a worker thread; the cached `record_device_options` is replaced when
+    /// `poll_record_devices` collects it. A listing already in flight is not doubled, so the picker's next key
+    /// press cycles the list from the last listing that finished.
+    pub fn refresh_record_devices(&mut self) {
+        if self.record_devices_job.is_some() {
+            return;
+        }
+        let list = self.record_devices;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(list());
+        });
+        self.record_devices_job = Some(rx);
+    }
+
+    /// Collect a finished device listing (called on every key and each loop turn).
+    pub fn poll_record_devices(&mut self) {
+        let Some(job) = &self.record_devices_job else {
+            return;
+        };
+        match job.try_recv() {
+            Ok(list) => {
+                self.record_device_options = list;
+                self.record_devices_job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.record_devices_job = None,
+        }
+    }
+
+    /// Wait until the device listing in flight (if any) has been collected. Tests only: a draw never waits.
+    #[cfg(test)]
+    pub fn settle_record_devices(&mut self) {
+        let started = std::time::Instant::now();
+        while self.record_devices_job.is_some()
+            && started.elapsed() < std::time::Duration::from_secs(5)
+        {
+            self.poll_record_devices();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// Collect a finished take (called on every key). A silent or too-short take is kept and named, not loaded;
@@ -1884,6 +1932,29 @@ mod tests {
         press(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
 
+    /// Opening the picker starts the device listing on a worker thread: a slow listing (`pactl`) does not hold the
+    /// key press, and the list arrives when it is collected.
+    #[test]
+    fn a_slow_device_listing_does_not_hold_the_picker_key() {
+        fn slow_listing() -> Vec<String> {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            vec!["mic-a".to_string()]
+        }
+        let mut app = App::new();
+        app.record_devices = slow_listing;
+        app.focus = Focus::Panel('1');
+        app.source_stop = SourceStop::RecordButton;
+        let started = std::time::Instant::now();
+        app.handle_key(press(KeyCode::Tab, KeyModifiers::NONE));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(200),
+            "Tab does not wait for the listing"
+        );
+        assert!(app.record_device_options.is_empty(), "nothing cached yet");
+        app.settle_record_devices();
+        assert_eq!(app.record_device_options, vec!["mic-a".to_string()]);
+    }
+
     /// The device picker starts on auto (no device named), then Down walks each listed device and wraps to auto;
     /// Up walks back. The chosen device is what the next take records from (`record_device`).
     #[test]
@@ -1893,16 +1964,22 @@ mod tests {
         app.focus = Focus::Panel('1');
         app.source_stop = SourceStop::RecordDevice;
         assert_eq!(app.record_device, None, "the picker starts on auto");
+        app.refresh_record_devices();
+        app.settle_record_devices();
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.settle_record_devices();
         assert_eq!(app.record_device.as_deref(), Some("mic-a"));
         app.handle_key(press(KeyCode::Enter, KeyModifiers::NONE));
+        app.settle_record_devices();
         assert_eq!(app.record_device.as_deref(), Some("monitor-b"));
         app.handle_key(press(KeyCode::Down, KeyModifiers::NONE));
+        app.settle_record_devices();
         assert_eq!(
             app.record_device, None,
             "Down past the last device wraps to auto"
         );
         app.handle_key(press(KeyCode::Up, KeyModifiers::NONE));
+        app.settle_record_devices();
         assert_eq!(
             app.record_device.as_deref(),
             Some("monitor-b"),
