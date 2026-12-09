@@ -97,7 +97,7 @@ fn main() -> ExitCode {
         let windows = rolling_windows(grid, divider);
         let step = calculate_step(grid);
         let gpw = grains_per_window(step, sample_length);
-        let plan = plan_rw(grid, divider, sample_length, 0, None);
+        let plan = plan_rw(grid, divider, sample_length as f64, 0, None);
         let rust = [
             ("window_count", windows.len() as i64),
             ("window_size", windows.first().map_or(0, |w| w.len()) as i64),
