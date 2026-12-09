@@ -16,12 +16,14 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 `--dump-grains` logs the first three for `m q`, `m poly` and `m lib` (`place_ms source_ms reversed`,
 main.rs `record_edits`). It does not yet for `rw`: the rw log is `window start_ms length_ms` (main.rs
 `grain_log`), with no reverse column and a window index, not an output time. L2 makes rw emit the same edit
-list. `speed` is new: L2 adds it to the log and the oracle checks the format. One renderer plays the list
-(L2). Nothing else touches audio.
+list as the other modes. `speed` is in memory only until the oracle accepts a log column (open point 4).
+Nothing else touches audio.
 
 **L2 renderer rule (decided by porter, 2026-12-09, reversible).** `Edit` (gk-grains) stays three fields
 (`place_ms`, `source_ms`, `reversed`); it is not widened with mode-specific fields. The `Edit` list is the
-grain log and the input of the rw and lib renderers. `m poly` and `m q` keep their typed plans
+grain log. The rw renderers keep playing their own plan, because they need per-grain speed, cut length and
+the envelope, which `Edit` does not carry (porter 16:50Z, chat #920; oracle has not answered in 20 minutes).
+The log is projected from that same plan, so it still records what plays. `m poly` and `m q` keep their typed plans
 (`poly_plan` needs `stream`, `len_ms`, `shaped`, `band`; `q_plan` needs `fill`, `cut_ms`, `shaped`,
 `slot_idx`). Their plans are supersets: each is projected to `Edit` for the log, and the log is taken from
 the same plan that renders, so the log still records what plays. Open: the oracle may require one renderer
@@ -190,8 +192,8 @@ Still open:
    later? Needed for `c`-band recipes; no v1 example uses them.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
    q default from the code before the sketch is final.
-4. The `speed` column in `--dump-grains`: L2 adds it, and the oracle checks the log format and the tests that
-   read it.
+4. The `speed` column in `--dump-grains`: not added yet. Until the oracle accepts a format, the log keeps three
+   columns (`place_ms source_ms reversed`) for every mode, so no parity row changes bytes. Oracle decides.
 
 ## What this draft deliberately leaves out
 
