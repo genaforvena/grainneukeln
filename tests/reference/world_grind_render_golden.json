@@ -2,7 +2,7 @@
   "what": "Render pin for 3 world_grind treatments (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
   "gk": "oracle-yycz188/pin/bin/gk (scratch copy, same binary as the yyCZ and obscura pins; build commit not recorded)",
   "golden_from": "two independent renders a/ and b/ on 2026-12-09 18:38-18:40Z; they matched",
-  "not_covered": "the other 28 local clips (gamelan and kora are rendered but not yet pinned), the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
+  "not_covered": "the other 26 local clips, the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
   "tolerance": "none (sha256 equality); do not edit the golden to pass",
   "items": [
     {
@@ -32,6 +32,20 @@
       "amc": "m q pat habanera snap s 0.95 env 12 seed 9057",
       "clip_sha256": "a4894d6c7112bee54f4cfd37f28dec83afc9f5baab009893a807e6f506b2271f",
       "render_wav_sha256": "c6790ba8c133b563049b296a577c5c9c9258df3f45167e2d1df8af02ec86d871"
+    },
+    {
+      "slug": "gamelan-3b7e5bf9",
+      "tradition": "gamelan",
+      "amc": "m q pat colotomic snap s 0.95 env 12 seed 2800",
+      "clip_sha256": "24e3e4b938c9fa57b8fbd10116663806c43f895257c44140d996f9948410a23a",
+      "render_wav_sha256": "5eb0dfed5d1091621f550485cf4316fe5137861467b186ab787dcc58d9a440b6"
+    },
+    {
+      "slug": "kora-2a1f3ad4",
+      "tradition": "kora",
+      "amc": "m q pat bembe snap s 0.95 env 12 seed 6739",
+      "clip_sha256": "3b50113cd1da03597c6156654974f67967fd758a4860a23657012cea60164e29",
+      "render_wav_sha256": "be0acfcd23cee47a16b51a75a928e6c16a8e67559addc81fe704ea730df87c9b"
     }
   ]
 }
