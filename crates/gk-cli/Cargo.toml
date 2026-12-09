@@ -34,3 +34,4 @@ gk-pult = { path = "../gk-pult" }
 
 [dev-dependencies]
 serde_json = "1"
+sha2 = "0.10"

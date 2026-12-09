@@ -709,6 +709,7 @@ dependencies = [
  "gk-uxn",
  "gk-youtube",
  "serde_json",
+ "sha2",
  "signal-hook",
 ]
 

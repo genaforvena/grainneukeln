@@ -68,6 +68,24 @@ fn the_rw_default_record_matches_the_python_golden_line_for_line() {
     assert_eq!(reduce(&text), golden_lines("rw_default_source"));
 }
 
+/// The generator's `_record(CASES["no_source"], None)` case, the golden's second record: no source is
+/// printed as `(unknown)`, and the q pattern recipe is carried whole.
+#[test]
+fn the_no_source_record_matches_the_python_golden_line_for_line() {
+    let traceback = "Traceback (most recent call last):\n  File \"gen.py\", line 1, in <module>\nValueError: golden exception text\n";
+    let text = format_record(&CrashRecord {
+        stamp: "2026-12-07T10:00:00",
+        recipe: "m-q l250 w2 pat-clave32 cyc2 acc",
+        source: None,
+        audio_samples: 0,
+        beats: 0,
+        exception_type: "ValueError",
+        exception_msg: "golden exception text",
+        traceback,
+    });
+    assert_eq!(reduce(&text), golden_lines("no_source"));
+}
+
 #[test]
 fn a_missing_or_empty_source_reads_unknown() {
     let rec = |source| CrashRecord {
