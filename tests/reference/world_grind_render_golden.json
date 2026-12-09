@@ -2,7 +2,7 @@
   "what": "Render pin for 3 world_grind treatments (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
   "gk": "oracle-yycz188/pin/bin/gk (scratch copy, same binary as the yyCZ and obscura pins; build commit not recorded)",
   "golden_from": "two independent renders a/ and b/ on 2026-12-09 18:38-18:40Z; they matched",
-  "not_covered": "the other 29 local clips, the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
+  "not_covered": "the other 28 local clips (gamelan and kora are rendered but not yet pinned), the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
   "tolerance": "none (sha256 equality); do not edit the golden to pass",
   "items": [
     {
@@ -25,6 +25,13 @@
       "amc": "m q pat reel snap s 0.95 env 12 seed 1028",
       "clip_sha256": "c40cfacac3e2aff7fd2f145faab7083c6c3e418af10f4fa4439ec1b7147b10cc",
       "render_wav_sha256": "0319cf1585b82864571d12c0a62bbc335259a5aa26c38e3bedcbd357d085a348"
+    },
+    {
+      "slug": "fado-c84544a2",
+      "tradition": "fado",
+      "amc": "m q pat habanera snap s 0.95 env 12 seed 9057",
+      "clip_sha256": "a4894d6c7112bee54f4cfd37f28dec83afc9f5baab009893a807e6f506b2271f",
+      "render_wav_sha256": "c6790ba8c133b563049b296a577c5c9c9258df3f45167e2d1df8af02ec86d871"
     }
   ]
 }
