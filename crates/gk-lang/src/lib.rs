@@ -3,12 +3,13 @@
 //! A script is statements separated by `|` or newlines. `#` starts a comment to the end of
 //! the line. A `|` inside double quotes does not separate statements. Each statement is
 //! `operator arguments`. Unknown operators are dropped with a note; the rest still runs.
-//! Placement operators (`euclid`) produce edits from gk-mix's verified placement; source binding
-//! (`slice`, `pick`) is not written yet.
+//! Placement operators (`euclid`) produce edits from gk-mix's verified placement. Under the identity
+//! source (no `pick` yet) a placement's `source_ms` is its own slot time; `slice` and `pick` are not
+//! written yet.
 
 /// One grain of an edit list: where it lands on the output, where it is cut from the source, and
-/// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms`
-/// is not bound yet: no operator names a source position in this step (see `euclid_places`).
+/// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms` is
+/// `None` only where no source position is bound yet; placements bind it under the identity source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Edit {
     pub place_ms: i64,
@@ -18,15 +19,20 @@ pub struct Edit {
 
 /// Output times (ms, rounded) of the hits of `E(k, n)` tiled over `total_ms`: the placement that the
 /// `euclid k n` statement gives. `beat_ms` is one beat and the cycle is one beat, as in `m q`.
-/// Degenerate arguments give no hits (never an error): see gk-mix `euclidean` and `grid_slots`.
+/// Source is the identity (docs/language.md, "Evaluation order"): each hit reads the source at its
+/// own slot time, so `source_ms` equals the pre-stretch `place_ms`. Degenerate arguments give no
+/// hits (never an error): see gk-mix `euclidean` and `grid_slots`.
 pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
     let pattern = gk_mix::quantize::euclidean(k, n);
     gk_mix::quantize::grid_slots(beat_ms, &pattern, total_ms, 1.0)
         .into_iter()
-        .map(|t| Edit {
-            place_ms: t.round() as i64,
-            source_ms: None,
-            reversed: false,
+        .map(|t| {
+            let ms = t.round() as i64;
+            Edit {
+                place_ms: ms,
+                source_ms: Some(ms),
+                reversed: false,
+            }
         })
         .collect()
 }
@@ -200,6 +206,16 @@ mod tests {
             .map(|e| e.place_ms)
             .collect();
         assert_eq!(places, [0, 300, 600]);
+    }
+
+    #[test]
+    fn euclid_under_identity_source_reads_each_hit_at_its_own_slot() {
+        // docs/language.md worked example, one beat = 800 ms here: hits at 0, 300, 600 read the
+        // source at the same times (identity source, no pick, not stretched).
+        let edits = euclid_places(3, 8, 800.0, 800.0);
+        let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
+        assert_eq!(src, [Some(0), Some(300), Some(600)]);
+        assert!(edits.iter().all(|e| !e.reversed));
     }
 
     #[test]
