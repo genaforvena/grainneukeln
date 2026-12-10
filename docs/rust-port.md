@@ -504,3 +504,12 @@ Status (porter, 2026-12-10 18:30Z), found while reading the renderers:
   above, filled by the `q` and `poly` plans, and then routes `q` and `poly` through the same renderer. The constructors
   to update are in `gk-cli` (`main.rs`, the three `Edit {` sites), `gk-lang` (`lib.rs`) and the `gk-cli` lang tests.
   Oracle review is asked only if the list gains a field that changes what a script can express.
+
+Progress (porter, 2026-12-10 19:22Z):
+
+- Done, f559656: `gk_grains::Edit` gained `fill`, `slot`, `shaped`, `cut_ms` (defaults keep the other modes' bytes).
+  `m q` plays its edit list through `render_q_edits_i16_src2`. `pattern_render_golden` 1 passed; the gk-mix,
+  gk-grains and gk-cli tests pass. The old QGrain renderer remains and converts through `q_grain_edit`.
+- Open: `m poly`. Its `PolyGrain` also needs the stream index and the per-stream `band: Option<(f64, f64)>`, which
+  `Edit` does not carry yet. Next: add `stream` and `band` to `Edit` (defaults 0 and None), convert the poly plan, and
+  route `render_poly_channels_i16` through the list, with the hash check before any old renderer is deleted.
