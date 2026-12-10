@@ -1012,6 +1012,22 @@ fn main() -> ExitCode {
             );
             return ExitCode::from(2);
         }
+        if let (Some(dest), true) = (cli.dest_dir.as_ref(), cli.commands.is_empty()) {
+            if cli.uxn_ctrl.is_none() {
+                if dest.is_file() || dest.extension().is_some() {
+                    eprintln!(
+                        "DEST_DIR must be a directory, not a file: {} (give a directory, e.g. out-x/)",
+                        dest.display()
+                    );
+                } else {
+                    eprintln!(
+                        "no commands after DEST_DIR {}: add at least one amc command (see README)",
+                        dest.display()
+                    );
+                }
+                return ExitCode::from(2);
+            }
+        }
         eprintln!("usage: gk <SOURCE> <DEST_DIR> <COMMANDS>... (or --tui)");
         return ExitCode::from(2);
     }
