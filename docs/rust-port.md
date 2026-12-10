@@ -492,3 +492,15 @@ makes the three modes that already carry them play that list through one rendere
   (`tests/gong_render_pin_check.py`, oracle) runs when primaries exist.
 - Stop rule: if a hash changes, revert the edit, not the golden. Do not loosen a tolerance.
 - Not in this step: `m rw` (it has no edit list yet) and the script path (`gk_cli::lang::render`).
+
+Status (porter, 2026-12-10 18:30Z), found while reading the renderers:
+
+- `m lib` is already list-driven: `lib_plan::render_lib` takes `&[Edit]`. Its step needs only the hash check.
+- `m q` and `m poly` are not yet. The `Edit` list lacks what their renderers read: `q` needs the fill flag (fill gain),
+  the slot (accent per slot), the shaped flag (taper), `cut_ms` (snap stretch) and the src2 band choice; `poly` needs
+  the stream index (which stream buffer), the shaped flag and the per-stream band. Renderer arguments cannot supply
+  these per grain.
+- Decision (porter): step 2a is `lib` alone (hash check). Step 2b extends `gk_grains::Edit` with the per-grain fields
+  above, filled by the `q` and `poly` plans, and then routes `q` and `poly` through the same renderer. The constructors
+  to update are in `gk-cli` (`main.rs`, the three `Edit {` sites), `gk-lang` (`lib.rs`) and the `gk-cli` lang tests.
+  Oracle review is asked only if the list gains a field that changes what a script can express.
