@@ -41,8 +41,8 @@ the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous 
   end of the line. **decided:** no braces and no nesting in v1; the one place a script sits inside another is
   the quoted argument of `mix`, which is one level deep. Every statement is one
   line of the form `operator arguments`.
-- A `|` inside a double-quoted string does not separate statements. Pattern slot strings need the quotes:
-  `pat "x..x | x.x."`.
+- A `|` inside a double-quoted string does not separate statements. Quote a slot string only when it has a
+  space or a `|`: `pat "x..x | x.x."` needs the quotes (one pattern, two bars), `pat x..x..x.` does not.
 
 ```
 grid 2 | pick random | backwards 0.2 | stretch 0.9
@@ -154,11 +154,11 @@ Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. 
 tests/reference/gk_lang_mute_golden.tsv). A word that is not a beat number of 1 or more leaves the list alone.
 A grain is removed only when it starts exactly on one of those beats: a hit between beats stays. A window shorter than K beats has no beat K, so `mute K` does nothing there, and gk says so (`note: 'mute 2': beat 2 is past the window (it has beats 1 to 1); that beat is ignored`; a `mute` with no grid, euclid, poly or pat before it gets its own note and leaves the list alone): `grid 1` and `pat xxxxxxxx` windows are one beat long, so only `mute 1` acts on them. `grid 2` puts one grain at the start of each 2-beat window and nothing on beat 2, so `grid 2 | mute 2` changes nothing; to mute beat 2, give the window hits on it: `grid 2 | pat xxxxxxxx cyc 2 | mute 2` removes the beat-2 hits (on a 120 BPM click track, 65 grains become 57). When `mute` removes every grain, gk says `mute removed every grain: nothing to write`.
 
-**`backwards [P]`** reverses the sound of each grain, with probability P (0..1, default 1).
+**`backwards [P]`** each grain plays in reverse (the sound runs backwards); the hits stay where they are. Probability P (0..1, default 1).
 Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: written in gk-lang: one draw per grain from the
 `seed` stream; the hits keep their order. P outside 0..1 or not a number leaves the list alone.
 
-**`mirror`** reverses the order of the hits in time; each grain keeps its own direction.
+**`mirror`** the hits change places in time (the first becomes the last); each grain keeps its own direction.
 Example: `mirror` turns tresillo `x..x..x.` into `.x..x..x`. Status: written in gk-lang; mirror twice gives the list back. With
 nothing placed yet, or with an argument, it leaves the list alone.
 
@@ -174,7 +174,7 @@ Example: `slice 250 | grid 1 | snap` plays each 250 ms grain at speed 0.5. Statu
 speed = grain length divided by the list's slot. An argument leaves the list alone. Open: whether a grid grain fills its whole
 window or the gap to the next grain.
 
-**`stretch R`** changes the speed of the whole mix (`s`). R < 1 is slower, R > 1 faster.
+**`stretch R`** moves when grains start: each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower.
 Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. Status: written in gk-lang: each start time is divided by R
 once, after rounding. Several stretches multiply. Open: whether a stretched grain should also play longer (L2 question).
 
