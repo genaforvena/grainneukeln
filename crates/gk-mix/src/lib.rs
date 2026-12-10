@@ -175,13 +175,32 @@ fn render_stretched(
     speed: f64,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
+    let edits: Vec<SnapEdit> = plan.grains.iter().map(SnapEdit::from_grain).collect();
+    play_stretch(source, &edits, speed, plan.target_ms, band)
+}
+
+/// Play an edit list with a per-grain tempo change: each slot is the source cut zero-padded to
+/// `length_ms`, the band filter sees only the cut (Python filters the chunk, then overlays it into
+/// the silent slot), `change_tempo` stretches the slot by `speed`, and the stretched frames are
+/// appended. Target: cut as `mixed[:target_ms]`; no target: the whole stretched mix.
+///
+/// The cut of a stretch edit is the slot-length slice from `start_ms` (`length_ms` frames, capped at
+/// the source end); `cut_exact_ms` is not read here, because the stretch path has always taken the
+/// integer frame span and a float end would move frames.
+pub fn play_stretch(
+    source: &Audio,
+    edits: &[SnapEdit],
+    speed: f64,
+    target_ms: Option<i64>,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, &'static str> {
     let ch = source.channels as usize;
     let rate = source.sample_rate;
     let src_frames = source.frames();
     let mut samples: Vec<f32> = Vec::new();
-    for grain in &plan.grains {
-        let slot_frames = ms_to_frames(grain.length_ms, rate);
-        let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
+    for edit in edits {
+        let slot_frames = ms_to_frames(edit.length_ms, rate);
+        let src_begin = ms_to_frames(edit.start_ms, rate).min(src_frames);
         let src_end = (src_begin + slot_frames).min(src_frames);
         let mut slot = vec![0.0f32; slot_frames * ch];
         let n = (src_end - src_begin) * ch;
@@ -190,8 +209,6 @@ fn render_stretched(
             channels: source.channels,
             sample_rate: rate,
         };
-        // The filter sees only the slice, not the zero padding: Python filters the chunk, then
-        // overlays it into the silent slot.
         slot[..n].copy_from_slice(&band_filter(piece, band)?.samples);
         let slot = Audio {
             samples: slot,
@@ -200,8 +217,7 @@ fn render_stretched(
         };
         samples.extend_from_slice(&gk_stretch::change_tempo(&slot, speed)?.samples);
     }
-    // No target: the whole stretched mix, as Python concatenates it. Target: cut as `mixed[:target_ms]`.
-    if let Some(t) = plan.target_ms {
+    if let Some(t) = target_ms {
         samples.truncate(ms_to_frames(t, rate) * ch);
     }
     Ok(Audio {
