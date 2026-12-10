@@ -26,5 +26,5 @@ fn euclid_places_match_the_reference_golden() {
         assert_eq!(got, want, "E({k},{n}) over {total} ms");
         rows += 1;
     }
-    assert_eq!(rows, 2, "golden rows read");
+    assert_eq!(rows, 4, "golden rows read");
 }
