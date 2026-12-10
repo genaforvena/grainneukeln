@@ -572,93 +572,17 @@ pub fn render_q_channels_i16_src2(
     }
     let canvas_ms = (total_ms as f64 + slot_ms + grain_len as f64).round_ties_even() as i64;
     let mut out = vec![0i16; frames_of(canvas_ms, rate) * ch];
-    let stretch = grain_speed != 1.0;
     for g in plan {
-        // Python order per grain: cut, reverse, band (`c`), tempo change (`ss`), envelope (in `_create_grain`),
-        // then the fill gain. A grain that is not shaped is returned uncut-by-stretch (Python `audio[:grain_len]`).
-        let mut flat: Vec<i16> = Vec::new();
-        // A snapped grain (cut length off `grain_len`) is cut unshaped, snapped back to `grain_len`, then tempo-changed
-        // and enveloped (Python `_create_grain`: snap_to_length, change_audioseg_tempo, apply_envelope).
-        let snapped = g.shaped && g.cut_ms != grain_len;
-        if snapped && ch > 1 {
-            // Python `_create_grain` with snap on a stereo segment: the unshaped cut of every channel (same start,
-            // same cut length, reversed as one), snapped back to `grain_len` on the interleaved segment, then enveloped.
-            let cuts = cut_channels_i16(
-                sources, src2, rate, g.start_ms, g.cut_ms, g.reverse, false, env_pct, bands,
-            )?;
-            let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
-            let mut interleaved = Vec::with_capacity(frames * ch);
-            for k in 0..frames {
-                for cut in &cuts {
-                    interleaved.push(cut[k]);
-                }
-            }
-            flat = snap_grain_i16(
-                &interleaved,
-                ch as u16,
-                rate,
-                grain_len,
-                grain_speed,
-                env_pct,
-            )?;
-        } else if ch == 1 {
-            let mono_shaped = g.shaped && !stretch && !snapped;
-            let piece = match src2 {
-                Some(s2) if band_from_src2 => cut_grain_src2_i16(
-                    sources[0],
-                    &s2.channels[0],
-                    s2.band_source2,
-                    rate,
-                    g.start_ms,
-                    g.cut_ms,
-                    g.reverse,
-                    mono_shaped,
-                    env_pct,
-                    bands,
-                )?,
-                _ => cut_grain_channels_i16(
-                    sources[0],
-                    rate,
-                    g.start_ms,
-                    g.cut_ms,
-                    g.reverse,
-                    mono_shaped,
-                    env_pct,
-                    bands,
-                )?,
-            };
-            flat = if snapped {
-                snap_grain_i16(&piece, 1, rate, grain_len, grain_speed, env_pct)?
-            } else if stretch && g.shaped {
-                stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
-            } else {
-                piece
-            };
-        } else {
-            // Python order for `ss`: cut unshaped, band, tempo change per channel, then envelope on the segment.
-            let stretch_shaped = stretch && g.shaped;
-            let cuts = cut_channels_i16(
-                sources,
-                src2,
-                rate,
-                g.start_ms,
-                g.len_ms,
-                g.reverse,
-                g.shaped && !stretch_shaped,
-                env_pct,
-                bands,
-            )?;
-            let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
-            flat.reserve(frames * ch);
-            for k in 0..frames {
-                for cut in &cuts {
-                    flat.push(cut[k]);
-                }
-            }
-            if stretch_shaped {
-                flat = stretch_grain_channels_i16(&flat, ch as u16, rate, grain_speed, env_pct)?;
-            }
-        }
+        let flat = q_grain_piece_i16(
+            sources,
+            src2,
+            rate,
+            g,
+            grain_len,
+            grain_speed,
+            env_pct,
+            bands,
+        )?;
         let at = (g.place_ms.max(0) as u128 * ch as u128 * rate as u128 / 1000) as usize;
         // Python `_accent` (per slot, 0 dB untouched) rides before the fill gain: two gain steps, as in Python.
         let accent_db = accents
@@ -681,6 +605,110 @@ pub fn render_q_channels_i16_src2(
         }
     }
     Ok(out)
+}
+
+/// One grain's flat interleaved piece before placement: the cut, reverse, band, snap or tempo change, in Python's
+/// order (see the comments below). The caller places it and applies the accent and fill gain.
+#[allow(clippy::too_many_arguments)]
+fn q_grain_piece_i16(
+    sources: &[&[i16]],
+    src2: Option<Src2>,
+    rate: u32,
+    g: &QGrain,
+    grain_len: i64,
+    grain_speed: f64,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+) -> Result<Vec<i16>, &'static str> {
+    let ch = sources.len();
+    let band_from_src2 = src2.is_some_and(|s| s.band_source2.iter().any(|&b| b));
+    let stretch = grain_speed != 1.0;
+    let mut flat: Vec<i16> = Vec::new();
+    // Python order per grain: cut, reverse, band (`c`), tempo change (`ss`), envelope (in `_create_grain`),
+    // then the fill gain. A grain that is not shaped is returned uncut-by-stretch (Python `audio[:grain_len]`).
+    // A snapped grain (cut length off `grain_len`) is cut unshaped, snapped back to `grain_len`, then tempo-changed
+    // and enveloped (Python `_create_grain`: snap_to_length, change_audioseg_tempo, apply_envelope).
+    let snapped = g.shaped && g.cut_ms != grain_len;
+    if snapped && ch > 1 {
+        // Python `_create_grain` with snap on a stereo segment: the unshaped cut of every channel (same start,
+        // same cut length, reversed as one), snapped back to `grain_len` on the interleaved segment, then enveloped.
+        let cuts = cut_channels_i16(
+            sources, src2, rate, g.start_ms, g.cut_ms, g.reverse, false, env_pct, bands,
+        )?;
+        let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
+        let mut interleaved = Vec::with_capacity(frames * ch);
+        for k in 0..frames {
+            for cut in &cuts {
+                interleaved.push(cut[k]);
+            }
+        }
+        flat = snap_grain_i16(
+            &interleaved,
+            ch as u16,
+            rate,
+            grain_len,
+            grain_speed,
+            env_pct,
+        )?;
+    } else if ch == 1 {
+        let mono_shaped = g.shaped && !stretch && !snapped;
+        let piece = match src2 {
+            Some(s2) if band_from_src2 => cut_grain_src2_i16(
+                sources[0],
+                &s2.channels[0],
+                s2.band_source2,
+                rate,
+                g.start_ms,
+                g.cut_ms,
+                g.reverse,
+                mono_shaped,
+                env_pct,
+                bands,
+            )?,
+            _ => cut_grain_channels_i16(
+                sources[0],
+                rate,
+                g.start_ms,
+                g.cut_ms,
+                g.reverse,
+                mono_shaped,
+                env_pct,
+                bands,
+            )?,
+        };
+        flat = if snapped {
+            snap_grain_i16(&piece, 1, rate, grain_len, grain_speed, env_pct)?
+        } else if stretch && g.shaped {
+            stretch_grain_i16(&piece, rate, grain_speed, env_pct)?
+        } else {
+            piece
+        };
+    } else {
+        // Python order for `ss`: cut unshaped, band, tempo change per channel, then envelope on the segment.
+        let stretch_shaped = stretch && g.shaped;
+        let cuts = cut_channels_i16(
+            sources,
+            src2,
+            rate,
+            g.start_ms,
+            g.len_ms,
+            g.reverse,
+            g.shaped && !stretch_shaped,
+            env_pct,
+            bands,
+        )?;
+        let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
+        flat.reserve(frames * ch);
+        for k in 0..frames {
+            for cut in &cuts {
+                flat.push(cut[k]);
+            }
+        }
+        if stretch_shaped {
+            flat = stretch_grain_channels_i16(&flat, ch as u16, rate, grain_speed, env_pct)?;
+        }
+    }
+    Ok(flat)
 }
 
 fn euclidean_hits(pattern: &[u8]) -> Vec<bool> {
