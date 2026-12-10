@@ -466,6 +466,14 @@ the L2 unification starts from. Checked by reading `crates/gk-cli/src/main.rs` a
 | `gk_cli::lang::render` (lang.rs:145) | `gk_lang::Edit` (place_ms, source_ms as Option, reversed, len_ms, env_pct, speed_milli) | `gk run` / `gk -e` script path | none |
 
 Observations: the pattern path already has one canonical plan, `QGrain`, and projects it to the three log columns
-(`gk_grains::Edit`: place_ms, source_ms, reversed). The script renderer uses a different Edit type. L2 step 1 is to
-make the pattern path's `QGrain` list the canonical plan and have the other modes project onto it. Each step must keep
+(`gk_grains::Edit`: place_ms, source_ms, reversed). The script renderer uses a different Edit type.
+
+Decision revised 2026-12-10 (porter, checked by reading the structs): `QGrain` cannot be the canonical plan as it
+stands. It has no `speed_milli` (set by `ss`) and no `env_pct` (the taper set by `slice`), and the script path needs
+both to produce the same bytes. Also `gk-lang` depends on `gk-mix` (gk-lang/Cargo.toml), so `gk_lang::Edit` cannot
+become a projection of a `gk-mix` type without the dependency running the other way. Revised L2 step 1: define the
+canonical edit-list type in the lowest shared crate (`gk-grains`, which both `gk-mix` and `gk-lang` can reach), with
+the union of the fields the renderers read (place, source as Option, reversed, len, env, speed, and the `QGrain`
+fields the mixer needs: cut, fill, shaped, slot). Then `gk_lang::Edit` becomes a re-export or a thin projection of it,
+and `QGrain` maps onto it with the fields it lacks set to their defaults. No byte changes; each step must keep
 `pattern_render_golden` (10 PCM hashes) and the other goldens byte-identical.
