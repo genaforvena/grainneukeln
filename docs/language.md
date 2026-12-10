@@ -57,6 +57,8 @@ euclid 3 8
 **Numbers are bare (decided, answers LANGUAGE #1099).** `slice 250` is 250 ms, `env 8` is an 8 % taper,
 `seed 42` is a plain integer. `/2` and `*2` are beat fractions (half a beat, twice a beat). No unit letters
 are written: `250ms` and `8%` are not in v1, so there is one form everywhere.
+`stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
+probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 
 Any text is an input: a file path, a URL or a search string is the source, as the CLI already does. The
 script will be the second argument (`gk SRC OUT 'script'`) and a file `gk run FILE`, both L3. **Not yet:**
