@@ -20,17 +20,80 @@ Feed it a real click track and it locks to the real tempo. It never says "no rhy
 instrument, not a bug. A source with fewer than 4 detected beats gets an even 500 ms grid, so noise and
 silence still grind.
 
-## A small language
+## The gk language
 
-gk is becoming a minimal rhythmic scripting language. A script is a few statements, one per line or
-separated by `|`, each of the form `operator arguments` (for example `grid 2 | pick random | backwards 0.2`).
-The script turns one source into one edit list: each grain's output time, its read position in the
-source, whether it plays backwards and its speed. The design is in [docs/language.md](docs/language.md).
+gk is a small rhythmic scripting language. A script is a few statements, one per line or separated by `|`,
+each `operator arguments`. It turns one source into one edit list (each grain's output time, its read position
+in the source, whether it plays backwards, its speed), and the same script on the same source with the same
+`seed` always gives the same bytes.
 
-Status: early. `gk -e 'SCRIPT' SOURCE OUT.wav` and `gk run FILE SOURCE OUT.wav` run the operators marked
-"written in gk-lang" (see the document); the modes in [Command line](#command-line) keep working unchanged.
-Still planned: every mode emitting the same edit list with unchanged audio; `pick onset` and the rest of
-the operator table; then the terminal UI, the Telegram bot and the command line reworked around the language.
+One line:
+
+```bash
+gk -e 'grid 2 | slice /2 | pick random | backwards 0.2' song.mp3 out.wav
+```
+
+A file (`tresillo.gk`), run with `gk run FILE SOURCE OUT.wav`:
+
+```
+# a tresillo with a few reversed grains
+seed 7
+grid 1
+pat tresillo
+slice /8
+backwards 0.3
+```
+
+```bash
+gk run tresillo.gk song.mp3 out.wav
+```
+
+`gk -e` and `gk run` write `out.wav` (16-bit) and `out.mp3` (320 kbps, same stem). Add
+`--dump-grains cuts.txt` to get the edit list as text (`place_ms source_ms reversed`, one line per grain).
+
+### Operators
+
+| operator | what it does | example | status |
+|----------|--------------|---------|--------|
+| `grid N` | one window per N beats, a grain at each window's start (default 2) | `grid 2` | works (constant tempo) |
+| `slice LEN [env PCT]` | grain length and edge taper for the grains after it | `slice /2`, `slice 250 env 0` | works |
+| `pick random` | source position of each grain, uniform over the source | `pick random` | works |
+| `pick onset` | the first sharp attack at or after each grain's own time | `pick onset` | works |
+| `euclid K N` | K hits on N slots per window | `euclid 3 8` | works |
+| `pat NAME` / `pat SLOTS` / `pat +g,g` | hits on a named or explicit cycle | `pat tresillo`, `pat +2,2,2,3` | works (`cyc` works; `acc`, `rot` not yet) |
+| `poly A against B` | streams at different rates, merged | `poly 4 against 3` | works |
+| `mute K,K` | drop the hits on the listed 1-based beats | `mute 1` | works |
+| `backwards [P]` | reverse each grain's sound with probability P (default 1) | `backwards 0.2` | works |
+| `mirror` | reverse the order of the hits in time | `mirror` | works |
+| `mix "SCRIPT"` | merge another script's hits into this list | `mix "pat bembe"` | works (no per-layer gain yet) |
+| `ss R` | speed of every grain, pitch kept | `ss 0.9` | works |
+| `snap` | stretch each grain to its slot | `snap` | works |
+| `stretch R` | speed of the whole mix (`R < 1` slower) | `stretch 0.5` | works |
+
+Not in the language yet: `layer`, a second source, `lib` (the library mixer, still a mode), output format
+names, live editing. The full design and open questions are in [docs/language.md](docs/language.md).
+
+### Errors
+
+A bad statement does not stop the script. It is dropped with a note and the rest runs:
+
+```text
+note: 'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?
+```
+
+A bad argument to an operator (`backwards 2`, `ss 0`, `mirror 3`) is dropped the same way, and the list
+stays as it was. Two things end the run with exit code 2 and no file: a source that cannot be read, and a
+script that places no grains (`the script placed no grains: add a placement (grid, euclid, pat, poly, ...)`).
+
+## Shorthand: amc commands
+
+The older `amc` command line (below) keeps working unchanged. Each `amc` setting is a short form of a
+script: `l` is `slice`, `w` is `grid`, `m q pat NAME` is `grid 1 | pat NAME`, `s` is `stretch`. The mapping is
+in [docs/language.md](docs/language.md) (Existing modes as scripts). It is a sketch: an `amc` render and its
+script are not byte-identical yet (checked: `gk --seed 7 song amc l /2` and the script
+`seed 7 | grid 2 | slice /2 | pick random` give different files). Making them identical is the next step.
+
+Status: `gk -e` and `gk run` are the language; `amc` stays the reference until the modes emit the same edit list.
 
 ## Install
 
@@ -82,7 +145,7 @@ exactly what Run will render.
 The session is checkpointed before every grind, so a crash loses only the render. `Ctrl+T` shows the
 recipe that failed.
 
-## Command line
+### amc examples
 
 ```bash
 gk <audio file, or "artist - track" search> <output dir> [amc params]
@@ -171,6 +234,7 @@ release and stays an open follow-up. Local files and searches work as before.
 
 | doc | what's in it |
 |-----|--------------|
+| [docs/language.md](docs/language.md) | the gk language: operators, syntax, errors, and the modes as scripts |
 | [docs/PARAMETERS.md](docs/PARAMETERS.md) | every `amc` parameter and the mode matrix |
 | [docs/ALGORITHMS.md](docs/ALGORITHMS.md) | how each mode works |
 | [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) | the pipeline, the rhythm character, and performance |
