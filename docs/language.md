@@ -48,11 +48,15 @@ grid 2 | pick random | backwards 0.2 | stretch 0.9
 ```
 
 ```
-seed 42              # setting: the RNG seed
+seed 42              # setting (not an operator): the RNG seed
 grid 1
-slice 250ms env 8%   # grain length and edge taper, for the placements below it
+slice 250 env 8      # grain length in ms, edge taper in %, for the placements below it
 euclid 3 8
 ```
+
+**Numbers are bare (decided, answers LANGUAGE #1099).** `slice 250` is 250 ms, `env 8` is an 8 % taper,
+`seed 42` is a plain integer. `/2` and `*2` are beat fractions (half a beat, twice a beat). No unit letters
+are written: `250ms` and `8%` are not in v1, so there is one form everywhere.
 
 Any text is an input: a file path, a URL or a search string is the source, as the CLI already does. The
 script will be the second argument (`gk SRC OUT 'script'`) and a file `gk run FILE`, both L3. **Not yet:**
@@ -83,24 +87,26 @@ Identity source means `src_ms` equals the grain's own slot time in the source, u
 | out_ms | src_ms | reversed |
 |---|---|---|
 | 0 | 0 | no |
-| 375 | 187.5 | no |
+| 376 | 188 | no |
 | 750 | 375 | no |
 
-Edit times are whole milliseconds (i64), so 187.5 is stored as 188: a half millisecond rounds away from zero,
-once per placement, before `stretch`. Before `stretch` the placements are 0, 188 and 375 ms; `stretch 0.5` doubles each `out_ms`, and `src_ms`
-is not stretched.
+Edit times are whole milliseconds (i64). Rounding happens once per placement, before `stretch`, half a
+millisecond away from zero: the hit at slot 3 is 187.5 ms, stored as 188. So the placements are 0, 188 and 375 ms.
+Then `stretch 0.5` doubles each `out_ms` (0, 376, 750). `src_ms` is not stretched: it stays 188 and 375.
 No random numbers are drawn, so no seed is needed.
 
 ## Operators (13 in v1)
 
-`seed` is a setting, not an operator. The thirteen operators are (rev 3: `backwards` renamed from `reverse`,
+The thirteen operators are `grid`, `slice`, `pick`, `euclid`, `pat`, `poly`, `mute`, `backwards`, `mirror`,
+`mix`, `ss`, `snap` and `stretch`. `seed` is a setting, not an operator (it is the RNG seed, the `seed 42`
+line above). The history (rev 3: `backwards` renamed from `reverse`,
 `mirror` and `mix` added from novice findings LANGUAGE #949 and #950; rev 4: `mute` added and `poly` written
 `poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2):
 
 | operator | arguments | what it does |
 |---|---|---|
 | `grid N` | beats per window (default 2) | creates the list from the source's beat grid (replaces `w`). L3 first step: the evaluator knows one beat length (`beat_ms`, constant tempo), so each window of N beats holds one grain at its start, read at its own time (identity source). Its length and taper are the `slice` setting in effect (default one beat, 8 % taper). A later placement replaces the list. Non-uniform source beats need the beat positions as an input: open question. |
-| `slice LEN [env PCT]` | ms, or `/N`, `*N` of a beat; `env` is the edge taper in % of the grain (default 8) | sets grain length and taper for the grains that follow (`l`, and `env` moved here). `env 0` disables the taper. |
+| `slice LEN [env PCT]` | bare number = ms (`slice 250`), or `/N`, `*N` of a beat (`slice /2`); `env` is the edge taper, bare number = % of the grain (`env 8`, default 8) | sets grain length and taper for the grains that follow (`l`, and `env` moved here). `env 0` disables the taper. |
 | `pick random` / `pick onset` | — | sets `src_ms` per grain. Status: `pick onset` is written in gk-lang (`evaluate_with_onsets` takes the onset list; a grain with no later onset keeps its own time); `pick random` is written in gk-lang: `seed N` (default 0) starts a splitmix64 stream, one whole-ms draw per grain in list order, uniform over the source length. `random`: a random position in the source (per channel for `rw`). `onset`: the grain starts at the first sharp attack (a transient such as a drum hit) in the source at or after the grain's own source time. The detector peak-normalises the mono mix, finds onsets in whole milliseconds and snaps them to the slot grid; there is no separate `onset` mode, the detector is what grid-mode grain content already uses (`gk-onset`, `onset_positions_ms`). |
 | `euclid K N` | hits, slots | places one grain on each of the K hit slots of a euclidean pattern over N slots per beat window; `euclid 3 8` gives 3 grains. The N-K rests are silence (nothing is placed there). No fill, no `nofill` flag, no `cyc` in v1. Status: written in gk-lang. |
 | `pat NAME` / `pat SLOTS` / `pat +g,g,g` | a library name (`tresillo`, `bembe`, `aksak9`, …), a slot string, or an additive meter | places grains on a named or explicit cycle. `pat SPEC cyc C` sets the cycle in beats; with no `cyc` the library's own cycle is used (tresillo 2 beats, bembe 4), or one beat for a slot string or meter. This is the operator that writes the 9/8 aksak: `pat +2,2,2,3`. Status: written in gk-lang (hits tile the cycle over the whole source length; replaces the list; a malformed name, slot string or `cyc` leaves the list alone). Not yet written: `acc` (accents need a gain per grain, which the edit list does not have) and `rot`; `pat` also replaces, so `mute` waits on it (docs/PARAMETERS.md:101-109 is the full `pat` reference). |
@@ -124,8 +130,11 @@ tool, see open questions), output format names, live edits.
   rest runs:
 
   ```
-  line 3: unknown operator 'eucld' (dropped)
+  'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?
   ```
+
+  The note names the statement as you wrote it, and counts statements, not lines. A one-line script
+  gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`).
 
 - A failure that needs the source (unreadable file, unsupported format, no beat grid) **fails the whole
   script**. A dropped source gives silent wrong output.
@@ -151,17 +160,17 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 4. Half-speed mix with reversed grains:
    `grid 2 | pick random | backwards 0.5 | stretch 0.5`
 5. Phasing 4 against 3:
-   `grid 1 | slice 80ms | poly 4 against 3`
+   `grid 1 | slice 80 | poly 4 against 3`
 6. A 9/8 aksak, uneven gaps that euclid cannot give:
-   `grid 2 | slice 250ms | pat +2,2,2,3`
+   `grid 2 | slice 250 | pat +2,2,2,3`
 7. Seeded, reversed grains across four beats:
    `seed 7 | grid 4 | pick random | backwards 0.3`
 8. Sparse, mostly reversed, long grains with a soft edge:
-   `grid 2 | slice 400ms env 12% | euclid 2 8 | backwards 0.8`
+   `grid 2 | slice 400 env 12 | euclid 2 8 | backwards 0.8`
 9. Slowed, staccato grains phasing 5 against 4:
-   `grid 1 | slice 60ms | poly 5 against 4 | stretch 0.8`
-10. A bad line, kept with a note:
-    `grid 2 | slice 200ms | eucld 3 8 | backwards 0.5` → `eucld` is dropped with a note, the other three run.
+   `grid 1 | slice 60 | poly 5 against 4 | stretch 0.8`
+10. A bad statement, kept with a note:
+    `grid 2 | slice 200 | eucld 3 8 | backwards 0.5` → `'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?` and the other three run.
 
 ## Existing modes as scripts
 
@@ -186,7 +195,7 @@ the first things the bot will be able to send as scripts.
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
 | `pr` band `4:1-2000` | not in v1 | the band form needs a band operator; open question 2. |
 
-Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12%`,
+Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
 
 ## Open questions

@@ -1006,6 +1006,12 @@ fn main() -> ExitCode {
         || cli.dest_dir.is_none()
         || (cli.commands.is_empty() && cli.uxn_ctrl.is_none())
     {
+        if cli.source.as_ref().is_some_and(|p| p.as_os_str() == "run") && cli.commands.is_empty() {
+            eprintln!(
+                "gk run is not available yet: the gk language is not implemented in this build; use gk SRC OUT amc ... (see docs/language.md)"
+            );
+            return ExitCode::from(2);
+        }
         eprintln!("usage: gk <SOURCE> <DEST_DIR> <COMMANDS>... (or --tui)");
         return ExitCode::from(2);
     }

@@ -45,6 +45,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Cross-target builds:** the host lacks the C cross toolchain, so the musl, Windows and macOS checks are UNKNOWN
   locally. CI is the authority.
 
+- **gk run FILE:** says plainly that the gk language is not in this build (it was a bare usage error) and points to
+  `gk SRC OUT amc ...`. The language itself is not usable yet (docs/language.md).
+- **Language draft (gk-lang, no CLI yet):** a dropped statement's note names the statement as written
+  (`'eucld 3 8' (statement 3): ...`), with a line number for a file. Not yet reachable from the binary.
+- **env range:** `env` takes 0-50 and refuses other values (docs/PARAMETERS.md); it was never clamped.
+
 ## Bot (not part of the release binary)
 
 - The Telegram bot (@grainneukeln_bot) speaks English and Russian, by the sender's language setting.

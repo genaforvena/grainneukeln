@@ -503,7 +503,8 @@ pub fn words(stmt: &str) -> Vec<String> {
 /// Parse a whole script. Never fails: a statement that cannot be named is dropped with a note.
 pub fn parse(src: &str) -> Script {
     let mut script = Script::default();
-    for (line, text) in split_statements(src) {
+    let is_file = src.lines().count() > 1;
+    for (index, (line, text)) in split_statements(src).into_iter().enumerate() {
         let mut parts = words(&text);
         if parts.is_empty() {
             continue;
@@ -516,11 +517,18 @@ pub fn parse(src: &str) -> Script {
                 args: parts,
             });
         } else {
+            // Name the statement as written; a multi-line script also gets its line number.
+            let written = text.trim();
+            let at = if is_file {
+                format!("'{written}' (statement {}, line {line})", index + 1)
+            } else {
+                format!("'{written}' (statement {})", index + 1)
+            };
             script.notes.push(match nearest(&op) {
                 Some(s) => {
-                    format!("line {line}: unknown operator '{op}' (dropped); did you mean '{s}'?")
+                    format!("{at}: unknown operator '{op}' (dropped); did you mean '{s}'?")
                 }
-                None => format!("line {line}: unknown operator '{op}' (dropped)"),
+                None => format!("{at}: unknown operator '{op}' (dropped)"),
             });
         }
     }
@@ -1066,7 +1074,7 @@ mod tests {
         assert_eq!(s.statements.len(), 2);
         assert_eq!(
             s.notes,
-            ["line 1: unknown operator 'eucld' (dropped); did you mean 'euclid'?"]
+            ["'eucld 3 8' (statement 2): unknown operator 'eucld' (dropped); did you mean 'euclid'?"]
         );
     }
 
@@ -1074,7 +1082,20 @@ mod tests {
     fn unknown_operator_without_a_near_name_has_no_hint() {
         let s = parse("frobnicate 9");
         assert!(s.statements.is_empty());
-        assert_eq!(s.notes, ["line 1: unknown operator 'frobnicate' (dropped)"]);
+        assert_eq!(
+            s.notes,
+            ["'frobnicate 9' (statement 1): unknown operator 'frobnicate' (dropped)"]
+        );
+    }
+
+    #[test]
+    fn dropped_note_in_a_file_also_gives_the_line() {
+        let s = parse("grid 1\n\nslice 250\neucld 3 8\n");
+        assert_eq!(s.statements.len(), 2);
+        assert_eq!(
+            s.notes,
+            ["'eucld 3 8' (statement 3, line 4): unknown operator 'eucld' (dropped); did you mean 'euclid'?"]
+        );
     }
 
     #[test]
