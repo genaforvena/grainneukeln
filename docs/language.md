@@ -1,6 +1,7 @@
 # gk language: design draft (L1, rev 4)
 
-Status: draft, revised after oracle's skeptic review (973d480). Nothing here is implemented. Today's modes
+Status: draft, revised after oracle's skeptic review (973d480). The operators marked "written in gk-lang" below run
+through `gk -e` and `gk run`; the rest is design. Today's modes
 (`amc m rw|q|poly|lib`) keep working until L2-L3 say otherwise. Decided points are marked **decided**; the
 rest are open and listed at the end.
 
@@ -62,10 +63,11 @@ note is printed (the note for it is an open gap, not yet written). Write `400`, 
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 
-Any text is an input: a file path, a URL or a search string is the source, as the CLI already does. The
-script will be the second argument (`gk SRC OUT 'script'`) and a file `gk run FILE`, both L3. **Not yet:**
-the binary today accepts only `amc ...` command strings; `gk SRC OUT 'grid 2 | ...'` exits 2 with
-UNSUPPORTED. Use the `amc` shorthand in the table below until L3 lands.
+The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line script and `gk run FILE SOURCE OUT.wav`
+runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement. Example:
+`gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** `pick onset` has no onset list
+(it leaves the grains alone), the source is one file (no URL or search string in the script command), and
+the amc commands are still the way to make the release modes. Use the `amc` shorthand in the table below for those.
 
 ## Evaluation order (decided)
 

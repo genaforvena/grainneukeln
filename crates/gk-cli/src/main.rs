@@ -870,6 +870,10 @@ fn main() -> ExitCode {
     if raw.get(1).map(String::as_str) == Some("cut") {
         return gk_cli::cutter::run(&raw[2..]);
     }
+    // `gk -e 'SCRIPT' SOURCE OUT` and `gk run FILE SOURCE OUT`: the gk script language (docs/language.md, L3).
+    if matches!(raw.get(1).map(String::as_str), Some("-e" | "run")) {
+        return gk_cli::lang::run(&raw[1], &raw[2..]);
+    }
     let mut cli = Cli::parse();
     if cli.effects_imported {
         gk_mix::pyrandom::mark_effects_imported();

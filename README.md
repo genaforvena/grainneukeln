@@ -27,10 +27,10 @@ separated by `|`, each of the form `operator arguments` (for example `grid 2 | p
 The script turns one source into one edit list: each grain's output time, its read position in the
 source, whether it plays backwards and its speed. The design is in [docs/language.md](docs/language.md).
 
-Status: design only. Nothing in that document is implemented yet, and the modes in
-[Command line](#command-line) keep working unchanged. The planned order is: the design reviewed and
-frozen; every mode emitting the same edit list with unchanged audio; a `gk-lang` crate with
-`gk run FILE`; then the terminal UI, the Telegram bot and the command line reworked around the language.
+Status: early. `gk -e 'SCRIPT' SOURCE OUT.wav` and `gk run FILE SOURCE OUT.wav` run the operators marked
+"written in gk-lang" (see the document); the modes in [Command line](#command-line) keep working unchanged.
+Still planned: every mode emitting the same edit list with unchanged audio; `pick onset` and the rest of
+the operator table; then the terminal UI, the Telegram bot and the command line reworked around the language.
 
 ## Install
 

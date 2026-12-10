@@ -699,6 +699,7 @@ dependencies = [
  "gk-feedback",
  "gk-grains",
  "gk-grid",
+ "gk-lang",
  "gk-mix",
  "gk-names",
  "gk-onset",

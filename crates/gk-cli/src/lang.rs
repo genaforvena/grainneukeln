@@ -1,0 +1,252 @@
+//! `gk -e SCRIPT SOURCE OUT` and `gk run FILE SOURCE OUT`: evaluate a gk script (gk-lang) and render its
+//! edit list with the same grain renderer for every script. OUT is a WAV path; its MP3 is written next to it
+//! with the same stem. The output is levelled with `normalize_loudness`, as every amc render is.
+//!
+//! First step of L3 (docs/language.md): the beat grid comes from the M1 beat list, `pick onset` has no onset
+//! list yet, and grain speed is applied with gk-stretch's pitch-keeping `change_tempo`.
+
+use std::fs::{self, File};
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use gk_audio::Audio;
+use gk_lang::Edit;
+
+const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav";
+const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav";
+
+/// Entry point for `gk -e ...` and `gk run ...`; `args` are the words after `-e` or `run`.
+pub fn run(mode: &str, args: &[String]) -> ExitCode {
+    let usage = if mode == "-e" { USAGE_EXPR } else { USAGE_RUN };
+    if args.first().map(String::as_str) == Some("--help")
+        || args.first().map(String::as_str) == Some("-h")
+    {
+        println!("{usage}");
+        println!("Evaluates a gk script over SOURCE and writes OUT.wav and OUT.mp3 (the script is the whole program).");
+        return ExitCode::SUCCESS;
+    }
+    let [text_arg, src, out] = args else {
+        eprintln!("{usage}");
+        return ExitCode::from(2);
+    };
+    let text = if mode == "-e" {
+        text_arg.clone()
+    } else {
+        match fs::read_to_string(text_arg) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("cannot read script {text_arg}: {}", gk_audio::plain_io(&e));
+                return ExitCode::from(2);
+            }
+        }
+    };
+    let script = gk_lang::parse(&text);
+    for note in &script.notes {
+        eprintln!("note: {note}");
+    }
+    let source = match gk_audio::read_source(src) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("cannot read source {src}: {}", e.plain());
+            return ExitCode::from(2);
+        }
+    };
+    let rate = source.sample_rate;
+    let total_ms = source.frames() as f64 * 1000.0 / f64::from(rate);
+    // The beat grid: the M1 beat list, then the grid's beat interval (beat_grid_floor gives 500 ms for noise).
+    let beats = crate::beats::beats_ms(&source);
+    let grid = gk_grid::grid_ms(&beats, total_ms.round_ties_even());
+    let beat_ms = gk_grains::beat_interval(&grid) as f64;
+    let edits = gk_lang::evaluate_with_onsets(&script, beat_ms, total_ms, &[]);
+    if edits.is_empty() {
+        eprintln!("the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written");
+        return ExitCode::from(2);
+    }
+    let mut notes = Vec::new();
+    let rendered = render(&source, &edits, &mut notes);
+    for n in &notes {
+        eprintln!("note: {n}");
+    }
+    write_wav_mp3(Path::new(out), rendered, edits.len())
+}
+
+/// Play every edit into one output buffer of the source's length and channel count.
+/// A grain reads `source_ms` (or its own place when the source position is unbound) for `len_ms`,
+/// then optionally runs `speed` (pitch kept), its edge taper and its reverse flag, and is added at `place_ms`.
+fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Audio {
+    let ch = usize::from(source.channels.max(1));
+    let rate = source.sample_rate;
+    let frames = source.frames();
+    let mut out = vec![0.0f32; frames * ch];
+    for e in edits {
+        let start = e.source_ms.unwrap_or(e.place_ms);
+        if start < 0 {
+            continue;
+        }
+        let start_f = gk_mix::ms_to_frames(start, rate);
+        let want = gk_mix::ms_to_frames(e.len_ms.max(1), rate).max(1);
+        if start_f >= frames {
+            continue;
+        }
+        let take = want.min(frames - start_f);
+        let mut grain = Audio {
+            samples: source.samples[start_f * ch..(start_f + take) * ch].to_vec(),
+            channels: source.channels,
+            sample_rate: rate,
+        };
+        if e.speed_milli != 1000 && e.speed_milli > 0 {
+            match gk_stretch::change_tempo(&grain, e.speed_milli as f64 / 1000.0) {
+                Ok(g) => grain = g,
+                Err(msg) => notes.push(format!("speed not applied to a grain: {msg}")),
+            }
+        }
+        let n = grain.frames();
+        if n == 0 {
+            continue;
+        }
+        if e.reversed {
+            let s = &mut grain.samples;
+            for f in 0..n / 2 {
+                for c in 0..ch {
+                    s.swap(f * ch + c, (n - 1 - f) * ch + c);
+                }
+            }
+        }
+        apply_taper(&mut grain.samples, ch, n, e.env_pct);
+        let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
+        for f in 0..n {
+            let o = at + f;
+            if o >= frames {
+                break;
+            }
+            for c in 0..ch {
+                out[o * ch + c] += grain.samples[f * ch + c];
+            }
+        }
+    }
+    Audio {
+        samples: out,
+        channels: source.channels,
+        sample_rate: rate,
+    }
+}
+
+/// Linear fade in and out over `env_pct` % of the grain (split between the two edges), `0` = no taper.
+fn apply_taper(samples: &mut [f32], ch: usize, n: usize, env_pct: i64) {
+    if env_pct <= 0 || n < 2 {
+        return;
+    }
+    let ramp = ((n as i64 * env_pct.min(100)) / 200).max(1) as usize;
+    for f in 0..n {
+        let g = if f < ramp {
+            f as f32 / ramp as f32
+        } else if f >= n - ramp {
+            (n - 1 - f) as f32 / ramp as f32
+        } else {
+            1.0
+        };
+        for c in 0..ch {
+            samples[f * ch + c] *= g;
+        }
+    }
+}
+
+/// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).
+fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> ExitCode {
+    let wav: PathBuf = if out.extension().is_some_and(|x| x == "wav") {
+        out.to_path_buf()
+    } else {
+        out.with_extension("wav")
+    };
+    for s in audio.samples.iter_mut() {
+        *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
+    }
+    gk_audio::loudness::normalize_loudness(&mut audio.samples);
+    if let Some(dir) = wav.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = fs::create_dir_all(dir) {
+            eprintln!(
+                "UNKNOWN: cannot write {}: {}",
+                wav.display(),
+                gk_audio::plain_io(&e)
+            );
+            return ExitCode::from(3);
+        }
+    }
+    let result = File::create(&wav)
+        .map_err(gk_audio::AudioError::Io)
+        .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &audio))
+        .and_then(|()| {
+            let mp3 = gk_audio::encode_mp3(&audio)?;
+            fs::write(wav.with_extension("mp3"), mp3).map_err(gk_audio::AudioError::Io)
+        });
+    match result {
+        Ok(()) => {
+            println!(
+                "wrote {} ({grains} grains, {} frames at {} Hz)",
+                wav.display(),
+                audio.frames(),
+                audio.sample_rate
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("UNKNOWN: cannot write {}: {}", wav.display(), e.plain());
+            ExitCode::from(3)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ramp(frames: usize) -> Audio {
+        Audio {
+            samples: (0..frames).map(|i| i as f32).collect(),
+            channels: 1,
+            sample_rate: 1000,
+        }
+    }
+
+    fn edit(place_ms: i64, source_ms: i64, len_ms: i64, reversed: bool) -> Edit {
+        Edit {
+            place_ms,
+            source_ms: Some(source_ms),
+            reversed,
+            len_ms,
+            env_pct: 0,
+            speed_milli: 1000,
+        }
+    }
+
+    #[test]
+    fn a_grain_lands_at_its_place_and_reads_its_source_span() {
+        let src = ramp(100);
+        let mut notes = Vec::new();
+        let out = render(&src, &[edit(10, 20, 5, false)], &mut notes);
+        assert_eq!(out.samples[10..15], [20.0, 21.0, 22.0, 23.0, 24.0]);
+        assert_eq!(out.samples[..10], [0.0; 10]);
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn a_reversed_grain_plays_its_span_backwards() {
+        let src = ramp(100);
+        let mut notes = Vec::new();
+        let out = render(&src, &[edit(0, 20, 4, true)], &mut notes);
+        assert_eq!(out.samples[..4], [23.0, 22.0, 21.0, 20.0]);
+    }
+
+    #[test]
+    fn a_grain_past_the_end_of_the_source_is_cut_short_not_a_panic() {
+        let src = ramp(10);
+        let mut notes = Vec::new();
+        let out = render(
+            &src,
+            &[edit(0, 8, 50, false), edit(0, 50, 5, false)],
+            &mut notes,
+        );
+        assert_eq!(out.samples[..2], [8.0, 9.0]);
+    }
+}
