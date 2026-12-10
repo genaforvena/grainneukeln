@@ -1,0 +1,9 @@
+# place_ms	reversed (1 = reversed)
+# Script: grid 1 | pat tresillo | backwards, beat 500 ms, source 2000 ms.
+# Bare backwards means every grain (P = 1). Places are those of gk_lang_pat_golden.tsv; the hits keep their order.
+0	1
+375	1
+750	1
+1000	1
+1375	1
+1750	1

@@ -1,0 +1,5 @@
+# place_ms	speed_milli
+# Script: grid 2, beat 500 ms, source 2000 ms (rule: docs/language.md, grid row).
+# One grain at the start of each window of 2 beats (1000 ms): 0 and 1000. Identity speed.
+0	1000
+1000	1000

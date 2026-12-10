@@ -1,0 +1,9 @@
+# place_ms	speed_milli
+# Script: grid 1 | pat tresillo, beat 500 ms, source 2000 ms (rule: docs/language.md, pat row).
+# Cycle 2 beats = 1000 ms, 8 slots of 125 ms, hits x..x..x. at slots 0, 3, 6; the cycle repeats over the source.
+0	1000
+375	1000
+750	1000
+1000	1000
+1375	1000
+1750	1000
