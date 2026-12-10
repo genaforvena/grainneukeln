@@ -108,21 +108,60 @@ line above). The history (rev 3: `backwards` renamed from `reverse`,
 `mirror` and `mix` added from novice findings LANGUAGE #949 and #950; rev 4: `mute` added and `poly` written
 `poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2):
 
-| operator | arguments | what it does |
-|---|---|---|
-| `grid N` | beats per window (default 2) | creates the list from the source's beat grid (replaces `w`). L3 first step: the evaluator knows one beat length (`beat_ms`, constant tempo), so each window of N beats holds one grain at its start, read at its own time (identity source). Its length and taper are the `slice` setting in effect (default one beat, 8 % taper). A later placement replaces the list. Non-uniform source beats need the beat positions as an input: open question. |
-| `slice LEN [env PCT]` | bare number = ms (`slice 250`), or `/N`, `*N` of a beat (`slice /2`); `env` is the edge taper, bare number = % of the grain (`env 8`, default 8) | sets grain length and taper for the grains that follow (`l`, and `env` moved here). `env 0` disables the taper. |
-| `pick random` / `pick onset` | — | sets `src_ms` per grain. Status: `pick onset` is written in gk-lang (`evaluate_with_onsets` takes the onset list; a grain with no later onset keeps its own time); `pick random` is written in gk-lang: `seed N` (default 0) starts a splitmix64 stream, one whole-ms draw per grain in list order, uniform over the source length. `random`: a random position in the source (per channel for `rw`). `onset`: the grain starts at the first sharp attack (a transient such as a drum hit) in the source at or after the grain's own source time. The detector peak-normalises the mono mix, finds onsets in whole milliseconds and snaps them to the slot grid; there is no separate `onset` mode, the detector is what grid-mode grain content already uses (`gk-onset`, `onset_positions_ms`). |
-| `euclid K N` | hits, slots | places one grain on each of the K hit slots of a euclidean pattern over N slots per beat window; `euclid 3 8` gives 3 grains. The N-K rests are silence (nothing is placed there). No fill, no `nofill` flag, no `cyc` in v1. Status: written in gk-lang. |
-| `pat NAME` / `pat SLOTS` / `pat +g,g,g` | a library name (`tresillo`, `bembe`, `aksak9`, …), a slot string, or an additive meter | places grains on a named or explicit cycle. `pat SPEC cyc C` sets the cycle in beats; with no `cyc` the library's own cycle is used (tresillo 2 beats, bembe 4), or one beat for a slot string or meter. This is the operator that writes the 9/8 aksak: `pat +2,2,2,3`. Status: written in gk-lang (hits tile the cycle over the whole source length; replaces the list; a malformed name, slot string or `cyc` leaves the list alone). Not yet written: `acc` (accents need a gain per grain, which the edit list does not have) and `rot`; `pat` also replaces, so `mute` waits on it (docs/PARAMETERS.md:101-109 is the full `pat` reference). |
-| `poly A against B …` | phasing streams | runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them (a ratio of two pulses, not a fraction). Write the word `against`; a slash is not used, because `pr`'s band colon (`4:1-2000`) is a band, not a ratio. More than two streams: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream divides every beat evenly into its count of hits (cycle one beat, as in `euclid`), the streams are merged, and hits that land on the same time are one grain (no doubled volume). Replaces the list; a malformed statement (odd words, a zero, a word other than `against`) leaves it alone. |
-| `mute K,K …` | 1-based beat positions in each window | removes the grains that start on the listed beats of each window, so the rest of the rhythm stays. `grid 1 \| pat tresillo \| mute 1` plays tresillo without its first hit. Draws no random numbers. Status: written in gk-lang (golden: tests/reference/gk_lang_mute_golden.tsv; a word that is not a beat number >= 1 leaves the list alone). |
-| `backwards [P]` | probability 0..1, default 1 | the sound: sets `reversed` per grain with probability P, so each grain plays backwards. A bare `backwards` reverses every grain; `backwards 0.2` reverses about a fifth. The hits keep their order. Status: written in gk-lang: one draw per grain in list order from the `seed` stream, taken whatever P is; P outside 0..1 or not a number leaves the list alone. |
-| `mirror` | — | the order: reverses the list in time, so the last hit plays first. Each grain keeps its own direction (no sound is reversed). `tresillo` (`x..x..x.`) mirrors to `.x..x..x`. No draw. Status: written in gk-lang: the cycle is the one the list was written in (`pat` its library cycle or `cyc`, `euclid` and `poly` one beat, `grid N` N beats); a hit in slot `o` of its cycle moves to slot `cycle - slot - o`, where the slot is one step of that pattern. Mirror twice gives the list back. With no list cycle yet (nothing placed) or an argument, it leaves the list alone. |
-| `mix "SCRIPT"` | a quoted script | evaluates SCRIPT against the same source and seed, and merges its placements into the current list, sorted by output time. Gives two patterns at once: `grid 1 \| pat tresillo \| mix "pat bembe"`. The quoted script may not contain `mix` (no nesting). Grains that overlap are summed by the renderer as today; no per-layer gain in v1. Status: written in gk-lang: the quoted script runs from an empty list with the enclosing `seed` (its own draws start there), and its grains are appended and sorted; an unquoted SCRIPT, or one with `mix` inside, leaves the list alone. |
-| `ss R` | ratio | per-grain speed, pitch kept (`ss`). Same direction as `stretch`: R > 1 plays each grain faster (`ss 2` plays twice as fast), R < 1 slower (`ss 0.5` half speed); the renderer applies it when playback lands. Sets `speed` on every grain of the list. Status: written in gk-lang: one word, a positive ratio (`ss 0.9`); malformed, non-positive or non-finite leaves the list alone. No draw. |
-| `snap` | flag | pitch-preserving stretch of each grain to its slot (PARAMETERS.md:61). Sets `speed`. Status: written in gk-lang as `speed = grain length / the list's slot` (the cycle slot: `pat` slot, `euclid` or `poly` one beat over its slots, `grid N` its N-beat window), so `slice 250 | grid 1 | snap` plays each 250 ms grain at 0.5 and `pat tresillo` (125 ms slots) at 2 with a 250 ms grain. Replaces `ss` for the grains it covers; no cycle leaves the list alone; an argument is malformed and leaves it alone. No draw. Open: whether a grid grain should fill its whole window (as here) or the gap to the next grain. |
-| `stretch R` | ratio | whole-mix speed (`s`). R < 1 is slower, R > 1 is faster (`stretch 2` plays twice as fast). Status: written in gk-lang: each placement's `out_ms` is divided by R once, after all placements are rounded (so `stretch 0.5` gives 0, 376, 750 for the worked example). One word, a positive ratio; malformed or non-positive leaves the list alone. Several stretches multiply; a `mix` shares the enclosing stretch. No draw. Open: grain length (`len_ms`) is not stretched, only the timing; whether a stretched grain should also play longer is a question for the renderer (L2). |
+Each operator has three short parts: what it does, an example, and its status (what gk-lang runs today).
+
+**`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
+Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
+read at its own time. Its length and taper are the `slice` setting in effect. Non-uniform beats: open question.
+
+**`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here).
+Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). Status: written in gk-lang.
+
+**`pick random`** / **`pick onset`** set the source position of each grain.
+Example: `pick random`. Status: `pick random` is written (`seed N`, default 0, one whole-ms draw per grain, uniform over
+the source). `pick onset` is written: the grain starts at the first sharp attack at or after its own source time; a grain
+with no later onset keeps its own time.
+
+**`euclid K N`** places one grain on each of K hit slots of a euclidean pattern over N slots per beat window.
+Example: `euclid 3 8` gives 3 grains; the N-K rests are silence. Status: written in gk-lang. No fill and no `cyc` in v1.
+
+**`pat NAME`**, **`pat SLOTS`** or **`pat +g,g,g`** places grains on a named or explicit cycle.
+Examples: `pat tresillo`, `pat x..x..x.`, `pat +2,2,2,3` (the 9/8 aksak). Status: written in gk-lang: hits tile the cycle over
+the whole source; `pat SPEC cyc C` sets the cycle in beats (`grid 1 | pat tresillo cyc 1`). Replaces the list; a malformed
+name, slot string or `cyc` leaves the list alone. Not yet written: `acc` and `rot`. Full reference: docs/PARAMETERS.md:101-109.
+
+**`poly A against B …`** runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them.
+Example: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream divides every beat into its count of hits,
+the streams are merged, and hits on the same time are one grain. A slash is not used: `pr`'s band colon is a band, not a
+ratio. Replaces the list; a malformed statement leaves it alone.
+
+**`mute K,K …`** removes the grains that start on the listed 1-based beats of each window; the rest of the rhythm stays.
+Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. Status: written in gk-lang (golden:
+tests/reference/gk_lang_mute_golden.tsv). A word that is not a beat number of 1 or more leaves the list alone.
+
+**`backwards [P]`** reverses the sound of each grain, with probability P (0..1, default 1).
+Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: written in gk-lang: one draw per grain from the
+`seed` stream; the hits keep their order. P outside 0..1 or not a number leaves the list alone.
+
+**`mirror`** reverses the order of the hits in time; each grain keeps its own direction.
+Example: `mirror` turns tresillo `x..x..x.` into `.x..x..x`. Status: written in gk-lang; mirror twice gives the list back. With
+nothing placed yet, or with an argument, it leaves the list alone.
+
+**`mix "SCRIPT"`** merges the placements of a quoted script into the current list, sorted by output time.
+Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: the quoted script runs from an empty list with
+the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone. No per-layer gain in v1.
+
+**`ss R`** sets the speed of every grain, pitch kept. R > 1 plays faster (`ss 2` is twice as fast), R < 1 slower.
+Example: `ss 0.9`. Status: written in gk-lang: one positive ratio; malformed, zero or non-finite leaves the list alone. No draw.
+
+**`snap`** stretches each grain (pitch kept) to its slot, so it fits the rhythm.
+Example: `slice 250 | grid 1 | snap` plays each 250 ms grain at speed 0.5. Status: written in gk-lang:
+speed = grain length divided by the list's slot. An argument leaves the list alone. Open: whether a grid grain fills its whole
+window or the gap to the next grain.
+
+**`stretch R`** changes the speed of the whole mix (`s`). R < 1 is slower, R > 1 faster.
+Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. Status: written in gk-lang: each start time is divided by R
+once, after rounding. Several stretches multiply. Open: whether a stretched grain should also play longer (L2 question).
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
