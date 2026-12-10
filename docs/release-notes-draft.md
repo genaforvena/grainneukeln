@@ -22,6 +22,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   off there (826dbe7). Not yet run on a Mac or Windows machine.
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).
 
+- **A grid after a placement says so** (e9f6456): `pat tresillo | grid 1` replaces the pattern with a grid; the script now
+  notes it (docs: grid must come first). The bytes are unchanged.
+
 ## What does not work yet
 
 - **YouTube download** works on a re-test of 2026-12-09: two public videos download and render on the release build
