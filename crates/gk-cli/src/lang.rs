@@ -24,9 +24,28 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     {
         println!("{usage}");
         println!("Evaluates a gk script over SOURCE and writes OUT.wav and OUT.mp3 (the script is the whole program).");
+        println!("--dump-grains PATH writes the edit list as `place_ms source_ms reversed` lines.");
         return ExitCode::SUCCESS;
     }
-    let [text_arg, src, out] = args else {
+    // `--dump-grains PATH` (anywhere after the mode) writes the edit list as `place_ms source_ms reversed`
+    // lines, the same columns as the grid modes' `--dump-grains`, so an edit list can be diffed with a golden.
+    let mut dump: Option<PathBuf> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut words = args.iter();
+    while let Some(w) = words.next() {
+        if w == "--dump-grains" {
+            match words.next() {
+                Some(p) => dump = Some(PathBuf::from(p)),
+                None => {
+                    eprintln!("--dump-grains needs a PATH");
+                    return ExitCode::from(2);
+                }
+            }
+        } else {
+            positional.push(w.clone());
+        }
+    }
+    let [text_arg, src, out] = positional.as_slice() else {
         eprintln!("{usage}");
         return ExitCode::from(2);
     };
@@ -62,6 +81,21 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     if edits.is_empty() {
         eprintln!("the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written");
         return ExitCode::from(2);
+    }
+    if let Some(path) = &dump {
+        let mut log: Vec<Edit> = edits.clone();
+        log.sort_by_key(|e| e.place_ms);
+        let text: String = log
+            .iter()
+            .map(|e| {
+                let src_ms = e.source_ms.unwrap_or(e.place_ms);
+                format!("{} {} {}\n", e.place_ms, src_ms, u8::from(e.reversed))
+            })
+            .collect();
+        if let Err(e) = fs::write(path, text) {
+            eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
+            return ExitCode::from(3);
+        }
     }
     let mut notes = Vec::new();
     let rendered = render(&source, &edits, &mut notes);

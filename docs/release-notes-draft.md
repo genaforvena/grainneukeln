@@ -63,3 +63,4 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   the bot's own repo, not gk).
 - TUI source panel: a file with no beat (too steady or silent) now reads "Loaded, but 0 beats — source too steady/silent
   to latch a pulse" with no tick, as the Python panel did (novice-independent; oracle row 45, mishe #1144).
+- **gk -e / gk run --dump-grains PATH:** writes the script's edit list as `place_ms source_ms reversed` lines (the grid modes' columns), so the release build can be diffed against the `gk_lang_*_golden.tsv` files. Not yet in the README (L3 step).
