@@ -20,6 +20,8 @@ pub struct Edit {
     /// Grain length (ms) and edge taper (% of the grain) in effect when the statement ran.
     pub len_ms: i64,
     pub env_pct: i64,
+    /// Per-grain playback speed in thousandths (1000 = 1.0, pitch kept), set by `ss`.
+    pub speed_milli: i64,
 }
 
 /// The `slice` setting: grain length and edge taper for the grids and placements that follow it.
@@ -98,6 +100,7 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) 
                 reversed: false,
                 len_ms: grain.len_ms,
                 env_pct: grain.env_pct,
+                speed_milli: 1000,
             }
         })
         .collect()
@@ -133,6 +136,7 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -
             reversed: false,
             len_ms: grain.len_ms,
             env_pct: grain.env_pct,
+            speed_milli: 1000,
         });
         i += 1;
     }
@@ -199,6 +203,13 @@ pub fn evaluate_with_onsets(
                     backwards(&mut list, &mut rng, p);
                 }
             }
+            "ss" => {
+                if let Some(r) = parse_ratio(&s.args) {
+                    for e in list.iter_mut() {
+                        e.speed_milli = r;
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -229,6 +240,18 @@ fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64) {
 }
 
 /// One probability argument in 0..=1; anything else is `None` (the list is kept).
+/// The one-word ratio of `ss R` in thousandths (`0.9` gives 900). Returns `None` for a malformed,
+/// non-positive or non-finite ratio, or one that rounds to 0 thousandths, so the list is left alone.
+fn parse_ratio(args: &[String]) -> Option<i64> {
+    let [word] = args else { return None };
+    let r: f64 = word.parse().ok()?;
+    if !r.is_finite() || r <= 0.0 {
+        return None;
+    }
+    let milli = (r * 1000.0).round() as i64;
+    (milli > 0).then_some(milli)
+}
+
 fn parse_probability(args: &[String]) -> Option<f64> {
     let [word] = args else { return None };
     let p: f64 = word.parse().ok()?;
@@ -556,6 +579,46 @@ mod tests {
         .map(|e| e.source_ms)
         .collect();
         assert_eq!(before, after);
+    }
+
+    fn speeds(s: &str) -> Vec<i64> {
+        evaluate(&parse(s), 500.0, 3000.0)
+            .iter()
+            .map(|e| e.speed_milli)
+            .collect()
+    }
+
+    #[test]
+    fn ss_sets_every_grain_speed_and_no_ss_leaves_one() {
+        assert_eq!(speeds("grid 1 | ss 0.9"), vec![900; 6]);
+        assert_eq!(speeds("grid 1"), vec![1000; 6]);
+    }
+
+    #[test]
+    fn ss_malformed_or_non_positive_leaves_the_speed_alone() {
+        for bad in [
+            "ss",
+            "ss fast",
+            "ss 0",
+            "ss -1",
+            "ss 0.0001",
+            "ss 1 2",
+            "ss inf",
+        ] {
+            assert_eq!(speeds(&format!("grid 1 | {bad}")), vec![1000; 6], "{bad}");
+        }
+    }
+
+    #[test]
+    fn ss_does_not_move_the_grains() {
+        let plain = evaluate(&parse("grid 1"), 500.0, 3000.0);
+        let fast = evaluate(&parse("grid 1 | ss 2"), 500.0, 3000.0);
+        let strip = |v: &[Edit]| {
+            v.iter()
+                .map(|e| (e.place_ms, e.source_ms))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(strip(&plain), strip(&fast));
     }
 
     fn args(words: &[&str]) -> Vec<String> {
