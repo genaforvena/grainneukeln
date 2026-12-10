@@ -5,8 +5,8 @@
 //! `operator arguments`. Unknown operators are dropped with a note; the rest still runs.
 //! `grid N` creates the list (one grain per window of N beats, constant beat only) and placement
 //! operators (`euclid`) replace it, using gk-mix's verified placement. Under the identity source (no
-//! `pick` yet) a grain's `source_ms` is its own slot time; `slice` sets each grain's length and taper; `pick`
-//! and the rest are not written yet.
+//! `pick` yet) a grain's `source_ms` is its own slot time; `slice` sets each grain's length and taper;
+//! `pick onset` (given the onset list) is written; `pick random` and the rest are not.
 
 /// One grain of an edit list: where it lands on the output, where it is cut from the source, and
 /// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms` is
@@ -144,6 +144,17 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -
 /// parse leaves the list as it is; a parsed but degenerate one (no hits) empties it. Never an error.
 /// The result is sorted by output time.
 pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
+    evaluate_with_onsets(script, beat_ms, total_ms, &[])
+}
+
+/// As `evaluate`, with the source's onset positions (ms, sorted) that `pick onset` reads. The caller
+/// runs the detector (`gk-onset`) on the source; with no onsets `pick onset` leaves the grains alone.
+pub fn evaluate_with_onsets(
+    script: &Script,
+    beat_ms: f64,
+    total_ms: f64,
+    onsets: &[i64],
+) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = Grain::default_for(beat_ms);
     for s in &script.statements {
@@ -170,11 +181,28 @@ pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
                     list = euclid_places(k, n, beat_ms, total_ms, grain);
                 }
             }
+            "pick" if s.args.first().map(String::as_str) == Some("onset") => {
+                pick_onset(&mut list, onsets);
+            }
             _ => {}
         }
     }
     list.sort_by_key(|e| e.place_ms);
     list
+}
+
+/// `pick onset`: each grain's source time becomes the first onset at or after its own source time
+/// (identity source: its slot time). A grain with no onset after it keeps its source time.
+fn pick_onset(list: &mut [Edit], onsets: &[i64]) {
+    for e in list.iter_mut() {
+        let at = e.source_ms.unwrap_or(e.place_ms);
+        let i = onsets.partition_point(|&o| o < at);
+        if let Some(&o) = onsets.get(i) {
+            e.source_ms = Some(o);
+        } else {
+            e.source_ms = Some(at);
+        }
+    }
 }
 
 /// The operators of language v1 (docs/language.md, "Operators").
@@ -372,6 +400,27 @@ mod tests {
             .map(|e| e.place_ms)
             .collect();
         assert_eq!(places5, [0, 125, 188, 313, 375]);
+    }
+
+    #[test]
+    fn pick_onset_moves_each_grain_to_the_first_onset_at_or_after_its_source_time() {
+        // grid 1 at 500 ms over 2000 ms: slots 0, 500, 1000, 1500, identity source.
+        // Onsets at 120, 500 and 1200: slot 0 -> 120, slot 500 -> 500 (at or after), slot 1000 -> 1200,
+        // slot 1500 has no onset after it and keeps its own source time.
+        let s = parse("grid 1 | pick onset");
+        let edits = evaluate_with_onsets(&s, 500.0, 2000.0, &[120, 500, 1200]);
+        let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
+        assert_eq!(src, [Some(120), Some(500), Some(1200), Some(1500)]);
+        let places: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        assert_eq!(places, [0, 500, 1000, 1500]);
+    }
+
+    #[test]
+    fn pick_onset_without_a_list_or_onsets_changes_nothing() {
+        assert!(evaluate_with_onsets(&parse("pick onset"), 500.0, 2000.0, &[100]).is_empty());
+        let edits = evaluate_with_onsets(&parse("grid 1 | pick onset"), 500.0, 1000.0, &[]);
+        let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
+        assert_eq!(src, [Some(0), Some(500)]);
     }
 
     fn args(words: &[&str]) -> Vec<String> {
