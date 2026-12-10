@@ -373,6 +373,11 @@ fn run(
                     backwards(&mut list, &mut rng, p);
                 }
             }
+            "mute" => {
+                if let (Some(c), Some(beats)) = (cycle, mute_beats(&s.args)) {
+                    mute(&mut list, c, beat_ms, &beats);
+                }
+            }
             "mirror" if s.args.is_empty() => mirror(&mut list, cycle),
             "snap" if s.args.is_empty() => snap(&mut list, cycle),
             "ss" => {
@@ -499,6 +504,39 @@ fn pick_onset(list: &mut [Edit], onsets: &[i64]) {
 pub struct Cycle {
     pub cycle_ms: f64,
     pub slot_ms: f64,
+}
+
+/// `mute K,K ...`: 1-based beat positions, each a whole number of beats from 1 up to the window's
+/// length in beats. Any other word leaves the list alone (`None`).
+fn mute_beats(args: &[String]) -> Option<Vec<i64>> {
+    if args.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for a in args {
+        for part in a.split(',').filter(|p| !p.is_empty()) {
+            let k: i64 = part.parse().ok().filter(|&k| k >= 1)?;
+            out.push(k);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// `mute`: drop the grains that start on a listed beat of each window (the window is the cycle, the
+/// beats are `beat_ms` apart from its start). Grains on other beats stay; no random draws.
+fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
+    if !(cycle.cycle_ms.is_finite() && cycle.cycle_ms > 0.0) {
+        return;
+    }
+    let offsets: Vec<i64> = beats
+        .iter()
+        .map(|&k| ((k - 1) as f64 * beat_ms).round() as i64)
+        .collect();
+    list.retain(|e| {
+        let base = (e.place_ms as f64 / cycle.cycle_ms).floor() * cycle.cycle_ms;
+        let offset = (e.place_ms as f64 - base).round() as i64;
+        !offsets.contains(&offset)
+    });
 }
 
 /// `mirror`: reverse the order of the hits inside each cycle. A hit in slot `o` of its cycle moves
@@ -1294,6 +1332,30 @@ mod tests {
             .iter()
             .map(|e| e.place_ms)
             .collect()
+    }
+
+    #[test]
+    fn mute_drops_only_the_grains_on_the_listed_beats_of_each_window() {
+        // tresillo over 2 beats (cycle 1000 ms): hits 0, 375, 750 per cycle; mute 1 drops offset 0.
+        assert_eq!(
+            places("grid 1 | pat tresillo | mute 1", 2000.0),
+            [375, 750, 1375, 1750]
+        );
+        // mute 2 drops the grains on beat 2 (offset 500), none here.
+        assert_eq!(
+            places("grid 1 | pat tresillo | mute 2", 2000.0),
+            [0, 375, 750, 1000, 1375, 1750]
+        );
+    }
+
+    #[test]
+    fn mute_malformed_or_without_a_cycle_leaves_the_list_alone() {
+        assert_eq!(places("grid 1 | pat tresillo | mute 0", 2000.0).len(), 6);
+        assert_eq!(places("grid 1 | pat tresillo | mute x", 2000.0).len(), 6);
+        // grid 1 windows are one beat long, so beat 1 of each window is every grain: mute 1 drops all.
+        assert!(places("grid 1 | mute 1", 2000.0).is_empty());
+        assert_eq!(places("grid 1 | mute 2", 2000.0).len(), 4);
+        assert!(places("mute 1", 2000.0).is_empty());
     }
 
     #[test]

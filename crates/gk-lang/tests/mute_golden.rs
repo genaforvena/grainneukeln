@@ -1,14 +1,13 @@
 //! Golden edit list for `grid 1 | pat tresillo | mute 1` (tests/reference/gk_lang_mute_golden.tsv,
 //! written by tests/reference/make_gk_lang_mute_reference.py from the rule in docs/language.md, not from gk-lang).
 //!
-//! Ignored until gk-lang has a `mute` arm (porter). Remove the `#[ignore]` when it lands; a red run then is a regression.
+//! A red run is a regression (mute arm landed).
 
 use gk_lang::{evaluate, parse};
 
 const GOLDEN: &str = include_str!("../../../tests/reference/gk_lang_mute_golden.tsv");
 
 #[test]
-#[ignore = "gk-lang has no mute arm yet; remove when it lands"]
 fn mute_1_on_tresillo_matches_the_reference_golden() {
     let got = evaluate(&parse("grid 1 | pat tresillo | mute 1"), 500.0, 2000.0);
     let want: Vec<&str> = GOLDEN
