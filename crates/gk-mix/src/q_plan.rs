@@ -558,6 +558,8 @@ pub fn q_grain_edit(g: &QGrain) -> Edit {
         slot: g.slot,
         shaped: g.shaped,
         cut_ms: g.cut_ms,
+        stream: 0,
+        band: None,
     }
 }
 

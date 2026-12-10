@@ -12,6 +12,9 @@ in the source, whether it plays backwards, its speed), and the same script on th
 script: `seed 7 | grid 2 | pick random`. The script form has no `--seed` flag (it is rejected there, before or after
 `-e`); `--dump-grains PATH` goes after `OUT.wav`.
 
+The examples read a source file named `song.mp3`: put your own audio file there (or use its name in place of
+`song.mp3`), or the run stops with `cannot read source song.mp3`.
+
 One line:
 
 ```bash

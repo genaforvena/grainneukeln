@@ -11,6 +11,7 @@
 use crate::pyrandom::PyRandom;
 use crate::q_plan::{pick_grain, stretch_grain_channels_i16, stretch_grain_i16};
 use crate::shape::cut_grain_channels_i16;
+use gk_grains::Edit;
 
 /// One grain of a polyrhythm stream: stream index, placement on that stream's grid, source cut start, length,
 /// and its reverse draw and shape flag (see [`crate::q_plan::QGrain`]).
@@ -148,17 +149,63 @@ pub fn render_poly_mono_i16(
     )
 }
 
+/// The edit-list form of a poly plan (the `m poly` log row): each grain keeps its stream and its band.
+pub fn poly_edits(plan: &[PolyGrain]) -> Vec<Edit> {
+    plan.iter()
+        .map(|g| Edit {
+            place_ms: g.place_ms,
+            source_ms: g.start_ms,
+            reversed: g.reverse,
+            len_ms: g.len_ms,
+            env_pct: 0,
+            speed_milli: 1000,
+            fill: false,
+            slot: 0,
+            shaped: g.shaped,
+            cut_ms: 0,
+            stream: g.stream,
+            band: g.band,
+        })
+        .collect()
+}
+
+/// `render_poly_channels_i16` for the poly plan: converts it to the edit list and plays the list.
+#[allow(clippy::too_many_arguments)]
+pub fn render_poly_channels_i16(
+    sources: &[&[i16]],
+    rate: u32,
+    plan: &[PolyGrain],
+    n_streams: usize,
+    total_ms: i64,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
+) -> Result<Vec<i16>, &'static str> {
+    render_poly_edits_i16(
+        sources,
+        rate,
+        &poly_edits(plan),
+        n_streams,
+        total_ms,
+        env_pct,
+        bands,
+        grain_speed,
+    )
+}
+
+/// Multi-channel poly renderer, the body of [`render_poly_channels_i16`]: the old per-grain plan is an edit list.
 /// [`render_poly_mono_i16`] for interleaved multi-channel sources, one int16 slice per channel of equal length.
 /// Python `_create_grain` draws the start and the reverse once and cuts every channel from them; a reversed
 /// grain is `audioop.reverse` on the interleaved bytes, so output channel `c` takes the reversed cut of source
 /// channel `N-1-c` (as in `q_plan::render_q_channels_i16_speed`). Each stream canvas and the master canvas is one
 /// flat interleaved buffer; a grain lands at flat index `floor(place * N * rate / 1000)` (Python
 /// `overlay_bit_identical`). Stretching (`ss`) is mono only and refuses with more than one channel.
+/// The poly renderer: plays the edit list (`gk_grains::Edit`, one row per grain, stream and band on the row).
 #[allow(clippy::too_many_arguments)]
-pub fn render_poly_channels_i16(
+pub fn render_poly_edits_i16(
     sources: &[&[i16]],
     rate: u32,
-    plan: &[PolyGrain],
+    plan: &[Edit],
     n_streams: usize,
     total_ms: i64,
     env_pct: f64,
@@ -190,9 +237,9 @@ pub fn render_poly_channels_i16(
             let piece = cut_grain_channels_i16(
                 sources[0],
                 rate,
-                g.start_ms,
+                g.source_ms,
                 g.len_ms,
-                g.reverse,
+                g.reversed,
                 g.shaped && !stretch,
                 env_pct,
                 grain_bands,
@@ -205,7 +252,7 @@ pub fn render_poly_channels_i16(
         } else {
             let mut cuts = Vec::with_capacity(ch);
             for c in 0..ch {
-                let src = if g.reverse {
+                let src = if g.reversed {
                     sources[ch - 1 - c]
                 } else {
                     sources[c]
@@ -213,9 +260,9 @@ pub fn render_poly_channels_i16(
                 cuts.push(cut_grain_channels_i16(
                     src,
                     rate,
-                    g.start_ms,
+                    g.source_ms,
                     g.len_ms,
-                    g.reverse,
+                    g.reversed,
                     g.shaped && !stretch,
                     env_pct,
                     grain_bands,

@@ -153,6 +153,8 @@ pub fn lib_edits(
             slot: 0,
             shaped: false,
             cut_ms: 0,
+            stream: 0,
+            band: None,
         })
         .collect()
 }

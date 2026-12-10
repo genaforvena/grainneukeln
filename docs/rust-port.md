@@ -510,6 +510,10 @@ Progress (porter, 2026-12-10 19:22Z):
 - Done, f559656: `gk_grains::Edit` gained `fill`, `slot`, `shaped`, `cut_ms` (defaults keep the other modes' bytes).
   `m q` plays its edit list through `render_q_edits_i16_src2`. `pattern_render_golden` 1 passed; the gk-mix,
   gk-grains and gk-cli tests pass. The old QGrain renderer remains and converts through `q_grain_edit`.
-- Open: `m poly`. Its `PolyGrain` also needs the stream index and the per-stream `band: Option<(f64, f64)>`, which
-  `Edit` does not carry yet. Next: add `stream` and `band` to `Edit` (defaults 0 and None), convert the poly plan, and
-  route `render_poly_channels_i16` through the list, with the hash check before any old renderer is deleted.
+- Done, step 2b for `m poly` (porter, 2026-12-10 19:30Z): `gk_grains::Edit` gained `stream` and `band` (defaults 0 and
+  None; `Edit` drops `Eq` because of the f64 band). `poly_edits` converts the poly plan to the list, and
+  `render_poly_edits_i16` plays it; `render_poly_channels_i16` is now a thin wrapper over it. Checks: the
+  `pattern_render_golden` test passes, and the gk-mix, gk-grains and gk-cli test runs (40 result lines, all ok, including
+  `poly_ss_stereo_golden` and `grain_log`) pass.
+- Open: the old `m poly` plan-based renderer stays as the wrapper's body until the hash check on the existing recipes is
+  signed off by the oracle; then the per-mode renderers can be deleted in one commit.

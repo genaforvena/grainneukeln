@@ -118,7 +118,7 @@ pub struct Grain {
 /// One row of the edit list: a grain placed at `place_ms` on the output, cut from the source at
 /// `source_ms`, played reversed or not. The `rw` grain log (`--dump-grains`) is the same data with a
 /// window index in place of `place_ms` and no reverse column; this is the form the q, poly and lib logs use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Edit {
     pub place_ms: i64,
     pub source_ms: i64,
@@ -137,6 +137,10 @@ pub struct Edit {
     pub shaped: bool,
     /// Source cut length before the snap stretch (`m q` snap). 0 = not recorded; the grain is then `len_ms` long.
     pub cut_ms: i64,
+    /// Polyrhythm stream the grain belongs to (its own canvas before the fold). 0 = single stream.
+    pub stream: usize,
+    /// The stream's own band (`pr ratio:low-high`). `None` = the mix's bands.
+    pub band: Option<(f64, f64)>,
 }
 
 /// The edit list of an `rw` plan: each grain is placed where the previous grains end on the output
@@ -158,6 +162,8 @@ pub fn edit_list(plan: &Plan) -> Vec<Edit> {
                 slot: 0,
                 shaped: false,
                 cut_ms: 0,
+                stream: 0,
+                band: None,
             };
             at += g.out_ms;
             e

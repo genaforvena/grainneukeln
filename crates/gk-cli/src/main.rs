@@ -284,6 +284,8 @@ pub fn render_poly(
             slot: 0,
             shaped: false,
             cut_ms: 0,
+            stream: 0,
+            band: None,
         })
         .collect();
     // Python cuts every channel from the same grain starts (`_create_grain`), so one plan renders all channels.
@@ -432,6 +434,8 @@ pub fn render_q_pattern(
             slot: g.slot,
             shaped: g.shaped,
             cut_ms: g.cut_ms,
+            stream: 0,
+            band: None,
         })
         .collect();
     // Python cuts every channel of the stereo AudioSegment from the same grain starts and reverses
