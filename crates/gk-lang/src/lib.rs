@@ -194,6 +194,11 @@ pub fn evaluate_with_onsets(
             "pick" if s.args.first().map(String::as_str) == Some("random") => {
                 pick_random(&mut list, &mut rng, total_ms);
             }
+            "backwards" => {
+                if let Some(p) = parse_probability(&s.args) {
+                    backwards(&mut list, &mut rng, p);
+                }
+            }
             _ => {}
         }
     }
@@ -220,6 +225,22 @@ fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64) {
     }
     for e in list.iter_mut() {
         e.source_ms = Some((next_u64(rng) % total) as i64);
+    }
+}
+
+/// One probability argument in 0..=1; anything else is `None` (the list is kept).
+fn parse_probability(args: &[String]) -> Option<f64> {
+    let [word] = args else { return None };
+    let p: f64 = word.parse().ok()?;
+    (p.is_finite() && (0.0..=1.0).contains(&p)).then_some(p)
+}
+
+/// `backwards P`: each grain plays backwards with probability P. One draw per grain in list order
+/// from the script's stream, taken whatever P is, so later random statements do not shift.
+fn backwards(list: &mut [Edit], rng: &mut u64, p: f64) {
+    for e in list.iter_mut() {
+        let u = (next_u64(rng) >> 11) as f64 / (1u64 << 53) as f64;
+        e.reversed = u < p;
     }
 }
 
@@ -481,6 +502,60 @@ mod tests {
         let edits = evaluate_with_onsets(&parse("grid 1 | pick onset"), 500.0, 1000.0, &[]);
         let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
         assert_eq!(src, [Some(0), Some(500)]);
+    }
+
+    fn reversed_flags(s: &str) -> Vec<bool> {
+        evaluate(&parse(s), 500.0, 10_000.0)
+            .iter()
+            .map(|e| e.reversed)
+            .collect()
+    }
+
+    #[test]
+    fn backwards_one_reverses_every_grain_and_keeps_order() {
+        let edits = evaluate(&parse("grid 1 | backwards 1"), 500.0, 2000.0);
+        let places: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        assert_eq!(places, [0, 500, 1000, 1500]);
+        assert!(edits.iter().all(|e| e.reversed));
+    }
+
+    #[test]
+    fn backwards_zero_reverses_no_grain() {
+        assert!(reversed_flags("grid 1 | backwards 0").iter().all(|r| !r));
+    }
+
+    #[test]
+    fn backwards_half_is_seeded_and_repeats_for_the_same_seed() {
+        let a = reversed_flags("seed 7 | grid 1 | backwards 0.5");
+        assert_eq!(a.len(), 20);
+        assert_eq!(a, reversed_flags("seed 7 | grid 1 | backwards 0.5"));
+        assert_ne!(a, reversed_flags("seed 8 | grid 1 | backwards 0.5"));
+        assert!(a.iter().any(|r| *r) && a.iter().any(|r| !*r));
+    }
+
+    #[test]
+    fn backwards_malformed_or_out_of_range_leaves_the_list_alone() {
+        assert!(reversed_flags("grid 1 | backwards 1.5").iter().all(|r| !r));
+        assert!(reversed_flags("grid 1 | backwards -0.1").iter().all(|r| !r));
+        assert!(reversed_flags("grid 1 | backwards x").iter().all(|r| !r));
+        assert!(reversed_flags("grid 1 | backwards").iter().all(|r| !r));
+    }
+
+    #[test]
+    fn backwards_does_not_touch_the_source_time() {
+        let before: Vec<Option<i64>> = evaluate(&parse("grid 1 | pick random"), 500.0, 10_000.0)
+            .iter()
+            .map(|e| e.source_ms)
+            .collect();
+        let after: Vec<Option<i64>> = evaluate(
+            &parse("grid 1 | pick random | backwards 0.5"),
+            500.0,
+            10_000.0,
+        )
+        .iter()
+        .map(|e| e.source_ms)
+        .collect();
+        assert_eq!(before, after);
     }
 
     fn args(words: &[&str]) -> Vec<String> {
