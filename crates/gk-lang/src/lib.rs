@@ -6,7 +6,8 @@
 //! `grid N` creates the list (one grain per window of N beats, constant beat only) and placement
 //! operators (`euclid`) replace it, using gk-mix's verified placement. Under the identity source (no
 //! `pick` yet) a grain's `source_ms` is its own slot time; `slice` sets each grain's length and taper;
-//! `pick onset` (given the onset list) is written; `pick random` and the rest are not.
+//! `pick onset` (given the onset list) and `pick random` (seeded by `seed`, default 0) are written; the
+//! rest are not.
 
 /// One grain of an edit list: where it lands on the output, where it is cut from the source, and
 /// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms` is
@@ -157,8 +158,14 @@ pub fn evaluate_with_onsets(
 ) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = Grain::default_for(beat_ms);
+    let mut rng: u64 = 0;
     for s in &script.statements {
         match s.op.as_str() {
+            "seed" => {
+                if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
+                    rng = v;
+                }
+            }
             "slice" => {
                 if let Some(g) = parse_slice(&s.args, beat_ms) {
                     grain = g;
@@ -184,11 +191,36 @@ pub fn evaluate_with_onsets(
             "pick" if s.args.first().map(String::as_str) == Some("onset") => {
                 pick_onset(&mut list, onsets);
             }
+            "pick" if s.args.first().map(String::as_str) == Some("random") => {
+                pick_random(&mut list, &mut rng, total_ms);
+            }
             _ => {}
         }
     }
     list.sort_by_key(|e| e.place_ms);
     list
+}
+
+/// splitmix64 (public domain constants): one stream per script, started by `seed` (default 0) and drawn
+/// in statement order, so the same script, source and seed give the same bytes. No dependency.
+fn next_u64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// `pick random`: each grain's source time is a whole-ms position drawn uniformly from the source
+/// (`0..total_ms`), one draw per grain in list order. A source with no length draws nothing.
+fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64) {
+    let total = total_ms.floor() as u64;
+    if total == 0 {
+        return;
+    }
+    for e in list.iter_mut() {
+        e.source_ms = Some((next_u64(rng) % total) as i64);
+    }
 }
 
 /// `pick onset`: each grain's source time becomes the first onset at or after its own source time
@@ -413,6 +445,34 @@ mod tests {
         assert_eq!(src, [Some(120), Some(500), Some(1200), Some(1500)]);
         let places: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
         assert_eq!(places, [0, 500, 1000, 1500]);
+    }
+
+    #[test]
+    fn pick_random_is_seeded_and_repeats_for_the_same_seed() {
+        let src = |s: &str| -> Vec<Option<i64>> {
+            evaluate(&parse(s), 500.0, 10_000.0)
+                .iter()
+                .map(|e| e.source_ms)
+                .collect()
+        };
+        let a = src("seed 7 | grid 1 | pick random");
+        assert_eq!(a.len(), 20);
+        assert_eq!(a, src("seed 7 | grid 1 | pick random"));
+        assert_ne!(a, src("seed 8 | grid 1 | pick random"));
+        assert!(a
+            .iter()
+            .all(|s| matches!(s, Some(v) if (0..10_000).contains(v))));
+    }
+
+    #[test]
+    fn pick_random_without_a_seed_uses_seed_zero_and_is_still_repeatable() {
+        let s = parse("grid 1 | pick random");
+        let one = evaluate(&s, 500.0, 4000.0);
+        assert_eq!(one, evaluate(&s, 500.0, 4000.0));
+        assert_eq!(
+            one,
+            evaluate(&parse("seed 0 | grid 1 | pick random"), 500.0, 4000.0)
+        );
     }
 
     #[test]
