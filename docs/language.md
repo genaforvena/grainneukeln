@@ -56,10 +56,9 @@ euclid 3 8
 ```
 
 **Numbers are bare (decided, answers LANGUAGE #1099).** `slice 250` is 250 ms, `env 8` is an 8 % taper,
-`seed 42` is a plain integer. `/2` and `*2` are beat fractions (half a beat, twice a beat). No unit letters
-are written: `250ms` and `8%` are not in v1, so there is one form everywhere.
-What a typed unit does today: the word `400ms` does not parse, so that setting keeps its old value and no
-note is printed (the note for it is an open gap, not yet written). Write `400`, not `400ms`; write `12`, not `12%`.
+`seed 42` is a plain integer. `/2` and `*2` are beat fractions (half a beat, twice a beat). The bare number is the form
+to write: `slice 400` and `env 12`. The program also accepts the suffixes `slice 400ms` and
+`env 12%`, so an old habit runs as meant. The docs do not promise them: write the bare number.
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 

@@ -757,6 +757,12 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
 
 /// The closest operator name by edit distance, if it is close enough to be a typo.
 fn nearest(op: &str) -> Option<&'static str> {
+    // Words a user reaches for that name an operator under another spelling (novice PROGRAM #1209).
+    match op {
+        "slower" | "faster" | "slow" | "fast" | "speed" | "tempo" => return Some("stretch"),
+        "reverse" | "reversed" | "backward" => return Some("backwards"),
+        _ => {}
+    }
     OPERATORS
         .iter()
         .chain(SETTINGS.iter())
@@ -1439,6 +1445,18 @@ mod tests {
                 "'backwards 2' (statement 2): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'ss 0' (statement 3): ss takes one positive ratio (e.g. ss 0.9); the speeds are unchanged (dropped)",
                 "'mirror 3' (statement 4): mirror takes no argument; the list is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn common_wrong_words_point_at_the_right_operator() {
+        let s = parse("grid 1 | slower 2 | reverse 0.5");
+        assert_eq!(
+            s.notes,
+            [
+                "'slower 2' (statement 2): unknown operator 'slower' (dropped); did you mean 'stretch'?",
+                "'reverse 0.5' (statement 3): unknown operator 'reverse' (dropped); did you mean 'backwards'?",
             ]
         );
     }
