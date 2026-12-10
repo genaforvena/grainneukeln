@@ -123,6 +123,12 @@ pub struct Edit {
     pub place_ms: i64,
     pub source_ms: i64,
     pub reversed: bool,
+    /// Grain length on the output (ms). 0 = not yet recorded by this plan (step 2 of L2 fills it).
+    pub len_ms: i64,
+    /// Slice taper percent (`slice ... env`). 0 = no taper recorded yet.
+    pub env_pct: i64,
+    /// Speed in thousandths (`ss`). 1000 = unchanged.
+    pub speed_milli: i64,
 }
 
 /// The edit list of an `rw` plan: each grain is placed where the previous grains end on the output
@@ -137,6 +143,9 @@ pub fn edit_list(plan: &Plan) -> Vec<Edit> {
                 place_ms: at,
                 source_ms: g.start_ms,
                 reversed: g.reversed,
+                len_ms: 0,
+                env_pct: 0,
+                speed_milli: 1000,
             };
             at += g.out_ms;
             e

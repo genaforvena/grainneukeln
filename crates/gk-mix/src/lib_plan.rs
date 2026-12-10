@@ -146,6 +146,9 @@ pub fn lib_edits(
             place_ms: i as i64 * grain_len_ms,
             source_ms: positions[g],
             reversed: reverses.get(i).copied().unwrap_or(false),
+            len_ms: grain_len_ms,
+            env_pct: 0,
+            speed_milli: 1000,
         })
         .collect()
 }
