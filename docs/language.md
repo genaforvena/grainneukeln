@@ -68,8 +68,7 @@ The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line scr
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement. Add
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. Example:
-`gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** `pick onset` has no onset list
-(it leaves the grains alone), the source is one file (no URL or search string in the script command), and
+`gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** the source is one file (no URL or search string in the script command), and
 the amc commands are still the way to make the release modes. Use the `amc` shorthand in the table below for those.
 
 ## Evaluation order (decided)

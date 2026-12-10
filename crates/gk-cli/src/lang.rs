@@ -2,8 +2,8 @@
 //! edit list with the same grain renderer for every script. OUT is a WAV path; its MP3 is written next to it
 //! with the same stem. The output is levelled with `normalize_loudness`, as every amc render is.
 //!
-//! First step of L3 (docs/language.md): the beat grid comes from the M1 beat list, `pick onset` has no onset
-//! list yet, and grain speed is applied with gk-stretch's pitch-keeping `change_tempo`.
+//! First step of L3 (docs/language.md): the beat grid comes from the M1 beat list, `pick onset` reads the
+//! source's onset list (gk-onset, raw positions), and grain speed is applied with gk-stretch's pitch-keeping `change_tempo`.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -77,7 +77,18 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     let beats = crate::beats::beats_ms(&source);
     let grid = gk_grid::grid_ms(&beats, total_ms.round_ties_even());
     let beat_ms = gk_grains::beat_interval(&grid) as f64;
-    let (edits, run_notes) = gk_lang::evaluate_with_notes(&script, beat_ms, total_ms, &[]);
+    // `pick onset` reads the source's raw onset positions; the detector runs only when a script asks for them.
+    let wants_onsets = script
+        .statements
+        .iter()
+        .any(|s| s.op == "pick" && s.args.first().map(String::as_str) == Some("onset"));
+    let onsets = if wants_onsets {
+        let mono = gk_onset::mono(&source.samples, source.channels);
+        gk_onset::detect::onset_positions_ms(&mono, rate, 0.0)
+    } else {
+        Vec::new()
+    };
+    let (edits, run_notes) = gk_lang::evaluate_with_notes(&script, beat_ms, total_ms, &onsets);
     for note in &run_notes {
         eprintln!("note: {note}");
     }
@@ -97,7 +108,7 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             notes: Vec::new(),
         };
         if script.statements.iter().any(|s| s.op == "mute")
-            && !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, &[]).is_empty()
+            && !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, &onsets).is_empty()
         {
             eprintln!("mute removed every grain: nothing to write");
         } else {
