@@ -276,6 +276,9 @@ fn no_downloader(_: &str, _: &std::path::Path) -> Result<PathBuf, String> {
 
 /// The status line while a URL downloads on its worker thread.
 pub const DOWNLOADING: &str = "Downloading the audio of this URL…";
+/// The status line for a loaded source with no beat (Python `SourcePanel._finish`): a loader returns exactly this
+/// text as its summary, and the status shows it without the "✓ Loaded:" tick.
+pub const NOT_LATCHED: &str = "Loaded, but 0 beats — source too steady/silent to latch a pulse";
 /// The status while a local file is read on a worker thread (Python `load()` shows "Loading…").
 pub const LOADING: &str = "Loading…";
 
@@ -1115,6 +1118,10 @@ impl App {
                 self.source_path = text.to_string();
                 // Python saves the session when a source finishes loading, so a restart recovers the path.
                 self.checkpoint();
+                if summary == NOT_LATCHED {
+                    // Python `_finish`: a source with no beat is "Loaded, but", with no tick.
+                    return NOT_LATCHED.to_string();
+                }
                 format!("✓ Loaded: {summary}")
             }
             Err(reason) => format!("Load failed: {reason}"),
@@ -2226,6 +2233,23 @@ mod tests {
         app.wait_source();
         assert!(app.source_loaded);
         assert_eq!(app.source_status.as_deref(), Some("✓ Loaded: slow clip"));
+    }
+
+    #[test]
+    fn a_source_with_no_beat_says_loaded_but_without_tick() {
+        // Python `SourcePanel._finish`: "Loaded, but 0 beats — ..." and no tick, the source still loads.
+        fn steady_loader(_: &str) -> Result<(String, i64), String> {
+            Ok((NOT_LATCHED.to_string(), 0))
+        }
+        let mut app = App::with_wiring(accept_only_amc, steady_loader);
+        app.source_text = "./steady.wav".to_string();
+        app.submit_source();
+        app.wait_source();
+        assert!(app.source_loaded);
+        assert_eq!(
+            app.source_status.as_deref(),
+            Some("Loaded, but 0 beats — source too steady/silent to latch a pulse")
+        );
     }
 
     #[test]

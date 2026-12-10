@@ -759,8 +759,7 @@ fn parse_amc_for_tui(line: &str) -> Result<String, String> {
 fn load_source_for_tui(path: &str) -> Result<(String, i64), String> {
     let cutter = gk_cutter::load::load_cutter(path)?;
     if cutter.beats.is_empty() {
-        let note = "0 beats — source too steady/silent to latch a pulse";
-        return Ok((note.to_string(), cutter.sample_length));
+        return Ok((gk_tui::app::NOT_LATCHED.to_string(), cutter.sample_length));
     }
     let summary = format!(
         "{} beats · default cut {} ms · ready to grind",

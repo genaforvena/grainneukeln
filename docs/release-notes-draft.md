@@ -57,3 +57,5 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - Video bitrate is sized to the length: a 5-minute video is about 40 MB at worst (471c65f). Measured: a 60-second
   clip is 3.9 MB; a 5-minute high-motion test clip at the 900 kbit/s maxrate is 39,976,653 bytes (99e207b in gk-bot;
   the bot's own repo, not gk).
+- TUI source panel: a file with no beat (too steady or silent) now reads "Loaded, but 0 beats — source too steady/silent
+  to latch a pulse" with no tick, as the Python panel did (novice-independent; oracle row 45, mishe #1144).
