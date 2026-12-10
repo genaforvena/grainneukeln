@@ -259,7 +259,13 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
                 pick_random(&mut list, &mut rng, total_ms);
             }
             "backwards" => {
-                if let Some(p) = parse_probability(&s.args) {
+                // A bare `backwards` means every grain (P = 1); the number is optional.
+                let p = if s.args.is_empty() {
+                    Some(1.0)
+                } else {
+                    parse_probability(&s.args)
+                };
+                if let Some(p) = p {
                     backwards(&mut list, &mut rng, p);
                 }
             }
@@ -745,7 +751,15 @@ mod tests {
         assert!(reversed_flags("grid 1 | backwards 1.5").iter().all(|r| !r));
         assert!(reversed_flags("grid 1 | backwards -0.1").iter().all(|r| !r));
         assert!(reversed_flags("grid 1 | backwards x").iter().all(|r| !r));
-        assert!(reversed_flags("grid 1 | backwards").iter().all(|r| !r));
+        assert!(reversed_flags("grid 1 | backwards 1 0").iter().all(|r| !r));
+    }
+
+    #[test]
+    fn bare_backwards_means_every_grain() {
+        let flags = reversed_flags("grid 1 | backwards");
+        assert!(!flags.is_empty());
+        assert!(flags.iter().all(|r| *r));
+        assert_eq!(flags, reversed_flags("grid 1 | backwards 1"));
     }
 
     #[test]
