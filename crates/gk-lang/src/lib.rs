@@ -763,8 +763,17 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         ),
         // The evaluator reads hits and steps as two integers; anything else used to be a silent no-op.
         "euclid" if !euclid_args_parse(args) => Some(
-            "euclid takes hits and steps as two whole numbers (euclid 3 8); the list is unchanged"
+            "euclid takes hits and steps as two whole numbers with 0 <= hits <= steps and steps 1 or more (euclid 3 8); the list is unchanged"
                 .into(),
+        ),
+        // A non-numeric or zero grid used to empty the list without a word; `grid` alone is 2 beats.
+        "grid" if !grid_args_parse(args) => Some(
+            "grid takes a whole number of beats above 0 (grid 2), or nothing for 2 beats; the list is unchanged"
+                .into(),
+        ),
+        // The seed is a setting, not an operator: a bad one used to keep the old seed silently.
+        "seed" if !matches!(args, [v] if v.parse::<u64>().is_ok()) => Some(
+            "seed takes one whole number (seed 7); the seed is unchanged".into(),
         ),
         "poly" if poly_counts(args).is_none() => Some(
             "poly takes counts joined by against (poly 4 against 3); the list is unchanged".into(),
@@ -786,7 +795,22 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
 
 /// `euclid HITS STEPS`: the evaluator reads the first two words as whole numbers.
 fn euclid_args_parse(args: &[String]) -> bool {
-    args.len() >= 2 && args[0].parse::<i64>().is_ok() && args[1].parse::<i64>().is_ok()
+    match args {
+        [k, n, ..] => match (k.parse::<i64>(), n.parse::<i64>()) {
+            (Ok(k), Ok(n)) => n >= 1 && (0..=n).contains(&k),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `grid` takes nothing (2 beats) or one whole number of beats above 0.
+fn grid_args_parse(args: &[String]) -> bool {
+    match args {
+        [] => true,
+        [n] => n.parse::<i64>().is_ok_and(|v| v > 0),
+        _ => false,
+    }
 }
 
 /// The closest operator name by edit distance, if it is close enough to be a typo.
@@ -1520,6 +1544,24 @@ mod tests {
         assert!(s.notes[2].starts_with("'pick random 2' (statement 4): pick takes random or onset"));
         assert!(s.notes[3].starts_with("'slice' (statement 5): slice takes a length"));
         assert!(parse("grid 1 | pick random | pick onset").notes.is_empty());
+    }
+
+    #[test]
+    fn a_degenerate_euclid_grid_or_seed_says_so() {
+        // Found by probing odd scripts (porter 2026-12-10): these emptied the list or kept the seed silently.
+        let s = parse("grid 1 | euclid 3 0 | euclid 9 8 | seed x | seed");
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(s.notes.len(), 4, "{:?}", s.notes);
+        assert!(s.notes[0].starts_with("'euclid 3 0' (statement 2): euclid takes hits"));
+        assert!(s.notes[1].starts_with("'euclid 9 8' (statement 3): euclid takes hits"));
+        assert!(s.notes[2].starts_with("'seed x' (statement 4): seed takes one whole number"));
+        assert!(s.notes[3].starts_with("'seed' (statement 5): seed takes one whole number"));
+        let g = parse("grid 0 | grid x");
+        assert_eq!(g.statements.len(), 0, "{:?}", g.statements);
+        assert!(g.notes[0].starts_with("'grid 0' (statement 1): grid takes a whole number"));
+        assert!(g.notes[1].starts_with("'grid x' (statement 2): grid takes a whole number"));
+        // Valid forms stay silent, and zero hits is a rest, not an error.
+        assert!(parse("seed 7 | grid | euclid 0 8").notes.is_empty());
     }
 
     #[test]
