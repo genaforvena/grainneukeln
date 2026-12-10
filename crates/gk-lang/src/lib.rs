@@ -5,7 +5,8 @@
 //! `operator arguments`. Unknown operators are dropped with a note; the rest still runs.
 //! `grid N` creates the list (one grain per window of N beats, constant beat only) and placement
 //! operators (`euclid`) replace it, using gk-mix's verified placement. Under the identity source (no
-//! `pick` yet) a grain's `source_ms` is its own slot time; `slice`, `pick` and the rest are not written yet.
+//! `pick` yet) a grain's `source_ms` is its own slot time; `slice` sets each grain's length and taper; `pick`
+//! and the rest are not written yet.
 
 /// One grain of an edit list: where it lands on the output, where it is cut from the source, and
 /// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms` is
@@ -15,6 +16,68 @@ pub struct Edit {
     pub place_ms: i64,
     pub source_ms: Option<i64>,
     pub reversed: bool,
+    /// Grain length (ms) and edge taper (% of the grain) in effect when the statement ran.
+    pub len_ms: i64,
+    pub env_pct: i64,
+}
+
+/// The `slice` setting: grain length and edge taper for the grids and placements that follow it.
+/// Default is one beat and an 8 % taper (docs/language.md, "slice").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grain {
+    pub len_ms: i64,
+    pub env_pct: i64,
+}
+
+impl Grain {
+    /// The default setting at one beat of `beat_ms`.
+    pub fn default_for(beat_ms: f64) -> Grain {
+        Grain {
+            len_ms: beat_ms.round() as i64,
+            env_pct: 8,
+        }
+    }
+}
+
+/// Parse the words of a `slice` statement: `LEN [env PCT]`, LEN in ms (`250`, `250ms`), or `/N`
+/// and `*N` of one beat. Returns `None` (the setting is kept) for anything malformed or for a
+/// length that is not positive; `env` must be 0..=100 (`env 0` turns the taper off).
+pub fn parse_slice(args: &[String], beat_ms: f64) -> Option<Grain> {
+    let len_word = args.first()?;
+    let len_ms = if let Some(d) = len_word.strip_prefix('/') {
+        let n: i64 = d.parse().ok()?;
+        if n <= 0 {
+            return None;
+        }
+        (beat_ms / n as f64).round() as i64
+    } else if let Some(m) = len_word.strip_prefix('*') {
+        let n: i64 = m.parse().ok()?;
+        if n <= 0 {
+            return None;
+        }
+        (beat_ms * n as f64).round() as i64
+    } else {
+        len_word
+            .strip_suffix("ms")
+            .unwrap_or(len_word)
+            .parse()
+            .ok()?
+    };
+    if len_ms <= 0 {
+        return None;
+    }
+    let env_pct = match args.get(1..) {
+        None | Some([]) => 8,
+        Some([kw, pct]) if kw == "env" => {
+            let p: i64 = pct.strip_suffix('%').unwrap_or(pct).parse().ok()?;
+            if !(0..=100).contains(&p) {
+                return None;
+            }
+            p
+        }
+        Some(_) => return None,
+    };
+    Some(Grain { len_ms, env_pct })
 }
 
 /// Output times (ms, rounded) of the hits of `E(k, n)` tiled over `total_ms`: the placement that the
@@ -22,7 +85,7 @@ pub struct Edit {
 /// Source is the identity (docs/language.md, "Evaluation order"): each hit reads the source at its
 /// own slot time, so `source_ms` equals the pre-stretch `place_ms`. Degenerate arguments give no
 /// hits (never an error): see gk-mix `euclidean` and `grid_slots`.
-pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
+pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
     let pattern = gk_mix::quantize::euclidean(k, n);
     gk_mix::quantize::grid_slots(beat_ms, &pattern, total_ms, 1.0)
         .into_iter()
@@ -32,16 +95,18 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
                 place_ms: ms,
                 source_ms: Some(ms),
                 reversed: false,
+                len_ms: grain.len_ms,
+                env_pct: grain.env_pct,
             }
         })
         .collect()
 }
 
 /// Grains of `grid N` over a constant beat: one grain at the start of each window of `N` beats,
-/// read at its own time (identity source). Until `slice` is evaluated a grain is one beat long
-/// (docs/language.md, "grid N"). `N` defaults to 2 when absent; a non-positive or malformed `N`
+/// read at its own time (identity source). Its length and taper are the `slice` setting in effect
+/// (default one beat, docs/language.md, "grid N"). `N` defaults to 2 when absent; a non-positive or malformed `N`
 /// gives no grains, never an error.
-pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
+pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
     let beats = match n {
         None => 2,
         Some(word) => match word.parse::<i64>() {
@@ -65,6 +130,8 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
             place_ms: ms,
             source_ms: Some(ms),
             reversed: false,
+            len_ms: grain.len_ms,
+            env_pct: grain.env_pct,
         });
         i += 1;
     }
@@ -78,8 +145,14 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
 /// The result is sorted by output time.
 pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
+    let mut grain = Grain::default_for(beat_ms);
     for s in &script.statements {
         match s.op.as_str() {
+            "slice" => {
+                if let Some(g) = parse_slice(&s.args, beat_ms) {
+                    grain = g;
+                }
+            }
             "grid" => {
                 let parsed = match s.args.as_slice() {
                     [] => Some(None),
@@ -87,14 +160,14 @@ pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
                     _ => None,
                 };
                 if let Some(n) = parsed {
-                    list = grid_starts(n, beat_ms, total_ms);
+                    list = grid_starts(n, beat_ms, total_ms, grain);
                 }
             }
             "euclid" => {
                 let k = s.args.first().and_then(|w| w.parse::<i64>().ok());
                 let n = s.args.get(1).and_then(|w| w.parse::<i64>().ok());
                 if let (Some(k), Some(n)) = (k, n) {
-                    list = euclid_places(k, n, beat_ms, total_ms);
+                    list = euclid_places(k, n, beat_ms, total_ms, grain);
                 }
             }
             _ => {}
@@ -249,7 +322,7 @@ mod tests {
     #[test]
     fn euclid_three_of_eight_over_800ms_lands_on_0_300_600() {
         // beat 800 ms, n = 8: slot 100 ms. E(3, 8) hits slots 0, 3 and 6 (x..x..x.).
-        let places: Vec<i64> = euclid_places(3, 8, 800.0, 800.0)
+        let places: Vec<i64> = euclid_places(3, 8, 800.0, 800.0, Grain::default_for(800.0))
             .iter()
             .map(|e| e.place_ms)
             .collect();
@@ -260,7 +333,7 @@ mod tests {
     fn euclid_under_identity_source_reads_each_hit_at_its_own_slot() {
         // docs/language.md worked example, one beat = 800 ms here: hits at 0, 300, 600 read the
         // source at the same times (identity source, no pick, not stretched).
-        let edits = euclid_places(3, 8, 800.0, 800.0);
+        let edits = euclid_places(3, 8, 800.0, 800.0, Grain::default_for(800.0));
         let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
         assert_eq!(src, [Some(0), Some(300), Some(600)]);
         assert!(edits.iter().all(|e| !e.reversed));
@@ -268,9 +341,9 @@ mod tests {
 
     #[test]
     fn euclid_degenerate_arguments_give_no_edits() {
-        assert!(euclid_places(0, 8, 800.0, 800.0).is_empty());
-        assert!(euclid_places(3, 0, 800.0, 800.0).is_empty());
-        assert!(euclid_places(3, 8, 0.0, 800.0).is_empty());
+        assert!(euclid_places(0, 8, 800.0, 800.0, Grain::default_for(800.0)).is_empty());
+        assert!(euclid_places(3, 0, 800.0, 800.0, Grain::default_for(800.0)).is_empty());
+        assert!(euclid_places(3, 8, 0.0, 800.0, Grain::default_for(800.0)).is_empty());
     }
 
     #[test]
@@ -299,6 +372,86 @@ mod tests {
             .map(|e| e.place_ms)
             .collect();
         assert_eq!(places5, [0, 125, 188, 313, 375]);
+    }
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn slice_forms_parse_to_ms_beat_fractions_and_env() {
+        // one beat is 500 ms here.
+        assert_eq!(
+            parse_slice(&args(&["250"]), 500.0),
+            Some(Grain {
+                len_ms: 250,
+                env_pct: 8
+            })
+        );
+        assert_eq!(
+            parse_slice(&args(&["250ms"]), 500.0),
+            Some(Grain {
+                len_ms: 250,
+                env_pct: 8
+            })
+        );
+        assert_eq!(
+            parse_slice(&args(&["/2"]), 500.0),
+            Some(Grain {
+                len_ms: 250,
+                env_pct: 8
+            })
+        );
+        assert_eq!(
+            parse_slice(&args(&["*2"]), 500.0),
+            Some(Grain {
+                len_ms: 1000,
+                env_pct: 8
+            })
+        );
+        assert_eq!(
+            parse_slice(&args(&["400", "env", "12%"]), 500.0),
+            Some(Grain {
+                len_ms: 400,
+                env_pct: 12
+            })
+        );
+        assert_eq!(
+            parse_slice(&args(&["/4", "env", "0"]), 500.0),
+            Some(Grain {
+                len_ms: 125,
+                env_pct: 0
+            })
+        );
+    }
+
+    #[test]
+    fn slice_malformed_or_non_positive_keeps_the_setting() {
+        for bad in [
+            &["0"][..],
+            &["/0"],
+            &["*-1"],
+            &["x"],
+            &["250", "env"],
+            &["250", "env", "101"],
+            &["250", "loud", "3"],
+        ] {
+            assert_eq!(parse_slice(&args(bad), 500.0), None, "{bad:?}");
+        }
+        // the grid after a bad slice keeps the default one-beat grain.
+        let edits = evaluate(&parse("slice 0 | grid 2"), 500.0, 1000.0);
+        assert_eq!(edits.len(), 1);
+        assert_eq!((edits[0].len_ms, edits[0].env_pct), (500, 8));
+    }
+
+    #[test]
+    fn slice_sets_grain_length_for_grids_and_placements_after_it() {
+        let edits = evaluate(&parse("slice /2 env 0 | grid 2"), 500.0, 2000.0);
+        assert_eq!(edits.len(), 2);
+        assert!(edits.iter().all(|e| e.len_ms == 250 && e.env_pct == 0));
+        let hits = evaluate(&parse("slice 100 | euclid 3 8"), 500.0, 500.0);
+        assert!(hits.iter().all(|e| e.len_ms == 100 && e.env_pct == 8));
+        assert_eq!(hits.len(), 3);
     }
 
     #[test]
