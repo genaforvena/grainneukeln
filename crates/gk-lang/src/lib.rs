@@ -756,8 +756,32 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT (slice 250 env 8); the slice is unchanged"
                 .into(),
         ),
+        // The evaluator reads hits and steps as two integers; anything else used to be a silent no-op.
+        "euclid" if !euclid_args_parse(args) => Some(
+            "euclid takes hits and steps as two whole numbers (euclid 3 8); the list is unchanged"
+                .into(),
+        ),
+        "poly" if poly_counts(args).is_none() => Some(
+            "poly takes counts joined by against (poly 4 against 3); the list is unchanged".into(),
+        ),
+        "mute" if mute_beats(args).is_none() => Some(
+            "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
+        ),
+        "stretch" if parse_ratio(args).is_none() => Some(
+            "stretch takes one positive ratio (e.g. stretch 0.5 or stretch 2); the length is unchanged"
+                .into(),
+        ),
+        "mix" if mix_script(args).is_none() => Some(
+            "mix takes one quoted script (mix \"grid 2 | pat bembe\"), with no mix inside it; the list is unchanged"
+                .into(),
+        ),
         _ => None,
     }
+}
+
+/// `euclid HITS STEPS`: the evaluator reads the first two words as whole numbers.
+fn euclid_args_parse(args: &[String]) -> bool {
+    args.len() >= 2 && args[0].parse::<i64>().is_ok() && args[1].parse::<i64>().is_ok()
 }
 
 /// The closest operator name by edit distance, if it is close enough to be a typo.
@@ -794,6 +818,31 @@ fn edit_distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_euclid_poly_mute_stretch_and_mix_say_so() {
+        for src in [
+            "grid 4 | euclid x 8",
+            "grid 4 | euclid 3",
+            "grid 4 | poly 4 against x",
+            "grid 4 | mute x",
+            "grid 4 | stretch",
+            "grid 4 | mix",
+            "grid 1 | mix \"grid 2 | mix \"pat bembe\"\"",
+        ] {
+            let notes = parse(src).notes;
+            assert_eq!(notes.len(), 1, "no note for {src}: {notes:?}");
+            assert!(
+                notes[0].contains("(dropped)") || notes[0].contains("unchanged"),
+                "{notes:?}"
+            );
+        }
+        assert!(
+            parse("grid 4 | euclid 3 8 | poly 4 against 3 | mute 2,4 | stretch 0.5")
+                .notes
+                .is_empty()
+        );
+    }
 
     #[test]
     fn euclid_three_of_eight_over_800ms_lands_on_0_300_600() {

@@ -26,6 +26,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Bad arguments say so** (this commit): `backwards 2`, `ss 0` and `mirror 3` are dropped with a note that says what stayed the same; before, they were silently ignored. The WAV is unchanged.
 - **Malformed slice says so** (this commit): `slice 250%`, `slice 0` and `slice 250 env 200` are dropped with a note; the slice length stays as it was. Before, they were silently ignored.
 - **Common wrong words get a hint** (this commit): `slower`, `faster`, `speed` and `tempo` say "did you mean 'stretch'", and `reverse` says "did you mean 'backwards'". The dropped statement is unchanged.
+- **Malformed euclid, poly, mute, stretch and mix say so** (this commit): `euclid x 8`, `poly 4 against x`, `mute x`, bare `stretch` and bare `mix` in a script are dropped with a note; before, they were silently ignored. The WAV is unchanged for the rest of the script.
 - **README opens with the language** (dc2c738): one-liner, file example, the operator table with status, and the error behaviour; `amc` is now a Shorthand section. `amc` output is not yet byte-identical to its script.
 - **A grid after a placement says so** (e9f6456): `pat tresillo | grid 1` replaces the pattern with a grid; the script now
   notes it (docs: grid must come first). The bytes are unchanged.
