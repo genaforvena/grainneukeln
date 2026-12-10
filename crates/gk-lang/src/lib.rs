@@ -827,6 +827,9 @@ mod tests {
             "grid 4 | poly 4 against x",
             "grid 4 | mute x",
             "grid 4 | stretch",
+            "grid 4 | stretch 0",
+            "grid 4 | stretch -1",
+            "grid 4 | stretch x",
             "grid 4 | mix",
             "grid 1 | mix \"grid 2 | mix \"pat bembe\"\"",
         ] {
