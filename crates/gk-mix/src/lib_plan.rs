@@ -81,8 +81,9 @@ pub fn library_features(source: &Audio, positions: &[i64], grain_len_ms: i64) ->
         .collect()
 }
 
-/// The grain sequence (indices into the grain list), `steps` long. Clustering is k-means seed 0 (Python
-/// `np.random.seed(0)` inside `cluster`); the walk draws from `default_rng(seed)`.
+/// The grain sequence (indices into the grain list), `steps` long. Clustering is k-means seeded with `seed`
+/// (Python `apply_seed` sets numpy's global RNG to `config.seed`, which scipy's `kmeans2` draws from); the walk
+/// draws from `default_rng(seed)`.
 pub fn lib_sequence(
     norm: &[Vec<f64>],
     k: usize,
@@ -90,7 +91,7 @@ pub fn lib_sequence(
     seed: u64,
     steps: usize,
 ) -> Vec<usize> {
-    let (labels, centroids) = cluster(norm, k, 0);
+    let (labels, centroids) = cluster(norm, k, seed as u32);
     let n_clusters = centroids.len();
     let n_grains = norm.len();
     let members: Vec<Vec<usize>> = (0..n_clusters)
@@ -303,6 +304,43 @@ mod stereo_tests {
         assert_eq!(
             library_features(&stereo, &positions, 250),
             library_features(&plain, &positions, 250)
+        );
+    }
+}
+
+#[cfg(test)]
+mod sequence_tests {
+    use super::*;
+
+    #[test]
+    fn lib_sequence_is_python_sequence_for_seed_7() {
+        // Oracle golden (lib sim, lk 3, real_rhythm, seed 7; Python `LibraryAutoMixer.mix` `sequence`, first 61
+        // steps). Python clusters with the seed as the numpy global seed, so labels are 1 0 2 1 1 1 1 0 2 1 1 1.
+        let norm: Vec<Vec<f64>> = [
+            [0.909, 0.182, 0.5, 1.0],
+            [0.045, 0.045, 0.5, 0.045],
+            [0.182, 0.545, 0.5, 0.182],
+            [0.818, 0.909, 0.5, 0.364],
+            [0.364, 0.727, 0.5, 0.636],
+            [0.636, 0.364, 0.5, 0.818],
+            [1.0, 0.273, 0.5, 0.909],
+            [0.045, 0.045, 0.5, 0.045],
+            [0.273, 1.0, 0.5, 0.273],
+            [0.545, 0.455, 0.5, 0.455],
+            [0.727, 0.636, 0.5, 0.545],
+            [0.455, 0.818, 0.5, 0.727],
+        ]
+        .iter()
+        .map(|r| r.to_vec())
+        .collect();
+        let golden = [
+            8, 8, 10, 4, 7, 3, 10, 4, 4, 5, 6, 8, 8, 2, 3, 0, 1, 7, 2, 2, 8, 11, 0, 11, 3, 7, 7, 7,
+            7, 9, 9, 1, 7, 9, 4, 7, 1, 1, 7, 2, 8, 8, 9, 4, 3, 1, 7, 1, 2, 8, 2, 8, 8, 6, 2, 2, 2,
+            8, 8, 2, 1,
+        ];
+        assert_eq!(
+            lib_sequence(&norm, 3, false, 7, golden.len()),
+            golden.to_vec()
         );
     }
 }
