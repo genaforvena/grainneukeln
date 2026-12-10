@@ -499,7 +499,16 @@ pub fn render_lib(
     // One draw list for the edit list and the render, so the log records the cuts actually reversed
     // instead of marking every cut forward.
     let reverses = gk_mix::lib_plan::reverse_draws(seq.len(), reverse_prob, seed);
-    let edits = gk_mix::lib_plan::lib_edits(&positions, grain_len_ms, &seq, &reverses);
+    // The render arguments, not the plan, set the taper and speed of every slot (see step 1b).
+    let edits: Vec<gk_grains::Edit> =
+        gk_mix::lib_plan::lib_edits(&positions, grain_len_ms, &seq, &reverses)
+            .into_iter()
+            .map(|e| gk_grains::Edit {
+                env_pct: env_pct.round_ties_even() as i64,
+                speed_milli: (grain_speed * 1000.0).round_ties_even() as i64,
+                ..e
+            })
+            .collect();
     let audio =
         gk_mix::lib_plan::render_lib(source, &edits, grain_len_ms, env_pct, bands, grain_speed)
             .map_err(|e| format!("band filter: {e}"))?;
