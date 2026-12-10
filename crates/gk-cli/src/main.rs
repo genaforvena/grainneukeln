@@ -115,13 +115,13 @@ pub struct Cli {
     /// Render a sequence whose parameters come from a Uxn ROM (default: the built-in one).
     #[arg(long, value_name = "ROM_PATH", num_args = 0..=1, default_missing_value = "__default__")]
     pub uxn_ctrl: Option<String>,
-    /// Number of Uxn ticks (default 8; 0 also means 8).
+    /// Number of Uxn ticks (default 8; 0 also means 8; negative is refused).
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub uxn_ticks: Option<i64>,
-    /// Step between Uxn tick numbers (default 1, the minimum).
+    /// Step between Uxn tick numbers (default 1; 0 and negative are refused).
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub uxn_stride: Option<i64>,
-    /// First Uxn tick number (default 0, the minimum).
+    /// First Uxn tick number (default 0; negative is refused).
     #[arg(long, value_name = "N", allow_negative_numbers = true)]
     pub uxn_start: Option<i64>,
     /// With --uxn-ctrl: feed the source's measured rhythm density back into each tick.
@@ -1388,16 +1388,28 @@ fn run_uxn_open_loop(cli: &mut Cli) -> ExitCode {
             }
         },
     };
-    // Python `args.uxn_ticks or 8`: an absent or zero count means 8; a negative count clamps to no ticks.
+    // Python `args.uxn_ticks or 8`: an absent or zero count means 8. A negative count, a stride
+    // below 1 or a negative start is refused with a note, not clamped to a silent empty run
+    // (novice PROGRAM #1325).
     let count = match cli.uxn_ticks {
         Some(t) if t != 0 => t,
         _ => 8,
     };
-    let ticks = gk_uxn::tick_numbers(
-        count,
-        cli.uxn_stride.unwrap_or(1),
-        cli.uxn_start.unwrap_or(0),
-    );
+    let stride = cli.uxn_stride.unwrap_or(1);
+    let start = cli.uxn_start.unwrap_or(0);
+    if count < 0 {
+        eprintln!("refused: --uxn-ticks must be 0 or more (0 means 8), got {count}");
+        return ExitCode::from(1);
+    }
+    if stride < 1 {
+        eprintln!("refused: --uxn-stride must be 1 or more, got {stride}");
+        return ExitCode::from(1);
+    }
+    if start < 0 {
+        eprintln!("refused: --uxn-start must be 0 or more, got {start}");
+        return ExitCode::from(1);
+    }
+    let ticks = gk_uxn::tick_numbers(count, stride, start);
     match resolve_source(cli.source(), cli.dest_dir(), cli.pick) {
         Ok(path) => cli.source = Some(path),
         Err(msg) => {
