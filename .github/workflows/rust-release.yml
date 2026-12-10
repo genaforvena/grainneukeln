@@ -146,7 +146,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/tags/latest'
+    # ref_name, not ref: the run tools/release.sh starts with `--ref latest` had github.ref not equal to
+    # refs/tags/latest, so the release job was skipped and no release named the build (run 48589228288).
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref_name == 'latest'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -176,7 +178,7 @@ jobs:
 
       # The "Commit:" line goes in after the uploads: tools/release.sh reads it as "this commit is released".
       - name: Update the rolling release
-        if: github.ref == 'refs/tags/latest'
+        if: github.ref_name == 'latest'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
