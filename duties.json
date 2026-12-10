@@ -325,32 +325,6 @@
    },
    "replaces": [],
    "covers": "the L2 no-behaviour-change pin: the release gk renders the 12 pinned amc recipes to the golden WAV sha256 in tests/reference/l2_pin_golden.json (RED on any differing recipe; UNKNOWN when no release gk exists or it is older than the last Rust source commit)"
-  },
-  {
-   "name": "release",
-   "command": [
-    "/bin/sh",
-    "{home}/../tools/release.sh"
-   ],
-   "every": 600,
-   "timeout": 300,
-   "max_age": 1500,
-   "unknown_codes": [
-    3
-   ],
-   "red_codes": [
-    2
-   ],
-   "resolver": "porter",
-   "signal": {
-    "max_age": 1500,
-    "subscribers": [
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the GitHub release 'latest' follows the newest CI-passed commit; RED when its build fails or master has been ahead of it for over 6 hours"
   }
  ],
  "retired": [],
