@@ -1,0 +1,23 @@
+{
+  "what": "m lib render golden: decoded PCM of the MP3 export, Python reference vs Rust",
+  "oracle": "2026-12-10 (wake 11:33Z)",
+  "command": "gk --seed 7 src.wav out amc m lib lk 3 l 120",
+  "rust_build": "target/debug/gk built 2026-12-10 11:33 from 88547fe (lib sequence seeded)",
+  "python_reference": "Python library_mixer (git ba13e5e^), MP3 export of the same render, run 2026-12-10 11:19 (scratch oracle-lib-rv/py_lab_e); the Python run's source clip was not recorded in the log, so the match below is the evidence that it was the same input",
+  "compare_stage": "decoded PCM, mono float32 from ffmpeg (-f f32le -ac 1 -ar 22050), not the WAV",
+  "expected": {
+    "frames": 177215,
+    "sample_rate": 22050,
+    "decoded_pcm_sha256": "4fe649ce7e61eb45a20bbf7227f6025a879a9eab43c0e67e92db2795096dfbd7"
+  },
+  "observed_rust": {
+    "decoded_pcm_sha256": "4fe649ce7e61eb45a20bbf7227f6025a879a9eab43c0e67e92db2795096dfbd7",
+    "match": "bit-identical decoded PCM"
+  },
+  "tolerance": "exact on decoded PCM; no tolerance is granted",
+  "not_a_comparison": "Rust WAV vs Python MP3 (corr 0.960, RMS 0.92). That was the earlier 'residual gain' lead. The WAV and the MP3 come from the same Rust buffer, so the gap is the MP3 encoder (a lowpass near 11 kHz fits: corr 0.962, RMS 0.922), not the render. Compare MP3 with MP3, or WAV with WAV.",
+  "reproduce": [
+    "ffmpeg -v error -y -i <out>/src_rw.mp3 -f f32le -ac 1 -ar 22050 rust.f32",
+    "sha256sum rust.f32   # expect 4fe649ce7e61eb45a20bbf7227f6025a879a9eab43c0e67e92db2795096dfbd7"
+  ]
+}
