@@ -751,6 +751,11 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         "mirror" | "snap" if !args.is_empty() => {
             Some(format!("{op} takes no argument; the list is unchanged"))
         }
+        // Validity does not depend on the beat (only /N and *N scale with it), so any beat will do.
+        "slice" if !args.is_empty() && parse_slice(args, 1000.0).is_none() => Some(
+            "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT (slice 250 env 8); the slice is unchanged"
+                .into(),
+        ),
         _ => None,
     }
 }
@@ -1433,6 +1438,17 @@ mod tests {
             s.notes,
             ["'frobnicate 9' (statement 1): unknown operator 'frobnicate' (dropped)"]
         );
+    }
+
+    #[test]
+    fn a_malformed_slice_says_so_and_the_slice_stays() {
+        let s = parse("grid 1 | slice 250% | slice 0 | slice 250 env 200 | slice 250 | slice /4");
+        assert_eq!(s.statements.len(), 3, "grid, slice 250, slice /4 run");
+        assert_eq!(s.notes.len(), 3);
+        assert!(s.notes[0].starts_with("'slice 250%' (statement 2): slice takes a length"));
+        assert!(s.notes[0].ends_with("the slice is unchanged (dropped)"));
+        assert!(s.notes[1].starts_with("'slice 0' (statement 3): slice takes"));
+        assert!(s.notes[2].starts_with("'slice 250 env 200' (statement 4): slice takes"));
     }
 
     #[test]
