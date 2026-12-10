@@ -94,6 +94,7 @@ gk song.mp3 output amc l /2 ss 1.2 s 0.9       # half-length grains, faster grai
 gk mono.wav output amc c 1,250;10000,15000 w 6 # two bands; needs a MONO source (a stereo file exits 2 for now)
 gk song.mp3 output amc seed 42 l /2            # same seed and params give the same bytes
 gk song.mp3 output amc l [/2,/3,/4]            # a sweep: one file per grain length
+# every mode writes <stem>_rw.wav into the output dir: give each render its own dir, or the next replaces it
 gk --help                                      # every flag
 ```
 

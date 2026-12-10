@@ -140,7 +140,7 @@ want when you mean it. `b` toggles a row back to raw. Keys, with the panel focus
 
 ## Series — render a sweep, not one file
 
-Bracket any value, in the amc bar or the Run panel's Series field:
+Bracket a value, in the amc bar or the Run panel's Series field (not every param can be swept; the error names the sweepable ones: l, s, ss, w, m, ek, en, sw, fg, lk, lib, pat, cyc, rot, env, rv, seed):
 
 ```
 l [/2,/3,/4]           →  3 renders
