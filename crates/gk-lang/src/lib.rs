@@ -200,14 +200,27 @@ pub fn evaluate_with_onsets(
     total_ms: f64,
     onsets: &[i64],
 ) -> Vec<Edit> {
+    run(script, beat_ms, total_ms, onsets, 0)
+}
+
+/// The script's statements in order. `seed0` is the seed the stream starts from (0 for a script, the
+/// enclosing script's seed for a `mix`), and a `seed` statement changes it.
+fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = Grain::default_for(beat_ms);
-    let mut rng: u64 = 0;
+    let mut seed_value = seed0;
+    let mut rng: u64 = seed0;
     for s in &script.statements {
         match s.op.as_str() {
             "seed" => {
                 if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
                     rng = v;
+                    seed_value = v;
+                }
+            }
+            "mix" => {
+                if let Some(sub) = mix_script(&s.args) {
+                    list.extend(run(&sub, beat_ms, total_ms, onsets, seed_value));
                 }
             }
             "slice" => {
@@ -262,6 +275,18 @@ pub fn evaluate_with_onsets(
     }
     list.sort_by_key(|e| e.place_ms);
     list
+}
+
+/// The quoted script of `mix "SCRIPT"`, parsed. A script that itself contains `mix` gives `None`
+/// (no nesting), as does anything not quoted: the statement is dropped.
+fn mix_script(args: &[String]) -> Option<Script> {
+    let [word] = args else { return None };
+    let inner = word.strip_prefix('"')?.strip_suffix('"')?;
+    let sub = parse(inner);
+    if sub.statements.iter().any(|s| s.op == "mix") {
+        return None;
+    }
+    Some(sub)
 }
 
 /// splitmix64 (public domain constants): one stream per script, started by `seed` (default 0) and drawn
@@ -569,6 +594,44 @@ mod tests {
         let pat = evaluate(&parse("grid 1 | pat tresillo"), 500.0, 2000.0);
         assert_eq!(grid.len(), 4);
         assert_eq!(pat.len(), 6);
+    }
+
+    #[test]
+    fn mix_merges_a_quoted_script_into_the_list_sorted() {
+        // grid 1 at 500 ms over 2000 ms: 0, 500, 1000, 1500. bembe (x.xx.x.xx.x., 4 beats = 2000 ms,
+        // 12 slots of 166.67 ms): hits at 0, 333, 500, 833, 1167, 1333, 1667. Seven more grains.
+        let mixed = evaluate(&parse("grid 1 | mix \"pat bembe\""), 500.0, 2000.0);
+        assert_eq!(mixed.len(), 11);
+        assert!(mixed.windows(2).all(|w| w[0].place_ms <= w[1].place_ms));
+        let places: Vec<i64> = mixed.iter().map(|e| e.place_ms).collect();
+        assert!(places.contains(&333) && places.contains(&1667));
+    }
+
+    #[test]
+    fn mix_uses_the_enclosing_seed_and_refuses_nesting_and_bad_quotes() {
+        // The quoted script draws from the enclosing seed: its grains are exactly those of the same script run alone.
+        let direct = evaluate(&parse("seed 7 | grid 1 | pick random"), 500.0, 2000.0);
+        let mixed = evaluate(
+            &parse("seed 7 | grid 1 | mix \"grid 1 | pick random\""),
+            500.0,
+            2000.0,
+        );
+        assert_eq!(mixed.len(), 8);
+        assert!(direct.iter().all(|e| mixed.contains(e)));
+        let grid = evaluate(&parse("grid 1"), 500.0, 2000.0);
+        assert_eq!(
+            evaluate(
+                &parse("grid 1 | mix \"mix \\\"pat tresillo\\\"\""),
+                500.0,
+                2000.0
+            ),
+            grid
+        );
+        assert_eq!(evaluate(&parse("grid 1 | mix pat"), 500.0, 2000.0), grid);
+        assert_eq!(
+            evaluate(&parse("grid 1 | mix \"nosuch\""), 500.0, 2000.0),
+            grid
+        );
     }
 
     #[test]
