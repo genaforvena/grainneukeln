@@ -86,6 +86,10 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   same with phasing streams.
   Example (#1207): on `tests/reference/hallucination/real_rhythm_100bpm.wav`, `grid 1 | pat tresillo` logs 20
   grains and `grid 1 | pat tresillo cyc 1` logs 40. Halving the cycle doubles the hits over the same source.
+  Where `grid` does matter: when the list is kept (transforms, below), the window size sets how many grains there are.
+  On the same file, `grid 1 | pick random` logs 14 grains, `grid 2 | pick random` 7 and `grid 4 | pick random` 4
+  (checked, #1235). `slice` changes the length of each grain, not the count. Placements and `poly` replace the list,
+  so `grid` does not change their count (`grid 1 | poly 4 against 3` and `grid 2 | poly 4 against 3` both log 79).
 - **Transforms** (`pick`, `backwards`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
   `reversed`, `speed`.
 - **Whole-mix** (`stretch`) multiplies every `out_ms` once at the end. It commutes with the other statements.
@@ -197,7 +201,8 @@ tool, see open questions), output format names, live edits.
 ## Determinism
 
 One seed, one RNG stream, drawn in statement order. The same script, the same source and the same seed
-give the same bytes. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `ss`,
+give the same bytes. With no `seed` statement the seed is 0 (checked: two runs of `gk -e 'grid 2 | pick random'` are
+byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `ss`,
 `snap`, `stretch`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
 draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, PARAMETERS.md:25-26); the
 desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).

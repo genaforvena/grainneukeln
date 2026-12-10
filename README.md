@@ -5,7 +5,7 @@ audio. It slices the sound into tiny **grains** lined up to the beat, then stitc
 in a shuffled, re-filtered order. The result keeps the source's pulse and texture and becomes something
 new. That is **granular resynthesis**, driven by the source's own rhythm.
 
-Two runs with the same settings give two different tracks (grain picks are random), and both stay locked
+Two `amc` runs with the same settings give two different tracks (grain picks are random; a script is fixed by its `seed`, see below), and both stay locked
 to the groove. Renders are **16-bit WAV and 320 kbps MP3** with the same name. The MP3 is stereo: a render with more than two channels is downmixed the way ffmpeg does it (centre and surround at -3 dB, LFE dropped, the matrix normalised so it does not clip) and the WAV keeps every channel. There is no `--mp3` or `--wav` flag: `amc --mp3` is rejected. The only
 hidden switch is `--mp3-only` (TUI-internal, not in `gk --help`): it writes just the MP3 and is not meant for typing.
 
@@ -25,7 +25,10 @@ silence still grind.
 gk is a small rhythmic scripting language. A script is a few statements, one per line or separated by `|`,
 each `operator arguments`. It turns one source into one edit list (each grain's output time, its read position
 in the source, whether it plays backwards, its speed), and the same script on the same source with the same
-`seed` always gives the same bytes.
+`seed` always gives the same bytes. A script with no `seed` statement uses seed 0, so it repeats exactly on every run
+(checked: two runs of `gk -e 'grid 2 | pick random'` are byte-identical). For a different take, write the seed in the
+script: `seed 7 | grid 2 | pick random`. The script form has no `--seed` flag (it is rejected there, before or after
+`-e`); `--dump-grains PATH` goes after `OUT.wav`.
 
 One line:
 
