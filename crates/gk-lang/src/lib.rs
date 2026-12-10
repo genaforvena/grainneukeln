@@ -267,12 +267,26 @@ pub fn evaluate_with_onsets(
     total_ms: f64,
     onsets: &[i64],
 ) -> Vec<Edit> {
-    run(script, beat_ms, total_ms, onsets, 0)
+    let mut stretch = 1.0;
+    let mut list = run(script, beat_ms, total_ms, onsets, 0, &mut stretch);
+    // Whole-mix `stretch`: applied once, after every placement is rounded (docs/language.md).
+    for e in list.iter_mut() {
+        e.place_ms = (e.place_ms as f64 / stretch).round() as i64;
+    }
+    list
 }
 
 /// The script's statements in order. `seed0` is the seed the stream starts from (0 for a script, the
-/// enclosing script's seed for a `mix`), and a `seed` statement changes it.
-fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64) -> Vec<Edit> {
+/// enclosing script's seed for a `mix`), and a `seed` statement changes it. `stretch` collects the
+/// whole-mix factor of every `stretch` statement (a `mix` shares it, so its stretch is whole-mix too).
+fn run(
+    script: &Script,
+    beat_ms: f64,
+    total_ms: f64,
+    onsets: &[i64],
+    seed0: u64,
+    stretch: &mut f64,
+) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = Grain::default_for(beat_ms);
     let mut seed_value = seed0;
@@ -288,7 +302,7 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
             }
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
-                    list.extend(run(&sub, beat_ms, total_ms, onsets, seed_value));
+                    list.extend(run(&sub, beat_ms, total_ms, onsets, seed_value, stretch));
                 }
             }
             "slice" => {
@@ -365,6 +379,11 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
                     for e in list.iter_mut() {
                         e.speed_milli = r;
                     }
+                }
+            }
+            "stretch" => {
+                if let Some(r) = parse_ratio(&s.args) {
+                    *stretch *= r as f64 / 1000.0;
                 }
             }
             _ => {}
@@ -996,6 +1015,62 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(strip(&plain), strip(&fast));
+    }
+
+    #[test]
+    fn stretch_half_doubles_every_placement_and_two_halves_them() {
+        // grid 1 at 500 ms over 3000 ms: starts 0, 500, ..., 2500.
+        assert_eq!(
+            places("grid 1 | stretch 0.5", 3000.0),
+            vec![0, 1000, 2000, 3000, 4000, 5000]
+        );
+        assert_eq!(
+            places("grid 1 | stretch 2", 3000.0),
+            vec![0, 250, 500, 750, 1000, 1250]
+        );
+    }
+
+    #[test]
+    fn stretch_rounds_once_after_the_placements_the_docs_worked_example() {
+        // grid 1 | slice /2 | euclid 3 8 | stretch 0.5 over one window: 0, 188 (187.5 rounds up), 375
+        // before stretch; 0, 376, 750 after.
+        assert_eq!(
+            places("grid 1 | euclid 3 8 | stretch 0.5", 500.0),
+            vec![0, 376, 750]
+        );
+    }
+
+    #[test]
+    fn stretch_commutes_with_the_other_statements_and_repeats_multiply() {
+        assert_eq!(
+            evaluate(&parse("grid 1 | stretch 0.5 | ss 0.9"), 500.0, 3000.0),
+            evaluate(&parse("grid 1 | ss 0.9 | stretch 0.5"), 500.0, 3000.0),
+        );
+        assert_eq!(
+            places("grid 1 | stretch 2 | stretch 2", 3000.0),
+            places("grid 1 | stretch 4", 3000.0),
+        );
+    }
+
+    #[test]
+    fn stretch_inside_mix_is_whole_mix_and_malformed_leaves_the_list_alone() {
+        assert_eq!(
+            places("mix \"grid 1 | stretch 2\"", 3000.0),
+            vec![0, 250, 500, 750, 1000, 1250]
+        );
+        for bad in [
+            "stretch",
+            "stretch fast",
+            "stretch 0",
+            "stretch -1",
+            "stretch 0.5 2",
+        ] {
+            assert_eq!(
+                places(&format!("grid 1 | {bad}"), 3000.0),
+                places("grid 1", 3000.0),
+                "{bad}"
+            );
+        }
     }
 
     fn args(words: &[&str]) -> Vec<String> {
