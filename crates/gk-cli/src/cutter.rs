@@ -218,7 +218,11 @@ pub fn run(args: &[String]) -> ExitCode {
             continue;
         }
         if UNPORTED.contains(&key) {
-            eprintln!("UNSUPPORTED: `{key}` is not ported yet (docs/parity-matrix.md)");
+            if key == "amc" {
+                eprintln!("UNSUPPORTED: amc is not available in cut; use gk SRC DIR amc ... from the shell");
+            } else {
+                eprintln!("UNSUPPORTED: `{key}` is not available in cut");
+            }
             continue;
         }
         let mut chooser = |n: usize| rng.next(n);
