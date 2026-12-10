@@ -831,6 +831,7 @@ mod tests {
             "grid 4 | stretch -1",
             "grid 4 | stretch x",
             "grid 4 | mix",
+            "grid 4 | mix pat bembe",
             "grid 1 | mix \"grid 2 | mix \"pat bembe\"\"",
         ] {
             let notes = parse(src).notes;
