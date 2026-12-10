@@ -33,7 +33,8 @@ backwards 0.3
 gk run tresillo.gk song.mp3 out.wav
 ```
 
-`gk -e` and `gk run` write `out.wav` (16-bit) and `out.mp3` (320 kbps, same stem). Add
+`gk -e` and `gk run` write `out.wav` (16-bit) and `out.mp3` (320 kbps, same stem). The OUT name is
+a WAV name: its extension is replaced, so `out.mp3` also writes `out.wav` and `out.mp3`. Add
 `--dump-grains cuts.txt` to get the edit list as text (`place_ms source_ms reversed`, one line per grain).
 
 ### Operators
