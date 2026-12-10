@@ -96,6 +96,56 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) 
     )
 }
 
+/// The streams of `poly A against B against …`: each stream is a positive count, the words between
+/// them are `against`. Anything else (an odd count of words, a zero, a non-number) gives `None`.
+fn poly_counts(args: &[String]) -> Option<Vec<i64>> {
+    if args.len() < 3 || args.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut counts = Vec::new();
+    for (i, w) in args.iter().enumerate() {
+        if i % 2 == 1 {
+            if w != "against" {
+                return None;
+            }
+        } else {
+            let c: i64 = w.parse().ok()?;
+            if c <= 0 {
+                return None;
+            }
+            counts.push(c);
+        }
+    }
+    Some(counts)
+}
+
+/// The placement of `poly A against B …`: each stream divides every beat evenly into its count of hits,
+/// and the streams are merged. Where streams land on the same time (the beat itself, for every stream)
+/// one grain is placed, so the overlap does not double its volume. The cycle is one beat, as in `euclid`.
+pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
+    if !(beat_ms.is_finite() && beat_ms > 0.0) {
+        return Vec::new();
+    }
+    let mut slots = Vec::new();
+    for &c in counts {
+        let step = beat_ms / c as f64;
+        let mut start = 0.0;
+        while start < total_ms {
+            for j in 0..c {
+                let t = start + j as f64 * step;
+                if t < total_ms {
+                    slots.push(t);
+                }
+            }
+            start += beat_ms;
+        }
+    }
+    let mut edits = slot_edits(slots, grain);
+    edits.sort_by_key(|e| e.place_ms);
+    edits.dedup_by_key(|e| e.place_ms);
+    edits
+}
+
 /// One grain per slot time (ms, rounded), read at its own time under the identity source.
 fn slot_edits(slots: Vec<f64>, grain: Grain) -> Vec<Edit> {
     slots
@@ -243,6 +293,11 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
                 let n = s.args.get(1).and_then(|w| w.parse::<i64>().ok());
                 if let (Some(k), Some(n)) = (k, n) {
                     list = euclid_places(k, n, beat_ms, total_ms, grain);
+                }
+            }
+            "poly" => {
+                if let Some(counts) = poly_counts(&s.args) {
+                    list = poly_places(&counts, beat_ms, total_ms, grain);
                 }
             }
             "pat" => {
@@ -752,6 +807,48 @@ mod tests {
         assert!(reversed_flags("grid 1 | backwards -0.1").iter().all(|r| !r));
         assert!(reversed_flags("grid 1 | backwards x").iter().all(|r| !r));
         assert!(reversed_flags("grid 1 | backwards 1 0").iter().all(|r| !r));
+    }
+
+    #[test]
+    fn poly_four_against_three_divides_each_beat_and_merges() {
+        let edits = evaluate(&parse("poly 4 against 3"), 500.0, 1000.0);
+        let places: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        // Beat 1: 4 at 0,125,250,375 and 3 at 0,167,333; the shared 0 is one grain.
+        // Beat 2 starts at 500, so the same pattern repeats there.
+        assert_eq!(
+            places,
+            [0, 125, 167, 250, 333, 375, 500, 625, 667, 750, 833, 875]
+        );
+    }
+
+    #[test]
+    fn poly_three_streams_and_a_beat_the_source_does_not_cover() {
+        let edits = evaluate(&parse("poly 2 against 2 against 3"), 500.0, 500.0);
+        let places: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        assert_eq!(places, [0, 167, 250, 333]);
+        assert!(edits
+            .iter()
+            .all(|e| e.place_ms < 500 && e.source_ms == Some(e.place_ms)));
+    }
+
+    #[test]
+    fn poly_malformed_leaves_the_list_alone() {
+        // A grid list is 4 grains over 2000 ms; a bad poly statement must leave it as it is.
+        let before = evaluate(&parse("grid 1"), 500.0, 2000.0).len();
+        for bad in [
+            "poly 4",
+            "poly 4 3",
+            "poly 4 x 3",
+            "poly 0 against 3",
+            "poly 4 against -3",
+        ] {
+            let script = format!("grid 1 | {bad}");
+            assert_eq!(
+                evaluate(&parse(&script), 500.0, 2000.0).len(),
+                before,
+                "{bad}"
+            );
+        }
     }
 
     #[test]
