@@ -78,7 +78,8 @@ Statements run left to right. Each one is a setting, a placement, or a transform
 - **Settings** (`seed`, `slice`, `grid`) change the state for the statements after them and do not touch
   the list; a `slice` placed after a placement does not reach it, so put `slice` before `euclid`, `pat` or
   `poly`. `grid N` is the one exception: it creates the list, one grain per slice length across each
-  window of N beats, identity source, speed 1.0. `grid` must come first.
+  window of N beats, identity source, speed 1.0. `grid` must come first: a `grid` after a placement
+  replaces that placement, and the script says so with a note.
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots, one cycle per grid
   window. `pat SPEC cyc C` sets its cycle in beats, so `grid 1 | pat tresillo cyc 1` plays tresillo over a
   1-beat cycle (the library's own cycle is 2 beats). `poly` does the same with phasing streams.

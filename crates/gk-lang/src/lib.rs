@@ -662,12 +662,32 @@ pub fn words(stmt: &str) -> Vec<String> {
 pub fn parse(src: &str) -> Script {
     let mut script = Script::default();
     let is_file = src.lines().count() > 1;
+    // Statement number (1-based) of the last placement, which a later `grid` would replace.
+    let mut last_placement: Option<usize> = None;
     for (index, (line, text)) in split_statements(src).into_iter().enumerate() {
         let mut parts = words(&text);
         if parts.is_empty() {
             continue;
         }
         let op = parts.remove(0);
+        if op == "grid" {
+            if let Some(placed) = last_placement {
+                // `grid` creates the list, so it replaces the placement; say so (docs: grid must come first).
+                let written = text.trim();
+                let at = if is_file {
+                    format!("'{written}' (statement {}, line {line})", index + 1)
+                } else {
+                    format!("'{written}' (statement {})", index + 1)
+                };
+                script.notes.push(format!(
+                    "{at}: grid replaces the list placed by statement {placed} (dropped); put grid first"
+                ));
+            }
+        }
+        if matches!(op.as_str(), "euclid" | "pat" | "poly") && (op != "pat" || pat_resolves(&parts))
+        {
+            last_placement = Some(index + 1);
+        }
         if OPERATORS.contains(&op.as_str()) || SETTINGS.contains(&op.as_str()) {
             if op == "pat" && !pat_resolves(&parts) {
                 // A pattern that does not resolve used to vanish without a word; say what was dropped.
@@ -826,6 +846,25 @@ mod tests {
             evaluate(&parse("grid 1 | pat x.x. cyc -1"), 500.0, 2000.0),
             grid
         );
+    }
+
+    #[test]
+    fn grid_after_a_placement_replaces_it_and_says_so() {
+        let late = parse("pat tresillo | grid 1");
+        assert_eq!(
+            late.notes.len(),
+            1,
+            "a grid after a placement must say it replaces the list"
+        );
+        assert!(late.notes[0].contains("grid replaces the list placed by statement 1"));
+        assert!(late.notes[0].contains("put grid first"));
+        assert!(parse("grid 1 | pat tresillo").notes.is_empty());
+        assert!(parse("grid 1 | grid 2 | pat tresillo").notes.is_empty());
+        // A dropped pattern placed nothing, so a grid after it has nothing to replace.
+        assert!(parse("pat nosuchpattern | grid 1")
+            .notes
+            .iter()
+            .all(|n| !n.contains("grid replaces")));
     }
 
     #[test]
