@@ -1,5 +1,8 @@
 # grainneukeln TUI — user guide
 
+> The gk language is the direction: every `amc` command here is a script (the table in [`language.md`](language.md)
+> maps them). The TUI still runs the `amc` grammar today; the script editor is planned (language track L4).
+
 A keyboard-driven terminal interface to the whole grinder. It runs over SSH, needs no display
 server, and reaches **everything the command line reaches** — the `amc` grammar is a first-class
 surface here, not a subset re-expressed as widgets.

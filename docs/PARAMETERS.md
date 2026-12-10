@@ -1,5 +1,8 @@
 # grainneukeln — `amc` Parameter Reference
 
+> The gk language replaces these flags with scripts: each `amc` command maps to a script in
+> [`language.md`](language.md) (the mode-to-script table). Those scripts are not yet byte-identical to `amc` output.
+
 The complete reference for the automix command line. For *how* each parameter drives the algorithm,
 see [`ALGORITHMS.md`](ALGORITHMS.md).
 

@@ -1,5 +1,8 @@
 # grainneukeln — how it works (and why it hallucinates rhythm)
 
+> Pipeline note: the gk language ([`language.md`](language.md)) is the planned front end. The script form of
+> each `amc` mode is in that doc; the mode-to-edit-list refactor (L2) is not done yet.
+
 The [README](../README.md) is the quick tour. This doc is the longer story: **what the instrument's
 character actually is**, the measured proof of it, the step-by-step pipeline, and the performance
 numbers. If you want the code-level machinery of each mixer, that's [`ALGORITHMS.md`](ALGORITHMS.md);
