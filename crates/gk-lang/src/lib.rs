@@ -727,7 +727,7 @@ pub fn parse(src: &str) -> Script {
                     format!("'{written}' (statement {})", index + 1)
                 };
                 script.notes.push(format!(
-                    "{at}: grid replaces the list placed by statement {placed} (dropped); put grid first"
+                    "{at}: grid replaces the list placed by statement {placed}, which is dropped; put grid first"
                 ));
             }
         }
@@ -1094,7 +1094,9 @@ mod tests {
             "a grid after a placement must say it replaces the list"
         );
         assert!(late.notes[0].contains("grid replaces the list placed by statement 1"));
-        assert!(late.notes[0].contains("put grid first"));
+        assert!(late.notes[0].contains("which is dropped; put grid first"));
+        // The grid statement itself still runs (it replaces the list), so the note must not say the grid is dropped.
+        assert!(!late.notes[0].contains("(dropped)"));
         assert!(parse("grid 1 | pat tresillo").notes.is_empty());
         assert!(parse("grid 1 | grid 2 | pat tresillo").notes.is_empty());
         // A dropped pattern placed nothing, so a grid after it has nothing to replace.
