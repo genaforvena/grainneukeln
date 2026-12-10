@@ -22,6 +22,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   off there (826dbe7). Not yet run on a Mac or Windows machine.
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).
 
+- **A final hit inside a partial slot is kept** (this commit): `pat xxxx` or `euclid` over a source whose length is not a whole number of slots lost its last hit (4.1 s source: 32 grains, now 33). `m q` keeps the Python program's count; the two can differ by one grain.
 - **A grid after a placement says so** (e9f6456): `pat tresillo | grid 1` replaces the pattern with a grid; the script now
   notes it (docs: grid must come first). The bytes are unchanged.
 

@@ -91,7 +91,7 @@ pub fn parse_slice(args: &[String], beat_ms: f64) -> Option<Grain> {
 pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
     let pattern = gk_mix::quantize::euclidean(k, n);
     slot_edits(
-        gk_mix::quantize::grid_slots(beat_ms, &pattern, total_ms, 1.0),
+        gk_mix::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, 1.0),
         grain,
     )
 }
@@ -189,7 +189,7 @@ fn pat_grid(
     let (pattern, cycle_beats, _accents) =
         gk_mix::pattern::resolve_pattern(spec, cyc, 0, None).ok()?;
     let edits = slot_edits(
-        gk_mix::quantize::grid_slots(beat_ms, &pattern, total_ms, cycle_beats),
+        gk_mix::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, cycle_beats),
         grain,
     );
     let cycle_ms = beat_ms * cycle_beats;
@@ -876,6 +876,17 @@ mod tests {
         let bad = parse("grid 1 | pat \"nosuch\"");
         assert_eq!(bad.notes.len(), 1, "a dropped pattern must say so");
         assert!(bad.notes[0].contains("pattern not understood"));
+    }
+
+    #[test]
+    fn a_final_hit_inside_a_partial_slot_is_kept() {
+        // xxxx at 500 ms is 125 ms slots. Over 4100 ms slot 32 starts at 4000, inside the source:
+        // 33 grains, the last at 4000 (the q plans keep the Python floor and still give 32).
+        let edits = evaluate(&parse("pat \"xxxx\""), 500.0, 4100.0);
+        assert_eq!(edits.len(), 33);
+        assert_eq!(edits.last().map(|e| e.place_ms), Some(4000));
+        // A slot that starts exactly at the end is not in the source.
+        assert_eq!(evaluate(&parse("pat \"xxxx\""), 500.0, 4000.0).len(), 32);
     }
 
     #[test]

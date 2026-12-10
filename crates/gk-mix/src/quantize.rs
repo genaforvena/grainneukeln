@@ -64,6 +64,31 @@ pub fn grid_slots(beat_period: f64, pattern: &[u8], total_ms: f64, cycle_beats: 
         .collect()
 }
 
+/// As `grid_slots`, but every slot that starts before `total_ms` counts (`ceil`, not `floor`): the
+/// script language's placement (`pat`, `euclid`). `grid_slots` keeps the Python program's `floor`, which
+/// drops a final hit when `total_ms` is not a whole number of slots (the q plans check the Python grain log).
+pub fn grid_slots_started_before_end(
+    beat_period: f64,
+    pattern: &[u8],
+    total_ms: f64,
+    cycle_beats: f64,
+) -> Vec<f64> {
+    if pattern.is_empty() || beat_period <= 0.0 || total_ms <= 0.0 {
+        return Vec::new();
+    }
+    let cycle_beats = if cycle_beats <= 0.0 { 1.0 } else { cycle_beats };
+    let n = pattern.len();
+    let slot_ms = beat_period * cycle_beats / n as f64;
+    if slot_ms <= 0.0 {
+        return Vec::new();
+    }
+    let num_slots = (total_ms / slot_ms - 1e-9).ceil().max(0.0) as usize;
+    (0..num_slots)
+        .filter(|i| pattern[i % n] != 0)
+        .map(|i| i as f64 * slot_ms)
+        .collect()
+}
+
 /// Slot indices in `0..num_slots` that the pattern leaves as rests: the gap-fill slots of
 /// `quantized_mixer.mix`, in ascending order.
 pub fn rest_slots(pattern: &[u8], num_slots: usize) -> Vec<usize> {
