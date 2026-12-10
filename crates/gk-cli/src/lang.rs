@@ -219,9 +219,11 @@ fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> ExitCode {
     gk_audio::loudness::normalize_loudness(&mut audio.samples);
     if let Some(dir) = wav.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
+            // Name the directory that failed, as the amc path does (novice finding #1004).
             eprintln!(
-                "UNKNOWN: cannot write {}: {}",
+                "UNKNOWN: cannot write {}: the directory {} could not be created: {}",
                 wav.display(),
+                dir.display(),
                 gk_audio::plain_io(&e)
             );
             return ExitCode::from(3);
