@@ -3,9 +3,9 @@
 //! A script is statements separated by `|` or newlines. `#` starts a comment to the end of
 //! the line. A `|` inside double quotes does not separate statements. Each statement is
 //! `operator arguments`. Unknown operators are dropped with a note; the rest still runs.
-//! Placement operators (`euclid`) produce edits from gk-mix's verified placement. Under the identity
-//! source (no `pick` yet) a placement's `source_ms` is its own slot time; `slice` and `pick` are not
-//! written yet.
+//! `grid N` creates the list (one grain per window of N beats, constant beat only) and placement
+//! operators (`euclid`) replace it, using gk-mix's verified placement. Under the identity source (no
+//! `pick` yet) a grain's `source_ms` is its own slot time; `slice`, `pick` and the rest are not written yet.
 
 /// One grain of an edit list: where it lands on the output, where it is cut from the source, and
 /// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms` is
@@ -37,23 +37,71 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
         .collect()
 }
 
-/// Edits of a parsed script over one beat and a total length. Only `euclid K N` statements produce
-/// edits in this step (union of their hits, sorted by output time); other operators are ignored
-/// until their evaluator lands. A malformed `euclid` (not two integers) gives no edits, never an error.
-pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
-    let mut edits: Vec<Edit> = script
-        .statements
-        .iter()
-        .filter(|s| s.op == "euclid")
-        .filter_map(|s| {
-            let k = s.args.first()?.parse::<i64>().ok()?;
-            let n = s.args.get(1)?.parse::<i64>().ok()?;
-            Some(euclid_places(k, n, beat_ms, total_ms))
-        })
-        .flatten()
-        .collect();
-    edits.sort_by_key(|e| e.place_ms);
+/// Grains of `grid N` over a constant beat: one grain at the start of each window of `N` beats,
+/// read at its own time (identity source). Until `slice` is evaluated a grain is one beat long
+/// (docs/language.md, "grid N"). `N` defaults to 2 when absent; a non-positive or malformed `N`
+/// gives no grains, never an error.
+pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
+    let beats = match n {
+        None => 2,
+        Some(word) => match word.parse::<i64>() {
+            Ok(v) if v > 0 => v,
+            _ => return Vec::new(),
+        },
+    };
+    let window = beats as f64 * beat_ms;
+    if !window.is_finite() || window <= 0.0 {
+        return Vec::new();
+    }
+    let mut edits = Vec::new();
+    let mut i: i64 = 0;
+    loop {
+        let t = i as f64 * window;
+        if t >= total_ms {
+            break;
+        }
+        let ms = t.round() as i64;
+        edits.push(Edit {
+            place_ms: ms,
+            source_ms: Some(ms),
+            reversed: false,
+        });
+        i += 1;
+    }
     edits
+}
+
+/// Edits of a parsed script over one beat and a total length, in statement order. `grid N` creates
+/// the list; `euclid K N` replaces it with its hits (docs/language.md, "Evaluation order"). Other
+/// operators are ignored until their evaluator lands. A `grid` or `euclid` whose arguments do not
+/// parse leaves the list as it is; a parsed but degenerate one (no hits) empties it. Never an error.
+/// The result is sorted by output time.
+pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
+    let mut list: Vec<Edit> = Vec::new();
+    for s in &script.statements {
+        match s.op.as_str() {
+            "grid" => {
+                let parsed = match s.args.as_slice() {
+                    [] => Some(None),
+                    [n] => n.parse::<i64>().ok().map(|_| Some(n.as_str())),
+                    _ => None,
+                };
+                if let Some(n) = parsed {
+                    list = grid_starts(n, beat_ms, total_ms);
+                }
+            }
+            "euclid" => {
+                let k = s.args.first().and_then(|w| w.parse::<i64>().ok());
+                let n = s.args.get(1).and_then(|w| w.parse::<i64>().ok());
+                if let (Some(k), Some(n)) = (k, n) {
+                    list = euclid_places(k, n, beat_ms, total_ms);
+                }
+            }
+            _ => {}
+        }
+    }
+    list.sort_by_key(|e| e.place_ms);
+    list
 }
 
 /// The operators of language v1 (docs/language.md, "Operators").
@@ -251,6 +299,45 @@ mod tests {
             .map(|e| e.place_ms)
             .collect();
         assert_eq!(places5, [0, 125, 188, 313, 375]);
+    }
+
+    #[test]
+    fn grid_alone_puts_one_beat_grains_at_each_window_start() {
+        // grid 2 at 500 ms: windows of 1000 ms over 2000 ms -> starts 0 and 1000.
+        let places: Vec<i64> = evaluate(&parse("grid 2"), 500.0, 2000.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(places, [0, 1000]);
+        // default N is 2; grid 1 gives one grain per beat.
+        let dflt: Vec<i64> = evaluate(&parse("grid"), 500.0, 2000.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(dflt, [0, 1000]);
+        let per_beat: Vec<i64> = evaluate(&parse("grid 1"), 500.0, 1500.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(per_beat, [0, 500, 1000]);
+    }
+
+    #[test]
+    fn grid_bad_or_zero_n_gives_no_grains_and_a_later_placement_replaces_the_list() {
+        assert!(evaluate(&parse("grid 0"), 500.0, 2000.0).is_empty());
+        assert!(evaluate(&parse("grid x"), 500.0, 2000.0).is_empty());
+        // a malformed grid does not clear an earlier placement
+        let kept: Vec<i64> = evaluate(&parse("grid 1 | euclid 3 8 | grid x"), 500.0, 500.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(kept, [0, 188, 375]);
+        // euclid replaces the grid list, it does not add to it
+        let replaced: Vec<i64> = evaluate(&parse("grid 1 | euclid 3 8"), 500.0, 500.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(replaced, [0, 188, 375]);
     }
 
     #[test]
