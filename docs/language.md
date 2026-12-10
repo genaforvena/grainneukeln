@@ -173,7 +173,8 @@ once, after rounding. Several stretches multiply. Open: whether a stretched grai
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
-Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: no example needs it), second source (`source2`), `lib` (separate
+Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: to play a pattern twice, write its slots twice in one string, e.g. `pat x..x..x.x..x..x.`, which
+runs; novice finding, no new operator), second source (`source2`), `lib` (separate
 tool, see open questions), output format names, live edits.
 
 ## Errors (decided)
