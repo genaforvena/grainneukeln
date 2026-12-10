@@ -77,12 +77,32 @@ impl AudioError {
     }
 }
 
-/// `no such file`, `permission denied`, or the OS message for any other io error.
+/// `no such file`, `permission denied`, or the OS message for any other io error
+/// without its raw `(os error N)` suffix.
 pub fn plain_io(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::NotFound => "no such file".to_string(),
         std::io::ErrorKind::PermissionDenied => "permission denied".to_string(),
-        _ => e.to_string(),
+        _ => {
+            let text = e.to_string();
+            match text.find(" (os error") {
+                Some(i) => text[..i].to_string(),
+                None => text,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod plain_io_tests {
+    use super::plain_io;
+
+    #[test]
+    fn other_errors_drop_the_raw_errno() {
+        let e = std::io::Error::from_raw_os_error(21);
+        let text = plain_io(&e);
+        assert!(!text.contains("os error"), "{text}");
+        assert!(!text.is_empty());
     }
 }
 

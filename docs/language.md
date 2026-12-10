@@ -94,7 +94,7 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   so `grid` does not change their count (`grid 1 | poly 4 against 3` and `grid 2 | poly 4 against 3` both log 79).
 - **Transforms** (`pick`, `backwards`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
   `reversed`, `speed`.
-- **Whole-mix** (`stretch`) multiplies every `out_ms` once at the end. It commutes with the other statements.
+- **Whole-mix** (`stretch`) divides every `out_ms` by R once at the end, so `stretch 0.5` doubles the times (checked: `grid 2 | pick random` starts at 0, 1092, 2184 ms; with `| stretch 0.5` they start at 0, 2184, 4368). It commutes with the other statements.
 
 Identity source means `src_ms` equals the grain's own slot time in the source, until `pick` changes it.
 
@@ -126,7 +126,7 @@ Each operator has three short parts: what it does, an example, and its status (w
 
 **`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
 Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
-read at its own time. Its length and taper are the `slice` setting in effect. Non-uniform beats: open question.
+read at its own time. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. Non-uniform beats: open question.
 
 **`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here).
 Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). Status: written in gk-lang.

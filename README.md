@@ -69,6 +69,7 @@ note: 'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mea
 A bad argument to an operator (`backwards 2`, `ss 0`, `mirror 3`) is dropped the same way, and the list
 stays as it was. Two things end the run with exit code 2 and no file: a source that cannot be read, and a
 script that places no grains (`the script placed no grains: add a placement (grid, euclid, pat, poly, ...)`).
+A file that cannot be written (missing folder, no permission, or a path that is a directory) ends the run with exit code 3 and no file, and the message starts with `UNKNOWN:` (for example `UNKNOWN: cannot write /no/such/dir/o.wav: ...`). That prefix is not a crash: check the path and run again.
 
 ## Why "rhythm hallucinator"?
 
