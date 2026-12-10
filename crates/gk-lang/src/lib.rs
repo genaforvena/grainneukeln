@@ -281,13 +281,33 @@ pub fn evaluate_with_onsets(
     total_ms: f64,
     onsets: &[i64],
 ) -> Vec<Edit> {
+    evaluate_with_notes(script, beat_ms, total_ms, onsets).0
+}
+
+/// As `evaluate_with_onsets`, and the notes the run itself raises (a `mute` beat past its window, a
+/// `mute` with no window before it): one note per statement that ran but could not do all it says.
+pub fn evaluate_with_notes(
+    script: &Script,
+    beat_ms: f64,
+    total_ms: f64,
+    onsets: &[i64],
+) -> (Vec<Edit>, Vec<String>) {
     let mut stretch = 1.0;
-    let mut list = run(script, beat_ms, total_ms, onsets, 0, &mut stretch);
+    let mut notes = Vec::new();
+    let mut list = run(
+        script,
+        beat_ms,
+        total_ms,
+        onsets,
+        0,
+        &mut stretch,
+        &mut notes,
+    );
     // Whole-mix `stretch`: applied once, after every placement is rounded (docs/language.md).
     for e in list.iter_mut() {
         e.place_ms = (e.place_ms as f64 / stretch).round() as i64;
     }
-    list
+    (list, notes)
 }
 
 /// The script's statements in order. `seed0` is the seed the stream starts from (0 for a script, the
@@ -300,6 +320,7 @@ fn run(
     onsets: &[i64],
     seed0: u64,
     stretch: &mut f64,
+    notes: &mut Vec<String>,
 ) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = Grain::default_for(beat_ms);
@@ -316,7 +337,7 @@ fn run(
             }
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
-                    list.extend(run(&sub, beat_ms, total_ms, onsets, seed_value, stretch));
+                    list.extend(run(&sub, beat_ms, total_ms, onsets, seed_value, stretch, notes));
                 }
             }
             "slice" => {
@@ -387,11 +408,27 @@ fn run(
                     backwards(&mut list, &mut rng, p);
                 }
             }
-            "mute" => {
-                if let (Some(c), Some(beats)) = (cycle, mute_beats(&s.args)) {
+            "mute" => match (cycle, mute_beats(&s.args)) {
+                (Some(c), Some(beats)) => {
+                    // A beat at or past the window's end matches no grain: say so, the others still apply.
+                    // A window with no length (a source shorter than a beat) is `mute`'s own no-op: no note.
+                    let sized = c.cycle_ms.is_finite() && c.cycle_ms > 0.0;
+                    let window = (c.cycle_ms / beat_ms).round() as i64;
+                    let past = beats.iter().filter(|&&k| (k - 1) as f64 * beat_ms >= c.cycle_ms);
+                    for &k in past.filter(|_| sized) {
+                        notes.push(format!(
+                            "'mute {}': beat {k} is past the window (it has beats 1 to {window}); that beat is ignored",
+                            s.args.join(" ")
+                        ));
+                    }
                     mute(&mut list, c, beat_ms, &beats);
                 }
-            }
+                (None, Some(_)) => notes.push(format!(
+                    "'mute {}': mute needs a grid, euclid, poly or pat before it; the list is unchanged",
+                    s.args.join(" ")
+                )),
+                _ => {}
+            },
             "mirror" if s.args.is_empty() => mirror(&mut list, cycle),
             "snap" if s.args.is_empty() => snap(&mut list, cycle),
             "ss" => {
@@ -1624,6 +1661,33 @@ mod tests {
             places("grid 1 | pat tresillo | mute 2", 2000.0),
             [0, 375, 750, 1000, 1375, 1750]
         );
+    }
+
+    #[test]
+    fn mute_past_the_window_or_without_a_window_says_so() {
+        let notes = |src: &str| {
+            let mut stretch = 1.0;
+            let mut notes = Vec::new();
+            let s = parse(src);
+            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut stretch, &mut notes);
+            notes
+        };
+        // grid 1 windows are one beat (500 ms here), so beat 2 (offset 500) is past the window.
+        let n = notes("grid 1 | mute 2");
+        assert_eq!(n.len(), 1, "{n:?}");
+        assert_eq!(
+            n[0],
+            "'mute 2': beat 2 is past the window (it has beats 1 to 1); that beat is ignored"
+        );
+        // Beats inside the window say nothing.
+        assert!(notes("grid 1 | mute 1").is_empty());
+        // A mixed list notes only the beat past the window; the grains are unchanged by the note.
+        assert_eq!(notes("grid 1 | mute 1,2").len(), 1);
+        assert_eq!(
+            notes("mute 2"),
+            ["'mute 2': mute needs a grid, euclid, poly or pat before it; the list is unchanged"]
+        );
+        assert_eq!(places("grid 1 | mute 2", 2000.0).len(), 4);
     }
 
     #[test]

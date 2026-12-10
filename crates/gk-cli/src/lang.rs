@@ -77,7 +77,10 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     let beats = crate::beats::beats_ms(&source);
     let grid = gk_grid::grid_ms(&beats, total_ms.round_ties_even());
     let beat_ms = gk_grains::beat_interval(&grid) as f64;
-    let edits = gk_lang::evaluate_with_onsets(&script, beat_ms, total_ms, &[]);
+    let (edits, run_notes) = gk_lang::evaluate_with_notes(&script, beat_ms, total_ms, &[]);
+    for note in &run_notes {
+        eprintln!("note: {note}");
+    }
     if edits.is_empty() {
         // Same script without its `mute` statements: if that places grains, mute removed them all.
         let unmuted = gk_lang::Script {
