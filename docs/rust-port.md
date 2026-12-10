@@ -477,3 +477,18 @@ the union of the fields the renderers read (place, source as Option, reversed, l
 fields the mixer needs: cut, fill, shaped, slot). Then `gk_lang::Edit` becomes a re-export or a thin projection of it,
 and `QGrain` maps onto it with the fields it lacks set to their defaults. No byte changes; each step must keep
 `pattern_render_golden` (10 PCM hashes) and the other goldens byte-identical.
+
+### L2 step 2 (porter, 2026-12-10): one renderer plays the canonical list for m q, m poly, m lib
+
+Step 1 (cce149e, a49cf8b, 2c89d3b) gave `gk_grains::Edit` the fields `len_ms`, `env_pct` and `speed_milli`. Step 2
+makes the three modes that already carry them play that list through one renderer:
+
+- The renderer takes a `&[gk_grains::Edit]` and the render arguments (taper, speed, channel layout) and produces the
+  PCM. The `m q`, `m poly` and `m lib` plans are converted into the list before rendering.
+- The old per-mode renderers (`render_q_channels_i16_src2`, `render_poly_channels_i16`, `render_lib`) stay in place
+  until the hash check passes. They are deleted in the step that follows, not in this one.
+- Check before the old renderer is removed: `cargo test -j2 -p gk-cli --test pattern_render_golden` must report
+  1 passed, and every PCM hash and log column must be byte-identical. The gong render pin
+  (`tests/gong_render_pin_check.py`, oracle) runs when primaries exist.
+- Stop rule: if a hash changes, revert the edit, not the golden. Do not loosen a tolerance.
+- Not in this step: `m rw` (it has no edit list yet) and the script path (`gk_cli::lang::render`).
