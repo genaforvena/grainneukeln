@@ -10,7 +10,7 @@
 //! pydub's slicing bit for bit.
 
 use gk_audio::Audio;
-use gk_grains::Plan;
+use gk_grains::{Grain, Plan};
 
 pub mod calibrate;
 pub mod channels;
@@ -99,16 +99,47 @@ pub fn render_rw_snap(
     plan: &Plan,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
+    let edits: Vec<SnapEdit> = plan.grains.iter().map(SnapEdit::from_grain).collect();
+    play_snap(source, &edits, plan.output_ms, band)
+}
+
+/// One grain of a snap edit list: the source cut `[start_ms, start_ms + cut_exact_ms)` and the slot
+/// `length_ms` it is stretched to (pitch kept). This is the data `play_snap` needs and nothing else.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SnapEdit {
+    pub start_ms: i64,
+    pub cut_exact_ms: f64,
+    pub length_ms: i64,
+}
+
+impl SnapEdit {
+    fn from_grain(g: &Grain) -> Self {
+        SnapEdit {
+            start_ms: g.start_ms,
+            cut_exact_ms: g.cut_exact_ms,
+            length_ms: g.length_ms,
+        }
+    }
+}
+
+/// Play a snap edit list: the grains in order, each cut and snapped into its slot, concatenated and
+/// cut to `output_ms`. `render_rw_snap` is this over the plan's grains.
+pub fn play_snap(
+    source: &Audio,
+    edits: &[SnapEdit],
+    output_ms: i64,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, &'static str> {
     let ch = source.channels as usize;
     let rate = source.sample_rate;
     let src_frames = source.frames();
     let mut samples: Vec<f32> = Vec::new();
-    for grain in &plan.grains {
-        let slot_frames = ms_to_frames(grain.length_ms, rate);
-        let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
+    for edit in edits {
+        let slot_frames = ms_to_frames(edit.length_ms, rate);
+        let src_begin = ms_to_frames(edit.start_ms, rate).min(src_frames);
         // pydub slices [start_ms, start_ms + cut_ms): the end is floor((start + cut) ms), not
         // start frame + floor(cut ms), so the two can differ by one frame.
-        let src_end = cut_end_frames(grain.start_ms, grain.cut_exact_ms, rate).min(src_frames);
+        let src_end = cut_end_frames(edit.start_ms, edit.cut_exact_ms, rate).min(src_frames);
         let n = (src_end - src_begin) * ch;
         if n == 0 {
             samples.resize(samples.len() + slot_frames * ch, 0.0);
@@ -120,7 +151,7 @@ pub fn render_rw_snap(
             sample_rate: rate,
         };
         let filtered = band_filter(piece, band)?;
-        let stretched = gk_stretch::snap_to_length(&filtered, grain.length_ms as u32)?;
+        let stretched = gk_stretch::snap_to_length(&filtered, edit.length_ms as u32)?;
         // Python lays every grain into a silent base of `sample_length` ms. `snap_to_length` returns
         // its input untouched when it already rounds to the target in ms, so the frame count can be
         // one short of the slot. Pad or trim to the slot so each grain is exactly `slot_frames`.
@@ -128,7 +159,7 @@ pub fn render_rw_snap(
         slot.resize(slot_frames * ch, 0.0);
         samples.extend_from_slice(&slot);
     }
-    samples.truncate(ms_to_frames(plan.output_ms, rate) * ch);
+    samples.truncate(ms_to_frames(output_ms, rate) * ch);
     Ok(Audio {
         samples,
         channels: source.channels,
