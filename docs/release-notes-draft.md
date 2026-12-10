@@ -74,3 +74,4 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   to latch a pulse" with no tick, as the Python panel did (novice-independent; oracle row 45, mishe #1144).
 - **gk -e / gk run --dump-grains PATH:** writes the script's edit list as `place_ms source_ms reversed` lines (the grid modes' columns), so the release build can be diffed against the `gk_lang_*_golden.tsv` files. Not yet in the README (L3 step).
 - **gk --help lists the script forms** (`gk -e`, `gk run`) with a note that a script without `seed N` is seed 0 and that `--seed` is amc only (porter, novice #1233/#1234). Help text only; the flag set is unchanged.
+- **A mute that removes every grain says so** (this commit): `grid 2 | mute 1,2` prints `mute removed every grain: nothing to write` (was the 'placed no grains' line). `mute K` does nothing on a window shorter than K beats; docs/language.md and README say so.

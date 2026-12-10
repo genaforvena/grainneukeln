@@ -152,6 +152,7 @@ ratio. Replaces the list; a malformed statement leaves it alone.
 **`mute K,K …`** removes the grains that start on the listed 1-based beats of each window; the rest of the rhythm stays.
 Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. Status: written in gk-lang (golden:
 tests/reference/gk_lang_mute_golden.tsv). A word that is not a beat number of 1 or more leaves the list alone.
+A grain is removed only when it starts exactly on one of those beats: a hit between beats stays. A window shorter than K beats has no beat K, so `mute K` does nothing there: `grid 1` and `pat xxxxxxxx` windows are one beat long, so only `mute 1` acts on them; `grid 2 | mute 2` removes the second beat. When `mute` removes every grain, gk says `mute removed every grain: nothing to write`.
 
 **`backwards [P]`** reverses the sound of each grain, with probability P (0..1, default 1).
 Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: written in gk-lang: one draw per grain from the

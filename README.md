@@ -65,7 +65,7 @@ gk run tresillo.gk song.mp3 out.wav
 | `euclid K N` | K hits on N slots per window | `euclid 3 8` | works |
 | `pat NAME` / `pat SLOTS` / `pat +g,g` | hits on a named or explicit cycle | `pat tresillo`, `pat +2,2,2,3` | works (`cyc` works; `acc`, `rot` not yet) |
 | `poly A against B` | streams at different rates, merged | `poly 4 against 3` | works |
-| `mute K,K` | drop the hits on the listed 1-based beats | `mute 1` | works |
+| `mute K,K` | drop the grains that start exactly on the listed 1-based beats of each window (a window shorter than K beats has no beat K) | `mute 1` | works |
 | `backwards [P]` | reverse each grain's sound with probability P (default 1) | `backwards 0.2` | works |
 | `mirror` | reverse the order of the hits in time | `mirror` | works |
 | `mix "SCRIPT"` | merge another script's hits into this list | `mix "pat bembe"` | works (no per-layer gain yet) |

@@ -79,7 +79,27 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     let beat_ms = gk_grains::beat_interval(&grid) as f64;
     let edits = gk_lang::evaluate_with_onsets(&script, beat_ms, total_ms, &[]);
     if edits.is_empty() {
-        eprintln!("the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written");
+        // Same script without its `mute` statements: if that places grains, mute removed them all.
+        let unmuted = gk_lang::Script {
+            statements: script
+                .statements
+                .iter()
+                .filter(|s| s.op != "mute")
+                .map(|s| gk_lang::Stmt {
+                    line: s.line,
+                    op: s.op.clone(),
+                    args: s.args.clone(),
+                })
+                .collect(),
+            notes: Vec::new(),
+        };
+        if script.statements.iter().any(|s| s.op == "mute")
+            && !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, &[]).is_empty()
+        {
+            eprintln!("mute removed every grain: nothing to write");
+        } else {
+            eprintln!("the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written");
+        }
         return ExitCode::from(2);
     }
     if let Some(path) = &dump {
