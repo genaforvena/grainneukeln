@@ -108,12 +108,12 @@ No random numbers are drawn, so no seed is needed.
 | `mute K,K …` | 1-based beat positions in each window | removes the grains that start on the listed beats of each window, so the rest of the rhythm stays. `grid 1 \| pat tresillo \| mute 1` plays tresillo without its first hit. Draws no random numbers. |
 | `backwards [P]` | probability 0..1, default 1 | the sound: sets `reversed` per grain with probability P, so each grain plays backwards. A bare `backwards` reverses every grain; `backwards 0.2` reverses about a fifth. The hits keep their order. Status: written in gk-lang: one draw per grain in list order from the `seed` stream, taken whatever P is; P outside 0..1 or not a number leaves the list alone. |
 | `mirror` | — | the order: reverses the list in time, so the last hit plays first. Each grain keeps its own direction (no sound is reversed). `tresillo` (`x..x..x.`) mirrors to `.x..x..x`. No draw. |
-
-Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 | `mix "SCRIPT"` | a quoted script | evaluates SCRIPT against the same source and seed, and merges its placements into the current list, sorted by output time. Gives two patterns at once: `grid 1 \| pat tresillo \| mix "pat bembe"`. The quoted script may not contain `mix` (no nesting). Grains that overlap are summed by the renderer as today; no per-layer gain in v1. Status: written in gk-lang: the quoted script runs from an empty list with the enclosing `seed` (its own draws start there), and its grains are appended and sorted; an unquoted SCRIPT, or one with `mix` inside, leaves the list alone. |
 | `ss R` | ratio | per-grain speed, pitch kept (`ss`). Same direction as `stretch`: R > 1 plays each grain faster (`ss 2` plays twice as fast), R < 1 slower (`ss 0.5` half speed); the renderer applies it when playback lands. Sets `speed` on every grain of the list. Status: written in gk-lang: one word, a positive ratio (`ss 0.9`); malformed, non-positive or non-finite leaves the list alone. No draw. |
 | `snap` | flag | pitch-preserving stretch of each grain to its slot (PARAMETERS.md:61). Sets `speed`. |
 | `stretch R` | ratio | whole-mix speed, pitch kept (`s`). R < 1 is slower, R > 1 is faster (`stretch 2` plays twice as fast). |
+
+Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
 Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: no example needs it), second source (`source2`), `lib` (separate
 tool, see open questions), output format names, live edits.
