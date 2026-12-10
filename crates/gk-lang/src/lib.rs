@@ -6,8 +6,8 @@
 //! `grid N` creates the list (one grain per window of N beats, constant beat only) and placement
 //! operators (`euclid`, `pat`) replace it, using gk-mix's verified placement. Under the identity source (no
 //! `pick` yet) a grain's `source_ms` is its own slot time; `slice` sets each grain's length and taper;
-//! `pick onset` (given the onset list) and `pick random` (seeded by `seed`, default 0) are written; the
-//! rest are not.
+//! `pick onset` (given the onset list), `pick random` (seeded by `seed`, default 0), `backwards`, `ss`,
+//! `poly`, `mix` and `mirror` are written; the rest are not.
 
 /// One grain of an edit list: where it lands on the output, where it is cut from the source, and
 /// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms` is
@@ -175,12 +175,29 @@ pub fn pat_places(
     total_ms: f64,
     grain: Grain,
 ) -> Option<Vec<Edit>> {
+    pat_grid(spec, cyc, beat_ms, total_ms, grain).map(|(edits, _)| edits)
+}
+
+/// As `pat_places`, and the pattern's cycle (the list's `mirror` unit).
+fn pat_grid(
+    spec: &str,
+    cyc: Option<f64>,
+    beat_ms: f64,
+    total_ms: f64,
+    grain: Grain,
+) -> Option<(Vec<Edit>, Cycle)> {
     let (pattern, cycle_beats, _accents) =
         gk_mix::pattern::resolve_pattern(spec, cyc, 0, None).ok()?;
-    Some(slot_edits(
+    let edits = slot_edits(
         gk_mix::quantize::grid_slots(beat_ms, &pattern, total_ms, cycle_beats),
         grain,
-    ))
+    );
+    let cycle_ms = beat_ms * cycle_beats;
+    let cycle = Cycle {
+        cycle_ms,
+        slot_ms: cycle_ms / pattern.len() as f64,
+    };
+    Some((edits, cycle))
 }
 
 /// The arguments of `pat`: `SPEC` or `SPEC cyc C` (C a positive number, checked by `pat_places`).
@@ -260,6 +277,7 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
     let mut grain = Grain::default_for(beat_ms);
     let mut seed_value = seed0;
     let mut rng: u64 = seed0;
+    let mut cycle: Option<Cycle> = None;
     for s in &script.statements {
         match s.op.as_str() {
             "seed" => {
@@ -286,6 +304,11 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
                 };
                 if let Some(n) = parsed {
                     list = grid_starts(n, beat_ms, total_ms, grain);
+                    let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
+                    cycle = Some(Cycle {
+                        cycle_ms: beats * beat_ms,
+                        slot_ms: beats * beat_ms,
+                    });
                 }
             }
             "euclid" => {
@@ -293,17 +316,29 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
                 let n = s.args.get(1).and_then(|w| w.parse::<i64>().ok());
                 if let (Some(k), Some(n)) = (k, n) {
                     list = euclid_places(k, n, beat_ms, total_ms, grain);
+                    if n > 0 {
+                        cycle = Some(Cycle {
+                            cycle_ms: beat_ms,
+                            slot_ms: beat_ms / n as f64,
+                        });
+                    }
                 }
             }
             "poly" => {
                 if let Some(counts) = poly_counts(&s.args) {
                     list = poly_places(&counts, beat_ms, total_ms, grain);
+                    let l = counts.iter().fold(1i64, |acc, &c| lcm(acc, c));
+                    cycle = Some(Cycle {
+                        cycle_ms: beat_ms,
+                        slot_ms: beat_ms / l as f64,
+                    });
                 }
             }
             "pat" => {
                 if let Some((spec, cyc)) = pat_args(&s.args) {
-                    if let Some(edits) = pat_places(spec, cyc, beat_ms, total_ms, grain) {
+                    if let Some((edits, c)) = pat_grid(spec, cyc, beat_ms, total_ms, grain) {
                         list = edits;
+                        cycle = Some(c);
                     }
                 }
             }
@@ -324,6 +359,7 @@ fn run(script: &Script, beat_ms: f64, total_ms: f64, onsets: &[i64], seed0: u64)
                     backwards(&mut list, &mut rng, p);
                 }
             }
+            "mirror" if s.args.is_empty() => mirror(&mut list, cycle),
             "ss" => {
                 if let Some(r) = parse_ratio(&s.args) {
                     for e in list.iter_mut() {
@@ -352,6 +388,17 @@ fn mix_script(args: &[String]) -> Option<Script> {
 
 /// splitmix64 (public domain constants): one stream per script, started by `seed` (default 0) and drawn
 /// in statement order, so the same script, source and seed give the same bytes. No dependency.
+fn lcm(a: i64, b: i64) -> i64 {
+    fn gcd(a: i64, b: i64) -> i64 {
+        if b == 0 {
+            a
+        } else {
+            gcd(b, a % b)
+        }
+    }
+    a / gcd(a, b) * b
+}
+
 fn next_u64(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut z = *state;
@@ -412,6 +459,33 @@ fn pick_onset(list: &mut [Edit], onsets: &[i64]) {
             e.source_ms = Some(at);
         }
     }
+}
+
+/// The repeating cycle a list was written in, and its step (the slot one hit occupies). `mirror`
+/// reflects the hits inside each cycle; the list keeps this, not each grain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cycle {
+    pub cycle_ms: f64,
+    pub slot_ms: f64,
+}
+
+/// `mirror`: reverse the order of the hits inside each cycle. A hit in slot `o` of its cycle moves
+/// to slot `cycle - slot - o`, so `x..x..x.` (hits 0, 3, 6 of 8) becomes `.x..x..x`. Grain
+/// directions and source times are kept: only where the hits land changes. No cycle (no grid,
+/// euclid, poly or pat yet) leaves the list alone.
+fn mirror(list: &mut [Edit], cycle: Option<Cycle>) {
+    let Some(c) = cycle else { return };
+    if !(c.cycle_ms.is_finite() && c.cycle_ms > 0.0 && c.slot_ms > 0.0) {
+        return;
+    }
+    for e in list.iter_mut() {
+        let t = e.place_ms as f64;
+        let base = (t / c.cycle_ms).floor() * c.cycle_ms;
+        let offset = t - base;
+        let mirrored = base + c.cycle_ms - c.slot_ms - offset;
+        e.place_ms = mirrored.round() as i64;
+    }
+    list.sort_by_key(|e| e.place_ms);
 }
 
 /// The operators of language v1 (docs/language.md, "Operators").
@@ -1101,5 +1175,58 @@ mod tests {
     #[test]
     fn every_v1_operator_is_known() {
         assert_eq!(OPERATORS.len(), 13);
+    }
+
+    fn places(s: &str, total: f64) -> Vec<i64> {
+        evaluate(&parse(s), 500.0, total)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect()
+    }
+
+    #[test]
+    fn mirror_tresillo_reverses_the_order_of_hits_inside_its_cycle() {
+        // x..x..x. over 8 slots of 125 ms (2 beats at 500 ms): hits 0, 375, 750 become 125, 500, 875.
+        assert_eq!(
+            places("pat tresillo | mirror", 2000.0),
+            [125, 500, 875, 1125, 1500, 1875]
+        );
+    }
+
+    #[test]
+    fn mirror_twice_gives_the_list_back() {
+        assert_eq!(
+            places("pat tresillo | mirror | mirror", 2000.0),
+            places("pat tresillo", 2000.0)
+        );
+    }
+
+    #[test]
+    fn mirror_euclid_three_of_eight_over_one_beat() {
+        // euclid 3 8 at 500 ms (slots of 62.5 ms): hits 0, 187.5, 375 become 63, 250, 438.
+        assert_eq!(places("euclid 3 8 | mirror", 500.0), [63, 250, 438]);
+    }
+
+    #[test]
+    fn mirror_grid_is_unchanged_and_no_cycle_leaves_the_list_alone() {
+        assert_eq!(places("grid 1 | mirror", 2000.0), places("grid 1", 2000.0));
+        assert!(places("mirror", 2000.0).is_empty());
+    }
+
+    #[test]
+    fn mirror_keeps_direction_and_source_time() {
+        let edits = evaluate(&parse("pat tresillo | backwards 1 | mirror"), 500.0, 1000.0);
+        assert!(edits.iter().all(|e| e.reversed));
+        let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
+        // Sorted by output time: the grain that now lands first was cut from the last hit.
+        assert_eq!(src, [Some(750), Some(375), Some(0)]);
+    }
+
+    #[test]
+    fn mirror_with_an_argument_is_dropped() {
+        assert_eq!(
+            places("pat tresillo | mirror 2", 2000.0),
+            places("pat tresillo", 2000.0)
+        );
     }
 }
