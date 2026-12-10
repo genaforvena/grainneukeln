@@ -1,0 +1,43 @@
+{
+  "source": "tests/reference/hallucination/real_rhythm_100bpm.wav",
+  "seed": 7,
+  "recorded_after": "88547fe",
+  "note": "intentional divergence from c72fa2c; only the recipes listed here",
+  "recipes": [
+    {
+      "name": "lib_sim",
+      "keys": [
+        "m",
+        "lib",
+        "sim",
+        "lk",
+        "5"
+      ],
+      "sha256": "dd93401b9ac69477913dcf47e3df7d2a2fe6e00b091e0af860fe4403bff8322d"
+    },
+    {
+      "name": "lib_con",
+      "keys": [
+        "m",
+        "lib",
+        "con",
+        "lk",
+        "8"
+      ],
+      "sha256": "db11f4995ed4d1992e93ceb3c2c70c8f4a76599e9a812a4ed17a32514f4fd4e7"
+    },
+    {
+      "name": "lib_rv",
+      "keys": [
+        "m",
+        "lib",
+        "sim",
+        "lk",
+        "5",
+        "rv",
+        "0.5"
+      ],
+      "sha256": "b0c059459f667b6916ad9ace4926e06b1d4c0c20b276f5428ae7b292f2d159ea"
+    }
+  ]
+}

@@ -21,6 +21,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 SOURCE = os.path.join(REPO, "tests", "reference", "hallucination", "real_rhythm_100bpm.wav")
 GOLDEN = os.path.join(REPO, "tests", "reference", "l2_pin_golden.json")
+# Named, intentional divergence: commit 88547fe ("lib sequence clusters with the seed") changed lib_plan.rs,
+# so the three lib recipes render different bytes from c72fa2c. Their hashes are pinned in a second golden,
+# recorded from the gk at 88547fe or later. The c72fa2c golden is never edited for this.
+INTENTIONAL_COMMIT = "88547fe"
+INTENTIONAL_RECIPES = {"lib_sim", "lib_con", "lib_rv"}
+INTENTIONAL_GOLDEN = os.path.join(REPO, "tests", "reference", "l2_pin_golden_after_88547fe.json")
 SEED = "7"
 
 # name -> amc keys (after the word `amc`). Covers rw, q, poly, lib and the bands key.
@@ -58,6 +64,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gk", default=os.path.join(REPO, "target", "release", "gk"))
     ap.add_argument("--record", action="store_true")
+    ap.add_argument("--record-intentional", action="store_true",
+                    help=f"rewrite the post-{INTENTIONAL_COMMIT} golden for the intentional recipes only")
     args = ap.parse_args()
     if not os.access(args.gk, os.X_OK):
         print(f"UNKNOWN: gk binary not found at {args.gk}")
@@ -88,19 +96,42 @@ def main():
         print(f"recorded {len(RECIPES)} recipes to {GOLDEN}")
         return 0
 
+    if args.record_intentional:
+        doc = {
+            "source": "tests/reference/hallucination/real_rhythm_100bpm.wav",
+            "seed": int(SEED),
+            "recorded_after": INTENTIONAL_COMMIT,
+            "note": "intentional divergence from c72fa2c; only the recipes listed here",
+            "recipes": [{"name": n, "keys": k, "sha256": hashes[n]}
+                        for n, k in RECIPES if n in INTENTIONAL_RECIPES],
+        }
+        with open(INTENTIONAL_GOLDEN, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=2)
+            fh.write("\n")
+        print(f"recorded {len(doc['recipes'])} intentional recipes to {INTENTIONAL_GOLDEN}")
+        return 0
+
     with open(GOLDEN, encoding="utf-8") as fh:
         golden = {r["name"]: r for r in json.load(fh)["recipes"]}
+    with open(INTENTIONAL_GOLDEN, encoding="utf-8") as fh:
+        intentional = {r["name"]: r for r in json.load(fh)["recipes"]}
     diff = []
     for name, keys in RECIPES:
-        want = golden.get(name, {}).get("sha256")
+        if name in INTENTIONAL_RECIPES:
+            want = intentional.get(name, {}).get("sha256")
+            label = f"INTENTIONAL({INTENTIONAL_COMMIT})"
+        else:
+            want = golden.get(name, {}).get("sha256")
+            label = "c72fa2c"
         ok = want == hashes[name]
-        print(f"{'SAME' if ok else 'DIFF'} {name} {hashes[name][:16]}")
+        print(f"{'SAME' if ok else 'DIFF'} {name} {hashes[name][:16]} vs {label}")
         if not ok:
             diff.append(name)
     if diff:
-        print(f"RED: {len(diff)} of {len(RECIPES)} recipes differ from c72fa2c: {', '.join(diff)}")
+        print(f"RED: {len(diff)} of {len(RECIPES)} recipes differ from their pinned golden: {', '.join(diff)}")
         return 2
-    print(f"GREEN: {len(RECIPES)} of {len(RECIPES)} recipes identical to c72fa2c")
+    print(f"GREEN: {len(RECIPES)} of {len(RECIPES)} recipes identical to their pinned golden "
+          f"({len(INTENTIONAL_RECIPES)} intentional after {INTENTIONAL_COMMIT})")
     return 0
 
 
