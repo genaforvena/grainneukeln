@@ -702,6 +702,17 @@ pub fn parse(src: &str) -> Script {
                 ));
                 continue;
             }
+            if let Some(problem) = bad_arguments(&op, &parts) {
+                // These statements used to be dropped without a word; say what was dropped and what stayed.
+                let written = text.trim();
+                let at = if is_file {
+                    format!("'{written}' (statement {}, line {line})", index + 1)
+                } else {
+                    format!("'{written}' (statement {})", index + 1)
+                };
+                script.notes.push(format!("{at}: {problem} (dropped)"));
+                continue;
+            }
             script.statements.push(Stmt {
                 line,
                 op,
@@ -724,6 +735,24 @@ pub fn parse(src: &str) -> Script {
         }
     }
     script
+}
+
+/// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
+/// silently. `None` when the arguments are fine (or there are none to check).
+fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
+    match op {
+        "backwards" if !args.is_empty() && parse_probability(args).is_none() => Some(
+            "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
+                .into(),
+        ),
+        "ss" if parse_ratio(args).is_none() => {
+            Some("ss takes one positive ratio (e.g. ss 0.9); the speeds are unchanged".into())
+        }
+        "mirror" | "snap" if !args.is_empty() => {
+            Some(format!("{op} takes no argument; the list is unchanged"))
+        }
+        _ => None,
+    }
 }
 
 /// The closest operator name by edit distance, if it is close enough to be a typo.
@@ -1397,6 +1426,20 @@ mod tests {
         assert_eq!(
             s.notes,
             ["'frobnicate 9' (statement 1): unknown operator 'frobnicate' (dropped)"]
+        );
+    }
+
+    #[test]
+    fn a_bad_argument_to_backwards_ss_or_mirror_says_so() {
+        let s = parse("grid 1 | backwards 2 | ss 0 | mirror 3");
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'backwards 2' (statement 2): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
+                "'ss 0' (statement 3): ss takes one positive ratio (e.g. ss 0.9); the speeds are unchanged (dropped)",
+                "'mirror 3' (statement 4): mirror takes no argument; the list is unchanged (dropped)",
+            ]
         );
     }
 
