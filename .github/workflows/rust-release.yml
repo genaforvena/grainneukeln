@@ -5,12 +5,13 @@ name: rust-release
 # deployment target 10.13) and macOS aarch64 (11.0: Apple's arm64 floor, below it rustc refuses the target).
 # Windows GNU is checked by rust.yml cross-check but is not shipped. No C libraries are linked.
 #
-# A `v*` tag attaches the five archives and SHA256SUMS to a GitHub Release marked prerelease; workflow_dispatch
-# builds the same archives as workflow artifacts only.
+# A `v*` tag attaches the five archives and SHA256SUMS to a GitHub Release marked prerelease. The tag `latest`,
+# moved by tools/release.sh to the newest CI-passed commit, updates the rolling release `latest` (GitHub's "Latest").
+# workflow_dispatch on a branch builds the same archives as workflow artifacts only.
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "latest"]
   workflow_dispatch:
 
 permissions:
@@ -145,7 +146,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/tags/latest'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -164,6 +165,7 @@ jobs:
           cat SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           prerelease: true
           fail_on_unmatched_files: true
@@ -171,3 +173,23 @@ jobs:
             assets/*.tar.gz
             assets/*.zip
             assets/SHA256SUMS
+
+      # The "Commit:" line goes in after the uploads: tools/release.sh reads it as "this commit is released".
+      - name: Update the rolling release
+        if: github.ref == 'refs/tags/latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=$GITHUB_REPOSITORY
+          gh release view latest -R "$repo" >/dev/null 2>&1 ||
+            gh release create latest -R "$repo" --verify-tag --latest=false --title "gk latest" --notes "Publishing."
+          gh release upload latest -R "$repo" --clobber assets/*
+          cat > notes.md <<NOTES
+          The newest build of gk whose CI passed. It is updated automatically.
+          Download the archive for your machine; the README says how to run it.
+          Known gaps are listed in docs/parity-matrix.md. Native playback and recording on macOS and Windows
+          are not tested on real hardware, and the binaries are not signed.
+
+          Commit: $GITHUB_SHA
+          NOTES
+          gh release edit latest -R "$repo" --title "gk latest" --notes-file notes.md --prerelease=false --latest
