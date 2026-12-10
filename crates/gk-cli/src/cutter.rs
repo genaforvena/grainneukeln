@@ -152,6 +152,8 @@ pub fn run(args: &[String]) -> ExitCode {
 
     let stdin = io::stdin();
     let mut out = io::stdout();
+    // A failed save makes the session exit non-zero, so a script can tell it did not work.
+    let mut save_failed = false;
     for line in stdin.lock().lines() {
         let line = match line {
             Ok(l) => l,
@@ -233,7 +235,16 @@ pub fn run(args: &[String]) -> ExitCode {
         let text = match handle_audio_line(&loaded.state, &loaded.audio, &mut picks, dest, &line) {
             Some(Ok(text)) => text,
             Some(Err(e)) => {
-                eprintln!("UNKNOWN: {e:?}");
+                // Say which path is wrong: "Io(Os { .. })" does not tell a person that the directory is missing.
+                if dest.is_dir() {
+                    eprintln!("UNKNOWN: cannot save to {}: {}", dest.display(), e.plain());
+                } else {
+                    eprintln!(
+                        "UNKNOWN: cannot save to {}: no such directory (create it, then cut again)",
+                        dest.display()
+                    );
+                }
+                save_failed = true;
                 continue;
             }
             None => loaded.state.handle_line(&line),
@@ -242,6 +253,9 @@ pub fn run(args: &[String]) -> ExitCode {
             let _ = out.write_all(text.as_bytes());
             let _ = out.flush();
         }
+    }
+    if save_failed {
+        return ExitCode::from(3);
     }
     ExitCode::SUCCESS
 }

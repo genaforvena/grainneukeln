@@ -203,14 +203,28 @@ fn pat_grid(
 /// The arguments of `pat`: `SPEC` or `SPEC cyc C` (C a positive number, checked by `pat_places`).
 fn pat_args(args: &[String]) -> Option<(&str, Option<f64>)> {
     match args {
-        [spec] => Some((spec.as_str(), None)),
+        [spec] => Some((pat_spec(spec), None)),
         [spec, word, value] if word == "cyc" => value
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
-            .map(|v| (spec.as_str(), Some(v))),
+            .map(|v| (pat_spec(spec), Some(v))),
         _ => None,
     }
+}
+
+/// A slot string may be written quoted (`pat "x..x"`, as the docs show) or bare; `words` keeps the
+/// quotes, so take them off here. Quoted and bare forms mean the same pattern.
+fn pat_spec(word: &str) -> &str {
+    word.strip_prefix('"')
+        .and_then(|w| w.strip_suffix('"'))
+        .unwrap_or(word)
+}
+
+/// Whether a `pat` statement names a pattern that resolves (the same test `pat_grid` applies).
+fn pat_resolves(args: &[String]) -> bool {
+    pat_args(args)
+        .is_some_and(|(spec, cyc)| gk_mix::pattern::resolve_pattern(spec, cyc, 0, None).is_ok())
 }
 
 /// Grains of `grid N` over a constant beat: one grain at the start of each window of `N` beats,
@@ -655,6 +669,19 @@ pub fn parse(src: &str) -> Script {
         }
         let op = parts.remove(0);
         if OPERATORS.contains(&op.as_str()) || SETTINGS.contains(&op.as_str()) {
+            if op == "pat" && !pat_resolves(&parts) {
+                // A pattern that does not resolve used to vanish without a word; say what was dropped.
+                let written = text.trim();
+                let at = if is_file {
+                    format!("'{written}' (statement {}, line {line})", index + 1)
+                } else {
+                    format!("'{written}' (statement {})", index + 1)
+                };
+                script.notes.push(format!(
+                    "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3"
+                ));
+                continue;
+            }
             script.statements.push(Stmt {
                 line,
                 op,
@@ -799,6 +826,17 @@ mod tests {
             evaluate(&parse("grid 1 | pat x.x. cyc -1"), 500.0, 2000.0),
             grid
         );
+    }
+
+    #[test]
+    fn quoted_pat_slot_string_is_the_same_pattern_and_a_bad_one_gives_a_note() {
+        let bare = evaluate(&parse("grid 1 | pat x..x"), 500.0, 2000.0);
+        let quoted = evaluate(&parse("grid 1 | pat \"x..x\""), 500.0, 2000.0);
+        assert_eq!(bare, quoted);
+        assert!(parse("grid 1 | pat \"x..x\"").notes.is_empty());
+        let bad = parse("grid 1 | pat \"nosuch\"");
+        assert_eq!(bad.notes.len(), 1, "a dropped pattern must say so");
+        assert!(bad.notes[0].contains("pattern not understood"));
     }
 
     #[test]

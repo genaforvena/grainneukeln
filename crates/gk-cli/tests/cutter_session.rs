@@ -135,3 +135,15 @@ fn aminf_toggles_match_python_golden_and_info_reports_it() {
     assert!(stdout.ends_with("Self feed enabled: True\n"), "{stdout}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cut_to_a_missing_directory_says_so_and_exits_non_zero() {
+    let dir = std::env::temp_dir().join(format!("gk-cutter-nodir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (_stdout, stderr, ok) = run_session("cut\nq\n", &dir);
+    assert!(!ok, "a save that could not be written must exit non-zero");
+    assert!(
+        stderr.contains("no such directory") && !stderr.contains("Io("),
+        "a person must see the directory is missing, got: {stderr}"
+    );
+}

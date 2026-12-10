@@ -49,6 +49,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `gk SRC OUT amc ...`. The language itself is not usable yet (docs/language.md).
 - **Language draft (gk-lang, no CLI yet):** a dropped statement's note names the statement as written
   (`'eucld 3 8' (statement 3): ...`), with a line number for a file. Not yet reachable from the binary.
+- **cut to a missing directory:** `gk cut SRC NODIR` says `no such directory` and exits 3 instead of printing
+  `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).
+- **quoted patterns:** `gk -e 'grid 1 | pat "x..x"'` now equals `pat x..x`; an unresolvable pattern is dropped with a
+  note instead of silently (novice #1180/#1188; gk-lang).
 - **env range:** `env` takes 0-50 and refuses other values (docs/PARAMETERS.md); it was never clamped.
 
 ## Bot (not part of the release binary)
