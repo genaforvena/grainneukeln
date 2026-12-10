@@ -140,6 +140,14 @@ pub fn run(args: &[String]) -> ExitCode {
     let dest = Path::new(dest);
     let mut rng = Rng::from_clock();
     // Python `__init__` ends with `show_help("")`.
+    {
+        use std::io::IsTerminal;
+        if !io::stdin().is_terminal() {
+            eprintln!(
+                "gk cut reads commands from stdin; type cut then q, or use gk SRC DIR amc ..."
+            );
+        }
+    }
     print!("{}", loaded.state.handle_line("help"));
 
     let stdin = io::stdin();

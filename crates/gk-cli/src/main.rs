@@ -880,6 +880,11 @@ fn main() -> ExitCode {
         cli.tui = true;
     }
     if cli.tui {
+        use std::io::IsTerminal;
+        if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+            eprintln!("the TUI needs a terminal; run gk --tui in one, or use gk SRC DIR amc ...");
+            return ExitCode::from(1);
+        }
         // Python `main.py`: a named destination must exist, and the TUI gets it as an absolute path.
         let dest = cli.dest_dir.clone();
         if dest.as_deref().is_some_and(|d| !d.is_dir()) {

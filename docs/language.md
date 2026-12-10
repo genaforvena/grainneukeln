@@ -57,6 +57,8 @@ euclid 3 8
 **Numbers are bare (decided, answers LANGUAGE #1099).** `slice 250` is 250 ms, `env 8` is an 8 % taper,
 `seed 42` is a plain integer. `/2` and `*2` are beat fractions (half a beat, twice a beat). No unit letters
 are written: `250ms` and `8%` are not in v1, so there is one form everywhere.
+What a typed unit does today: the word `400ms` does not parse, so that setting keeps its old value and no
+note is printed (the note for it is an open gap, not yet written). Write `400`, not `400ms`; write `12`, not `12%`.
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 
@@ -74,7 +76,8 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   `poly`. `grid N` is the one exception: it creates the list, one grain per slice length across each
   window of N beats, identity source, speed 1.0. `grid` must come first.
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots, one cycle per grid
-  window (`cyc C` overrides the cycle length). `poly` does the same with phasing streams.
+  window. `pat SPEC cyc C` sets its cycle in beats, so `grid 1 | pat tresillo cyc 1` plays tresillo over a
+  1-beat cycle (the library's own cycle is 2 beats). `poly` does the same with phasing streams.
 - **Transforms** (`pick`, `backwards`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
   `reversed`, `speed`.
 - **Whole-mix** (`stretch`) multiplies every `out_ms` once at the end. It commutes with the other statements.

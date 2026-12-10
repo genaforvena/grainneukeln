@@ -378,7 +378,7 @@ pub fn parse_amc_line(line: &str) -> Result<AmcRequest, String> {
             "d" => {}
             other => {
                 return Err(format!(
-                    "amc token {other:?} is not in M1 scope (M1 accepts \"amc\", \"amc m rw\", \"seed <n>\", \"l <ms>|*N|/N\", \"c <low> <high>\" and \"ss\"; see docs/parity-matrix.md)"
+                    "amc token {other:?} is not a known key; run gk --help, or see docs/PARAMETERS.md for the keys"
                 ))
             }
         }
