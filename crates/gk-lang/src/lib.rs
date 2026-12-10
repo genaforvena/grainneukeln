@@ -236,6 +236,24 @@ mod tests {
     }
 
     #[test]
+    fn grid_then_euclid_at_500ms_gives_the_golden_tie_rounding() {
+        // `grid 1` names the beat; the euclid placements are the golden tie cases of
+        // tests/reference/gk_lang_euclid_golden.tsv: 187.5 -> 188, 312.5 -> 313 (away from zero).
+        let s = parse("grid 1 | euclid 3 8");
+        let places: Vec<i64> = evaluate(&s, 500.0, 500.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(places, [0, 188, 375]);
+        let s5 = parse("grid 1 | euclid 5 8");
+        let places5: Vec<i64> = evaluate(&s5, 500.0, 500.0)
+            .iter()
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(places5, [0, 125, 188, 313, 375]);
+    }
+
+    #[test]
     fn one_line_pipes_split_statements() {
         let s = parse("grid 2 | pick random | stretch 0.9");
         let ops: Vec<&str> = s.statements.iter().map(|x| x.op.as_str()).collect();
