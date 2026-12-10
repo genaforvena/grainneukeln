@@ -129,6 +129,14 @@ pub struct Edit {
     pub env_pct: i64,
     /// Speed in thousandths (`ss`). 1000 = unchanged.
     pub speed_milli: i64,
+    /// Fill grain (`fill`): gets the fill gain. false = not recorded or a base grain.
+    pub fill: bool,
+    /// Pattern slot the grain sits in (picks its accent). 0 = not recorded.
+    pub slot: usize,
+    /// Shaped grain (taper and envelope applied). false = bare slice, as Python returns for short sources.
+    pub shaped: bool,
+    /// Source cut length before the snap stretch (`m q` snap). 0 = not recorded; the grain is then `len_ms` long.
+    pub cut_ms: i64,
 }
 
 /// The edit list of an `rw` plan: each grain is placed where the previous grains end on the output
@@ -146,6 +154,10 @@ pub fn edit_list(plan: &Plan) -> Vec<Edit> {
                 len_ms: 0,
                 env_pct: 0,
                 speed_milli: 1000,
+                fill: false,
+                slot: 0,
+                shaped: false,
+                cut_ms: 0,
             };
             at += g.out_ms;
             e

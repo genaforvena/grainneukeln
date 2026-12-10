@@ -149,6 +149,10 @@ pub fn lib_edits(
             len_ms: grain_len_ms,
             env_pct: 0,
             speed_milli: 1000,
+            fill: false,
+            slot: 0,
+            shaped: false,
+            cut_ms: 0,
         })
         .collect()
 }

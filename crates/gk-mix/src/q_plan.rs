@@ -11,6 +11,7 @@
 use crate::pyrandom::PyRandom;
 use crate::quantize::{euclidean, grid_slots};
 use crate::shape::{apply_envelope_i16, band_i16, cut_grain_channels_i16, slice_source};
+use gk_grains::Edit;
 
 /// One grain of the plan: placed at `place_ms` on the output, cut from the source at `start_ms`, `len_ms` long.
 /// `reverse` is the reverse draw; `shaped` is false when the source is no longer than one grain (Python
@@ -544,12 +545,61 @@ pub fn render_q_channels_i16_speed(
     )
 }
 
-/// `render_q_channels_i16_speed` with an optional second source for the `2:` bands (`src2`).
+/// The edit-list form of one q grain (the `m q` log row): what [`render_q_edits_i16_src2`] plays.
+pub fn q_grain_edit(g: &QGrain) -> Edit {
+    Edit {
+        place_ms: g.place_ms,
+        source_ms: g.start_ms,
+        reversed: g.reverse,
+        len_ms: g.len_ms,
+        env_pct: 0,
+        speed_milli: 1000,
+        fill: g.fill,
+        slot: g.slot,
+        shaped: g.shaped,
+        cut_ms: g.cut_ms,
+    }
+}
+
+/// `render_q_channels_i16_speed` with an optional second source for the `2:` bands (`src2`), from a [`QGrain`] plan.
 #[allow(clippy::too_many_arguments)]
 pub fn render_q_channels_i16_src2(
     sources: &[&[i16]],
     rate: u32,
     plan: &[QGrain],
+    total_ms: i64,
+    slot_ms: f64,
+    grain_len: i64,
+    fill_gain_db: f64,
+    env_pct: f64,
+    bands: &[Option<(f64, f64)>],
+    grain_speed: f64,
+    accents: Option<&[f64]>,
+    src2: Option<Src2>,
+) -> Result<Vec<i16>, &'static str> {
+    let edits: Vec<Edit> = plan.iter().map(q_grain_edit).collect();
+    render_q_edits_i16_src2(
+        sources,
+        rate,
+        &edits,
+        total_ms,
+        slot_ms,
+        grain_len,
+        fill_gain_db,
+        env_pct,
+        bands,
+        grain_speed,
+        accents,
+        src2,
+    )
+}
+
+/// The q renderer: plays the edit list (`gk_grains::Edit`, one row per grain) with the render arguments.
+#[allow(clippy::too_many_arguments)]
+pub fn render_q_edits_i16_src2(
+    sources: &[&[i16]],
+    rate: u32,
+    plan: &[Edit],
     total_ms: i64,
     slot_ms: f64,
     grain_len: i64,
@@ -614,7 +664,7 @@ fn q_grain_piece_i16(
     sources: &[&[i16]],
     src2: Option<Src2>,
     rate: u32,
-    g: &QGrain,
+    g: &Edit,
     grain_len: i64,
     grain_speed: f64,
     env_pct: f64,
@@ -633,7 +683,15 @@ fn q_grain_piece_i16(
         // Python `_create_grain` with snap on a stereo segment: the unshaped cut of every channel (same start,
         // same cut length, reversed as one), snapped back to `grain_len` on the interleaved segment, then enveloped.
         let cuts = cut_channels_i16(
-            sources, src2, rate, g.start_ms, g.cut_ms, g.reverse, false, env_pct, bands,
+            sources,
+            src2,
+            rate,
+            g.source_ms,
+            g.cut_ms,
+            g.reversed,
+            false,
+            env_pct,
+            bands,
         )?;
         let frames = cuts.iter().map(Vec::len).min().unwrap_or(0);
         let mut interleaved = Vec::with_capacity(frames * ch);
@@ -658,9 +716,9 @@ fn q_grain_piece_i16(
                 &s2.channels[0],
                 s2.band_source2,
                 rate,
-                g.start_ms,
+                g.source_ms,
                 g.cut_ms,
-                g.reverse,
+                g.reversed,
                 mono_shaped,
                 env_pct,
                 bands,
@@ -668,9 +726,9 @@ fn q_grain_piece_i16(
             _ => cut_grain_channels_i16(
                 sources[0],
                 rate,
-                g.start_ms,
+                g.source_ms,
                 g.cut_ms,
-                g.reverse,
+                g.reversed,
                 mono_shaped,
                 env_pct,
                 bands,
@@ -690,9 +748,9 @@ fn q_grain_piece_i16(
             sources,
             src2,
             rate,
-            g.start_ms,
+            g.source_ms,
             g.len_ms,
-            g.reverse,
+            g.reversed,
             g.shaped && !stretch_shaped,
             env_pct,
             bands,
