@@ -10,7 +10,7 @@
 //! and back on the fade-out. Tapers over 100 ms step once per millisecond, shorter ones once per
 //! frame, and the frame and millisecond positions are pydub's `ms * (rate / 1000.0)` floored.
 
-use crate::{band_filter, ms_to_frames};
+use crate::ms_to_frames;
 use gk_audio::Audio;
 use gk_grains::Plan;
 
@@ -216,7 +216,7 @@ pub fn cut_grain_channels_i16(
 }
 
 /// Reverse the frames of an interleaved slice in place.
-fn reverse_frames(samples: &mut [f32], channels: usize) {
+pub(crate) fn reverse_frames(samples: &mut [f32], channels: usize) {
     let frames = samples.len() / channels;
     for f in 0..frames / 2 {
         let (a, b) = (f * channels, (frames - 1 - f) * channels);
@@ -226,15 +226,9 @@ fn reverse_frames(samples: &mut [f32], channels: usize) {
     }
 }
 
-/// `rw` render with the grain shape: each grain is the source slice `[start, start + cut)` (pydub's
-/// frame floors), reversed when the plan says so, band-filtered, then laid into its slot: stretched
-/// to exactly the slot by `snap_to_length` when `snap`, else padded or cut to the slot. The envelope
-/// (`env_pct`, percent of the slot) is applied to each slot. Grains are concatenated in plan order
-/// and cut to `output_ms`.
-///
-/// With `grain_speed != 1` (`amc ss`) each finished slot is tempo-changed first and the envelope is a
-/// percentage of the STRETCHED length (Python `_create_chunk` order: reverse, band, snap, tempo,
-/// envelope). The stretched slots are concatenated and cut to the plan's target only.
+/// `rw` render with the grain shape (`amc ss`, env, rv): the plan's grains as an edit list, played by
+/// `crate::play_shaped`. Output is cut to the plan's output length, or to the target when
+/// `grain_speed != 1`.
 pub fn render_rw_shaped(
     source: &Audio,
     plan: &Plan,
@@ -243,68 +237,17 @@ pub fn render_rw_shaped(
     band: Option<(f64, f64)>,
     grain_speed: f64,
 ) -> Result<Audio, &'static str> {
-    let ch = source.channels as usize;
-    let rate = source.sample_rate;
-    let src_frames = source.frames();
-    let mut samples: Vec<f32> = Vec::new();
-    for grain in &plan.grains {
-        let slot_frames = ms_to_frames(grain.length_ms, rate);
-        let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
-        let src_end =
-            crate::cut_end_frames(grain.start_ms, grain.cut_exact_ms, rate).min(src_frames);
-        let mut piece = Audio {
-            samples: source.samples[src_begin * ch..src_end.max(src_begin) * ch].to_vec(),
-            channels: source.channels,
-            sample_rate: rate,
-        };
-        let mut slot = vec![0.0f32; slot_frames * ch];
-        if !piece.samples.is_empty() {
-            if grain.reversed {
-                reverse_frames(&mut piece.samples, ch);
-            }
-            let filtered = band_filter(piece, band)?;
-            let laid = if snap && filtered.frames() != slot_frames {
-                gk_stretch::snap_to_length(&filtered, grain.length_ms as u32)?
-            } else {
-                filtered
-            };
-            let n = laid.frames().min(slot_frames) * ch;
-            slot[..n].copy_from_slice(&laid.samples[..n]);
-        }
-        if grain_speed != 1.0 {
-            let chunk = Audio {
-                samples: slot,
-                channels: source.channels,
-                sample_rate: rate,
-            };
-            let mut slot = gk_stretch::change_tempo(&chunk, grain_speed)?.samples;
-            let len_ms = crate::stretched_grain_ms(grain.length_ms, rate, grain_speed);
-            if env_pct > 0.0 {
-                // pydub's `len` is rounded, so its fade slices pad or drop a few frames.
-                slot.resize(ms_to_frames(len_ms, rate) * ch, 0.0);
-                apply_envelope(&mut slot, ch, rate, len_ms, env_pct);
-            }
-            samples.extend_from_slice(&slot);
-            continue;
-        }
-        apply_envelope(&mut slot, ch, rate, grain.length_ms, env_pct);
-        // A short fade keeps one frame fewer than the slot (see `fade_out_gains`), and Python
-        // concatenates the shortened grain, so no padding here.
-        samples.extend_from_slice(&slot);
-    }
+    let edits: Vec<crate::SnapEdit> = plan
+        .grains
+        .iter()
+        .map(crate::SnapEdit::from_grain)
+        .collect();
     let cut_ms = if grain_speed == 1.0 {
         Some(plan.output_ms)
     } else {
         plan.target_ms
     };
-    if let Some(t) = cut_ms {
-        samples.truncate(ms_to_frames(t, rate) * ch);
-    }
-    Ok(Audio {
-        samples,
-        channels: source.channels,
-        sample_rate: rate,
-    })
+    crate::play_shaped(source, &edits, snap, env_pct, band, grain_speed, cut_ms)
 }
 
 /// Python `automixer/utils.py` `slice_source` on a mono int16 source. A channel with `source2` and a loaded

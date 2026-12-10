@@ -103,21 +103,24 @@ pub fn render_rw_snap(
     play_snap(source, &edits, plan.output_ms, band)
 }
 
-/// One grain of a snap edit list: the source cut `[start_ms, start_ms + cut_exact_ms)` and the slot
-/// `length_ms` it is stretched to (pitch kept). This is the data `play_snap` needs and nothing else.
+/// One grain of an edit list: the source cut `[start_ms, start_ms + cut_exact_ms)`, the slot
+/// `length_ms` it is laid into, and whether the cut is reversed first. This is the data the players
+/// need and nothing else. A reversed edit is reversed before the band filter, in every player.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SnapEdit {
     pub start_ms: i64,
     pub cut_exact_ms: f64,
     pub length_ms: i64,
+    pub reversed: bool,
 }
 
 impl SnapEdit {
-    fn from_grain(g: &Grain) -> Self {
+    pub(crate) fn from_grain(g: &Grain) -> Self {
         SnapEdit {
             start_ms: g.start_ms,
             cut_exact_ms: g.cut_exact_ms,
             length_ms: g.length_ms,
+            reversed: g.reversed,
         }
     }
 }
@@ -145,8 +148,12 @@ pub fn play_snap(
             samples.resize(samples.len() + slot_frames * ch, 0.0);
             continue;
         }
+        let mut piece = source.samples[src_begin * ch..src_begin * ch + n].to_vec();
+        if edit.reversed {
+            crate::shape::reverse_frames(&mut piece, ch);
+        }
         let piece = Audio {
-            samples: source.samples[src_begin * ch..src_begin * ch + n].to_vec(),
+            samples: piece,
             channels: source.channels,
             sample_rate: rate,
         };
@@ -160,6 +167,80 @@ pub fn play_snap(
         samples.extend_from_slice(&slot);
     }
     samples.truncate(ms_to_frames(output_ms, rate) * ch);
+    Ok(Audio {
+        samples,
+        channels: source.channels,
+        sample_rate: rate,
+    })
+}
+
+/// Play an edit list with the grain shape (`amc ss`, env, rv): each slot is the source cut
+/// `[start, start + cut)` (pydub's frame floors), reversed when flagged, band-filtered, then laid into
+/// its slot: snapped to exactly the slot by `snap_to_length` when `snap` and the cut length differs,
+/// else padded or cut to the slot. The envelope (`env_pct`, percent of the slot) is applied to each
+/// slot. With `grain_speed != 1` each slot is tempo-changed first and the envelope is a percentage of
+/// the STRETCHED length (Python `_create_chunk` order: reverse, band, snap, tempo, envelope). The
+/// concatenated slots are cut to `cut_ms` when given.
+pub fn play_shaped(
+    source: &Audio,
+    edits: &[SnapEdit],
+    snap: bool,
+    env_pct: f64,
+    band: Option<(f64, f64)>,
+    grain_speed: f64,
+    cut_ms: Option<i64>,
+) -> Result<Audio, &'static str> {
+    let ch = source.channels as usize;
+    let rate = source.sample_rate;
+    let src_frames = source.frames();
+    let mut samples: Vec<f32> = Vec::new();
+    for edit in edits {
+        let slot_frames = ms_to_frames(edit.length_ms, rate);
+        let src_begin = ms_to_frames(edit.start_ms, rate).min(src_frames);
+        let src_end = cut_end_frames(edit.start_ms, edit.cut_exact_ms, rate).min(src_frames);
+        let mut piece = Audio {
+            samples: source.samples[src_begin * ch..src_end.max(src_begin) * ch].to_vec(),
+            channels: source.channels,
+            sample_rate: rate,
+        };
+        let mut slot = vec![0.0f32; slot_frames * ch];
+        if !piece.samples.is_empty() {
+            if edit.reversed {
+                crate::shape::reverse_frames(&mut piece.samples, ch);
+            }
+            let filtered = band_filter(piece, band)?;
+            let laid = if snap && filtered.frames() != slot_frames {
+                gk_stretch::snap_to_length(&filtered, edit.length_ms as u32)?
+            } else {
+                filtered
+            };
+            let n = laid.frames().min(slot_frames) * ch;
+            slot[..n].copy_from_slice(&laid.samples[..n]);
+        }
+        if grain_speed != 1.0 {
+            let chunk = Audio {
+                samples: slot,
+                channels: source.channels,
+                sample_rate: rate,
+            };
+            let mut slot = gk_stretch::change_tempo(&chunk, grain_speed)?.samples;
+            let len_ms = stretched_grain_ms(edit.length_ms, rate, grain_speed);
+            if env_pct > 0.0 {
+                // pydub's `len` is rounded, so its fade slices pad or drop a few frames.
+                slot.resize(ms_to_frames(len_ms, rate) * ch, 0.0);
+                crate::shape::apply_envelope(&mut slot, ch, rate, len_ms, env_pct);
+            }
+            samples.extend_from_slice(&slot);
+            continue;
+        }
+        crate::shape::apply_envelope(&mut slot, ch, rate, edit.length_ms, env_pct);
+        // A short fade keeps one frame fewer than the slot (see `fade_out_gains`), and Python
+        // concatenates the shortened grain, so no padding here.
+        samples.extend_from_slice(&slot);
+    }
+    if let Some(t) = cut_ms {
+        samples.truncate(ms_to_frames(t, rate) * ch);
+    }
     Ok(Audio {
         samples,
         channels: source.channels,
