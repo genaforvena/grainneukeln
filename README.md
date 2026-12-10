@@ -46,7 +46,7 @@ a WAV name: its extension is replaced, so `out.mp3` also writes `out.wav` and `o
 | `pick random` | source position of each grain, uniform over the source | `pick random` | works |
 | `pick onset` | the first sharp attack at or after each grain's own time | `pick onset` | works |
 | `euclid K N` | K hits on N slots per window | `euclid 3 8` | works |
-| `pat NAME` / `pat SLOTS` / `pat +g,g` | hits on a named or explicit cycle | `pat tresillo`, `pat +2,2,2,3` | works (`cyc` works; `acc`, `rot` not yet) |
+| `pat NAME` / `pat SLOTS` / `pat +g,g` | hits on a named or explicit cycle | `pat tresillo`, `pat +2,2,2,3` | works (`cyc` and `rot` work; `acc` not yet) |
 | `poly A against B` | streams at different rates, merged | `poly 4 against 3` | works |
 | `mute K,K` | drop the grains that start exactly on the listed 1-based beats of each window (a window shorter than K beats has no beat K) | `mute 1` | works |
 | `backwards [P]` | reverse each grain's sound with probability P (default 1) | `backwards 0.2` | works |

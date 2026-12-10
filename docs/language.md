@@ -141,7 +141,8 @@ Example: `euclid 3 8` gives 3 grains; the N-K rests are silence. Status: written
 **`pat NAME`**, **`pat SLOTS`** or **`pat +g,g,g`** places grains on a named or explicit cycle.
 Examples: `pat tresillo`, `pat x..x..x.`, `pat +2,2,2,3` (the 9/8 aksak). Status: written in gk-lang: hits tile the cycle over
 the whole source; `pat SPEC cyc C` sets the cycle in beats (`grid 1 | pat tresillo cyc 1`). Replaces the list; a malformed
-name, slot string or `cyc` leaves the list alone. Not yet written: `acc` and `rot`. Full reference: docs/PARAMETERS.md:101-109.
+name, slot string, `cyc` or `rot` leaves the list alone. `pat SPEC rot N` (cyc and rot in either order, each once) rotates the
+cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. Not yet written: `acc`. Full reference: docs/PARAMETERS.md:101-109.
 
 **`poly A against B …`** runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them.
 Example: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream divides every beat into its count of hits,

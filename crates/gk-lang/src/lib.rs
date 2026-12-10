@@ -171,23 +171,26 @@ fn slot_edits(slots: Vec<f64>, grain: Grain) -> Vec<Edit> {
 pub fn pat_places(
     spec: &str,
     cyc: Option<f64>,
+    rot: i64,
     beat_ms: f64,
     total_ms: f64,
     grain: Grain,
 ) -> Option<Vec<Edit>> {
-    pat_grid(spec, cyc, beat_ms, total_ms, grain).map(|(edits, _)| edits)
+    pat_grid(spec, cyc, rot, beat_ms, total_ms, grain).map(|(edits, _)| edits)
 }
 
-/// As `pat_places`, and the pattern's cycle (the list's `mirror` unit).
+/// As `pat_places`, and the pattern's cycle (the list's `mirror` unit). `rot N` rotates the cycle
+/// left by N slots before the hits are placed (negative goes right), as the amc `rot` does.
 fn pat_grid(
     spec: &str,
     cyc: Option<f64>,
+    rot: i64,
     beat_ms: f64,
     total_ms: f64,
     grain: Grain,
 ) -> Option<(Vec<Edit>, Cycle)> {
     let (pattern, cycle_beats, _accents) =
-        gk_mix::pattern::resolve_pattern(spec, cyc, 0, None).ok()?;
+        gk_mix::pattern::resolve_pattern(spec, cyc, rot, None).ok()?;
     let edits = slot_edits(
         gk_mix::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, cycle_beats),
         grain,
@@ -200,17 +203,23 @@ fn pat_grid(
     Some((edits, cycle))
 }
 
-/// The arguments of `pat`: `SPEC` or `SPEC cyc C` (C a positive number, checked by `pat_places`).
-fn pat_args(args: &[String]) -> Option<(&str, Option<f64>)> {
-    match args {
-        [spec] => Some((pat_spec(spec), None)),
-        [spec, word, value] if word == "cyc" => value
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .map(|v| (pat_spec(spec), Some(v))),
-        _ => None,
+/// The arguments of `pat`: `SPEC`, then any of `cyc C` (C a positive number, checked by `pat_places`)
+/// and `rot N` (a whole number), each at most once, in either order. Anything else is `None`.
+fn pat_args(args: &[String]) -> Option<(&str, Option<f64>, i64)> {
+    let (spec, rest) = args.split_first()?;
+    let (mut cyc, mut rot) = (None, None);
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        let value = words.next()?;
+        match word.as_str() {
+            "cyc" if cyc.is_none() => {
+                cyc = Some(value.parse::<f64>().ok().filter(|v| v.is_finite())?);
+            }
+            "rot" if rot.is_none() => rot = Some(value.parse::<i64>().ok()?),
+            _ => return None,
+        }
     }
+    Some((pat_spec(spec), cyc, rot.unwrap_or(0)))
 }
 
 /// A slot string may be written quoted (`pat "x..x"`, as the docs show) or bare; `words` keeps the
@@ -223,8 +232,9 @@ fn pat_spec(word: &str) -> &str {
 
 /// Whether a `pat` statement names a pattern that resolves (the same test `pat_grid` applies).
 fn pat_resolves(args: &[String]) -> bool {
-    pat_args(args)
-        .is_some_and(|(spec, cyc)| gk_mix::pattern::resolve_pattern(spec, cyc, 0, None).is_ok())
+    pat_args(args).is_some_and(|(spec, cyc, rot)| {
+        gk_mix::pattern::resolve_pattern(spec, cyc, rot, None).is_ok()
+    })
 }
 
 /// Grains of `grid N` over a constant beat: one grain at the start of each window of `N` beats,
@@ -384,8 +394,8 @@ fn run(
                 }
             }
             "pat" => {
-                if let Some((spec, cyc)) = pat_args(&s.args) {
-                    if let Some((edits, c)) = pat_grid(spec, cyc, beat_ms, total_ms, grain) {
+                if let Some((spec, cyc, rot)) = pat_args(&s.args) {
+                    if let Some((edits, c)) = pat_grid(spec, cyc, rot, beat_ms, total_ms, grain) {
                         list = edits;
                         cycle = Some(c);
                     }
@@ -945,12 +955,18 @@ mod tests {
     fn pat_library_name_tiles_its_own_cycle() {
         // tresillo x..x..x. is 2 beats (its library cycle): 8 slots of 125 ms at beat 500 ms.
         // Hits at 0, 375, 750 in each cycle; two cycles fill 2000 ms.
-        let places: Vec<i64> =
-            pat_places("tresillo", None, 500.0, 2000.0, Grain::default_for(500.0))
-                .unwrap()
-                .iter()
-                .map(|e| e.place_ms)
-                .collect();
+        let places: Vec<i64> = pat_places(
+            "tresillo",
+            None,
+            0,
+            500.0,
+            2000.0,
+            Grain::default_for(500.0),
+        )
+        .unwrap()
+        .iter()
+        .map(|e| e.place_ms)
+        .collect();
         assert_eq!(places, [0, 375, 750, 1000, 1375, 1750]);
     }
 
@@ -958,7 +974,7 @@ mod tests {
     fn pat_additive_meter_puts_one_hit_at_each_group_head() {
         // +2,2,2,3 is 9 slots over one beat (default cycle): slot 100 ms at beat 900 ms; heads at 0,2,4,6.
         let places: Vec<i64> =
-            pat_places("+2,2,2,3", None, 900.0, 900.0, Grain::default_for(900.0))
+            pat_places("+2,2,2,3", None, 0, 900.0, 900.0, Grain::default_for(900.0))
                 .unwrap()
                 .iter()
                 .map(|e| e.place_ms)
@@ -969,17 +985,24 @@ mod tests {
     #[test]
     fn pat_slot_string_takes_cyc_and_explicit_cyc_wins() {
         // x.x. over cyc 4 beats at beat 500 ms: slot 500 ms, hits at slots 0 and 2.
-        let places: Vec<i64> =
-            pat_places("x.x.", Some(4.0), 500.0, 2000.0, Grain::default_for(500.0))
-                .unwrap()
-                .iter()
-                .map(|e| e.place_ms)
-                .collect();
+        let places: Vec<i64> = pat_places(
+            "x.x.",
+            Some(4.0),
+            0,
+            500.0,
+            2000.0,
+            Grain::default_for(500.0),
+        )
+        .unwrap()
+        .iter()
+        .map(|e| e.place_ms)
+        .collect();
         assert_eq!(places, [0, 1000]);
         // The library's cycle (2 beats for tresillo) is replaced by cyc 4: 8 slots of 250 ms, hits at 0, 750, 1500.
         let tre: Vec<i64> = pat_places(
             "tresillo",
             Some(4.0),
+            0,
             500.0,
             2000.0,
             Grain::default_for(500.0),
@@ -992,9 +1015,64 @@ mod tests {
     }
 
     #[test]
+    fn pat_rot_rotates_the_cycle_left_and_a_bad_rot_leaves_the_list_alone() {
+        // tresillo x..x..x. (hits 0, 3, 6 of 8 slots; 125 ms each at beat 500 ms, cycle 1000 ms).
+        // rot 1 moves every hit one slot left: slots 2, 5, 7 -> 250, 625, 875 in each cycle.
+        let rot1 = [250, 625, 875, 1250, 1625, 1875];
+        let mut got: Vec<i64> = pat_places(
+            "tresillo",
+            None,
+            1,
+            500.0,
+            2000.0,
+            Grain::default_for(500.0),
+        )
+        .unwrap()
+        .iter()
+        .map(|e| e.place_ms)
+        .collect();
+        got.sort();
+        assert_eq!(got, rot1);
+        // cyc and rot may come in either order and give the same list.
+        let a = evaluate(&parse("grid 1 | pat tresillo rot 1 cyc 2"), 500.0, 2000.0);
+        let b = evaluate(&parse("grid 1 | pat tresillo cyc 2 rot 1"), 500.0, 2000.0);
+        assert_eq!(a, b);
+        assert_ne!(
+            a,
+            evaluate(&parse("grid 1"), 500.0, 2000.0),
+            "rot 1 must move the grains, not drop the statement"
+        );
+        assert_eq!(
+            evaluate(&parse("grid 1 | pat tresillo rot 1"), 500.0, 2000.0),
+            a
+        );
+        // A non-number, a missing value, or a repeated rot is malformed: the grid stays.
+        let grid = evaluate(&parse("grid 1"), 500.0, 2000.0);
+        for bad in [
+            "pat tresillo rot x",
+            "pat tresillo rot",
+            "pat tresillo rot 1 rot 2",
+        ] {
+            assert_eq!(
+                evaluate(&parse(&format!("grid 1 | {bad}")), 500.0, 2000.0),
+                grid,
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
     fn pat_malformed_leaves_the_list_alone() {
-        assert!(pat_places("nosuch", None, 500.0, 2000.0, Grain::default_for(500.0)).is_none());
-        assert!(pat_places("x.x.", Some(0.0), 500.0, 2000.0, Grain::default_for(500.0)).is_none());
+        assert!(pat_places("nosuch", None, 0, 500.0, 2000.0, Grain::default_for(500.0)).is_none());
+        assert!(pat_places(
+            "x.x.",
+            Some(0.0),
+            0,
+            500.0,
+            2000.0,
+            Grain::default_for(500.0)
+        )
+        .is_none());
         let grid = evaluate(&parse("grid 1"), 500.0, 2000.0);
         assert_eq!(evaluate(&parse("grid 1 | pat nosuch"), 500.0, 2000.0), grid);
         assert_eq!(
