@@ -112,7 +112,7 @@ gk --help                                      # every flag
 
 Other keys include `env` (grain taper), `rv` (reverse), `src2` (a second source), `snap`, `sw`, `ek`/`en`
 (euclidean), `pat`/`cyc`/`rot`/`acc` (cyclic patterns), `pr`, `lib`/`lk`, and `[...]` sweeps.
-`gk song.mp3 output amc m q pat list` shows the pattern library.
+`gk song.mp3 output amc m q pat list` prints the pattern library to the terminal and writes no file (the output path is unused by `pat list`).
 
 Modes: `rw` picks a random beat per grain. `q` fires grains on a euclidean or named pattern. `poly` runs
 phasing streams. `lib` clusters grains by features and sequences them by similarity or contrast.
