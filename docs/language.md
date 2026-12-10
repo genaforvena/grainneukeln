@@ -79,9 +79,13 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   `poly`. `grid N` is the one exception: it creates the list, one grain per slice length across each
   window of N beats, identity source, speed 1.0. `grid` must come first: a `grid` after a placement
   replaces that placement, and the script says so with a note.
-- **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots, one cycle per grid
-  window. `pat SPEC cyc C` sets its cycle in beats, so `grid 1 | pat tresillo cyc 1` plays tresillo over a
-  1-beat cycle (the library's own cycle is 2 beats). `poly` does the same with phasing streams.
+- **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots. Their cycle is their
+  own, not the grid's: `pat` uses the library's cycle (tresillo: 2 beats) unless `pat SPEC cyc C` sets it, so
+  `grid 1 | pat tresillo`, `grid 2 | pat tresillo` and `pat tresillo` give the same grains (checked by
+  grain-log hash, #1213). `grid 1 | pat tresillo cyc 1` plays tresillo over a 1-beat cycle. `poly` does the
+  same with phasing streams.
+  Example (#1207): on `tests/reference/hallucination/real_rhythm_100bpm.wav`, `grid 1 | pat tresillo` logs 20
+  grains and `grid 1 | pat tresillo cyc 1` logs 40. Halving the cycle doubles the hits over the same source.
 - **Transforms** (`pick`, `backwards`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
   `reversed`, `speed`.
 - **Whole-mix** (`stretch`) multiplies every `out_ms` once at the end. It commutes with the other statements.
