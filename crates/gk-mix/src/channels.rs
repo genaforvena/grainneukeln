@@ -26,11 +26,39 @@ pub fn render_rw_channels(
     env_pct: f64,
     target_ms: Option<i64>,
 ) -> Result<Vec<i16>, &'static str> {
+    let slots: Vec<Vec<(Channel, i64)>> = rows
+        .iter()
+        .map(|row| channels.iter().copied().zip(row.iter().copied()).collect())
+        .collect();
+    play_layers(
+        primary,
+        src2,
+        rate,
+        &slots,
+        sample_length_ms,
+        env_pct,
+        target_ms,
+    )
+}
+
+/// Play an edit list of layered slots: each slot is one grain, and each `(channel, start_ms)` in it is a
+/// cut of `sample_length_ms` from the primary (or `src2`), band-filtered, overlaid into the slot with int16
+/// saturation. The envelope is applied to the overlaid slot. Slots are concatenated and cut to `target_ms`.
+#[allow(clippy::too_many_arguments)]
+pub fn play_layers(
+    primary: &[i16],
+    src2: Option<&[i16]>,
+    rate: u32,
+    slots: &[Vec<(Channel, i64)>],
+    sample_length_ms: i64,
+    env_pct: f64,
+    target_ms: Option<i64>,
+) -> Result<Vec<i16>, &'static str> {
     let slot_frames = crate::ms_to_frames(sample_length_ms, rate);
-    let mut out: Vec<i16> = Vec::with_capacity(rows.len() * slot_frames);
-    for row in rows {
+    let mut out: Vec<i16> = Vec::with_capacity(slots.len() * slot_frames);
+    for layers in slots {
         let mut slot = vec![0i16; slot_frames];
-        for (channel, &start) in channels.iter().zip(row) {
+        for &(channel, start) in layers {
             let piece = slice_source(
                 primary,
                 src2,
