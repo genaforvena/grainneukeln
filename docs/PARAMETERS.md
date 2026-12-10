@@ -109,7 +109,7 @@ matras; what makes it teental is the sam on 1 and the *khali* (open, unaccented)
 | slot string | `pat x..x..x.` / `pat 10010010` | `x X 1 # o` = hit, `. - _ 0` = rest; ` ` `\|` `,` `;` ignored so bars can be written out |
 | additive meter | `pat +2,2,2,3` | one hit at each group head — the 9/8 aksak. Deliberately **uneven** gaps, which is exactly what a euclidean generator can never produce |
 
-`pat list` prints the library with each entry's glyphs, cycle and tradition.
+`pat list` prints the library with each entry's glyphs, cycle and tradition. It is an amc command only: `pat list` inside a `gk -e` script is not a pattern and is dropped with a note (use the amc form at line 162).
 
 **`cyc` — the parameter the euclidean grid was missing.** The grid hardcoded *one beat per cycle*.
 That is right for an 8-slot tresillo and badly wrong for a 16-pulse clave: crammed into a single

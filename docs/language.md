@@ -143,6 +143,7 @@ Examples: `pat tresillo`, `pat x..x..x.`, `pat +2,2,2,3` (the 9/8 aksak). Status
 the whole source; `pat SPEC cyc C` sets the cycle in beats (`grid 1 | pat tresillo cyc 1`). Replaces the list; a malformed
 name, slot string, `cyc` or `rot` leaves the list alone. `pat SPEC rot N` (cyc and rot in either order, each once) rotates the
 cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. Not yet written: `acc`. Full reference: docs/PARAMETERS.md:101-109.
+`pat list` (print the pattern library) is an amc command only, not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note. To print the library, run the amc form `gk song.mp3 out/ amc m q pat list`.
 
 **`poly A against B …`** runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them.
 Example: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream divides every beat into its count of hits,
