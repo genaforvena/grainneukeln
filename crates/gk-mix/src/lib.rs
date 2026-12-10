@@ -216,30 +216,38 @@ fn render_unity(
     plan: &Plan,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
+    let edits: Vec<SnapEdit> = plan.grains.iter().map(SnapEdit::from_grain).collect();
+    play_unity(source, &edits, plan.output_ms, band)
+}
+
+/// Play an edit list at unity speed: each grain's cut is copied into its slot at the slot position
+/// (capped at the slot length, never stretched), the rest of the slot is silent, and the result is
+/// cut to `output_ms`. Python concatenates grains of `ms_to_frames(length_ms)` frames each (pydub
+/// floors per grain), so the slots are summed per grain, not per ms.
+pub fn play_unity(
+    source: &Audio,
+    edits: &[SnapEdit],
+    output_ms: i64,
+    band: Option<(f64, f64)>,
+) -> Result<Audio, &'static str> {
     let ch = source.channels as usize;
     let rate = source.sample_rate;
     let src_frames = source.frames();
-    // Python concatenates grains of `ms_to_frames(length_ms)` frames each (pydub floors per grain),
-    // so the total is the sum of per-grain frames, not the frames of the summed ms. At 22050 Hz and
-    // 250 ms: 14 * 5512 = 77168 (Python golden), while ms_to_frames(3500) = 77175.
-    let grain_frames: usize = plan
-        .grains
-        .iter()
-        .map(|g| ms_to_frames(g.length_ms, rate))
-        .sum();
-    let out_frames = ms_to_frames(plan.output_ms, rate).min(grain_frames);
+    // At 22050 Hz and 250 ms: 14 * 5512 = 77168 (Python golden), while ms_to_frames(3500) = 77175.
+    let grain_frames: usize = edits.iter().map(|e| ms_to_frames(e.length_ms, rate)).sum();
+    let out_frames = ms_to_frames(output_ms, rate).min(grain_frames);
     let mut samples = vec![0.0f32; out_frames * ch];
 
     // Each grain is a slot of `length_ms`, written at the slot position in the output.
     let mut slot_start = 0usize;
-    for grain in &plan.grains {
+    for edit in edits {
         if slot_start >= out_frames {
             break;
         }
-        let slot_frames = ms_to_frames(grain.length_ms, rate);
-        let src_begin = ms_to_frames(grain.start_ms, rate).min(src_frames);
+        let slot_frames = ms_to_frames(edit.length_ms, rate);
+        let src_begin = ms_to_frames(edit.start_ms, rate).min(src_frames);
         // pydub slices [start, start + sample_length): the float end, capped at the slot.
-        let src_end = cut_end_frames(grain.start_ms, grain.cut_exact_ms, rate)
+        let src_end = cut_end_frames(edit.start_ms, edit.cut_exact_ms, rate)
             .min(src_begin + slot_frames)
             .min(src_frames)
             .max(src_begin);
