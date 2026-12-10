@@ -751,8 +751,13 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         "mirror" | "snap" if !args.is_empty() => {
             Some(format!("{op} takes no argument; the list is unchanged"))
         }
+        // The evaluator acts only on `pick random` and `pick onset`; anything else was a silent no-op.
+        "pick" if !matches!(args, [w] if w == "random" || w == "onset") => Some(
+            "pick takes random or onset (pick random); the source positions are unchanged".into(),
+        ),
         // Validity does not depend on the beat (only /N and *N scale with it), so any beat will do.
-        "slice" if !args.is_empty() && parse_slice(args, 1000.0).is_none() => Some(
+        // A bare `slice` used to be a silent no-op too.
+        "slice" if parse_slice(args, 1000.0).is_none() => Some(
             "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT (slice 250 env 8); the slice is unchanged"
                 .into(),
         ),
@@ -1502,6 +1507,19 @@ mod tests {
         assert!(s.notes[0].ends_with("the slice is unchanged (dropped)"));
         assert!(s.notes[1].starts_with("'slice 0' (statement 3): slice takes"));
         assert!(s.notes[2].starts_with("'slice 250 env 200' (statement 4): slice takes"));
+    }
+
+    #[test]
+    fn a_bare_or_unknown_pick_or_slice_says_so() {
+        // Found by probing odd scripts (porter 2026-12-10): these were silent no-ops.
+        let s = parse("grid 1 | pick | pick 0 | pick random 2 | slice");
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(s.notes.len(), 4, "{:?}", s.notes);
+        assert!(s.notes[0].starts_with("'pick' (statement 2): pick takes random or onset"));
+        assert!(s.notes[1].starts_with("'pick 0' (statement 3): pick takes random or onset"));
+        assert!(s.notes[2].starts_with("'pick random 2' (statement 4): pick takes random or onset"));
+        assert!(s.notes[3].starts_with("'slice' (statement 5): slice takes a length"));
+        assert!(parse("grid 1 | pick random | pick onset").notes.is_empty());
     }
 
     #[test]
