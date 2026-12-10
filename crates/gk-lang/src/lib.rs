@@ -20,7 +20,7 @@ pub struct Edit {
     /// Grain length (ms) and edge taper (% of the grain) in effect when the statement ran.
     pub len_ms: i64,
     pub env_pct: i64,
-    /// Per-grain playback speed in thousandths (1000 = 1.0, pitch kept), set by `ss`.
+    /// Per-grain playback speed in thousandths (1000 = 1.0, pitch kept), set by `speed` (`ss` alias).
     pub speed_milli: i64,
 }
 
@@ -441,7 +441,7 @@ fn run(
             },
             "mirror" if s.args.is_empty() => mirror(&mut list, cycle),
             "snap" if s.args.is_empty() => snap(&mut list, cycle),
-            "ss" => {
+"ss" | "speed" => {
                 if let Some(r) = parse_ratio(&s.args) {
                     for e in list.iter_mut() {
                         e.speed_milli = r;
@@ -632,6 +632,7 @@ pub const OPERATORS: &[&str] = &[
     "mirror",
     "mix",
     "ss",
+    "speed",
     "snap",
     "stretch",
 ];
@@ -792,9 +793,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
                 .into(),
         ),
-        "ss" if parse_ratio(args).is_none() => {
-            Some("ss takes one positive ratio (e.g. ss 0.9); the speeds are unchanged".into())
-        }
+        "ss" | "speed" if parse_ratio(args).is_none() => Some(
+            "speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged".into(),
+        ),
         "mirror" | "snap" if !args.is_empty() => {
             Some(format!("{op} takes no argument; the list is unchanged"))
         }
@@ -864,7 +865,7 @@ fn grid_args_parse(args: &[String]) -> bool {
 fn nearest(op: &str) -> Option<&'static str> {
     // Words a user reaches for that name an operator under another spelling (novice PROGRAM #1209).
     match op {
-        "slower" | "faster" | "slow" | "fast" | "speed" | "tempo" => return Some("stretch"),
+        "slower" | "faster" | "slow" | "fast" | "tempo" => return Some("stretch"),
         "reverse" | "reversed" | "backward" => return Some("backwards"),
         _ => {}
     }
@@ -1365,7 +1366,16 @@ mod tests {
     #[test]
     fn ss_sets_every_grain_speed_and_no_ss_leaves_one() {
         assert_eq!(speeds("grid 1 | ss 0.9"), vec![900; 6]);
-        assert_eq!(speeds("grid 1"), vec![1000; 6]);
+        assert_eq!(
+            speeds("grid 1 | speed 0.9"),
+            vec![900; 6],
+            "speed aliases ss"
+        );
+        assert_eq!(
+            speeds("grid 1 | speed fast"),
+            vec![1000; 6],
+            "malformed speed leaves alone"
+        );
     }
 
     #[test]
@@ -1689,7 +1699,7 @@ mod tests {
             s.notes,
             [
                 "'backwards 2' (statement 2): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
-                "'ss 0' (statement 3): ss takes one positive ratio (e.g. ss 0.9); the speeds are unchanged (dropped)",
+                "'ss 0' (statement 3): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)",
                 "'mirror 3' (statement 4): mirror takes no argument; the list is unchanged (dropped)",
             ]
         );
@@ -1719,7 +1729,9 @@ mod tests {
 
     #[test]
     fn every_v1_operator_is_known() {
-        assert_eq!(OPERATORS.len(), 13);
+        // 13 operators; `ss` is a legacy alias for `speed`, both in OPERATORS (14 names).
+        assert_eq!(OPERATORS.len(), 14);
+        assert!(OPERATORS.contains(&"speed") && OPERATORS.contains(&"ss"));
     }
 
     fn places(s: &str, total: f64) -> Vec<i64> {

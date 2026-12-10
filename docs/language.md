@@ -12,7 +12,7 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 - `out_ms`: where it lands in the output,
 - `src_ms`: where it is read from in the source,
 - `reversed`: whether it plays backwards,
-- `speed`: per-grain speed, 1.0 unless `ss` or `snap` sets it.
+- `speed`: per-grain speed, 1.0 unless `speed` (legacy alias `ss`) or `snap` sets it.
 
 `--dump-grains` logs the first three for `m q`, `m poly` and `m lib` (`place_ms source_ms reversed`,
 main.rs `record_edits`). It does not yet for `rw`: the rw log is `window start_ms length_ms` (main.rs
@@ -50,8 +50,8 @@ grid 2 | pick random | backwards 0.2 | stretch 0.9
 
 ```
 seed 42              # setting (not an operator): the RNG seed
+slice 250 env 8      # grain length in ms, edge taper in %, for the placements below it; placed BEFORE grid/poly/euclid so it reaches them
 grid 1
-slice 250 env 8      # grain length in ms, edge taper in %, for the placements below it
 euclid 3 8
 ```
 
@@ -91,15 +91,15 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   On the same file, `grid 1 | pick random` logs 14 grains, `grid 2 | pick random` 7 and `grid 4 | pick random` 4
   (checked, #1235). `slice` changes the length of each grain, not the count. Placements and `poly` replace the list,
   so `grid` does not change their count (`grid 1 | poly 4 against 3` and `grid 2 | poly 4 against 3` both log 79).
-- **Transforms** (`pick`, `backwards`, `ss`, `snap`) take the list and set one field per grain: `src_ms`,
-  `reversed`, `speed`.
+- **Transforms** (`pick`, `backwards`, `speed`, `snap`) take the list and set one field per grain: `src_ms`,
+  `reversed`, `speed`. (`ss` is the legacy bot flag name; the word is `speed`, and `ss` still works as an alias.)
 - **Whole-mix** (`stretch`) divides every `out_ms` by R once at the end, so `stretch 0.5` doubles the times (checked: `grid 2 | pick random` starts at 0, 1092, 2184 ms; with `| stretch 0.5` they start at 0, 2184, 4368). It commutes with the other statements.
 
 Identity source means `src_ms` equals the grain's own slot time in the source, until `pick` changes it.
 
 ### Worked example
 
-`grid 1 | slice /2 | euclid 3 8 | stretch 0.5`, at 120 BPM (one beat = 500 ms), so one window is 500 ms,
+`slice /2 | grid 1 | euclid 3 8 | stretch 0.5`, at 120 BPM (one beat = 500 ms), so one window is 500 ms,
 `/2` gives 250 ms grains, and the 8 slots are 62.5 ms apart. `euclid 3 8` hits slots 0, 3, 6.
 
 | out_ms | src_ms | reversed |
@@ -116,7 +116,7 @@ No random numbers are drawn, so no seed is needed.
 ## Operators (13 in v1)
 
 The thirteen operators are `grid`, `slice`, `pick`, `euclid`, `pat`, `poly`, `mute`, `backwards`, `mirror`,
-`mix`, `ss`, `snap` and `stretch`. `seed` is a setting, not an operator (it is the RNG seed, the `seed 42`
+`mix`, `speed`, `snap` and `stretch` (`ss` is a legacy alias for `speed`, not a fourteenth operator). `seed` is a setting, not an operator (it is the RNG seed, the `seed 42`
 line above). The history (rev 3: `backwards` renamed from `reverse`,
 `mirror` and `mix` added from novice findings LANGUAGE #949 and #950; rev 4: `mute` added and `poly` written
 `poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2):
@@ -167,8 +167,8 @@ nothing placed yet, or with an argument, it leaves the list alone.
 Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: the quoted script runs from an empty list with
 the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone. No per-layer gain in v1.
 
-**`ss R`** sets the speed of every grain, pitch kept. R > 1 plays faster (`ss 2` is twice as fast), R < 1 slower.
-Example: `ss 0.9`. Status: written in gk-lang: one positive ratio; malformed, zero or non-finite leaves the list alone. No draw.
+**`speed R`** sets the speed of every grain, pitch kept (`ss R` is the same, kept as a legacy alias for old bot scripts). R > 1 plays faster (`speed 2` is twice as fast), R < 1 slower.
+Example: `speed 0.9`. Status: written in gk-lang: one positive ratio; malformed, zero or non-finite leaves the list alone. No draw.
 
 **`snap`** stretches each grain (pitch kept) to its slot, so it fits the rhythm.
 Example: `slice 250 | grid 1 | snap` plays each 250 ms grain at speed 0.5. Status: written in gk-lang:
@@ -206,7 +206,7 @@ tool, see open questions), output format names, live edits.
 
 One seed, one RNG stream, drawn in statement order. The same script, the same source and the same seed
 give the same bytes. With no `seed` statement the seed is 0 (checked: two runs of `gk -e 'grid 2 | pick random'` are
-byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `ss`,
+byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `speed`,
 `snap`, `stretch`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
 draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, PARAMETERS.md:25-26); the
 desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).
@@ -214,25 +214,25 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 ## Examples
 
 1. Default automix (today's `amc` with no flags):
-   `grid 2 | slice /2 | pick random`
+   `slice /2 | grid 2 | pick random`
 2. Euclidean tresillo, 8 slots, grains of a quarter beat:
-   `grid 1 | slice /4 | euclid 3 8`
+   `slice /4 | grid 1 | euclid 3 8`
 3. Named tresillo cycle on eighth-beat grains (the bot's `tr` preset):
-   `grid 1 | slice /8 | pat tresillo | snap`
+   `slice /8 | grid 1 | pat tresillo | snap`
 4. Half-speed mix with reversed grains:
    `grid 2 | pick random | backwards 0.5 | stretch 0.5`
 5. Phasing 4 against 3:
-   `grid 1 | slice 80 | poly 4 against 3`
+   `slice 80 | grid 1 | poly 4 against 3`
 6. A 9/8 aksak, uneven gaps that euclid cannot give:
-   `grid 2 | slice 250 | pat +2,2,2,3`
+   `slice 250 | grid 2 | pat +2,2,2,3`
 7. Seeded, reversed grains across four beats:
    `seed 7 | grid 4 | pick random | backwards 0.3`
 8. Sparse, mostly reversed, long grains with a soft edge:
-   `grid 2 | slice 400 env 12 | euclid 2 8 | backwards 0.8`
+   `slice 400 env 12 | grid 2 | euclid 2 8 | backwards 0.8`
 9. Slowed, staccato grains phasing 5 against 4:
-   `grid 1 | slice 60 | poly 5 against 4 | stretch 0.8`
+   `slice 60 | grid 1 | poly 5 against 4 | stretch 0.8`
 10. A bad statement, kept with a note:
-    `grid 2 | slice 200 | eucld 3 8 | backwards 0.5` → `'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?` and the other three run.
+    `slice 200 | grid 2 | eucld 3 8 | backwards 0.5` → `'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?` and the other three run.
 
 ## Existing modes as scripts
 
@@ -241,8 +241,8 @@ the first things the bot will be able to send as scripts.
 
 | today | script (sketch) | notes |
 |---|---|---|
-| `amc` (default, `rw`, bot `rw`) | `grid 2 \| slice /2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice`. |
-| bot `hs`: `l /2 ss 0.9 s 0.85` | `grid 2 \| slice /2 \| ss 0.9 \| stretch 0.85` | direct. |
+| `amc` (default, `rw`, bot `rw`) | `slice /2 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). |
+| bot `hs`: `l /2 ss 0.9 s 0.85` | `slice /2 \| grid 2 \| speed 0.9 \| stretch 0.85` | direct (`ss` in the bot flag is written `speed` here). |
 | bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | `grid 1` is the sketch's window; L2 must check the q default. |
 | bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (PARAMETERS.md:105). |
 | `m q ek K en N` | `grid 1 \| euclid K N` | `ek`/`en` become `euclid`. |
@@ -253,7 +253,7 @@ the first things the bot will be able to send as scripts.
 | `snap` | `snap` | operator. |
 | bot `ls`: `m lib sim lk 6` | not in v1 | `lib` is a separate tool (open question 1). |
 | bot `lc`: `m lib con lk 8` | not in v1 | same. |
-| `s`, `ss` | `stretch`, `ss` | direct. |
+| `s`, `ss` | `stretch`, `speed` | direct (`ss` is the legacy alias; write `speed`). |
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
 | `pr` band `4:1-2000` | not in v1 | the band form needs a band operator; open question 2. |
 
@@ -263,7 +263,7 @@ so they can be scripted in v1 once L2 lands. Anything outside the list above sta
 ## Open questions
 
 Decided here (were open in rev 1): `lib` is not a v1 operator; second source is not in v1, `layer` is replaced by `mix`;
-named patterns are their own `pat` operator; `ss`, `snap` and `env` are in v1 (`env` as a `slice` argument);
+named patterns are their own `pat` operator; `speed` (`ss` alias), `snap` and `env` are in v1 (`env` as a `slice` argument);
 an unreadable source fails the script; the CLI keeps writing a 16-bit WAV and a 320 kbps MP3 per render (there are no
 `--mp3` or `--wav` flags to choose between them) and scripts name no output format in v1; `repeat` is cut and there are no loops in v1.
 
@@ -277,7 +277,7 @@ Still open:
    q default from the code before the sketch is final.
 4. The `speed` column in `--dump-grains`: not added yet. Until the oracle accepts a format, the log keeps three
    columns (`place_ms source_ms reversed`) for every mode, so no parity row changes bytes. Oracle decides.
-5. Per-layer volume (novice LANGUAGE #1084: "I cannot make one layer quieter"). Candidate: a `gain R` transform
+5. Per-layer volume (novice LANGUAGE #1084 and #1402: "I cannot make one layer quieter" / wanted `mix "..."` at half volume, no way in v1). Candidate: a `gain R` transform
    that sets a per-grain gain, so `mix` layers can differ in level. Needs a gain field on the edit list, which
    the renderer does not have yet, so it is not written. Owner/oracle call: in v1 or after?
 
