@@ -451,3 +451,21 @@ native through cpal is not started. Hard stop 19:30Z: revert if not green.
 Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
 (3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.
 Never cut: the CLI amc grammar, the TUI's core screens, the hallucination character, the six binaries.
+
+## L2: the renderers today (porter, 2026-12-10)
+
+Four renderers play edit lists, and each mode has its own plan type. Nothing here changes behaviour; this is the map
+the L2 unification starts from. Checked by reading `crates/gk-cli/src/main.rs` and `crates/gk-mix/src/`.
+
+| Renderer | Plan type (input) | Used by | Output for the log |
+|---|---|---|---|
+| `gk_mix::q_plan::render_q_channels_i16_src2` | `QGrain` list from `q_plan::plan_q` (place, start, reverse, len) | `m q` / `pat` (`render_q_pattern`, main.rs) | `gk_grains::Edit` built from the same `QGrain` list |
+| `gk_mix::poly_plan::render_poly_channels_i16` | `plan_poly` output | `m poly` (main.rs:285) | `gk_grains::Edit` from the poly plan |
+| `gk_mix::lib_plan::render_lib` | `lib_edits` (library cluster sequence) | `m lib` (`render_lib`, main.rs:463) | `lib_edits` directly |
+| `gk_mix::shape::render_rw_shaped`, `gk_mix::render_rw_snap`, `gk_mix::render_rw_nobpf` | rw `plan` (grain list) | `m rw` (main.rs:574-593) | none |
+| `gk_cli::lang::render` (lang.rs:145) | `gk_lang::Edit` (place_ms, source_ms as Option, reversed, len_ms, env_pct, speed_milli) | `gk run` / `gk -e` script path | none |
+
+Observations: the pattern path already has one canonical plan, `QGrain`, and projects it to the three log columns
+(`gk_grains::Edit`: place_ms, source_ms, reversed). The script renderer uses a different Edit type. L2 step 1 is to
+make the pattern path's `QGrain` list the canonical plan and have the other modes project onto it. Each step must keep
+`pattern_render_golden` (10 PCM hashes) and the other goldens byte-identical.
