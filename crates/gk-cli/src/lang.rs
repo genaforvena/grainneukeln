@@ -41,6 +41,10 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             }
+        } else if w == "--seed" || w.starts_with("--seed=") {
+            // The README says the script form has no --seed flag: the seed is a `seed N` statement.
+            eprintln!("the script form has no --seed flag: write `seed N` in the script, e.g. `gk -e 'seed 7 | grid 2 | pick random' SOURCE OUT.wav`");
+            return ExitCode::from(2);
         } else {
             positional.push(w.clone());
         }
