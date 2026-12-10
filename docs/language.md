@@ -55,7 +55,9 @@ euclid 3 8
 ```
 
 Any text is an input: a file path, a URL or a search string is the source, as the CLI already does. The
-script is the second argument (`gk SRC OUT 'script'`). A file is `gk run FILE` (L3).
+script will be the second argument (`gk SRC OUT 'script'`) and a file `gk run FILE`, both L3. **Not yet:**
+the binary today accepts only `amc ...` command strings; `gk SRC OUT 'grid 2 | ...'` exits 2 with
+UNSUPPORTED. Use the `amc` shorthand in the table below until L3 lands.
 
 ## Evaluation order (decided)
 
@@ -84,7 +86,8 @@ Identity source means `src_ms` equals the grain's own slot time in the source, u
 | 375 | 187.5 | no |
 | 750 | 375 | no |
 
-Before `stretch` the placements are 0, 187.5 and 375 ms; `stretch 0.5` doubles each `out_ms`, and `src_ms`
+Edit times are whole milliseconds (i64), so 187.5 is stored as 188: a half millisecond rounds away from zero,
+once per placement, before `stretch`. Before `stretch` the placements are 0, 188 and 375 ms; `stretch 0.5` doubles each `out_ms`, and `src_ms`
 is not stretched.
 No random numbers are drawn, so no seed is needed.
 
@@ -110,7 +113,7 @@ Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror`
 | `mix "SCRIPT"` | a quoted script | evaluates SCRIPT against the same source and seed, and merges its placements into the current list, sorted by output time. Gives two patterns at once: `grid 1 \| pat tresillo \| mix "pat bembe"`. The quoted script may not contain `mix` (no nesting). Grains that overlap are summed by the renderer as today; no per-layer gain in v1. |
 | `ss R` | ratio | per-grain speed, pitch kept (`ss`). Sets `speed`. |
 | `snap` | flag | pitch-preserving stretch of each grain to its slot (PARAMETERS.md:61). Sets `speed`. |
-| `stretch R` | ratio | whole-mix speed, pitch kept (`s`). |
+| `stretch R` | ratio | whole-mix speed, pitch kept (`s`). R < 1 is slower, R > 1 is faster (`stretch 2` plays twice as fast). |
 
 Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: no example needs it), second source (`source2`), `lib` (separate
 tool, see open questions), output format names, live edits.
