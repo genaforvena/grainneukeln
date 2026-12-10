@@ -1,28 +1,10 @@
-# grainneukeln — a rhythm hallucinator
+# gk: a rhythmic scripting language
 
-Give it audio you already have (a song, a field recording, a voice memo) and it rebuilds it into new
-audio. It slices the sound into tiny **grains** lined up to the beat, then stitches them back together
-in a shuffled, re-filtered order. The result keeps the source's pulse and texture and becomes something
-new. That is **granular resynthesis**, driven by the source's own rhythm.
+gk is a rhythmic scripting language. A script takes one audio file you already have (a song, a field recording, a voice memo) and rebuilds it into new audio, with each grain lined up to the source's beat. The same script on the same source with the same `seed` always gives the same bytes. Nothing else has to be installed for the core path: no Python, no ffmpeg, no runtime.
 
-Two `amc` runs with the same settings give two different tracks (grain picks are random; a script is fixed by its `seed`, see below), and both stay locked
-to the groove. Renders are **16-bit WAV and 320 kbps MP3** with the same name. The MP3 is stereo: a render with more than two channels is downmixed the way ffmpeg does it (centre and surround at -3 dB, LFE dropped, the matrix normalised so it does not clip) and the WAV keeps every channel. There is no `--mp3` or `--wav` flag: `amc --mp3` is rejected. The only
-hidden switch is `--mp3-only` (TUI-internal, not in `gk --help`): it writes just the MP3 and is not meant for typing.
+It is one self-contained program, `gk` (`gk.exe` on Windows), written in Rust.
 
-It is one self-contained program, `gk` (`gk.exe` on Windows), written in Rust. Nothing else has to be
-installed for the core path: no Python, no ffmpeg, no runtime.
-
-## Why "rhythm hallucinator"?
-
-Beat detection never *asks* whether the audio is rhythmic. It fits a pulse to whatever it finds, with a
-default tempo near 120 BPM in mind. Feed it white noise and it hears a confident grid and grinds to it.
-Feed it a real click track and it locks to the real tempo. It never says "no rhythm". That is the
-instrument, not a bug. A source with fewer than 4 detected beats gets an even 500 ms grid, so noise and
-silence still grind.
-
-## The gk language
-
-gk is a small rhythmic scripting language. A script is a few statements, one per line or separated by `|`,
+A script is a few statements, one per line or separated by `|`,
 each `operator arguments`. It turns one source into one edit list (each grain's output time, its read position
 in the source, whether it plays backwards, its speed), and the same script on the same source with the same
 `seed` always gives the same bytes. A script with no `seed` statement uses seed 0, so it repeats exactly on every run
@@ -88,7 +70,24 @@ A bad argument to an operator (`backwards 2`, `ss 0`, `mirror 3`) is dropped the
 stays as it was. Two things end the run with exit code 2 and no file: a source that cannot be read, and a
 script that places no grains (`the script placed no grains: add a placement (grid, euclid, pat, poly, ...)`).
 
+## Why "rhythm hallucinator"?
+
+Give it audio you already have (a song, a field recording, a voice memo) and it rebuilds it into new
+audio. It slices the sound into tiny **grains** lined up to the beat, then stitches them back together
+in a shuffled, re-filtered order. The result keeps the source's pulse and texture and becomes something
+new. That is **granular resynthesis**, driven by the source's own rhythm.
+
+Beat detection never *asks* whether the audio is rhythmic. It fits a pulse to whatever it finds, with a
+default tempo near 120 BPM in mind. Feed it white noise and it hears a confident grid and grinds to it.
+Feed it a real click track and it locks to the real tempo. It never says "no rhythm". That is the
+instrument, not a bug. A source with fewer than 4 detected beats gets an even 500 ms grid, so noise and
+silence still grind.
+
 ## Shorthand: amc commands
+
+Two `amc` runs with the same settings give two different tracks (grain picks are random; a script is fixed by its `seed`, see below), and both stay locked
+to the groove. Renders are **16-bit WAV and 320 kbps MP3** with the same name. The MP3 is stereo: a render with more than two channels is downmixed the way ffmpeg does it (centre and surround at -3 dB, LFE dropped, the matrix normalised so it does not clip) and the WAV keeps every channel. There is no `--mp3` or `--wav` flag: `amc --mp3` is rejected. The only
+hidden switch is `--mp3-only` (TUI-internal, not in `gk --help`): it writes just the MP3 and is not meant for typing.
 
 The older `amc` command line (below) keeps working unchanged. Each `amc` setting is a short form of a
 script: `l` is `slice`, `w` is `grid`, `m q pat NAME` is `grid 1 | pat NAME`, `s` is `stretch`. The mapping is
