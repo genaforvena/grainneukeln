@@ -374,6 +374,7 @@ fn run(
                 }
             }
             "mirror" if s.args.is_empty() => mirror(&mut list, cycle),
+            "snap" if s.args.is_empty() => snap(&mut list, cycle),
             "ss" => {
                 if let Some(r) = parse_ratio(&s.args) {
                     for e in list.iter_mut() {
@@ -468,6 +469,18 @@ fn backwards(list: &mut [Edit], rng: &mut u64, p: f64) {
 
 /// `pick onset`: each grain's source time becomes the first onset at or after its own source time
 /// (identity source: its slot time). A grain with no onset after it keeps its source time.
+/// `snap`: each grain is stretched (pitch kept, so `speed` only) to land exactly in its slot: speed is
+/// the grain's length over the list's slot length. No cycle (nothing placed yet) leaves the list alone.
+fn snap(list: &mut [Edit], cycle: Option<Cycle>) {
+    let Some(c) = cycle else { return };
+    if c.slot_ms <= 0.0 {
+        return;
+    }
+    for e in list.iter_mut() {
+        e.speed_milli = ((e.len_ms as f64) * 1000.0 / c.slot_ms).round().max(1.0) as i64;
+    }
+}
+
 fn pick_onset(list: &mut [Edit], onsets: &[i64]) {
     for e in list.iter_mut() {
         let at = e.source_ms.unwrap_or(e.place_ms);
@@ -1003,6 +1016,30 @@ mod tests {
         ] {
             assert_eq!(speeds(&format!("grid 1 | {bad}")), vec![1000; 6], "{bad}");
         }
+    }
+
+    #[test]
+    fn snap_speed_is_grain_length_over_its_slot_and_keeps_the_places() {
+        // tresillo at 500 ms: 8 slots of 125 ms. A 250 ms grain squeezes into a slot at speed 2.
+        assert_eq!(
+            speeds("grid 1 | slice 250 | pat tresillo | snap")[..3],
+            [2000, 2000, 2000]
+        );
+        // a 250 ms grid grain in its 500 ms window: speed 0.5.
+        assert_eq!(speeds("slice 250 | grid 1 | snap"), vec![500; 6]);
+        let plain = evaluate(&parse("slice 250 | grid 1"), 500.0, 3000.0);
+        let snapped = evaluate(&parse("slice 250 | grid 1 | snap"), 500.0, 3000.0);
+        assert_eq!(
+            plain.iter().map(|e| e.place_ms).collect::<Vec<_>>(),
+            snapped.iter().map(|e| e.place_ms).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn snap_with_an_argument_or_no_list_cycle_leaves_speed_alone() {
+        assert_eq!(speeds("slice 250 | grid 1 | snap 1"), vec![1000; 6]);
+        assert_eq!(speeds("slice 250 | grid 1 | snap fast"), vec![1000; 6]);
+        assert_eq!(evaluate(&parse("snap"), 500.0, 3000.0), Vec::new());
     }
 
     #[test]
