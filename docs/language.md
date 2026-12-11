@@ -138,7 +138,7 @@ the source). `pick onset` is written: the grain starts at the first sharp attack
 with no later onset keeps its own time.
 
 **`euclid K N`** places one grain on each of K hit slots of a euclidean pattern over N slots per beat window.
-Example: `euclid 3 8` gives 3 grains; the N-K rests are silence. Status: written in gk-lang. No fill and no `cyc` in v1.
+Example: `euclid 3 8` gives 3 grains; the N-K rests are silence. N is at most 1024: a larger N is refused with a note (`euclid` takes hits and steps ... and 1 <= steps <= 1024`) and the list is unchanged, because placement cost grows with N (`euclid 1000 1000` already takes seconds). Status: written in gk-lang. No fill and no `cyc` in v1.
 
 **`pat NAME`**, **`pat SLOTS`** or **`pat +g,g,g`** places grains on a named or explicit cycle.
 Examples: `pat tresillo`, `pat x..x..x.`, `pat +2,2,2,3` (the 9/8 aksak). Status: written in gk-lang: hits tile the cycle over

@@ -829,8 +829,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         ),
         // The evaluator reads hits and steps as two integers; anything else used to be a silent no-op.
         "euclid" if !euclid_args_parse(args) => Some(
-            "euclid takes hits and steps as two whole numbers with 0 <= hits <= steps and steps 1 or more (euclid 3 8); the list is unchanged"
-                .into(),
+            format!("euclid takes hits and steps as two whole numbers with 0 <= hits <= steps and 1 <= steps <= {EUCLID_MAX_STEPS} (euclid 3 8); the list is unchanged"),
         ),
         // A non-numeric or zero grid used to empty the list without a word; `grid` alone is 2 beats.
         "grid" if !grid_args_parse(args) => Some(
@@ -859,11 +858,15 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
     }
 }
 
+/// Largest `STEPS` a `euclid` statement accepts. Placement cost grows with steps (a 1000-step euclid
+/// over one beat takes seconds; 999999 steps never finished), so a larger value is refused with a note.
+pub const EUCLID_MAX_STEPS: i64 = 1024;
+
 /// `euclid HITS STEPS`: the evaluator reads the first two words as whole numbers.
 fn euclid_args_parse(args: &[String]) -> bool {
     match args {
         [k, n, ..] => match (k.parse::<i64>(), n.parse::<i64>()) {
-            (Ok(k), Ok(n)) => n >= 1 && (0..=n).contains(&k),
+            (Ok(k), Ok(n)) => (1..=EUCLID_MAX_STEPS).contains(&n) && (0..=n).contains(&k),
             _ => false,
         },
         _ => false,
@@ -919,6 +922,8 @@ mod tests {
         for src in [
             "grid 4 | euclid x 8",
             "grid 4 | euclid 3",
+            "grid 2 | euclid 999999 1000000",
+            "grid 2 | euclid 1025 1025",
             "grid 4 | poly 4 against x",
             "grid 4 | mute x",
             "grid 4 | stretch",
