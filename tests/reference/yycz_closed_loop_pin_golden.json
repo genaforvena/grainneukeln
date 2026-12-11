@@ -1,0 +1,17 @@
+{
+  "script": "scripts/grinds/yyCZ_closed_loop.sh (feedback on, gk --uxn-ctrl --uxn-feedback)",
+  "primary_sha256": "355f944248a08515ca263532abe4bac3554aecdad43507db37d8d3a1ddd289cf",
+  "ticks": 3,
+  "stride": 461,
+  "start": 0,
+  "tick_lines": [
+    "l 120 w 2 s 0.55 c 0,0;1000,15000 ss 0.6 m q",
+    "l 450 w 12 s 0.55 c 0,1500;5000,18000 ss 0.9 m poly",
+    "l 1100 w 7 s 0.85 c 0,1500;5000,18000 ss 1.8 m lib"
+  ],
+  "frames": [
+    34699025,
+    34688029,
+    12455774
+  ]
+}
