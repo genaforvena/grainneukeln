@@ -61,6 +61,8 @@ to write: `slice 400` and `env 12`. The program also accepts the suffixes `slice
 `env 12%`, so an old habit runs as meant. The docs do not promise them: write the bare number.
 A malformed `slice` (`slice 250%`, `slice 0`, `slice 250 env 200`) is dropped with a note that says the slice is
 unchanged; before this it was dropped silently (novice finding, 2026-12-10).
+A `slice` longer than the source (`slice 999999999999` on a 24 s file) plays to the source's end, the same bytes as
+a slice that fits, and the run says so with a note (novice finding PROGRAM #1442, 2026-12-11).
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 

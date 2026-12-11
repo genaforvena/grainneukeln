@@ -352,6 +352,15 @@ fn run(
             }
             "slice" => {
                 if let Some(g) = parse_slice(&s.args, beat_ms) {
+                    // A grain longer than the source plays to the source's end, the same as one that
+                    // fits exactly: the bytes do not change, but the note says the slice was clamped.
+                    if g.len_ms as f64 > total_ms {
+                        notes.push(format!(
+                            "'slice {}': slice is longer than the source ({} ms); it plays to the source's end",
+                            s.args.join(" "),
+                            total_ms.floor() as i64
+                        ));
+                    }
                     grain = g;
                 }
             }
@@ -1780,6 +1789,31 @@ mod tests {
             ["'mute 2': mute needs a grid, euclid, poly or pat before it; the list is unchanged"]
         );
         assert_eq!(places("grid 1 | mute 2", 2000.0).len(), 4);
+    }
+
+    #[test]
+    fn slice_longer_than_the_source_says_so_and_keeps_the_bytes() {
+        let run_notes = |src: &str| {
+            let mut stretch = 1.0;
+            let mut notes = Vec::new();
+            let s = parse(src);
+            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut stretch, &mut notes);
+            notes
+        };
+        let n = run_notes("slice 999999999999 | grid 2");
+        assert_eq!(n.len(), 1, "{n:?}");
+        assert_eq!(
+            n[0],
+            "'slice 999999999999': slice is longer than the source (2000 ms); it plays to the source's end"
+        );
+        // A slice that fits, or exactly the source, says nothing.
+        assert!(run_notes("slice 2000 | grid 2").is_empty());
+        assert!(run_notes("slice 250 | grid 2").is_empty());
+        // The grains are the same with or without the note: the renderer stops at the source's end.
+        assert_eq!(
+            places("slice 999999999999 | grid 2", 2000.0),
+            places("slice 2000 | grid 2", 2000.0)
+        );
     }
 
     #[test]
