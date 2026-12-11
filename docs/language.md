@@ -184,6 +184,9 @@ window or the gap to the next grain.
 **`stretch R`** moves when grains start: each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower.
 Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. The output keeps the source's
 length or grows to the last grain's end, whichever is later, so grains moved past the end are heard.
+A factor so small that the planned output passes 2^29 frames (about 3.4 h at 44.1 kHz) is refused
+with both numbers (`stretch is too small: the last grain ends at N frames (M s at R Hz), past the
+536870912-frame limit`): the buffer and the MP3 encode beside it would not finish.
 A factor so large that grains that started after 0 ms land on 0 ms gives a note (`stretch 999999999`
 piles every grain at 0 ms): the grains pile up, and gk says so. Status: written in gk-lang: each start
 time is divided by R once, after rounding. Several stretches multiply. Open: whether a stretched grain

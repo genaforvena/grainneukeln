@@ -18,6 +18,13 @@ const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads
 const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)";
 const USAGE_REPL: &str = "usage: gk repl SOURCE OUTDIR   (one script per line; :q leaves; each line writes OUTDIR/NNN.wav)";
 
+/// The longest output `render` builds: 2^29 frames (about 3.4 h at 44.1 kHz, 2 GiB as f32 mono).
+/// `stretch` is parsed in thousandths, so the smallest factor that reaches the renderer is 0.0005:
+/// on this 24 s source it ends at about 6.7 h and is refused (the buffer alone would be 4 GiB, and
+/// the MP3 encode beside it ran minutes without finishing on this host), while `stretch 0.01`
+/// (about 40 min) passes. The limit bounds a runaway factor, not a real mix.
+const MAX_RENDER_FRAMES: usize = 1 << 29;
+
 /// What a script needs from its source, computed once per source (a REPL session reuses it).
 pub struct Analysis {
     pub total_ms: f64,
@@ -238,24 +245,55 @@ pub fn run_one(
         }
     }
     let mut notes = Vec::new();
-    let rendered = render(source, &edits, &mut notes);
+    let rendered = render(source, &edits, &mut notes).map_err(|msg| (2, msg))?;
     for n in &notes {
         eprintln!("note: {n}");
     }
     write_wav_mp3(out, rendered, edits.len())
 }
 
+/// The render's length in frames: the source's own length, or the end of the last grain when a
+/// `stretch` moved grains past it. Past `MAX_RENDER_FRAMES` the script is refused (the Err names the
+/// end and the limit): the mix file written for it could not hold that much audio anyway.
+///
+/// Every edit is counted, including `place_ms == 0`: `stretch` piles grains at 0 and their buffer
+/// (place + len) is still the planned length's concern, so a 0-place grain with a long length is
+/// not silently dropped from the plan.
+fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
+    let rate = source.sample_rate;
+    let end = edits
+        .iter()
+        .map(|e| {
+            let len_ms = if e.speed_milli > 0 && e.speed_milli != 1000 {
+                gk_mix::stretched_grain_ms(e.len_ms.max(1), rate, e.speed_milli as f64 / 1000.0)
+            } else {
+                e.len_ms.max(1)
+            };
+            gk_mix::ms_to_frames(e.place_ms.max(0), rate)
+                .saturating_add(gk_mix::ms_to_frames(len_ms.max(1), rate).max(1))
+        })
+        .fold(source.frames(), usize::max);
+    if end > MAX_RENDER_FRAMES {
+        return Err(format!(
+            "stretch is too small: the last grain ends at {end} frames ({} s at {rate} Hz), past the {MAX_RENDER_FRAMES}-frame limit; use a larger factor",
+            end / rate as usize
+        ));
+    }
+    Ok(end)
+}
+
 /// Play every edit into one output buffer and return it, long enough for the last grain.
 /// The buffer starts at the source's length and channel count; a grain placed or stretched past the
-/// source's end grows it, so `stretch 0.5` (which moves grains later) is heard instead of cut off.
+/// source's end is heard instead of cut off, because the buffer is as long as `planned_frames` says.
 /// A grain reads `source_ms` (or its own place when the source position is unbound) for `len_ms`,
 /// then optionally runs `speed` (pitch kept), its edge taper and its reverse flag, and is added at `place_ms`.
-fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Audio {
+fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Result<Audio, String> {
     let ch = usize::from(source.channels.max(1));
     let rate = source.sample_rate;
     let frames = source.frames();
-    // Grains are laid into `out`; it grows on demand so none is silently dropped past the end.
-    let mut out = vec![0.0f32; frames * ch];
+    let end = planned_frames(source, edits)?;
+    // One buffer of the planned length; every grain is clipped to it below, so no index can pass it.
+    let mut out = vec![0.0f32; end * ch];
     for e in edits {
         let start = e.source_ms.unwrap_or(e.place_ms);
         if start < 0 {
@@ -292,9 +330,9 @@ fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Audio {
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
         let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
-        if at + n > out.len() / ch {
-            out.resize((at + n) * ch, 0.0);
-        }
+        // `end` was planned from this grain's place and length, so `at + n` fits unless speed
+        // stretched the grain; the clip keeps that case inside the buffer instead of panicking.
+        let n = n.min(end.saturating_sub(at));
         for f in 0..n {
             let o = at + f;
             for c in 0..ch {
@@ -302,11 +340,11 @@ fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Audio {
             }
         }
     }
-    Audio {
+    Ok(Audio {
         samples: out,
         channels: source.channels,
         sample_rate: rate,
-    }
+    })
 }
 
 /// Linear fade in and out over `env_pct` % of the grain (split between the two edges), `0` = no taper.
@@ -405,7 +443,7 @@ mod tests {
     fn a_grain_lands_at_its_place_and_reads_its_source_span() {
         let src = ramp(100);
         let mut notes = Vec::new();
-        let out = render(&src, &[edit(10, 20, 5, false)], &mut notes);
+        let out = render(&src, &[edit(10, 20, 5, false)], &mut notes).expect("within the limit");
         assert_eq!(out.samples[10..15], [20.0, 21.0, 22.0, 23.0, 24.0]);
         assert_eq!(out.samples[..10], [0.0; 10]);
         assert!(notes.is_empty());
@@ -415,7 +453,7 @@ mod tests {
     fn a_reversed_grain_plays_its_span_backwards() {
         let src = ramp(100);
         let mut notes = Vec::new();
-        let out = render(&src, &[edit(0, 20, 4, true)], &mut notes);
+        let out = render(&src, &[edit(0, 20, 4, true)], &mut notes).expect("within the limit");
         assert_eq!(out.samples[..4], [23.0, 22.0, 21.0, 20.0]);
     }
 
@@ -427,7 +465,8 @@ mod tests {
             &src,
             &[edit(0, 8, 50, false), edit(0, 50, 5, false)],
             &mut notes,
-        );
+        )
+        .expect("within the limit");
         assert_eq!(out.samples[..2], [8.0, 9.0]);
     }
 
@@ -435,9 +474,42 @@ mod tests {
     fn a_grain_placed_past_the_source_end_grows_the_output_and_is_heard() {
         let src = ramp(10);
         let mut notes = Vec::new();
-        let out = render(&src, &[edit(20, 0, 5, false)], &mut notes);
+        let out = render(&src, &[edit(20, 0, 5, false)], &mut notes).expect("within the limit");
         assert_eq!(out.frames(), 25);
         assert_eq!(out.samples[20..25], [0.0, 1.0, 2.0, 3.0, 4.0]);
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn a_stretch_too_small_to_render_is_refused_with_both_numbers() {
+        // 10 frames at 1000 Hz: a 1 ms grain is one frame, so a place N frames in ends at N + 1.
+        let src = ramp(10);
+        let past = MAX_RENDER_FRAMES as i64;
+        let err = planned_frames(&src, &[edit(past, 0, 1, false)])
+            .expect_err("one frame past MAX_RENDER_FRAMES");
+        assert!(
+            err.contains(&MAX_RENDER_FRAMES.to_string()),
+            "names the limit: {err}"
+        );
+        assert!(
+            err.contains(&(MAX_RENDER_FRAMES + 1).to_string()),
+            "names the asked end: {err}"
+        );
+        // The last frame that fits is not refused: end == MAX_RENDER_FRAMES is the boundary.
+        let last = MAX_RENDER_FRAMES as i64 - 1;
+        assert_eq!(
+            planned_frames(&src, &[edit(last, 0, 1, false)]),
+            Ok(MAX_RENDER_FRAMES)
+        );
+    }
+
+    #[test]
+    fn a_slow_grain_counts_its_stretched_length_in_the_plan() {
+        // At 1000 Hz, a 100 ms grain at speed 0.5 plays 200 ms: the stretch keeps pitch, so half
+        // speed doubles the length. The plan must hold it whole, not clip it at the unstretched end.
+        let src = ramp(50);
+        let mut slow = edit(0, 0, 100, false);
+        slow.speed_milli = 500;
+        assert_eq!(planned_frames(&src, &[slow]), Ok(200));
     }
 }
