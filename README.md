@@ -36,7 +36,7 @@ backwards 0.3
 gk run tresillo.gk song.mp3 out.wav
 ```
 
-`gk repl SOURCE OUTDIR` reads one script per line over one source and writes `OUTDIR/001.wav`, `002.wav`, ...; a bad line prints its note and the session goes on, `:q` leaves. `gk -e -` and `gk run - SOURCE OUT.wav` read the script from stdin.
+`gk repl SOURCE OUTDIR` reads one script per line over one source and writes the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes); a bad line prints its note and the session goes on, `:q` leaves. `gk repl --play SOURCE OUTDIR` (a terminal) also auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run - SOURCE OUT.wav` read the script from stdin.
 
 The TUI's Run panel has the same entry points: its Script line (Tab past the series input) runs a script over the loaded source into the output folder, through the same evaluator as `gk -e`, and the Run log shows every dropped statement and render error. A blank Script line keeps the amc line's route.
 

@@ -55,7 +55,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Cross-target builds:** the host lacks the C cross toolchain, so the musl, Windows and macOS checks are UNKNOWN
   locally. CI is the authority.
 
-- **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders `OUTDIR/NNN.wav`; a bad line prints its note and the session goes on; `:q` leaves. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`.
+- **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`.
 - **gk run FILE:** says plainly that the gk language is not in this build (it was a bare usage error) and points to
   `gk SRC OUT amc ...`. The language itself is not usable yet (docs/language.md).
 - **Language draft (gk-lang, no CLI yet):** a dropped statement's note names the statement as written

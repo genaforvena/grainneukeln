@@ -16,7 +16,7 @@ use gk_lang::Edit;
 
 const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads stdin)";
 const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)";
-const USAGE_REPL: &str = "usage: gk repl SOURCE OUTDIR   (one script per line; :q leaves; each line writes OUTDIR/NNN.wav)";
+const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script per line; :q leaves, :stop silences the preview; each line writes the next free OUTDIR/NNN.wav)";
 
 /// The longest output `render` builds: 2^29 frames (about 3.4 h at 44.1 kHz, 2 GiB as f32 mono).
 /// `stretch` is parsed in thousandths, so the smallest factor that reaches the renderer is 0.0005:
@@ -124,7 +124,12 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
 }
 
 /// `gk repl SOURCE OUTDIR`: one script per line over one source. Each script that places grains renders
-/// OUTDIR/NNN.wav (+ mp3). A bad line prints its notes and the session goes on; `:q` or end of input leaves.
+/// OUTDIR/NNN.wav (+ mp3), where NNN is the next free number (reopening the directory never overwrites a take).
+/// A bad line prints its notes and the session goes on; `:q` or end of input leaves.
+///
+/// `--play` (opt-in; needs a terminal for stdin) auditions each successful render through the platform player
+/// the Outputs panel uses (`gk_tui::player`): the previous preview is stopped and the new one starts. `:stop`
+/// silences the preview and the session goes on.
 pub fn repl(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) == Some("--help")
         || args.first().map(String::as_str) == Some("-h")
@@ -132,10 +137,19 @@ pub fn repl(args: &[String]) -> ExitCode {
         println!("{USAGE_REPL}");
         return ExitCode::SUCCESS;
     }
+    let (play, args) = match args.first().map(String::as_str) {
+        Some("--play") => (true, &args[1..]),
+        _ => (false, args),
+    };
     let [src, outdir] = args else {
         eprintln!("{USAGE_REPL}");
         return ExitCode::from(2);
     };
+    let interactive = std::io::stdin().is_terminal();
+    if play && !interactive {
+        eprintln!("--play needs a terminal: piped input is export-only");
+        return ExitCode::from(2);
+    }
     let source = match gk_audio::read_source(src) {
         Ok(a) => a,
         Err(e) => {
@@ -144,9 +158,13 @@ pub fn repl(args: &[String]) -> ExitCode {
         }
     };
     let an = analyse(&source);
-    let interactive = std::io::stdin().is_terminal();
     let outdir = PathBuf::from(outdir);
-    let mut rendered = 0usize;
+    // The next free NNN: a reopened directory keeps its earlier takes (they are never overwritten).
+    let mut next = 1usize;
+    while outdir.join(format!("{next:03}.wav")).exists() {
+        next += 1;
+    }
+    let mut preview = Preview::new(play);
     let stdin = std::io::stdin();
     loop {
         if interactive {
@@ -165,13 +183,18 @@ pub fn repl(args: &[String]) -> ExitCode {
         if text == ":q" || text == ":quit" {
             break;
         }
-        let out = outdir.join(format!("{:03}.wav", rendered + 1));
+        if text == ":stop" {
+            preview.stop();
+            continue;
+        }
+        let out = outdir.join(format!("{next:03}.wav"));
         match run_one(text, &source, &an, &out, None) {
             Ok(o) => {
                 for note in &o.notes {
                     eprintln!("note: {note}");
                 }
-                rendered += 1;
+                next += 1;
+                preview.play(&o.wav);
             }
             Err((_, msg)) => {
                 if !msg.is_empty() {
@@ -181,6 +204,61 @@ pub fn repl(args: &[String]) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// The REPL's audition (`--play`): one preview at a time, replaced by each new render. A missing player is said
+/// once at start, not per line, and never stops the session.
+struct Preview {
+    backend: Option<gk_tui::player::Backend>,
+    child: Option<std::process::Child>,
+}
+
+impl Preview {
+    fn new(play: bool) -> Self {
+        let backend = if play {
+            let found = gk_tui::player::detect(gk_tui::player::on_path);
+            if found.is_none() {
+                eprintln!("no player found (ffplay, afplay, paplay, aplay): the renders are exported only");
+            }
+            found
+        } else {
+            None
+        };
+        Preview {
+            backend,
+            child: None,
+        }
+    }
+
+    /// Stop the running preview (if any) and play `wav` instead.
+    fn play(&mut self, wav: &Path) {
+        self.stop();
+        let Some(backend) = self.backend else {
+            return;
+        };
+        let Some(args) = gk_tui::player::argv(backend, wav, 0.0) else {
+            eprintln!("{} cannot play {}", backend.program(), wav.display());
+            return;
+        };
+        match gk_tui::player::spawn(backend.program(), &args) {
+            Ok(child) => self.child = child,
+            Err(e) => eprintln!("cannot start {}: {e}", backend.program()),
+        }
+    }
+
+    /// Stop the preview and wait for the player to exit.
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 /// What one script run produced: the WAV it wrote and every note (dropped statements, unapplied

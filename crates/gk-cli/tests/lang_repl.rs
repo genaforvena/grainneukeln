@@ -65,3 +65,72 @@ fn a_bad_line_does_not_end_the_session() {
     );
     assert!(!rendered_second, ":q ends the session before the last line");
 }
+
+/// Run `gk repl` (with `extra` flags) over `src` feeding `input` on stdin; returns (status success, stderr).
+fn run_repl(cli: &Path, extra: &[&str], src: &Path, outdir: &Path, input: &[u8]) -> (bool, String) {
+    let mut child = Command::new(cli)
+        .arg("repl")
+        .args(extra)
+        .arg(src)
+        .arg(outdir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the CLI runs");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input)
+        .expect("write the session");
+    let run = child.wait_with_output().expect("the session ends");
+    (
+        run.status.success(),
+        String::from_utf8_lossy(&run.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn reopening_a_nonempty_outdir_keeps_its_takes() {
+    // Oracle #1637: the numbering restarted at 001 on every session, so a second session overwrote the
+    // first take. The next free number is used instead, and the earlier files are untouched.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-reopen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("out");
+    std::fs::create_dir_all(&outdir).expect("out dir");
+    let first = outdir.join("001.wav");
+    std::fs::write(&first, b"an earlier take").expect("seed the first take");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\n:q\n");
+    let second = outdir.join("002.wav").exists();
+    let kept = std::fs::read(&first).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert_eq!(
+        kept.as_deref(),
+        Some(&b"an earlier take"[..]),
+        "the earlier take is not overwritten"
+    );
+    assert!(second, "the new take is 002.wav");
+}
+
+#[test]
+fn play_needs_a_terminal_and_piped_input_stays_export_only() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-play-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let (ok, stderr) = run_repl(cli, &["--play"], &src, &dir.join("out"), b"grid 2\n");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!ok, "--play with piped input is refused: {stderr}");
+    assert!(
+        stderr.contains("--play needs a terminal"),
+        "the refusal says why: {stderr}"
+    );
+}

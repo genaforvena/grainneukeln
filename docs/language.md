@@ -82,7 +82,9 @@ evaluator as `gk -e`: `gk-tui` holds the text and the route, and the CLI injects
 the way it injects the amc parser; gk-tui cannot depend on gk-cli). Every dropped statement and every render
 error lands in the Run log, never hidden. A `Script` line that is empty keeps the amc route (the mode's tokens);
 the AMC line, the series spec and the Uxn controls keep working beside it. The REPL (`gk repl SOURCE OUTDIR`)
-is the CLI form of the same loop, one line at a time.
+is the CLI form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened
+folder is never overwritten) and `--play` (a terminal) auditions each render, replacing the previous preview
+(`:stop` silences it).
 
 ## Evaluation order (decided)
 
