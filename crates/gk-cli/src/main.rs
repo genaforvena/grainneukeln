@@ -291,10 +291,10 @@ pub fn render_poly(
     // Python cuts every channel from the same grain starts (`_create_grain`), so one plan renders all channels.
     let chans = per_channel_i16(source);
     let refs: Vec<&[i16]> = chans.iter().map(Vec::as_slice).collect();
-    let out = gk_mix::poly_plan::render_poly_channels_i16(
+    let out = gk_mix::poly_plan::render_poly_edits_i16(
         &refs,
         rate,
-        &plan,
+        &gk_mix::poly_plan::poly_edits(&plan),
         streams.len(),
         total_ms,
         env_pct,

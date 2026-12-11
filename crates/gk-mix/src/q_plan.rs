@@ -442,13 +442,26 @@ pub fn apply_gain_i16(x: i16, db: f64) -> i16 {
         .clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16
 }
 
-/// Render the `m q` plan on mono int16 source samples, the way Python builds the output: each grain is
-/// the source slice `[start, start+len)` (truncated at the source end) in a silent slot of
-/// `frames_of(len)` frames; fill grains are attenuated by `fill_gain_db`; slots are overlaid at
-/// `frames_of(place)` with saturating int16 add (pydub `audioop.add`). The canvas is
-/// `frames_of(canvas_ms)` long, with `canvas_ms = round(total + slot + grain)` as Python does.
+/// The edit-list form of one q grain (the `m q` log row): what [`render_q_edits_i16_src2`] plays.
+pub fn q_grain_edit(g: &QGrain) -> Edit {
+    Edit {
+        place_ms: g.place_ms,
+        source_ms: g.start_ms,
+        reversed: g.reverse,
+        len_ms: g.len_ms,
+        env_pct: 0,
+        speed_milli: 1000,
+        fill: g.fill,
+        slot: g.slot,
+        shaped: g.shaped,
+        cut_ms: g.cut_ms,
+        stream: 0,
+        band: None,
+    }
+}
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub fn render_q_mono_i16(
+fn render_q_mono_i16(
     source: &[i16],
     rate: u32,
     plan: &[QGrain],
@@ -474,13 +487,9 @@ pub fn render_q_mono_i16(
         accents,
     )
 }
-
-/// [`render_q_mono_i16`] with the per-grain `ss` speed (Python `sample_speed` in `_create_grain`). At speed
-/// 1.0 the envelope is cut into the grain. Otherwise each shaped grain is cut (reverse, band) into its
-/// slot, time-stretched by `change_audioseg_tempo`, and only then enveloped: pydub's fades run on the
-/// stretched grain in whole milliseconds, so the envelope may keep fewer frames than the stretch made.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub fn render_q_mono_i16_speed(
+fn render_q_mono_i16_speed(
     source: &[i16],
     rate: u32,
     plan: &[QGrain],
@@ -507,16 +516,9 @@ pub fn render_q_mono_i16_speed(
         accents,
     )
 }
-
-/// [`render_q_mono_i16_speed`] for interleaved multi-channel sources, one int16 slice per channel of equal length.
-/// Python's `_create_grain` draws the start and the reverse once and cuts every channel from them. A reversed
-/// grain is `audioop.reverse` on the interleaved bytes (pydub `reverse`), which swaps the channels as well as
-/// reversing time: output channel `c` takes the reversed cut of source channel `N-1-c`. The canvas is one flat
-/// interleaved buffer and each grain lands at flat index `floor(place * N * rate / 1000)` (Python
-/// `overlay_bit_identical`: `p = ms * channels * rate // 1000`), so an odd index starts a grain on the second
-/// channel of a frame. Stretching (`ss`) is mono only and refuses with more than one channel.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub fn render_q_channels_i16_speed(
+fn render_q_channels_i16_speed(
     sources: &[&[i16]],
     rate: u32,
     plan: &[QGrain],
@@ -528,56 +530,6 @@ pub fn render_q_channels_i16_speed(
     bands: &[Option<(f64, f64)>],
     grain_speed: f64,
     accents: Option<&[f64]>,
-) -> Result<Vec<i16>, &'static str> {
-    render_q_channels_i16_src2(
-        sources,
-        rate,
-        plan,
-        total_ms,
-        slot_ms,
-        grain_len,
-        fill_gain_db,
-        env_pct,
-        bands,
-        grain_speed,
-        accents,
-        None,
-    )
-}
-
-/// The edit-list form of one q grain (the `m q` log row): what [`render_q_edits_i16_src2`] plays.
-pub fn q_grain_edit(g: &QGrain) -> Edit {
-    Edit {
-        place_ms: g.place_ms,
-        source_ms: g.start_ms,
-        reversed: g.reverse,
-        len_ms: g.len_ms,
-        env_pct: 0,
-        speed_milli: 1000,
-        fill: g.fill,
-        slot: g.slot,
-        shaped: g.shaped,
-        cut_ms: g.cut_ms,
-        stream: 0,
-        band: None,
-    }
-}
-
-/// `render_q_channels_i16_speed` with an optional second source for the `2:` bands (`src2`), from a [`QGrain`] plan.
-#[allow(clippy::too_many_arguments)]
-pub fn render_q_channels_i16_src2(
-    sources: &[&[i16]],
-    rate: u32,
-    plan: &[QGrain],
-    total_ms: i64,
-    slot_ms: f64,
-    grain_len: i64,
-    fill_gain_db: f64,
-    env_pct: f64,
-    bands: &[Option<(f64, f64)>],
-    grain_speed: f64,
-    accents: Option<&[f64]>,
-    src2: Option<Src2>,
 ) -> Result<Vec<i16>, &'static str> {
     let edits: Vec<Edit> = plan.iter().map(q_grain_edit).collect();
     render_q_edits_i16_src2(
@@ -592,7 +544,7 @@ pub fn render_q_channels_i16_src2(
         bands,
         grain_speed,
         accents,
-        src2,
+        None,
     )
 }
 
@@ -832,10 +784,11 @@ mod tests {
         let source: Vec<i16> = (0..(3200 * 22050 / 1000))
             .map(|i| ((i as f64 * 0.05).sin() * 9000.0) as i16)
             .collect();
-        let out = render_q_mono_i16_speed(
-            &source,
+        let edits: Vec<Edit> = plan.iter().map(q_grain_edit).collect();
+        let out = render_q_edits_i16_src2(
+            &[&source],
             22050,
-            &plan,
+            &edits,
             3200,
             395.0 / 8.0,
             grain,
@@ -843,6 +796,7 @@ mod tests {
             0.0,
             &[None],
             1.0,
+            None,
             None,
         )
         .expect("snapped plan renders");

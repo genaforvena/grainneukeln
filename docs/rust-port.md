@@ -459,8 +459,8 @@ the L2 unification starts from. Checked by reading `crates/gk-cli/src/main.rs` a
 
 | Renderer | Plan type (input) | Used by | Output for the log |
 |---|---|---|---|
-| `gk_mix::q_plan::render_q_channels_i16_src2` | `QGrain` list from `q_plan::plan_q` (place, start, reverse, len) | `m q` / `pat` (`render_q_pattern`, main.rs) | `gk_grains::Edit` built from the same `QGrain` list |
-| `gk_mix::poly_plan::render_poly_channels_i16` | `plan_poly` output | `m poly` (main.rs:285) | `gk_grains::Edit` from the poly plan |
+| `gk_mix::q_plan::render_q_edits_i16_src2` | `&[Edit]` from `q_grain_edit` over the `QGrain` list | `m q` / `pat` (`render_q_pattern`, main.rs) | `gk_grains::Edit` built from the same `QGrain` list |
+| `gk_mix::poly_plan::render_poly_edits_i16` | `&[Edit]` from `poly_edits(plan_poly output)` | `m poly` (main.rs) | `gk_grains::Edit` from the poly plan |
 | `gk_mix::lib_plan::render_lib` | `lib_edits` (library cluster sequence) | `m lib` (`render_lib`, main.rs:463) | `lib_edits` directly |
 | `gk_mix::shape::render_rw_shaped`, `gk_mix::render_rw_snap`, `gk_mix::render_rw_nobpf` | rw `plan` (grain list) | `m rw` (main.rs:574-593) | none |
 | `gk_cli::lang::render` (lang.rs:145) | `gk_lang::Edit` (place_ms, source_ms as Option, reversed, len_ms, env_pct, speed_milli) | `gk run` / `gk -e` script path | none |
@@ -517,3 +517,7 @@ Progress (porter, 2026-12-10 19:22Z):
   `poly_ss_stereo_golden` and `grain_log`) pass.
 - Open: the old `m poly` plan-based renderer stays as the wrapper's body until the hash check on the existing recipes is
   signed off by the oracle; then the per-mode renderers can be deleted in one commit.
+  Deleted 2026-12-11 (porter): the plan-based wrappers `render_q_mono_i16`, `render_q_mono_i16_speed`,
+  `render_q_channels_i16_speed`, `render_q_channels_i16_src2`, `render_poly_mono_i16` and
+  `render_poly_channels_i16` are gone from production code (`#[cfg(test)]` shims remain for the unit tests).
+  `l2_pin_check.py` on the rebuilt release binary is byte-identical to the pre-deletion baseline (12/12 SAME).

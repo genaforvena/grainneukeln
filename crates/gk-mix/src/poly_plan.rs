@@ -123,32 +123,6 @@ pub fn plan_poly(
     out
 }
 
-/// Render the poly plan on mono int16 source samples. Python overlays each grain onto its stream's canvas
-/// at `frames_of(place)` with saturating int16 add (`overlay_bit_identical`), then folds the stream canvases
-/// onto the master canvas at 0 with the same add. The canvas is `frames_of(total_ms)` long.
-#[allow(clippy::too_many_arguments)]
-pub fn render_poly_mono_i16(
-    source: &[i16],
-    rate: u32,
-    plan: &[PolyGrain],
-    n_streams: usize,
-    total_ms: i64,
-    env_pct: f64,
-    bands: &[Option<(f64, f64)>],
-    grain_speed: f64,
-) -> Result<Vec<i16>, &'static str> {
-    render_poly_channels_i16(
-        &[source],
-        rate,
-        plan,
-        n_streams,
-        total_ms,
-        env_pct,
-        bands,
-        grain_speed,
-    )
-}
-
 /// The edit-list form of a poly plan (the `m poly` log row): each grain keeps its stream and its band.
 pub fn poly_edits(plan: &[PolyGrain]) -> Vec<Edit> {
     plan.iter()
@@ -168,10 +142,9 @@ pub fn poly_edits(plan: &[PolyGrain]) -> Vec<Edit> {
         })
         .collect()
 }
-
-/// `render_poly_channels_i16` for the poly plan: converts it to the edit list and plays the list.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub fn render_poly_channels_i16(
+fn render_poly_channels_i16(
     sources: &[&[i16]],
     rate: u32,
     plan: &[PolyGrain],
@@ -193,14 +166,13 @@ pub fn render_poly_channels_i16(
     )
 }
 
-/// Multi-channel poly renderer, the body of [`render_poly_channels_i16`]: the old per-grain plan is an edit list.
-/// [`render_poly_mono_i16`] for interleaved multi-channel sources, one int16 slice per channel of equal length.
-/// Python `_create_grain` draws the start and the reverse once and cuts every channel from them; a reversed
-/// grain is `audioop.reverse` on the interleaved bytes, so output channel `c` takes the reversed cut of source
-/// channel `N-1-c` (as in `q_plan::render_q_channels_i16_speed`). Each stream canvas and the master canvas is one
+/// The poly renderer: plays the edit list (`gk_grains::Edit`, one row per grain, stream and band on the row),
+/// for interleaved multi-channel sources, one int16 slice per channel of equal length. Python `_create_grain`
+/// draws the start and the reverse once and cuts every channel from them; a reversed grain is
+/// `audioop.reverse` on the interleaved bytes, so output channel `c` takes the reversed cut of source
+/// channel `N-1-c` (as in `q_plan::render_q_edits_i16_src2`). Each stream canvas and the master canvas is one
 /// flat interleaved buffer; a grain lands at flat index `floor(place * N * rate / 1000)` (Python
 /// `overlay_bit_identical`). Stretching (`ss`) is mono only and refuses with more than one channel.
-/// The poly renderer: plays the edit list (`gk_grains::Edit`, one row per grain, stream and band on the row).
 #[allow(clippy::too_many_arguments)]
 pub fn render_poly_edits_i16(
     sources: &[&[i16]],
