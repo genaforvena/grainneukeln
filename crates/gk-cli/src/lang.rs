@@ -245,13 +245,16 @@ pub fn run_one(
     write_wav_mp3(out, rendered, edits.len())
 }
 
-/// Play every edit into one output buffer of the source's length and channel count.
+/// Play every edit into one output buffer and return it, long enough for the last grain.
+/// The buffer starts at the source's length and channel count; a grain placed or stretched past the
+/// source's end grows it, so `stretch 0.5` (which moves grains later) is heard instead of cut off.
 /// A grain reads `source_ms` (or its own place when the source position is unbound) for `len_ms`,
 /// then optionally runs `speed` (pitch kept), its edge taper and its reverse flag, and is added at `place_ms`.
 fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Audio {
     let ch = usize::from(source.channels.max(1));
     let rate = source.sample_rate;
     let frames = source.frames();
+    // Grains are laid into `out`; it grows on demand so none is silently dropped past the end.
     let mut out = vec![0.0f32; frames * ch];
     for e in edits {
         let start = e.source_ms.unwrap_or(e.place_ms);
@@ -289,11 +292,11 @@ fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Audio {
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
         let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
+        if at + n > out.len() / ch {
+            out.resize((at + n) * ch, 0.0);
+        }
         for f in 0..n {
             let o = at + f;
-            if o >= frames {
-                break;
-            }
             for c in 0..ch {
                 out[o * ch + c] += grain.samples[f * ch + c];
             }
@@ -426,5 +429,15 @@ mod tests {
             &mut notes,
         );
         assert_eq!(out.samples[..2], [8.0, 9.0]);
+    }
+
+    #[test]
+    fn a_grain_placed_past_the_source_end_grows_the_output_and_is_heard() {
+        let src = ramp(10);
+        let mut notes = Vec::new();
+        let out = render(&src, &[edit(20, 0, 5, false)], &mut notes);
+        assert_eq!(out.frames(), 25);
+        assert_eq!(out.samples[20..25], [0.0, 1.0, 2.0, 3.0, 4.0]);
+        assert!(notes.is_empty());
     }
 }

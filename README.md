@@ -59,7 +59,7 @@ a WAV name: its extension is replaced, so `out.mp3` also writes `out.wav` and `o
 | `mix "SCRIPT"` | merge another script's hits into this list | `mix "pat bembe"` | works (no per-layer gain yet) |
 | `ss R` | speed of every grain, pitch kept | `ss 0.9` | works |
 | `snap` | stretch each grain to its slot | `snap` | works |
-| `stretch R` | speed of the whole mix (`R < 1` slower) | `stretch 0.5` | works |
+| `stretch R` | speed of the whole mix (`R < 1` slower; the output grows to fit the moved grains) | `stretch 0.5` | works |
 
 Not in the language yet: `layer`, a second source, `lib` (the library mixer, still a mode), output format
 names, live editing. The full design and open questions are in [docs/language.md](docs/language.md).

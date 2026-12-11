@@ -65,6 +65,9 @@ A `slice` longer than the source (`slice 999999999999` on a 24 s file) plays to 
 a slice that fits, and the run says so with a note (novice finding PROGRAM #1442, 2026-12-11).
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
+`stretch` moves grains later but never shortens them: the output is as long as the source or the last
+grain, whichever ends later, so nothing placed past the source's end is silently lost (space is padded
+with silence).
 
 The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line script and `gk run FILE SOURCE OUT.wav`
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement. Add
@@ -179,8 +182,12 @@ speed = grain length divided by the list's slot. An argument leaves the list alo
 window or the gap to the next grain.
 
 **`stretch R`** moves when grains start: each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower.
-Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. A factor so large that grains that started after 0 ms land on 0 ms gives a note (`stretch 999999999` piles every grain at 0 ms): the grains pile up, and gk says so. Status: written in gk-lang: each start time is divided by R
-once, after rounding. Several stretches multiply. Open: whether a stretched grain should also play longer (L2 question).
+Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. The output keeps the source's
+length or grows to the last grain's end, whichever is later, so grains moved past the end are heard.
+A factor so large that grains that started after 0 ms land on 0 ms gives a note (`stretch 999999999`
+piles every grain at 0 ms): the grains pile up, and gk says so. Status: written in gk-lang: each start
+time is divided by R once, after rounding. Several stretches multiply. Open: whether a stretched grain
+should also play longer (L2 question).
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
