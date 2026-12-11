@@ -30,6 +30,8 @@ const PARAMS_SEED: usize = 6;
 const SEED_PLACEHOLDER: &str = "e.g. 42 — same seed + params = identical render";
 /// Python's series Input placeholder, drawn while the series is blank.
 const SERIES_PLACEHOLDER: &str = "blank = one render;  l [/2,/3,/4]  → 3 renders";
+/// The Script line's placeholder, drawn while it is blank.
+const SCRIPT_PLACEHOLDER: &str = "blank = the amc line;  e.g. grid 2 | pick random";
 
 pub const PANELS: &[(char, &str)] = &[
     ('1', "source"),
@@ -209,6 +211,19 @@ pub fn draw(frame: &mut Frame, app: &App) {
             }
         ))
     };
+    // The Run panel's Script line (docs/language.md "TUI script entry"): when not blank, Run renders it
+    // through the script engine instead of the amc tokens. `›` marks it while Tab has the focus (`run_cursor == 5`).
+    let run_script = {
+        let mark = if app.run_cursor == 5 { "›" } else { " " };
+        Line::from(format!(
+            "      Script (optional) · grid 2 | pick random | backwards 0.3  {mark} [{}]",
+            if app.script_text.is_empty() {
+                SCRIPT_PLACEHOLDER
+            } else {
+                app.script_text.as_str()
+            }
+        ))
+    };
     // The Uxn panel's controls (Python `UxnPanel`: two checkboxes, the ROM and tick inputs, the Preview button and
     // its status label), one group per line under the panel heading. `>` marks the control `app.uxn_cursor` is on
     // (Tab order: ROM, Ticks, Drive, Closed-loop, Preview).
@@ -286,7 +301,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 }
                 table
             }
-            '5' => vec![run_options.clone(), run_series.clone()],
+            '5' => vec![run_options.clone(), run_series.clone(), run_script.clone()],
             '6' => uxn_lines.clone(),
             _ => Vec::new(),
         };
@@ -391,7 +406,8 @@ mod tests {
     use ratatui::Terminal;
 
     fn screen_text(app: &App) -> String {
-        let mut term = Terminal::new(TestBackend::new(90, 30)).expect("test terminal");
+        // 32 rows: the panels plus the amc bar and the run log, with the Run panel's options, series and Script lines.
+        let mut term = Terminal::new(TestBackend::new(90, 32)).expect("test terminal");
         term.draw(|f| draw(f, app)).expect("draw");
         let buf = term.backend().buffer().clone();
         buf.content().iter().map(|c| c.symbol()).collect()

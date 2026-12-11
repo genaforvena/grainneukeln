@@ -76,6 +76,14 @@ which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are dif
 `gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** the source is one file (no URL or search string in the script command), and
 the amc commands are still the way to make the release modes. Use the `amc` shorthand in the table below for those.
 
+**TUI script entry (decided by porter, 2026-12-11).** The Run panel's fifth Tab stop is a `Script` line: the
+statements to run, with the source and the output folder the session already has. It runs through the same
+evaluator as `gk -e`: `gk-tui` holds the text and the route, and the CLI injects the runner (a `ScriptRunner`,
+the way it injects the amc parser; gk-tui cannot depend on gk-cli). Every dropped statement and every render
+error lands in the Run log, never hidden. A `Script` line that is empty keeps the amc route (the mode's tokens);
+the AMC line, the series spec and the Uxn controls keep working beside it. The REPL (`gk repl SOURCE OUTDIR`)
+is the CLI form of the same loop, one line at a time.
+
 ## Evaluation order (decided)
 
 Statements run left to right. Each one is a setting, a placement, or a transform:

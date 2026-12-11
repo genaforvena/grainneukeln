@@ -256,3 +256,55 @@ fn wav_export_off_writes_the_mp3_only() {
         .collect();
     assert!(wavs.is_empty(), "WAV written with wav_export off: {wavs:?}");
 }
+
+/// The engine `gk-cli`'s `script_for_tui` gives the TUI: the same gk-lang evaluator as `gk -e`.
+fn cli_script(script: &str, source: &str, dest_dir: &str) -> Result<(String, Vec<String>), String> {
+    gk_cli::lang::run_script_to_dir(script, source, dest_dir)
+        .map(|o| (o.wav.display().to_string(), o.notes))
+}
+
+#[test]
+fn a_script_line_from_the_run_panel_writes_a_wav_and_shows_a_dropped_statement() {
+    // The Run panel's Script route with the real script engine: a good statement renders, a bad one is
+    // dropped with its note in the Run log, and the session goes on.
+    let dir = scratch("script_route");
+    let mut app = gk_tui::App::with_engine(accept_line, accept_source, cli_renderer)
+        .with_script_runner(cli_script);
+    app.output_dir = dir.clone();
+    // The short reference has no beat window for a placement; this 8 s rhythm reference has.
+    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/reference/hallucination/real_rhythm_100bpm.wav");
+    app.source_text = src.to_string_lossy().into_owned();
+    app.submit_source();
+    app.wait_source();
+    assert!(app.source_loaded, "source: {:?}", app.source_status);
+    // A good placement, then a misspelt statement that is dropped with a note while the run goes on.
+    app.script_text = "pat tresillo | eucld 3 8".to_string();
+    app.run_grind();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while app.series.is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "script did not finish: {:?}",
+            app.run.log
+        );
+        app.poll_series();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let log = &app.run.log;
+    assert!(
+        log.iter().any(|l| l.contains("did you mean 'euclid'")),
+        "the dropped statement's note is in the Run log: {log:?}"
+    );
+    let done = log
+        .iter()
+        .find(|l| l.starts_with("Done: "))
+        .unwrap_or_else(|| panic!("no done line: {log:?}"));
+    let path = done.trim_start_matches("Done: ");
+    assert!(Path::new(path).is_file(), "{path} was not written");
+    assert_eq!(Path::new(path).parent(), Some(dir.as_path()));
+    assert!(
+        Path::new(path).with_extension("mp3").is_file(),
+        "the MP3 is written beside the WAV"
+    );
+}

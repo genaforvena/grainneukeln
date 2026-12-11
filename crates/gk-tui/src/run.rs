@@ -9,12 +9,13 @@ use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::app::{AmcParser, App, Launch, RenderRunner, SourceLoader};
+use crate::app::{AmcParser, App, Launch, RenderRunner, ScriptRunner, SourceLoader};
 use crate::render::draw;
 use crate::session::SessionState;
 
 /// Run the TUI until `q`. `parse_amc` checks the amc line on Enter; `load_source` loads a local file typed in the
-/// source panel; `render` is the engine Run calls. The session file at `session_path` is restored first (a missing
+/// source panel; `render` is the engine Run calls; `run_script` is the Script line's engine (the same gk script
+/// evaluator as `gk -e`). The session file at `session_path` is restored first (a missing
 /// or corrupt file keeps the defaults) and checkpointed before each grind and on quit; `launch` (the command line)
 /// is applied over it. Returns the first terminal
 /// error; the terminal is restored either way.
@@ -22,6 +23,7 @@ pub fn run(
     parse_amc: AmcParser,
     load_source: SourceLoader,
     render: RenderRunner,
+    run_script: ScriptRunner,
     session_path: PathBuf,
     launch: Launch,
 ) -> io::Result<()> {
@@ -35,7 +37,7 @@ pub fn run(
             previous_hook(info);
         }
     }));
-    let mut app = App::with_engine(parse_amc, load_source, render);
+    let mut app = App::with_engine(parse_amc, load_source, render).with_script_runner(run_script);
     if let Some(prior) = SessionState::load(&session_path) {
         app.restore_session(&prior);
         // Python's compose seeds the inputs with str(), not the refresh format: a restored 12.0 reads `12.0` at launch.

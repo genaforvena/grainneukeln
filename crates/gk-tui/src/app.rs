@@ -153,6 +153,16 @@ fn no_parser(_: &str) -> Result<String, String> {
 /// `Err` the reason.
 pub type RenderRunner = fn(&str, &[String], &str, Option<&str>, bool) -> Result<String, String>;
 
+/// Runs one Script line from the Run panel through the CLI's script engine (injected for the same reason as
+/// `RenderRunner`): the script text, the loaded source path and the output directory. `Ok` carries the written
+/// file and the notes the run produced (dropped statements, unapplied speed, ...), which the Run log shows;
+/// `Err` the reason.
+pub type ScriptRunner = fn(&str, &str, &str) -> Result<(String, Vec<String>), String>;
+
+fn no_script_runner(_: &str, _: &str, _: &str) -> Result<(String, Vec<String>), String> {
+    Err("no script engine is wired into this TUI".to_string())
+}
+
 /// A series on a worker thread: the log lines it sends, in order. The worker drops its sender when the series ends
 /// (done, or stopped by a failed render), which is how `poll_series` knows it is over.
 pub struct SeriesRun {
@@ -419,6 +429,8 @@ pub struct App {
     parser: AmcParser,
     loader: SourceLoader,
     renderer: RenderRunner,
+    /// The Script route's engine (the CLI's, injected like the renderer): a Script line in the Run panel.
+    script_runner: ScriptRunner,
     /// The path of the loaded local source (Python `cutter` source), read by Run.
     pub source_path: String,
     /// The params the session runs with (Python `state.py` defaults until a value is typed and Run applies it).
@@ -456,6 +468,9 @@ pub struct App {
     pub source_loaded: bool,
     /// The Run panel's series input as typed (Python `series_spec`); blank means one render.
     pub series_text: String,
+    /// The Run panel's Script line as typed (docs/language.md "TUI script entry"): when it is not blank,
+    /// Run renders it through the script engine instead of the amc tokens.
+    pub script_text: String,
     /// The Run panel's four render options, in Python's order: WAV, Verbose, Self-feed, Low-mem (the checkboxes
     /// `opt_wav`, `opt_verbose`, `opt_self_feed`, `opt_low_memory` in `tui/widgets/run_panel.py`).
     pub run_options: [bool; 4],
@@ -654,6 +669,7 @@ impl App {
             parser: no_parser,
             loader: no_loader,
             renderer: no_renderer,
+            script_runner: no_script_runner,
             source_path: String::new(),
             params: default_params(),
             params_text: default_params_text(),
@@ -671,6 +687,7 @@ impl App {
             track_text: ["0".to_string(), "15000".to_string()],
             source_loaded: false,
             series_text: String::new(),
+            script_text: String::new(),
             run_options: [false; 4],
             run_cursor: 4,
             run: RunPanel::new(),
@@ -727,6 +744,13 @@ impl App {
             renderer,
             ..Self::new()
         }
+    }
+
+    /// Wire the Script route's engine (the CLI's script runner). Kept apart from `with_engine` so a test
+    /// (and the amc-only launch) never needs a script engine.
+    pub fn with_script_runner(mut self, script_runner: ScriptRunner) -> Self {
+        self.script_runner = script_runner;
+        self
     }
 
     /// Enter on the amc bar (Python `on_input_submitted`): a blank line does nothing; otherwise the trimmed line joins
@@ -1484,28 +1508,31 @@ impl App {
         }
     }
 
-    /// A key on the Run panel: typed text and Backspace edit the series input (Python `on_input_changed`).
-    /// A key on the Run panel. Tab cycles the four options and the series input. On an option, Space or Enter
-    /// toggles it (Python Checkbox). On the series input, typed text and Backspace edit the spec.
+    /// A key on the Run panel. Tab cycles the four options, the series input (4) and the Script line (5). On
+    /// an option, Space or Enter toggles it (Python Checkbox). On an input, typed text and Backspace edit it.
     fn run_key(&mut self, code: KeyCode) {
         if code == KeyCode::Tab {
-            self.run_cursor = (self.run_cursor + 1) % 5;
+            self.run_cursor = (self.run_cursor + 1) % 6;
             return;
         }
-        if self.run_cursor == 4 {
-            self.series_key(code);
-            return;
-        }
-        if matches!(code, KeyCode::Enter | KeyCode::Char(' ')) {
-            self.run_options[self.run_cursor] = !self.run_options[self.run_cursor];
+        match self.run_cursor {
+            4 => self.line_key(code, |s| &mut s.series_text),
+            5 => self.line_key(code, |s| &mut s.script_text),
+            _ => {
+                if matches!(code, KeyCode::Enter | KeyCode::Char(' ')) {
+                    self.run_options[self.run_cursor] = !self.run_options[self.run_cursor];
+                }
+            }
         }
     }
 
-    fn series_key(&mut self, code: KeyCode) {
+    /// Typed text and Backspace on one Run panel input.
+    fn line_key(&mut self, code: KeyCode, field: impl FnOnce(&mut Self) -> &mut String) {
+        let text = field(self);
         match code {
-            KeyCode::Char(c) => self.series_text.push(c),
+            KeyCode::Char(c) => text.push(c),
             KeyCode::Backspace => {
-                self.series_text.pop();
+                text.pop();
             }
             _ => {}
         }
@@ -1642,6 +1669,13 @@ impl App {
             self.run_uxn(&session);
             return;
         }
+        // The Script line, when not blank, runs through the script engine instead of the amc tokens
+        // (docs/language.md "TUI script entry"); the series spec and the Uxn controls stay their own routes.
+        let script = self.script_text.trim().to_string();
+        if !script.is_empty() && !session.uxn_enabled && session.series_spec.trim().is_empty() {
+            self.run_script(&script, &session.output_dir);
+            return;
+        }
         let tokens = match run_panel::amc_tokens(&session) {
             Ok(tokens) => tokens,
             Err(reason) => {
@@ -1739,6 +1773,41 @@ impl App {
         let wav_export = session.wav_export;
         std::thread::spawn(move || {
             render_series(renderer, &source, &output_dir, &jobs, wav_export, &tx);
+        });
+        self.series = Some(SeriesRun { events });
+    }
+
+    /// Render one Script line through the injected engine on the series worker, so the event loop keeps
+    /// drawing; the notes and the render error land in the Run log through `poll_series`.
+    fn run_script(&mut self, script: &str, output_dir: &str) {
+        if self.source_path.is_empty() {
+            self.run
+                .log
+                .push("Script needs a loaded source: load one first.".to_string());
+            return;
+        }
+        self.run.log.push(format!("Script: {script}"));
+        let runner = self.script_runner;
+        let source = self.source_path.clone();
+        let script = script.to_string();
+        let output_dir = output_dir.to_string();
+        let (tx, events) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = runner(&script, &source, &output_dir);
+            let last = match result {
+                Ok((path, notes)) => {
+                    for note in notes {
+                        let _ = tx.send(SeriesEvent::Line(format!("note: {note}")));
+                    }
+                    let _ = tx.send(SeriesEvent::Line(format!("Done: {path}")));
+                    Some(path)
+                }
+                Err(reason) => {
+                    let _ = tx.send(SeriesEvent::Line(format!("Run failed: {reason}")));
+                    None
+                }
+            };
+            let _ = tx.send(SeriesEvent::Finished(last));
         });
         self.series = Some(SeriesRun { events });
     }
@@ -3413,6 +3482,73 @@ mod run_panel_tests {
         );
     }
 
+    /// The Script route's engine stand-in: the script it got, and a note, as the path it "wrote".
+    fn echo_script(script: &str, source: &str, dir: &str) -> Result<(String, Vec<String>), String> {
+        Ok((
+            format!("{dir}/script.wav from {source}"),
+            vec![format!("ran {script}")],
+        ))
+    }
+
+    fn failing_script(_: &str, _: &str, _: &str) -> Result<(String, Vec<String>), String> {
+        Err("the script failed: bad line".to_string())
+    }
+
+    #[test]
+    fn a_script_line_runs_through_the_script_engine_instead_of_the_amc_tokens() {
+        let mut app = loaded_app().with_script_runner(echo_script);
+        app.handle_key(ctrl('5'));
+        // The cursor starts on the series input (4); one Tab reaches the Script line (5).
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.run_cursor, 5);
+        type_text(&mut app, "grid 2");
+        app.handle_key(ctrl('r'));
+        finish_series(&mut app);
+        let log = &app.run.log;
+        assert!(
+            log.iter().any(|l| l.contains("note: ran grid 2")),
+            "the script's notes are in the Run log: {log:?}"
+        );
+        assert!(
+            log.iter()
+                .any(|l| l.starts_with("Done: ") && l.ends_with("/script.wav from clip.wav")),
+            "the script wrote its file: {log:?}"
+        );
+        assert!(
+            !log.iter().any(|l| l.starts_with("Done: amc ")),
+            "the amc route did not run: {log:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_script_is_logged_and_the_run_stays_available() {
+        let mut app = loaded_app().with_script_runner(failing_script);
+        app.script_text = "grid 2".to_string();
+        app.handle_key(ctrl('r'));
+        finish_series(&mut app);
+        assert_eq!(
+            app.run.log.last().map(String::as_str),
+            Some("Run failed: the script failed: bad line")
+        );
+    }
+
+    #[test]
+    fn a_script_line_without_a_loaded_source_is_refused_by_the_start_gate() {
+        // The start gate runs before the route: no source, no render, whatever the Script line says.
+        let mut app = App::new().with_script_runner(echo_script);
+        app.script_text = "grid 2".to_string();
+        app.handle_key(ctrl('r'));
+        assert!(
+            app.run
+                .log
+                .last()
+                .is_some_and(|l| l.starts_with("Cannot run: ")),
+            "log: {:?}",
+            app.run.log
+        );
+        assert!(app.series.is_none());
+    }
+
     #[test]
     fn a_failed_render_is_logged_and_the_run_stays_available() {
         let mut app = App::with_engine(no_parser, fake_loader, failing_renderer);
@@ -3462,6 +3598,8 @@ mod run_panel_tests {
         // to the state, and a second toggle clears it. Order: WAV, Verbose, Self-feed, Low-mem (Tab cycles).
         let mut app = App::new();
         app.handle_key(ctrl('5'));
+        // Starts on the series input (4): two Tabs reach the first option (WAV) in the six-stop cycle.
+        app.handle_key(press(KeyCode::Tab));
         app.handle_key(press(KeyCode::Tab));
         for (i, field) in ["wav_export", "verbose", "self_feed", "low_memory"]
             .iter()
@@ -3492,6 +3630,18 @@ mod run_panel_tests {
         app.handle_key(ch('w'));
         assert_eq!(app.series_text, "w");
         assert!(app.session_view().series_spec == "w");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.run_cursor, 5, "the sixth Tab stop is the Script line");
+        app.handle_key(ch('g'));
+        assert_eq!(app.script_text, "g");
+        assert_eq!(
+            app.series_text, "w",
+            "the Script line does not edit the series"
+        );
+        app.handle_key(press(KeyCode::Backspace));
+        assert!(app.script_text.is_empty());
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.run_cursor, 0, "Tab wraps back to the first option");
     }
 
     #[test]

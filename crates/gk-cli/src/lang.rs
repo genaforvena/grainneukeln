@@ -108,7 +108,12 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     };
     let an = analyse(&source);
     match run_one(&text, &source, &an, Path::new(out), dump.as_deref()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(o) => {
+            for note in &o.notes {
+                eprintln!("note: {note}");
+            }
+            ExitCode::SUCCESS
+        }
         Err((code, msg)) => {
             if !msg.is_empty() {
                 eprintln!("{msg}");
@@ -162,7 +167,12 @@ pub fn repl(args: &[String]) -> ExitCode {
         }
         let out = outdir.join(format!("{:03}.wav", rendered + 1));
         match run_one(text, &source, &an, &out, None) {
-            Ok(()) => rendered += 1,
+            Ok(o) => {
+                for note in &o.notes {
+                    eprintln!("note: {note}");
+                }
+                rendered += 1;
+            }
             Err((_, msg)) => {
                 if !msg.is_empty() {
                     eprintln!("{msg}");
@@ -173,19 +183,59 @@ pub fn repl(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Parse, evaluate and render one script over `source`. Notes go to stderr; an `Err` carries its exit code
-/// and message, and the REPL keeps going after it.
+/// What one script run produced: the WAV it wrote and every note (dropped statements, unapplied
+/// speed, ...). The caller decides where the notes go (stderr for `gk -e`, the Run log for the TUI).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub wav: PathBuf,
+    pub grains: usize,
+    pub notes: Vec<String>,
+}
+
+/// Parse, evaluate and render one script over `source`. An `Err` carries its exit code and
+/// message, and the REPL keeps going after it; notes come back in the `Ok` (and are printed for
+/// the statements dropped before a failure).
 pub fn run_one(
     text: &str,
     source: &Audio,
     an: &Analysis,
     out: &Path,
     dump: Option<&Path>,
-) -> Result<(), (u8, String)> {
-    let script = gk_lang::parse(text);
-    for note in &script.notes {
-        eprintln!("note: {note}");
+) -> Result<Outcome, (u8, String)> {
+    run_script(text, source, an, out, dump)
+}
+
+/// The TUI's Script route (`ScriptRunner`, docs/language.md "TUI script entry"): the same evaluator
+/// as `gk -e`, with the output file named inside `dest_dir` like the amc route's renders. Notes are
+/// not printed here: the Run log shows them.
+pub fn run_script_to_dir(text: &str, source: &str, dest_dir: &str) -> Result<Outcome, String> {
+    let audio = gk_audio::read_source(source)
+        .map_err(|e| format!("cannot read source {source}: {}", e.plain()))?;
+    let an = analyse(&audio);
+    let dir = Path::new(dest_dir);
+    fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let stamp = gk_pult::record::stamp(std::time::SystemTime::now());
+    // The stamp is second-resolution: a second render in the same second would overwrite the
+    // first take, so a taken name gets a counter instead.
+    let mut out = dir.join(format!("script_{stamp}.wav"));
+    let mut n = 2;
+    while out.exists() {
+        out = dir.join(format!("script_{stamp}_{n}.wav"));
+        n += 1;
     }
+    run_script(text, &audio, &an, &out, None).map_err(|(_, msg)| msg)
+}
+
+fn run_script(
+    text: &str,
+    source: &Audio,
+    an: &Analysis,
+    out: &Path,
+    dump: Option<&Path>,
+) -> Result<Outcome, (u8, String)> {
+    let mut notes: Vec<String> = Vec::new();
+    let script = gk_lang::parse(text);
+    notes.extend(script.notes.iter().cloned());
     let rate = source.sample_rate;
     let (total_ms, beat_ms) = (an.total_ms, an.beat_ms);
     // `pick onset` reads the source's raw onset positions; the detector runs only when a script asks for them.
@@ -200,9 +250,7 @@ pub fn run_one(
         Vec::new()
     };
     let (edits, run_notes) = gk_lang::evaluate_with_notes(&script, beat_ms, total_ms, &onsets);
-    for note in &run_notes {
-        eprintln!("note: {note}");
-    }
+    notes.extend(run_notes.iter().cloned());
     if edits.is_empty() {
         // Same script without its `mute` statements: if that places grains, mute removed them all.
         let unmuted = gk_lang::Script {
@@ -225,7 +273,12 @@ pub fn run_one(
         } else {
             "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
         };
-        return Err((2, msg.to_string()));
+        // The notes so far (a dropped statement, ...) stay in the message: a failed run never hides them.
+        let mut full = msg.to_string();
+        for note in &notes {
+            full.push_str(&format!("\nnote: {note}"));
+        }
+        return Err((2, full));
     }
     if let Some(path) = dump {
         let mut log: Vec<Edit> = edits.clone();
@@ -244,12 +297,12 @@ pub fn run_one(
             ));
         }
     }
-    let mut notes = Vec::new();
-    let rendered = render(source, &edits, &mut notes).map_err(|msg| (2, msg))?;
-    for n in &notes {
-        eprintln!("note: {n}");
-    }
-    write_wav_mp3(out, rendered, edits.len())
+    let mut render_notes = Vec::new();
+    let rendered = render(source, &edits, &mut render_notes).map_err(|msg| (2, msg))?;
+    notes.extend(render_notes.iter().cloned());
+    let grains = edits.len();
+    let wav = write_wav_mp3(out, rendered, grains)?;
+    Ok(Outcome { wav, grains, notes })
 }
 
 /// The render's length in frames: the source's own length, or the end of the last grain when a
@@ -368,7 +421,7 @@ fn apply_taper(samples: &mut [f32], ch: usize, n: usize, env_pct: i64) {
 }
 
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).
-fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<(), (u8, String)> {
+fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf, (u8, String)> {
     let wav: PathBuf = if out.extension().is_some_and(|x| x == "wav") {
         out.to_path_buf()
     } else {
@@ -407,7 +460,7 @@ fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<(), (u8,
                 audio.frames(),
                 audio.sample_rate
             );
-            Ok(())
+            Ok(wav)
         }
         Err(e) => Err((
             3,

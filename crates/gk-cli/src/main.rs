@@ -838,6 +838,17 @@ fn render_for_tui(
     )
 }
 
+/// Run on the TUI's Run panel when the Script line is not blank: the same gk-lang evaluator as `gk -e`,
+/// with the output named inside the session's output folder. Notes come back for the Run log.
+fn script_for_tui(
+    script: &str,
+    source: &str,
+    dest_dir: &str,
+) -> Result<(String, Vec<String>), String> {
+    gk_cli::lang::run_script_to_dir(script, source, dest_dir)
+        .map(|o| (o.wav.display().to_string(), o.notes))
+}
+
 /// Python `pult.server.serve`: bind, print the banner (where the phone opens the pult), then serve until killed.
 /// The token is `$GRAINNEUKELN_PULT_TOKEN` when set and non-empty, else a fresh random one for this launch.
 fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
@@ -972,6 +983,7 @@ fn main() -> ExitCode {
             parse_amc_for_tui,
             load_source_for_tui,
             render_for_tui,
+            script_for_tui,
             session,
             launch,
         ) {
