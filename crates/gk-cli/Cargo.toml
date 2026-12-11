@@ -36,5 +36,7 @@ gk-pult = { path = "../gk-pult" }
 [dev-dependencies]
 # The TUI series expander: a unit test checks the CLI expander against it.
 gk-series = { path = "../gk-series" }
+# Scripted keys for the headless TUI test (ratatui is already in the graph through gk-tui).
+ratatui = "0.30"
 serde_json = "1"
 sha2 = "0.10"

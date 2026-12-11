@@ -710,6 +710,7 @@ dependencies = [
  "gk-tui",
  "gk-uxn",
  "gk-youtube",
+ "ratatui",
  "serde_json",
  "sha2",
  "signal-hook",

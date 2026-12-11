@@ -80,3 +80,51 @@ fn a_two_axis_series_from_the_tui_writes_four_labelled_files() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Row 66, the keypress: the series is typed on the Run panel's series field through `handle_key` (focus on
+/// panel 5, cursor on the field, then Ctrl+R), not set directly, and the CLI renderer writes the four files.
+#[test]
+fn a_series_typed_on_the_run_panel_keys_writes_four_labelled_files() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let dir = scratch("typed");
+    let mut app = gk_tui::App::with_engine(accept_line, accept_source, cli_renderer);
+    app.output_dir = dir.clone();
+    app.source_text = reference_wav().to_string_lossy().into_owned();
+    app.submit_source();
+    app.wait_source();
+    assert!(app.source_loaded, "source: {:?}", app.source_status);
+    app.params_text[3] = "120".to_string();
+    app.focus = gk_tui::Focus::Panel('5');
+    app.run_cursor = 4;
+    app.series_text.clear();
+    for c in "w [2,4] s [0.9,1.1]".chars() {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    assert_eq!(app.series_text, "w [2,4] s [0.9,1.1]");
+    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while app.series.is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "series did not finish: {:?}",
+            app.run.log
+        );
+        app.poll_series();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let done: Vec<String> = app
+        .run
+        .log
+        .iter()
+        .filter(|l| l.contains(" done → "))
+        .cloned()
+        .collect();
+    assert_eq!(done.len(), 4, "log: {:?}", app.run.log);
+    for label in ["w2_s0.9", "w2_s1.1", "w4_s0.9", "w4_s1.1"] {
+        assert!(
+            done.iter().any(|l| l.contains(&format!("_{label}_"))),
+            "no file named {label}: {done:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
