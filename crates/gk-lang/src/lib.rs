@@ -314,8 +314,17 @@ pub fn evaluate_with_notes(
         &mut notes,
     );
     // Whole-mix `stretch`: applied once, after every placement is rounded (docs/language.md).
+    let piled = list
+        .iter()
+        .filter(|e| e.place_ms > 0 && (e.place_ms as f64 / stretch).round() as i64 == 0)
+        .count();
     for e in list.iter_mut() {
         e.place_ms = (e.place_ms as f64 / stretch).round() as i64;
+    }
+    if piled > 0 {
+        notes.push(format!(
+            "stretch {stretch}: {piled} grain(s) now start at 0 ms; the grains pile up (a smaller factor keeps them apart)"
+        ));
     }
     (list, notes)
 }
@@ -1114,6 +1123,24 @@ mod tests {
             .notes
             .iter()
             .all(|n| !n.contains("grid replaces")));
+    }
+
+    #[test]
+    fn a_stretch_that_piles_grains_at_zero_says_so() {
+        let (list, notes) =
+            evaluate_with_notes(&parse("grid 1 | stretch 999999999"), 500.0, 10_000.0, &[]);
+        assert!(!list.is_empty());
+        assert!(list.iter().all(|e| e.place_ms == 0));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("pile up"), "{notes:?}");
+        // A moderate factor keeps the grains apart and says nothing.
+        let (_, calm) = evaluate_with_notes(
+            &parse("grid 1 | pat xxxx | stretch 0.5"),
+            500.0,
+            10_000.0,
+            &[],
+        );
+        assert!(calm.is_empty(), "{calm:?}");
     }
 
     #[test]

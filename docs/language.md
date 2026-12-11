@@ -155,7 +155,8 @@ ratio. Replaces the list; a malformed statement leaves it alone.
 **`mute K,K …`** removes the grains that start on the listed 1-based beats of each window; the rest of the rhythm stays.
 Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. Status: written in gk-lang (golden:
 tests/reference/gk_lang_mute_golden.tsv). A word that is not a beat number of 1 or more leaves the list alone.
-A grain is removed only when it starts exactly on one of those beats: a hit between beats stays. A window shorter than K beats has no beat K, so `mute K` does nothing there, and gk says so (`note: 'mute 2': beat 2 is past the window (it has beats 1 to 1); that beat is ignored`; a `mute` with no grid, euclid, poly or pat before it gets its own note and leaves the list alone): `grid 1` and `pat xxxxxxxx` windows are one beat long, so only `mute 1` acts on them. `grid 2` puts one grain at the start of each 2-beat window and nothing on beat 2, so `grid 2 | mute 2` changes nothing; to mute beat 2, give the window hits on it: `grid 2 | pat xxxxxxxx cyc 2 | mute 2` removes the beat-2 hits (on a 120 BPM click track, 65 grains become 57). When `mute` removes every grain, gk says `mute removed every grain: nothing to write`.
+A grain is removed only when it starts exactly on one of those beats: a hit between beats stays. A window shorter than K beats has no beat K, so `mute K` does nothing there, and gk says so (`note: 'mute 2': beat 2 is past the window (it has beats 1 to 1); that beat is ignored`; a `mute` with no grid, euclid, poly or pat before it gets its own note and leaves the list alone): `grid 1` and `pat xxxxxxxx` windows are one beat long, so only `mute 1` acts on them. `grid 2` puts one grain at the start of each 2-beat window and nothing on beat 2, so `grid 2 | mute 2` changes nothing; to mute beat 2, give the window hits on it: `grid 2 | pat xxxxxxxx cyc 2 | mute 2` removes the beat-2 hits (on a 120 BPM click track, 65 grains become 57).
+When `mute` removes every grain, gk writes nothing and says so: `mute removed every grain: nothing to write`.
 
 **`backwards [P]`** each grain plays in reverse (the sound runs backwards); the hits stay where they are. Probability P (0..1, default 1).
 Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: written in gk-lang: one draw per grain from the
@@ -178,7 +179,7 @@ speed = grain length divided by the list's slot. An argument leaves the list alo
 window or the gap to the next grain.
 
 **`stretch R`** moves when grains start: each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower.
-Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. Status: written in gk-lang: each start time is divided by R
+Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. A factor so large that grains that started after 0 ms land on 0 ms gives a note (`stretch 999999999` piles every grain at 0 ms): the grains pile up, and gk says so. Status: written in gk-lang: each start time is divided by R
 once, after rounding. Several stretches multiply. Open: whether a stretched grain should also play longer (L2 question).
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
@@ -258,6 +259,8 @@ the first things the bot will be able to send as scripts.
 | `s`, `ss` | `stretch`, `speed` | direct (`ss` is the legacy alias; write `speed`). |
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
 | `pr` band `4:1-2000` | not in v1 | the band form needs a band operator; open question 2. |
+
+The `amc` default is not the sketch's length: `amc` writes a shorter file (553794 frames on the 24 s sample), the sketch writes the full 1058400 frames. The rw render is shorter than the source, so the sketch differs in length on purpose until L2 checks the defaults (a row marked sketch is not a byte-for-byte equivalent).
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
