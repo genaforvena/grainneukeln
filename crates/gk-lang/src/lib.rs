@@ -346,12 +346,23 @@ fn run(
     let mut seed_value = seed0;
     let mut rng: u64 = seed0;
     let mut cycle: Option<Cycle> = None;
-    for s in &script.statements {
+    for (i, s) in script.statements.iter().enumerate() {
         match s.op.as_str() {
             "seed" => {
                 if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
                     rng = v;
                     seed_value = v;
+                    // A seed with no operator after it changes no take: a beginner reads `seed 7` as "use
+                    // seed 7 here", so say where it has to go.
+                    let placed_after = script.statements[i + 1..]
+                        .iter()
+                        .any(|t| OPERATORS.contains(&t.op.as_str()));
+                    if !placed_after {
+                        notes.push(format!(
+                            "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
+                            i + 1
+                        ));
+                    }
                 }
             }
             "mix" => {
@@ -1759,6 +1770,21 @@ mod tests {
         assert!(s.notes[2].starts_with("'pick random 2' (statement 4): pick takes random or onset"));
         assert!(s.notes[3].starts_with("'slice' (statement 5): slice takes a length"));
         assert!(parse("grid 1 | pick random | pick onset").notes.is_empty());
+    }
+
+    #[test]
+    fn a_seed_after_every_operator_says_it_changes_nothing() {
+        let (_, notes) =
+            evaluate_with_notes(&parse("grid 2 | pick random | seed 7"), 500.0, 4000.0, &[]);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("'seed 7' (statement 3) comes after every operator"),
+            "{notes:?}"
+        );
+        // At the start it is quiet: it is the take's seed.
+        let (_, quiet) =
+            evaluate_with_notes(&parse("seed 7 | grid 2 | pick random"), 500.0, 4000.0, &[]);
+        assert!(quiet.is_empty(), "{quiet:?}");
     }
 
     #[test]

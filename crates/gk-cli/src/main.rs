@@ -914,7 +914,15 @@ fn run_pult(port: u16, bind: &str, out: &Path) -> ExitCode {
 
 fn main() -> ExitCode {
     // `gk cut SOURCE [DEST_DIR]`: the interactive cutter session, one program with the TUI and the amc CLI.
-    let raw: Vec<String> = std::env::args().collect();
+    let mut raw: Vec<String> = std::env::args().collect();
+    // `gk --dump-grains PATH -e SCRIPT SOURCE OUT`: the script form takes its dump option anywhere after the
+    // mode, so move a leading `--dump-grains PATH` pair behind OUT (lang::run reads it from any position).
+    if raw.get(1).map(String::as_str) == Some("--dump-grains")
+        && matches!(raw.get(3).map(String::as_str), Some("-e" | "run"))
+    {
+        let pair: Vec<String> = raw.drain(1..3).collect();
+        raw.extend(pair);
+    }
     if raw.get(1).map(String::as_str) == Some("cut") {
         return gk_cli::cutter::run(&raw[2..]);
     }
