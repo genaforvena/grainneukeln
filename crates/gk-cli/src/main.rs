@@ -1320,12 +1320,12 @@ fn render_channels_request(
         target_ms_for(request, source),
         channels.len(),
     );
-    let out = match gk_mix::channels::render_rw_channels(
+    let slots = gk_mix::channels::layer_slots(channels, &rows);
+    let out = match gk_mix::channels::play_layers(
         &primary,
         src2.as_deref(),
         rate,
-        channels,
-        &rows,
+        &slots,
         sample_length_ms,
         env_pct,
         None,
@@ -2947,12 +2947,12 @@ mod tests {
         let (_, _, grid) = m1_grid(&primary);
         let channels = parse_channels("0,250;2:250,15000").unwrap();
         let rows = gk_grains::plan_rw_channels(&grid, 2, 120, 0, None, channels.len());
-        let out = gk_mix::channels::render_rw_channels(
+        let slots = gk_mix::channels::layer_slots(&channels, &rows);
+        let out = gk_mix::channels::play_layers(
             &to_i16(&primary),
             Some(&to_i16(&src2)),
             primary.sample_rate,
-            &channels,
-            &rows,
+            &slots,
             120,
             0.0,
             None,

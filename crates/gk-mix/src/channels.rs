@@ -12,33 +12,12 @@ pub struct Channel {
     pub source2: bool,
 }
 
-/// Render the channel plan on mono int16 sources. `src2` is `None` when no second source is loaded, which
-/// makes a `source2` channel read the primary, as Python does. `rows` holds one start row per grain, one start
-/// per channel. The output is `rows.len() * sample_length_ms` ms, cut to `target_ms` when given.
-#[allow(clippy::too_many_arguments)]
-pub fn render_rw_channels(
-    primary: &[i16],
-    src2: Option<&[i16]>,
-    rate: u32,
-    channels: &[Channel],
-    rows: &[Vec<i64>],
-    sample_length_ms: i64,
-    env_pct: f64,
-    target_ms: Option<i64>,
-) -> Result<Vec<i16>, &'static str> {
-    let slots: Vec<Vec<(Channel, i64)>> = rows
-        .iter()
+/// The channel plan as an edit list: one slot per grain row, each `(channel, start_ms)` pair from the row
+/// (`gk_grains::plan_rw_channels` gives one start per channel per grain). Play it with [`play_layers`].
+pub fn layer_slots(channels: &[Channel], rows: &[Vec<i64>]) -> Vec<Vec<(Channel, i64)>> {
+    rows.iter()
         .map(|row| channels.iter().copied().zip(row.iter().copied()).collect())
-        .collect();
-    play_layers(
-        primary,
-        src2,
-        rate,
-        &slots,
-        sample_length_ms,
-        env_pct,
-        target_ms,
-    )
+        .collect()
 }
 
 /// Play an edit list of layered slots: each slot is one grain, and each `(channel, start_ms)` in it is a

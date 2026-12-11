@@ -522,3 +522,6 @@ Progress (porter, 2026-12-10 19:22Z):
   `render_poly_channels_i16` are gone from production code (`#[cfg(test)]` shims remain for the unit tests).
   `l2_pin_check.py` on the rebuilt release binary is byte-identical to the pre-deletion baseline (12/12 SAME).
   Deleted 2026-12-11 (porter): the `m rw` plan wrappers `render_rw_shaped` (gone) and `render_rw_snap`/`render_rw_nobpf` (`#[cfg(test)]` shims) are replaced in production by `play_*` over `rw_edits(plan)`; `l2_pin_check.py` 12/12 SAME before and after.
+  Done 2026-12-11 (porter): the multi-channel `rw` path (`c` band list) no longer has a plan-based renderer:
+  `gk_mix::channels::layer_slots` turns the start rows into the slot list and `play_layers` plays it
+  (`render_rw_channels` removed; `src2_head_matches_oracle_golden` and the gk-cli and gk-mix suites pass).
