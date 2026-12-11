@@ -12,7 +12,6 @@
 
 use crate::ms_to_frames;
 use gk_audio::Audio;
-use gk_grains::Plan;
 
 /// `db_to_float(-120)`: the fade's silent end.
 const SILENT_GAIN: f64 = 1e-6;
@@ -224,30 +223,6 @@ pub(crate) fn reverse_frames(samples: &mut [f32], channels: usize) {
             samples.swap(a + c, b + c);
         }
     }
-}
-
-/// `rw` render with the grain shape (`amc ss`, env, rv): the plan's grains as an edit list, played by
-/// `crate::play_shaped`. Output is cut to the plan's output length, or to the target when
-/// `grain_speed != 1`.
-pub fn render_rw_shaped(
-    source: &Audio,
-    plan: &Plan,
-    snap: bool,
-    env_pct: f64,
-    band: Option<(f64, f64)>,
-    grain_speed: f64,
-) -> Result<Audio, &'static str> {
-    let edits: Vec<crate::SnapEdit> = plan
-        .grains
-        .iter()
-        .map(crate::SnapEdit::from_grain)
-        .collect();
-    let cut_ms = if grain_speed == 1.0 {
-        Some(plan.output_ms)
-    } else {
-        plan.target_ms
-    };
-    crate::play_shaped(source, &edits, snap, env_pct, band, grain_speed, cut_ms)
 }
 
 /// Python `automixer/utils.py` `slice_source` on a mono int16 source. A channel with `source2` and a loaded

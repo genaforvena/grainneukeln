@@ -69,38 +69,35 @@ pub fn stretched_grain_ms(length_ms: i64, rate: u32, speed: f64) -> i64 {
     (1000.0 * out_frames / f64::from(rate)).round_ties_even() as i64
 }
 
-/// Render the plan against the decoded source. Returns audio with the same channel layout and
-/// sample rate as `source`.
-///
-/// `grain_speed` is the per-grain `ss` (Python `_create_chunk`: `change_audioseg_tempo` on each
-/// grain chunk after the channel overlay and before the envelope). At 1.0 this is the unity path:
-/// `min(ms_to_frames(plan.output_ms), sum of per-grain frames)` frames, slots copied bit-exact. Any
-/// other speed stretches each slot (pitch kept) and the slots are concatenated at their stretched
-/// lengths, then cut to `ms_to_frames(target_ms)` when the plan has a target (Python `mixed[:target_ms]`).
+/// The edit-list form of an `rw` plan: what the `play_*` renderers play.
+pub fn rw_edits(plan: &Plan) -> Vec<SnapEdit> {
+    plan.grains.iter().map(SnapEdit::from_grain).collect()
+}
+
+/// Test shim preserving the plan-based `rw` nobpf signature: unity at speed 1.0 (`play_unity`),
+/// per-grain stretch otherwise (`play_stretch`), cut to the plan target when it has one.
+#[cfg(test)]
 pub fn render_rw_nobpf(
     source: &Audio,
     plan: &Plan,
     grain_speed: f64,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
+    let edits = rw_edits(plan);
     if grain_speed == 1.0 {
-        render_unity(source, plan, band)
+        play_unity(source, &edits, plan.output_ms, band)
     } else {
-        render_stretched(source, plan, grain_speed, band)
+        play_stretch(source, &edits, grain_speed, plan.target_ms, band)
     }
 }
 
-/// Snap render (Python `_create_chunk` with `snap`): each grain is the source slice of its `cut_ms`
-/// (truncated at the source end), band-filtered, then stretched by `snap_to_length` to exactly the
-/// slot `length_ms` (pitch kept). An empty slice (start at the source end) is a silent slot. The
-/// grains are concatenated in plan order and cut to `output_ms`.
+#[cfg(test)]
 pub fn render_rw_snap(
     source: &Audio,
     plan: &Plan,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
-    let edits: Vec<SnapEdit> = plan.grains.iter().map(SnapEdit::from_grain).collect();
-    play_snap(source, &edits, plan.output_ms, band)
+    play_snap(source, &rw_edits(plan), plan.output_ms, band)
 }
 
 /// One grain of an edit list: the source cut `[start_ms, start_ms + cut_exact_ms)`, the slot
@@ -248,18 +245,6 @@ pub fn play_shaped(
     })
 }
 
-/// Per-grain stretch: each slot is the source slice zero-padded to `length_ms` (the Python chunk
-/// before its tempo change), stretched by `change_tempo`, and the stretched frames are appended.
-fn render_stretched(
-    source: &Audio,
-    plan: &Plan,
-    speed: f64,
-    band: Option<(f64, f64)>,
-) -> Result<Audio, &'static str> {
-    let edits: Vec<SnapEdit> = plan.grains.iter().map(SnapEdit::from_grain).collect();
-    play_stretch(source, &edits, speed, plan.target_ms, band)
-}
-
 /// Play an edit list with a per-grain tempo change: each slot is the source cut zero-padded to
 /// `length_ms`, the band filter sees only the cut (Python filters the chunk, then overlays it into
 /// the silent slot), `change_tempo` stretches the slot by `speed`, and the stretched frames are
@@ -306,15 +291,6 @@ pub fn play_stretch(
         channels: source.channels,
         sample_rate: rate,
     })
-}
-
-fn render_unity(
-    source: &Audio,
-    plan: &Plan,
-    band: Option<(f64, f64)>,
-) -> Result<Audio, &'static str> {
-    let edits: Vec<SnapEdit> = plan.grains.iter().map(SnapEdit::from_grain).collect();
-    play_unity(source, &edits, plan.output_ms, band)
 }
 
 /// Play an edit list at unity speed: each grain's cut is copied into its slot at the slot position

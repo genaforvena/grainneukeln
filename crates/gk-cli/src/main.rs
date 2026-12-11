@@ -597,15 +597,27 @@ pub fn render_m1_traced(
             reverse_prob,
             &stretched_ms,
         );
-        let rendered =
-            gk_mix::shape::render_rw_shaped(source, &plan, snap, env_pct, band, grain_speed)
-                .expect("shaped grain render");
+        let cut_ms = if grain_speed == 1.0 {
+            Some(plan.output_ms)
+        } else {
+            plan.target_ms
+        };
+        let rendered = gk_mix::play_shaped(
+            source,
+            &gk_mix::rw_edits(&plan),
+            snap,
+            env_pct,
+            band,
+            grain_speed,
+            cut_ms,
+        )
+        .expect("shaped grain render");
         (plan, rendered)
     } else if snap {
         let plan =
             gk_grains::plan_rw_snap(&grid, window_divider, sample_length_ms, seed, target_ms);
-        let rendered =
-            gk_mix::render_rw_snap(source, &plan, band).expect("snap stretch of an in-range slot");
+        let rendered = gk_mix::play_snap(source, &gk_mix::rw_edits(&plan), plan.output_ms, band)
+            .expect("snap stretch of an in-range slot");
         (plan, rendered)
     } else {
         let plan = gk_grains::plan_rw_speed(
@@ -617,8 +629,18 @@ pub fn render_m1_traced(
             &stretched_ms,
         );
         // Grain speed 1.0 is the unity path; the stretch cannot fail on the slots built here.
-        let rendered = gk_mix::render_rw_nobpf(source, &plan, grain_speed, band)
-            .expect("per-grain stretch of an in-range speed");
+        let rendered = if grain_speed == 1.0 {
+            gk_mix::play_unity(source, &gk_mix::rw_edits(&plan), plan.output_ms, band)
+        } else {
+            gk_mix::play_stretch(
+                source,
+                &gk_mix::rw_edits(&plan),
+                grain_speed,
+                plan.target_ms,
+                band,
+            )
+        }
+        .expect("per-grain stretch of an in-range speed");
         (plan, rendered)
     };
     let trace = M1Trace {
