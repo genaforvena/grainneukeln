@@ -382,6 +382,13 @@ fn run(
                 if let Some(n) = parsed {
                     list = grid_starts(n, beat_ms, total_ms, grain);
                     let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
+                    // One window longer than the source gives one grain at 0 ms: say so, the bytes are the same.
+                    if list.len() == 1 && beats * beat_ms >= total_ms {
+                        notes.push(format!(
+                            "grid {}: the window is longer than the source; 1 grain",
+                            if s.args.is_empty() { "2".to_string() } else { s.args.join(" ") }
+                        ));
+                    }
                     cycle = Some(Cycle {
                         cycle_ms: beats * beat_ms,
                         slot_ms: beats * beat_ms,
@@ -1128,6 +1135,19 @@ mod tests {
             .notes
             .iter()
             .all(|n| !n.contains("grid replaces")));
+    }
+
+    #[test]
+    fn a_grid_window_longer_than_the_source_says_so() {
+        let (list, notes) = evaluate_with_notes(&parse("grid 999999"), 500.0, 10_000.0, &[]);
+        assert_eq!(list.len(), 1);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("the window is longer than the source; 1 grain"),
+            "{notes:?}"
+        );
+        let (_, calm) = evaluate_with_notes(&parse("grid 2"), 500.0, 10_000.0, &[]);
+        assert!(calm.is_empty(), "{calm:?}");
     }
 
     #[test]
