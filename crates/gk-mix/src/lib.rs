@@ -10,7 +10,9 @@
 //! pydub's slicing bit for bit.
 
 use gk_audio::Audio;
-use gk_grains::{Grain, Plan};
+use gk_grains::Grain;
+#[cfg(test)]
+use gk_grains::Plan;
 
 pub mod calibrate;
 pub mod channels;
@@ -69,11 +71,6 @@ pub fn stretched_grain_ms(length_ms: i64, rate: u32, speed: f64) -> i64 {
     (1000.0 * out_frames / f64::from(rate)).round_ties_even() as i64
 }
 
-/// The edit-list form of an `rw` plan: what the `play_*` renderers play.
-pub fn rw_edits(plan: &Plan) -> Vec<SnapEdit> {
-    plan.grains.iter().map(SnapEdit::from_grain).collect()
-}
-
 /// Test shim preserving the plan-based `rw` nobpf signature: unity at speed 1.0 (`play_unity`),
 /// per-grain stretch otherwise (`play_stretch`), cut to the plan target when it has one.
 #[cfg(test)]
@@ -83,11 +80,10 @@ pub fn render_rw_nobpf(
     grain_speed: f64,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
-    let edits = rw_edits(plan);
     if grain_speed == 1.0 {
-        play_unity(source, &edits, plan.output_ms, band)
+        play_unity(source, &plan.grains, plan.output_ms, band)
     } else {
-        play_stretch(source, &edits, grain_speed, plan.target_ms, band)
+        play_stretch(source, &plan.grains, grain_speed, plan.target_ms, band)
     }
 }
 
@@ -97,36 +93,14 @@ pub fn render_rw_snap(
     plan: &Plan,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
-    play_snap(source, &rw_edits(plan), plan.output_ms, band)
-}
-
-/// One grain of an edit list: the source cut `[start_ms, start_ms + cut_exact_ms)`, the slot
-/// `length_ms` it is laid into, and whether the cut is reversed first. This is the data the players
-/// need and nothing else. A reversed edit is reversed before the band filter, in every player.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SnapEdit {
-    pub start_ms: i64,
-    pub cut_exact_ms: f64,
-    pub length_ms: i64,
-    pub reversed: bool,
-}
-
-impl SnapEdit {
-    pub(crate) fn from_grain(g: &Grain) -> Self {
-        SnapEdit {
-            start_ms: g.start_ms,
-            cut_exact_ms: g.cut_exact_ms,
-            length_ms: g.length_ms,
-            reversed: g.reversed,
-        }
-    }
+    play_snap(source, &plan.grains, plan.output_ms, band)
 }
 
 /// Play a snap edit list: the grains in order, each cut and snapped into its slot, concatenated and
 /// cut to `output_ms`. `render_rw_snap` is this over the plan's grains.
 pub fn play_snap(
     source: &Audio,
-    edits: &[SnapEdit],
+    edits: &[Grain],
     output_ms: i64,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {
@@ -180,7 +154,7 @@ pub fn play_snap(
 /// concatenated slots are cut to `cut_ms` when given.
 pub fn play_shaped(
     source: &Audio,
-    edits: &[SnapEdit],
+    edits: &[Grain],
     snap: bool,
     env_pct: f64,
     band: Option<(f64, f64)>,
@@ -255,7 +229,7 @@ pub fn play_shaped(
 /// integer frame span and a float end would move frames.
 pub fn play_stretch(
     source: &Audio,
-    edits: &[SnapEdit],
+    edits: &[Grain],
     speed: f64,
     target_ms: Option<i64>,
     band: Option<(f64, f64)>,
@@ -299,7 +273,7 @@ pub fn play_stretch(
 /// floors per grain), so the slots are summed per grain, not per ms.
 pub fn play_unity(
     source: &Audio,
-    edits: &[SnapEdit],
+    edits: &[Grain],
     output_ms: i64,
     band: Option<(f64, f64)>,
 ) -> Result<Audio, &'static str> {

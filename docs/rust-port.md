@@ -462,7 +462,7 @@ the L2 unification starts from. Checked by reading `crates/gk-cli/src/main.rs` a
 | `gk_mix::q_plan::render_q_edits_i16_src2` | `&[Edit]` from `q_grain_edit` over the `QGrain` list | `m q` / `pat` (`render_q_pattern`, main.rs) | `gk_grains::Edit` built from the same `QGrain` list |
 | `gk_mix::poly_plan::render_poly_edits_i16` | `&[Edit]` from `poly_edits(plan_poly output)` | `m poly` (main.rs) | `gk_grains::Edit` from the poly plan |
 | `gk_mix::lib_plan::render_lib` | `lib_edits` (library cluster sequence) | `m lib` (`render_lib`, main.rs:463) | `lib_edits` directly |
-| `gk_mix::play_shaped`, `play_snap`, `play_unity`, `play_stretch` over `gk_mix::rw_edits(plan)` (`SnapEdit` list) | rw `plan` converted to `&[SnapEdit]` | `m rw` (main.rs render_m1_traced) | none |
+| `gk_mix::play_shaped`, `play_snap`, `play_unity`, `play_stretch` over `&plan.grains` (`&[gk_grains::Grain]`) | rw `plan` | `m rw` (main.rs render_m1_traced) | `gk_grains::edit_list` |
 | `gk_cli::lang::render` (lang.rs:145) | `gk_lang::Edit` (place_ms, source_ms as Option, reversed, len_ms, env_pct, speed_milli) | `gk run` / `gk -e` script path | none |
 
 Observations: the pattern path already has one canonical plan, `QGrain`, and projects it to the three log columns
@@ -521,7 +521,20 @@ Progress (porter, 2026-12-10 19:22Z):
   `render_q_channels_i16_speed`, `render_q_channels_i16_src2`, `render_poly_mono_i16` and
   `render_poly_channels_i16` are gone from production code (`#[cfg(test)]` shims remain for the unit tests).
   `l2_pin_check.py` on the rebuilt release binary is byte-identical to the pre-deletion baseline (12/12 SAME).
-  Deleted 2026-12-11 (porter): the `m rw` plan wrappers `render_rw_shaped` (gone) and `render_rw_snap`/`render_rw_nobpf` (`#[cfg(test)]` shims) are replaced in production by `play_*` over `rw_edits(plan)`; `l2_pin_check.py` 12/12 SAME before and after.
+  Deleted 2026-12-11 (porter): the `m rw` plan wrappers `render_rw_shaped` (gone) and `render_rw_snap`/`render_rw_nobpf` (`#[cfg(test)]` shims) are replaced in production by `play_*` over the plan's grains (`rw_edits` later removed, see step 3); `l2_pin_check.py` 12/12 SAME before and after.
   Done 2026-12-11 (porter): the multi-channel `rw` path (`c` band list) no longer has a plan-based renderer:
   `gk_mix::channels::layer_slots` turns the start rows into the slot list and `play_layers` plays it
   (`render_rw_channels` removed; `src2_head_matches_oracle_golden` and the gk-cli and gk-mix suites pass).
+
+### L2 step 3 (porter, 2026-12-11): the `m rw` edit list is `gk_grains::Grain`
+
+Done in this wake, one commit. `m rw` had its own player input, `gk_mix::SnapEdit`, built by `rw_edits(plan)` as a
+field-for-field copy of `Grain`. The four players (`play_shaped`, `play_snap`, `play_unity`, `play_stretch`) read
+exactly `start_ms`, `cut_exact_ms`, `length_ms` and `reversed`, all of which `Grain` already has. So they now take
+`&[Grain]` (`&plan.grains`) directly; `SnapEdit`, `from_grain` and `rw_edits` are deleted. No byte changes.
+
+- The log is unchanged: `gk_grains::edit_list(&plan)` still builds the trace from the same plan.
+- `gk_grains::Edit` has no `cut_exact_ms` (the float cut end pydub floors, e.g. 56.43 ms for `l /7`). It is not
+  dropped: the players still read it from `Grain`. Add it to the shared edit type only if a second renderer needs it.
+- Checks: `cargo test -j2 -p gk-mix` 78 unit + integration ok; `cargo test -j2 -p gk-cli` all result lines ok;
+  `python3 -I tests/l2_pin_check.py --gk target/release/gk` 12/12 SAME (3 intentional lib rows after 88547fe).
