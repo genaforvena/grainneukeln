@@ -372,4 +372,24 @@ mod tests {
             "l120_s0.9"
         );
     }
+
+    /// The CLI expander and the TUI's gk-series must agree on every combination, token for token, or a
+    /// two-axis series would render different files from the TUI Run panel and the command line.
+    #[test]
+    fn two_axis_lines_expand_like_gk_series() {
+        for line in [
+            "amc m rw l [120,250] w [4,8] s [0.9,1.1] seed 3",
+            "amc m q env [8,12] s [0.9,0.95] pat reel seed 3294",
+            "amc m poly l [120,250,300] seed [1,2]",
+        ] {
+            let cli = expand_command_line(line).unwrap();
+            let tokens: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+            let tui = gk_series::expand_amc_series(&tokens).unwrap();
+            let cli_tokens: Vec<Vec<String>> = cli
+                .iter()
+                .map(|c| c.line.split_whitespace().map(str::to_string).collect())
+                .collect();
+            assert_eq!(cli_tokens, tui, "{line}");
+        }
+    }
 }

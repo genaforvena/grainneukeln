@@ -705,6 +705,7 @@ dependencies = [
  "gk-onset",
  "gk-pult",
  "gk-query",
+ "gk-series",
  "gk-stretch",
  "gk-tui",
  "gk-uxn",
