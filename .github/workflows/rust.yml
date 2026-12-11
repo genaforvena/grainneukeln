@@ -78,6 +78,10 @@ jobs:
       - name: Cross C compiler for LAME
         if: matrix.apt
         run: |
+          # The runner image ships a Microsoft apt source that now answers 403 and makes
+          # `apt-get update` exit 100 (run 48697212574). The LAME cross compiler lives in
+          # the Ubuntu archive, so drop that one source; the install below still fails loudly.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
           sudo apt-get update
           sudo apt-get install -y ${{ matrix.apt }}
       - uses: Swatinem/rust-cache@v2
