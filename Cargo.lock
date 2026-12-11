@@ -791,6 +791,7 @@ dependencies = [
  "getrandom 0.3.4",
  "gk-capture",
  "gk-cutter",
+ "gk-series",
  "gk-tui",
  "serde_json",
 ]

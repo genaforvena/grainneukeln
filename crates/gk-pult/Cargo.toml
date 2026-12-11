@@ -3,12 +3,14 @@ name = "gk-pult"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "The LAN pult of the Rust port (Python pult/server.py): a std-only HTTP server with the token gate, the realpath jail and the state read model. Record, source load and grind are not wired yet and answer 501."
+description = "The LAN pult of the Rust port (Python pult/server.py): a std-only HTTP server with the token gate, the realpath jail and the state read model. Record, source load and Uxn grinds are not wired yet and answer 501."
 
 [dependencies]
 # Pure Rust. The HTTP layer is std::net (no crate); the session file is the TUI's own checkpoint.
 gk-tui = { path = "../gk-tui" }
 gk-cutter = { path = "../gk-cutter" }
+# The series spec expands through gk-series, the same expansion the TUI and the CLI run. Pure Rust.
+gk-series = { path = "../gk-series" }
 gk-capture = { path = "../gk-capture" }
 serde_json = "1"
 # OS randomness for the per-launch pult token. Pure Rust (no C toolchain); already resolved in Cargo.lock.

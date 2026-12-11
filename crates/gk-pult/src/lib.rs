@@ -209,10 +209,38 @@ pub struct Pult {
     pub which: fn(&str) -> Option<String>,
 }
 
+/// One render of a grind: its amc tokens and, for a series combination, the label the file is named by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GrindStep {
+    pub tokens: Vec<String>,
+    pub label: Option<String>,
+}
+
+/// The renders a series spec (`l [120,250]`) expands to, as the TUI's `run_series` builds them: each combination is
+/// the base amc line with the combination's own tokens after it, labelled by `describe_combination`.
+pub fn series_steps(base: &[String], spec: &str) -> Result<Vec<GrindStep>, String> {
+    let mut tokens = vec!["amc".to_string()];
+    tokens.extend(spec.split_whitespace().map(str::to_string));
+    let combos = gk_series::expand_amc_series(&tokens).map_err(|e| e.to_string())?;
+    Ok(combos
+        .iter()
+        .map(|combo| {
+            let mut full = base.to_vec();
+            full.extend(combo[1..].iter().cloned());
+            GrindStep {
+                tokens: full,
+                label: Some(gk_series::describe_combination(&combo[1..])),
+            }
+        })
+        .collect())
+}
+
 /// What `POST /api/run` hands the worker thread: the render's inputs, taken from the state under the lock.
 pub struct GrindJob {
     pub source: String,
-    pub tokens: Vec<String>,
+    /// One render per step, in order: a single grind is one step; a series is one step per combination, labelled
+    /// as the TUI labels its files (`gk_series::describe_combination`).
+    pub steps: Vec<GrindStep>,
     pub dest: String,
     /// Python `wav_export`: write the WAV beside the MP3 (off writes the MP3 only).
     pub wav_export: bool,
@@ -382,20 +410,30 @@ impl Pult {
         if let Err(reason) = self.state.is_runnable(rom_exists) {
             return Err((409, reason));
         }
-        if self.state.uxn_enabled || !self.state.series_spec.trim().is_empty() {
+        if self.state.uxn_enabled {
             return Err((
                 501,
-                "Uxn and series grinds are not wired in the Rust pult yet; use the Python pult until they are".into(),
+                "Uxn grinds are not wired in the Rust pult yet; use the Python pult until they are"
+                    .into(),
             ));
         }
         let tokens = run_panel::amc_tokens(&self.state)
             .map_err(|e| (501, format!("{e}; the Rust pult cannot grind it yet")))?;
+        let spec = self.state.series_spec.trim();
+        let steps = if spec.is_empty() {
+            vec![GrindStep {
+                tokens,
+                label: None,
+            }]
+        } else {
+            series_steps(&tokens, spec).map_err(|e| (501, format!("series: {e}")))?
+        };
         self.busy = Some("grinding".into());
         self.error = None;
         self.message = "grinding…".into();
         Ok(GrindJob {
             source: self.state.source_path.clone(),
-            tokens,
+            steps,
             dest: self.output_dir.to_string_lossy().into_owned(),
             wav_export: self.state.wav_export,
         })
@@ -744,6 +782,23 @@ fn source_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<R
     }
 }
 
+/// The worker's body: each step in order, through the same runner the TUI uses. The answer is the last path that
+/// rendered; a failed step stops the series and its reason is the answer, as the TUI's series does.
+fn render_steps(runner: RenderRunner, job: &GrindJob) -> Result<String, String> {
+    let mut last = Err("no renders to run".to_string());
+    for step in &job.steps {
+        let path = runner(
+            &job.source,
+            &step.tokens,
+            &job.dest,
+            step.label.as_deref(),
+            job.wav_export,
+        )?;
+        last = Ok(path);
+    }
+    last
+}
+
 /// `POST /api/run` with an engine wired: the render runs on a background thread, as the Python worker does, and the
 /// answer is the state at start. `None` when there is no engine or the request is not this route or not authed.
 fn run_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<Response> {
@@ -760,7 +815,7 @@ fn run_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<Resp
         Ok(job) => {
             let shared = Arc::clone(pult);
             thread::spawn(move || {
-                let result = runner(&job.source, &job.tokens, &job.dest, None, job.wav_export);
+                let result = render_steps(runner, &job);
                 if let Ok(mut p) = shared.lock() {
                     p.finish_grind(result);
                 }

@@ -468,3 +468,36 @@ fn a_relative_source_resolves_inside_the_output_dir_and_a_url_is_not_faked() {
         "a refused URL never marks busy"
     );
 }
+
+#[test]
+fn a_two_axis_series_is_four_labelled_steps_and_a_bad_token_refuses() {
+    let base: Vec<String> = ["amc", "m", "rw", "seed", "3"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let steps = series_steps(&base, "l [120,250] w [4,8]").unwrap();
+    assert_eq!(steps.len(), 4, "two axes of two values are four renders");
+    let mut labels: Vec<String> = steps.iter().map(|s| s.label.clone().unwrap()).collect();
+    labels.sort();
+    labels.dedup();
+    assert_eq!(
+        labels.len(),
+        4,
+        "each combination is named apart: {labels:?}"
+    );
+    for step in &steps {
+        assert_eq!(
+            &step.tokens[..5],
+            &base[..],
+            "the base line leads every render"
+        );
+        assert!(
+            step.tokens.len() > base.len(),
+            "the combination's own tokens follow"
+        );
+    }
+    assert!(
+        series_steps(&base, "c [100,200]").is_err(),
+        "an unsweepable key still refuses"
+    );
+}
