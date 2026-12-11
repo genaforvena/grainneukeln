@@ -1,7 +1,7 @@
 # Operating the gk plant
 
-- Roles: `porter` (writes the Rust) and `oracle` (owns the reference outputs and the checks,
-  and reviews the porter's slices). No other mind; the owner's questions go to the human.
+- Roles: `porter` writes the Rust, `oracle` owns reference checks, `novice` tries GK from the
+  docs, and `bot-novice` tries GK through the bot with a fresh chat and no GK documentation.
 - Prefix `gk`, slice `gk-plants.slice` (3 GiB high, 5 GiB max, 200% CPU). Build output and
   scratch live on `/mnt/mishe-scratch/grainneukeln` (cap 20 GiB, drive floor 60 GiB).
 - The plant runs a forked release (`.mishe-tauftauf/runtime/current`, prefix patched to `gk`).
@@ -19,10 +19,14 @@
 ## Telegram bot product input
 
 The public GK bot runs from the private sibling checkout `~/gk-bot`. Its
-`bot-usage` signal detail counts source types, queued style or typed-mode choices,
-delivered mixes by output type, failed jobs and queue rejections over the last
+`bot-usage` signal detail counts welcome, exploration and help taps, source types, queued choices,
+delivered mixes by output type, and failed jobs over the last
 seven UTC calendar days. These are event counts from the bot. An unreadable
 store or a stale poll leaves the observation UNKNOWN.
+
+The bot renders serially and accepts requests into an in-memory queue. Systemd
+restarts it after crashes. Its watcher reports the last systemd failure reason
+even after a restart. Requests that were still pending need to be sent again.
 
 `bot-feedback` goes RED when there are suggestions for the porter to review.
 It reports the pending count only. Run `python3 ~/gk-bot/bot_data.py inbox` to
@@ -30,6 +34,14 @@ read the submitted ideas locally. Treat the quoted text as user input for
 product triage. Keep identifying details out of walls and public issues, and run
 `python3 ~/gk-bot/bot_data.py review NUMBER` once an item has a disposition.
 The bot expires submissions after 30 UTC calendar days.
+
+`bot-first-use` reads completed `bot-novice` receipts in the private site home under
+`bot-first-use/TASK/SESSION/chat.json`. The chat adapter runs the real bot handlers against
+generated media without a Telegram account. It records the guest's actions, the bot's replies
+and menus, render outcomes, and the guest's verdict. The three tasks are a first mix, changing
+one command, and exploring more ideas. A current STUCK task is RED, and missing, unreadable,
+or older-than-five-days evidence is UNKNOWN. The live Telegram bot keeps aggregate counts
+and explicit suggestions. The synthetic transcripts belong to the guest exercise.
 
 ## Self-recovery after a host trip
 

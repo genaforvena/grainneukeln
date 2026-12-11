@@ -62,6 +62,22 @@
    "covers": "Telegram /suggest inbox: RED while review is due, GREEN when empty, UNKNOWN when unreadable; see docs/operations.md for review commands"
   },
   {
+   "name": "bot-first-use",
+   "command": ["{python}", "{home}/../checks/bot-first-use.py", "--home", "{home}"],
+   "every": 600,
+   "timeout": 20,
+   "max_age": 1300,
+   "red_codes": [2],
+   "unknown_codes": [3],
+   "resolver": "porter",
+   "signal": {
+    "subscribers": ["porter"],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "recorded synthetic first-use, script edit and exploration sessions; RED for a current STUCK task and UNKNOWN for missing, invalid or five-day-old evidence"
+  },
+  {
    "name": "disk-floor",
    "command": [
     "{python}",
