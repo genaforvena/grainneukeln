@@ -16,6 +16,21 @@
 - **Doctor.** Run it as the unit does (`PYTHONPATH` = the release `src`); without it the main plant's code is
   imported and every unit reads as foreign-generated.
 
+## Telegram bot product input
+
+The public GK bot runs from the private sibling checkout `~/gk-bot`. Its
+`bot-usage` signal detail counts source types, queued style or typed-mode choices,
+delivered mixes by output type, failed jobs and queue rejections over the last
+seven UTC calendar days. These are event counts from the bot. An unreadable
+store or a stale poll leaves the observation UNKNOWN.
+
+`bot-feedback` goes RED when there are suggestions for the porter to review.
+It reports the pending count only. Run `python3 ~/gk-bot/bot_data.py inbox` to
+read the submitted ideas locally. Treat the quoted text as user input for
+product triage. Keep identifying details out of walls and public issues, and run
+`python3 ~/gk-bot/bot_data.py review NUMBER` once an item has a disposition.
+The bot expires submissions after 30 UTC calendar days.
+
 ## Self-recovery after a host trip
 
 `plant-gk-revive.timer` runs `operator/gk-revive.sh` every 5 minutes. Once the host guard is NORMAL (the main plant's

@@ -13,6 +13,55 @@
    "covers": "a wake left open (started/unknown) longer than 30 minutes"
   },
   {
+   "name": "bot-usage",
+   "command": [
+    "{python}",
+    "{home}/../../gk-bot/bot_data.py",
+    "usage"
+   ],
+   "every": 300,
+   "timeout": 15,
+   "max_age": 660,
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "porter",
+   "signal": {
+    "subscribers": [
+     "porter"
+    ],
+    "wake_on": "state"
+   },
+   "replaces": [],
+   "covers": "seven UTC calendar days of observed aggregate Telegram bot activity; UNKNOWN when bot data is missing or unreadable or the last recorded successful poll is over 15 minutes old"
+  },
+  {
+   "name": "bot-feedback",
+   "command": [
+    "{python}",
+    "{home}/../../gk-bot/bot_data.py",
+    "feedback"
+   ],
+   "every": 300,
+   "timeout": 15,
+   "max_age": 660,
+   "red_codes": [
+    2
+   ],
+   "unknown_codes": [
+    3
+   ],
+   "resolver": "porter",
+   "signal": {
+    "subscribers": [
+     "porter"
+    ],
+    "wake_on": "change"
+   },
+   "replaces": [],
+   "covers": "Telegram /suggest inbox: RED while review is due, GREEN when empty, UNKNOWN when unreadable; see docs/operations.md for review commands"
+  },
+  {
    "name": "disk-floor",
    "command": [
     "{python}",
