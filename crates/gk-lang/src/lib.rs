@@ -770,8 +770,13 @@ pub fn parse(src: &str) -> Script {
                 } else {
                     format!("'{written}' (statement {})", index + 1)
                 };
+                let hint = parts
+                    .first()
+                    .and_then(|w| nearest_pattern(pat_spec(w)))
+                    .map(|name| format!("; did you mean '{name}'?"))
+                    .unwrap_or_default();
                 script.notes.push(format!(
-                    "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3"
+                    "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}"
                 ));
                 continue;
             }
@@ -906,6 +911,16 @@ fn nearest(op: &str) -> Option<&'static str> {
         .map(|(c, _)| c)
 }
 
+/// The closest library pattern name by edit distance, if it is close enough to be a typo.
+fn nearest_pattern(word: &str) -> Option<&'static str> {
+    gk_mix::pattern::NAMED_PATTERNS
+        .iter()
+        .map(|p| (p.name, edit_distance(word, p.name)))
+        .filter(|(_, d)| *d <= 2)
+        .min_by_key(|(_, d)| *d)
+        .map(|(n, _)| n)
+}
+
 fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
@@ -980,6 +995,18 @@ mod tests {
         assert!(euclid_places(0, 8, 800.0, 800.0, Grain::default_for(800.0)).is_empty());
         assert!(euclid_places(3, 0, 800.0, 800.0, Grain::default_for(800.0)).is_empty());
         assert!(euclid_places(3, 8, 0.0, 800.0, Grain::default_for(800.0)).is_empty());
+    }
+
+    #[test]
+    fn pat_misspelt_name_suggests_the_library_name() {
+        let s = parse("grid 1 | pat tresilo");
+        assert!(
+            s.notes
+                .iter()
+                .any(|n| n.contains("did you mean 'tresillo'?")),
+            "{:?}",
+            s.notes
+        );
     }
 
     #[test]
