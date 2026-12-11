@@ -262,6 +262,16 @@ the first things the bot will be able to send as scripts.
 
 The `amc` default is not the sketch's length: `amc` writes a shorter file (818652 frames on the 24 s sample, 05:11Z build), the sketch writes the full 1058400 frames. The rw render is shorter than the source, so the sketch differs in length on purpose until L2 checks the defaults (a row marked sketch is not a byte-for-byte equivalent).
 
+**Hash check (porter, 2026-12-11, release gk at e441334, seed 1, a generated 24 s 120 BPM mono click-and-noise WAV; not the sample behind the footnote, so the frame counts differ from it).** No row is byte-identical yet:
+
+| mode | amc (`--seed 1`) | script tried | result |
+|---|---|---|---|
+| rw | 814185 frames, 37 grains; `gk SRC DIR amc --seed 1` | `seed 1 \| slice /2 \| grid 2 \| pick random` | 1058400 frames, 25 grains, different sha256. The table's `slice /2` is not the amc default: PARAMETERS.md:25 sets `l` to 1 beat. `slice *1` (1 beat, the real default) gives different bytes from `/2` (d2dea68 vs 5e68858), so the table's `slice /2` is wrong as a default. Still open: the rw window and draw order. |
+| q | 384 grains (the `m q` grain log) | `seed 1 \| slice /2 \| grid 1 \| euclid 3 8 \| snap` | 145 grains, different sha256. amc's gap-fill (`fg`, PARAMETERS.md:84-85) and its onset snapping are not in the script. |
+| poly | 338 grains | `seed 1 \| grid 1 \| poly 4 against 3` | 289 grains, different sha256. Default `pr` is `4;3` and the first grain differs (amc starts with a 4491 ms source offset). |
+
+Also found: `amc m poly` and `amc m q` write `sample24_rw.wav` (the `_rw` name, as PARAMETERS.md:168-169 says). The script form needs `seed N` written in the script (`gk -e` has no `--seed` flag). The `lib` form is still undecided (open question 1).
+
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
 
