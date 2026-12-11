@@ -260,7 +260,7 @@ the first things the bot will be able to send as scripts.
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
 | `pr` band `4:1-2000` | not in v1 | the band form needs a band operator; open question 2. |
 
-The `amc` default is not the sketch's length: `amc` writes a shorter file (553794 frames on the 24 s sample), the sketch writes the full 1058400 frames. The rw render is shorter than the source, so the sketch differs in length on purpose until L2 checks the defaults (a row marked sketch is not a byte-for-byte equivalent).
+The `amc` default is not the sketch's length: `amc` writes a shorter file (818652 frames on the 24 s sample, 05:11Z build), the sketch writes the full 1058400 frames. The rw render is shorter than the source, so the sketch differs in length on purpose until L2 checks the defaults (a row marked sketch is not a byte-for-byte equivalent).
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
