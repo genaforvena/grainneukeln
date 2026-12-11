@@ -161,7 +161,7 @@ A grain is removed only when it starts exactly on one of those beats: a hit betw
 Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: written in gk-lang: one draw per grain from the
 `seed` stream; the hits keep their order. P outside 0..1 or not a number leaves the list alone.
 
-**`mirror`** the hits change places in time (the first becomes the last); each grain keeps its own direction.
+**`mirror`** the hits change places in time (the first becomes the last); each grain keeps its own direction. It re-times the hits, so it does not keep the rhythm: do not use it to play sounds backwards (write `backwards` for that).
 Example: `mirror` turns tresillo `x..x..x.` into `.x..x..x`. Status: written in gk-lang; mirror twice gives the list back. With
 nothing placed yet, or with an argument, it leaves the list alone.
 
