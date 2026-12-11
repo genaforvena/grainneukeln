@@ -463,7 +463,7 @@ the L2 unification starts from. Checked by reading `crates/gk-cli/src/main.rs` a
 | `gk_mix::poly_plan::render_poly_edits_i16` | `&[Edit]` from `poly_edits(plan_poly output)` | `m poly` (main.rs) | `gk_grains::Edit` from the poly plan |
 | `gk_mix::lib_plan::render_lib` | `lib_edits` (library cluster sequence) | `m lib` (`render_lib`, main.rs:463) | `lib_edits` directly |
 | `gk_mix::play_shaped`, `play_snap`, `play_unity`, `play_stretch` over `&plan.grains` (`&[gk_grains::Grain]`) | rw `plan` | `m rw` (main.rs render_m1_traced) | `gk_grains::edit_list` |
-| `gk_cli::lang::render` (lang.rs:145) | `gk_lang::Edit` (place_ms, source_ms as Option, reversed, len_ms, env_pct, speed_milli) | `gk run` / `gk -e` script path | none |
+| `gk_cli::lang::render` (lang.rs, fn render) | `gk_lang::Edit` (place_ms, source_ms as Option, reversed, len_ms, env_pct, speed_milli) | `gk run` / `gk -e` script path | none |
 
 Observations: the pattern path already has one canonical plan, `QGrain`, and projects it to the three log columns
 (`gk_grains::Edit`: place_ms, source_ms, reversed). The script renderer uses a different Edit type.

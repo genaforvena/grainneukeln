@@ -1,20 +1,37 @@
-//! `gk -e SCRIPT SOURCE OUT` and `gk run FILE SOURCE OUT`: evaluate a gk script (gk-lang) and render its
-//! edit list with the same grain renderer for every script. OUT is a WAV path; its MP3 is written next to it
-//! with the same stem. The output is levelled with `normalize_loudness`, as every amc render is.
+//! `gk -e SCRIPT SOURCE OUT`, `gk run FILE SOURCE OUT` and `gk repl SOURCE OUTDIR`: evaluate a gk script
+//! (gk-lang) and render its edit list with the same grain renderer for every script. OUT is a WAV path; its MP3
+//! is written next to it with the same stem. The output is levelled with `normalize_loudness`, as every amc render is.
 //!
 //! First step of L3 (docs/language.md): the beat grid comes from the M1 beat list, `pick onset` reads the
 //! source's onset list (gk-onset, raw positions), and grain speed is applied with gk-stretch's pitch-keeping `change_tempo`.
+//! `-` as the script (`gk -e - SOURCE OUT`, `gk run - SOURCE OUT`) reads the script from stdin.
 
 use std::fs::{self, File};
-use std::io::BufWriter;
+use std::io::{BufRead, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use gk_audio::Audio;
 use gk_lang::Edit;
 
-const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav";
-const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav";
+const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads stdin)";
+const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)";
+const USAGE_REPL: &str = "usage: gk repl SOURCE OUTDIR   (one script per line; :q leaves; each line writes OUTDIR/NNN.wav)";
+
+/// What a script needs from its source, computed once per source (a REPL session reuses it).
+pub struct Analysis {
+    pub total_ms: f64,
+    pub beat_ms: f64,
+}
+
+/// The beat grid: the M1 beat list, then the grid's beat interval (beat_grid_floor gives 500 ms for noise).
+pub fn analyse(source: &Audio) -> Analysis {
+    let total_ms = source.frames() as f64 * 1000.0 / f64::from(source.sample_rate);
+    let beats = crate::beats::beats_ms(source);
+    let grid = gk_grid::grid_ms(&beats, total_ms.round_ties_even());
+    let beat_ms = gk_grains::beat_interval(&grid) as f64;
+    Analysis { total_ms, beat_ms }
+}
 
 /// Entry point for `gk -e ...` and `gk run ...`; `args` are the words after `-e` or `run`.
 pub fn run(mode: &str, args: &[String]) -> ExitCode {
@@ -53,7 +70,18 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
         eprintln!("{usage}");
         return ExitCode::from(2);
     };
-    let text = if mode == "-e" {
+    let text = if text_arg == "-" {
+        match std::io::read_to_string(std::io::stdin()) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!(
+                    "cannot read the script from stdin: {}",
+                    gk_audio::plain_io(&e)
+                );
+                return ExitCode::from(2);
+            }
+        }
+    } else if mode == "-e" {
         text_arg.clone()
     } else {
         match fs::read_to_string(text_arg) {
@@ -64,10 +92,6 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             }
         }
     };
-    let script = gk_lang::parse(&text);
-    for note in &script.notes {
-        eprintln!("note: {note}");
-    }
     let source = match gk_audio::read_source(src) {
         Ok(a) => a,
         Err(e) => {
@@ -75,12 +99,88 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let an = analyse(&source);
+    match run_one(&text, &source, &an, Path::new(out), dump.as_deref()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err((code, msg)) => {
+            if !msg.is_empty() {
+                eprintln!("{msg}");
+            }
+            ExitCode::from(code)
+        }
+    }
+}
+
+/// `gk repl SOURCE OUTDIR`: one script per line over one source. Each script that places grains renders
+/// OUTDIR/NNN.wav (+ mp3). A bad line prints its notes and the session goes on; `:q` or end of input leaves.
+pub fn repl(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) == Some("--help")
+        || args.first().map(String::as_str) == Some("-h")
+    {
+        println!("{USAGE_REPL}");
+        return ExitCode::SUCCESS;
+    }
+    let [src, outdir] = args else {
+        eprintln!("{USAGE_REPL}");
+        return ExitCode::from(2);
+    };
+    let source = match gk_audio::read_source(src) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("cannot read source {src}: {}", e.plain());
+            return ExitCode::from(2);
+        }
+    };
+    let an = analyse(&source);
+    let interactive = std::io::stdin().is_terminal();
+    let outdir = PathBuf::from(outdir);
+    let mut rendered = 0usize;
+    let stdin = std::io::stdin();
+    loop {
+        if interactive {
+            eprint!("gk> ");
+            let _ = std::io::stderr().flush();
+        }
+        let mut line = String::new();
+        match stdin.lock().read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let text = line.trim();
+        if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        if text == ":q" || text == ":quit" {
+            break;
+        }
+        let out = outdir.join(format!("{:03}.wav", rendered + 1));
+        match run_one(text, &source, &an, &out, None) {
+            Ok(()) => rendered += 1,
+            Err((_, msg)) => {
+                if !msg.is_empty() {
+                    eprintln!("{msg}");
+                }
+            }
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Parse, evaluate and render one script over `source`. Notes go to stderr; an `Err` carries its exit code
+/// and message, and the REPL keeps going after it.
+pub fn run_one(
+    text: &str,
+    source: &Audio,
+    an: &Analysis,
+    out: &Path,
+    dump: Option<&Path>,
+) -> Result<(), (u8, String)> {
+    let script = gk_lang::parse(text);
+    for note in &script.notes {
+        eprintln!("note: {note}");
+    }
     let rate = source.sample_rate;
-    let total_ms = source.frames() as f64 * 1000.0 / f64::from(rate);
-    // The beat grid: the M1 beat list, then the grid's beat interval (beat_grid_floor gives 500 ms for noise).
-    let beats = crate::beats::beats_ms(&source);
-    let grid = gk_grid::grid_ms(&beats, total_ms.round_ties_even());
-    let beat_ms = gk_grains::beat_interval(&grid) as f64;
+    let (total_ms, beat_ms) = (an.total_ms, an.beat_ms);
     // `pick onset` reads the source's raw onset positions; the detector runs only when a script asks for them.
     let wants_onsets = script
         .statements
@@ -111,16 +211,16 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
                 .collect(),
             notes: Vec::new(),
         };
-        if script.statements.iter().any(|s| s.op == "mute")
+        let msg = if script.statements.iter().any(|s| s.op == "mute")
             && !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, &onsets).is_empty()
         {
-            eprintln!("mute removed every grain: nothing to write");
+            "mute removed every grain: nothing to write"
         } else {
-            eprintln!("the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written");
-        }
-        return ExitCode::from(2);
+            "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
+        };
+        return Err((2, msg.to_string()));
     }
-    if let Some(path) = &dump {
+    if let Some(path) = dump {
         let mut log: Vec<Edit> = edits.clone();
         log.sort_by_key(|e| e.place_ms);
         let text: String = log
@@ -131,16 +231,18 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             })
             .collect();
         if let Err(e) = fs::write(path, text) {
-            eprintln!("UNKNOWN: cannot write grain log {}: {e}", path.display());
-            return ExitCode::from(3);
+            return Err((
+                3,
+                format!("UNKNOWN: cannot write grain log {}: {e}", path.display()),
+            ));
         }
     }
     let mut notes = Vec::new();
-    let rendered = render(&source, &edits, &mut notes);
+    let rendered = render(source, &edits, &mut notes);
     for n in &notes {
         eprintln!("note: {n}");
     }
-    write_wav_mp3(Path::new(out), rendered, edits.len())
+    write_wav_mp3(out, rendered, edits.len())
 }
 
 /// Play every edit into one output buffer of the source's length and channel count.
@@ -225,7 +327,7 @@ fn apply_taper(samples: &mut [f32], ch: usize, n: usize, env_pct: i64) {
 }
 
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).
-fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> ExitCode {
+fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<(), (u8, String)> {
     let wav: PathBuf = if out.extension().is_some_and(|x| x == "wav") {
         out.to_path_buf()
     } else {
@@ -238,13 +340,15 @@ fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> ExitCode {
     if let Some(dir) = wav.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
             // Name the directory that failed, as the amc path does (novice finding #1004).
-            eprintln!(
-                "UNKNOWN: cannot write {}: the directory {} could not be created: {}",
-                wav.display(),
-                dir.display(),
-                gk_audio::plain_io(&e)
-            );
-            return ExitCode::from(3);
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write {}: the directory {} could not be created: {}",
+                    wav.display(),
+                    dir.display(),
+                    gk_audio::plain_io(&e)
+                ),
+            ));
         }
     }
     let result = File::create(&wav)
@@ -262,12 +366,12 @@ fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> ExitCode {
                 audio.frames(),
                 audio.sample_rate
             );
-            ExitCode::SUCCESS
+            Ok(())
         }
-        Err(e) => {
-            eprintln!("UNKNOWN: cannot write {}: {}", wav.display(), e.plain());
-            ExitCode::from(3)
-        }
+        Err(e) => Err((
+            3,
+            format!("UNKNOWN: cannot write {}: {}", wav.display(), e.plain()),
+        )),
     }
 }
 

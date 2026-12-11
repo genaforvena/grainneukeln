@@ -36,6 +36,8 @@ backwards 0.3
 gk run tresillo.gk song.mp3 out.wav
 ```
 
+`gk repl SOURCE OUTDIR` reads one script per line over one source and writes `OUTDIR/001.wav`, `002.wav`, ...; a bad line prints its note and the session goes on, `:q` leaves. `gk -e -` and `gk run - SOURCE OUT.wav` read the script from stdin.
+
 `gk -e` and `gk run` write `out.wav` (16-bit) and `out.mp3` (320 kbps, same stem). The OUT name is
 a WAV name: its extension is replaced, so `out.mp3` also writes `out.wav` and `out.mp3`. Add
 `--dump-grains cuts.txt` to get the edit list as text (`place_ms source_ms reversed`, one line per grain).

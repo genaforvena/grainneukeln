@@ -922,6 +922,10 @@ fn main() -> ExitCode {
     if matches!(raw.get(1).map(String::as_str), Some("-e" | "run")) {
         return gk_cli::lang::run(&raw[1], &raw[2..]);
     }
+    // `gk repl SOURCE OUTDIR`: one script per line over one source (the same evaluator).
+    if raw.get(1).map(String::as_str) == Some("repl") {
+        return gk_cli::lang::repl(&raw[2..]);
+    }
     let mut cli = Cli::parse();
     if cli.effects_imported {
         gk_mix::pyrandom::mark_effects_imported();
