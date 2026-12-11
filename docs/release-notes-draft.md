@@ -29,6 +29,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **A mute past its window says so** (this commit): `grid 1 | mute 2` (beat 2 is past a one-beat window) prints `note: 'mute 2': beat 2 is past the window ...` and the other beats still apply; before, the beat was silently ignored. A `mute` with no grid before it now says so too.
 - **Malformed euclid, poly, mute, stretch and mix say so** (this commit): `euclid x 8`, `poly 4 against x`, `mute x`, bare `stretch` and bare `mix` in a script are dropped with a note; before, they were silently ignored. The WAV is unchanged for the rest of the script.
 - **README opens with the language** (dc2c738): one-liner, file example, the operator table with status, and the error behaviour; `amc` is now a Shorthand section. `amc` output is not yet byte-identical to its script.
+- **The REPL and stdin scripts** (fd872a9, fe832d7): `gk repl SOURCE OUTDIR` runs one script per line, `gk -e -` and
+  `gk run -` read the script from stdin, and `--play` (a terminal) auditions each render. A reopened OUTDIR keeps its
+  takes (the next free `NNN`).
+- **A Script line in the TUI Run panel** (f0fcc16): it runs through the same evaluator as `gk -e`; notes and render
+  errors land in the Run log.
+- **The docs say what `euclid` counts** (47a3ca0): `euclid K N` is K grains in each beat window, not K in the file.
 - **A grid after a placement says so** (e9f6456): `pat tresillo | grid 1` replaces the pattern with a grid; the script now
   notes it (docs: grid must come first). The bytes are unchanged.
 
