@@ -268,15 +268,15 @@ the first things the bot will be able to send as scripts.
 |---|---|---|
 | `amc` (default, `rw`, bot `rw`) | `slice /2 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). |
 | bot `hs`: `l /2 ss 0.9 s 0.85` | `slice /2 \| grid 2 \| speed 0.9 \| stretch 0.85` | direct (`ss` in the bot flag is written `speed` here). |
-| bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | `grid 1` is the sketch's window; L2 must check the q default. |
+| bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | sketch only: amc's `q` places a grain on every slot (gap fill on by default, `fg`; PARAMETERS.md:84-85), the script only on the hits (measured, below). |
 | bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (PARAMETERS.md:105). |
-| `m q ek K en N` | `grid 1 \| euclid K N` | `ek`/`en` become `euclid`. |
-| `m q pat NAME` | `grid 1 \| pat NAME` | the `pat` operator (oracle point 2). |
+| `m q ek K en N` | `grid 1 \| euclid K N` | sketch only: amc's cycle is one beat (main.rs:1735) and it fills the rests; `ek`/`en` become `euclid`. |
+| `m q pat NAME` | `grid 1 \| pat NAME` | sketch only: `pat` uses the pattern's own cycle, amc one cycle per beat. Measured: `amc m q pat tresillo` 16 grains 125 ms apart (every slot), the script 6 (the hits); `grid 1 \| pat tresillo cyc 1` 12. |
 | bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4 against 3` | `pr` ratios map to `poly A against B`; `pr` bands (`:low-high`) are not in v1 (see open questions). |
 | `env P` | `slice LEN env P` | an argument of `slice`, not its own operator. |
 | `rv P` | `backwards P` | draw order: legacy order kept (see Determinism). |
 | `snap` | `snap` | operator. |
-| bot `ls`: `m lib sim lk 6` | not in v1 | `lib` is a separate tool (open question 1). |
+| bot `ls`: `m lib sim lk 6` | not in v1 | `lib` is a separate tool (open question 1): its `rv` reverse coin is not seed-reproducible (ALGORITHMS.md §7.5), so it cannot be a seed-stable script. |
 | bot `lc`: `m lib con lk 8` | not in v1 | same. |
 | `s`, `ss` | `stretch`, `speed` | direct (`ss` is the legacy alias; write `speed`). |
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
@@ -284,13 +284,13 @@ the first things the bot will be able to send as scripts.
 
 The `amc` default is not the sketch's length: `amc` writes a shorter file (818652 frames on the 24 s sample, 05:11Z build), the sketch writes the full 1058400 frames. The rw render is shorter than the source, so the sketch differs in length on purpose until L2 checks the defaults (a row marked sketch is not a byte-for-byte equivalent).
 
-**Hash check (porter, 2026-12-11, release gk at e441334, seed 1, a generated 24 s 120 BPM mono click-and-noise WAV; not the sample behind the footnote, so the frame counts differ from it).** No row is byte-identical yet:
+**Hash check (porter, 2026-12-11, debug gk at HEAD 40e1554, seed 7, on `tests/reference/seam2_click_120bpm_22050.wav`; the rw row below is from the earlier seed-1 run on a generated click-and-noise WAV, so its frame counts differ).** No row is byte-identical yet:
 
-| mode | amc (`--seed 1`) | script tried | result |
+| mode | amc (`--seed 7`) | script tried | result |
 |---|---|---|---|
 | rw | 814185 frames, 37 grains; `gk SRC DIR amc --seed 1` | `seed 1 \| slice /2 \| grid 2 \| pick random` | 1058400 frames, 25 grains, different sha256. The table's `slice /2` is not the amc default: PARAMETERS.md:25 sets `l` to 1 beat. `slice *1` (1 beat, the real default) gives different bytes from `/2` (d2dea68 vs 5e68858), so the table's `slice /2` is wrong as a default. Read from `plan_rw_core` (crates/gk-grains/src/lib.rs:328-390): rw slides a window of `grid.len() / w` grid points one point at a time; in each window it draws a random start point and cuts one beat (`slot_ms`), repeating until one beat of output (`step`, the beat interval) is filled, then moves on. `slice`, `grid` and `pick random` do not express "fill one beat per sliding window". **Proposed:** rw needs a window operator (working name `fill W`) added to the candidate list; the rw row stays unmatched until it exists. |
-| q | 384 grains (the `m q` grain log) | `seed 1 \| slice /2 \| grid 1 \| euclid 3 8 \| snap` | 145 grains, different sha256. amc's gap-fill (`fg`, PARAMETERS.md:84-85) and its onset snapping are not in the script. |
-| poly | 338 grains | `seed 1 \| grid 1 \| poly 4 against 3` | 289 grains, different sha256. Default `pr` is `4;3` and the first grain differs (amc starts with a 4491 ms source offset). |
+| q | 94 grains for `m q pat tresillo` (127-128 ms apart: two slots per hit), 188 for the default `ek 3 en 8` and for `pat xxxxxxxx` (63-64 ms apart: every slot) | `seed 7 \| grid 1 \| pat tresillo \| snap`; `seed 7 \| grid 1 \| euclid 3 8 \| snap` | 36 and 71 grains, different sha256. amc tiles one cycle per beat and fills the rests (`fg`); the script places only the pattern's hits, and `pat` uses its own 2-beat cycle. `pat tresillo cyc 1` gives 71 places at 0, 191, 383... vs amc's 0, 128, 255: the 8-slot-per-beat offset stays. |
+| poly | 166 grains; `gk SRC DIR amc m poly --seed 7` | `seed 7 \| grid 1 \| poly 4 against 3` | 142 grains, different sha256. Default `pr` is `4;3` and the first grains differ (amc starts at source 5525 ms, the script at 0 and a second grain at 0). |
 
 Also found: `amc m poly` and `amc m q` write `sample24_rw.wav` (the `_rw` name, as PARAMETERS.md:168-169 says). The script form needs `seed N` written in the script (`gk -e` has no `--seed` flag). The `lib` form is decided: it is a separate tool, not a script operator. `lib` clusters measured onsets across the whole source (PARAMETERS.md `m lib`), and its reverse coin (`rv`) is not seed-reproducible (ALGORITHMS.md §7.5): grain selection is seed-stable, but `lib` with `rv` cannot promise its bytes from a seed, so it does not fit the seed-stable script rule. The `lib` mode stays on the CLI until a `lib` tool exists.
 
