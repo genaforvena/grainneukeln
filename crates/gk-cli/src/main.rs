@@ -1126,6 +1126,23 @@ fn main() -> ExitCode {
             }
         }
     }
+    // A script file given without `run` (`gk SCRIPT.gk SOURCE OUT.wav`) is not an amc line: say how to run it.
+    if cli
+        .source
+        .as_ref()
+        .is_some_and(|p| p.extension().is_some_and(|e| e == "gk"))
+    {
+        let mut hint = vec!["gk run".to_string()];
+        hint.extend(cli.source.as_ref().map(|p| p.display().to_string()));
+        hint.extend(cli.dest_dir.as_ref().map(|p| p.display().to_string()));
+        hint.extend(cli.commands.iter().cloned());
+        eprintln!(
+            "UNSUPPORTED: {} is a gk script, not an amc command; did you mean '{}'? (gk run FILE SOURCE OUT.wav)",
+            cli.source.as_ref().map_or_else(String::new, |p| p.display().to_string()),
+            hint.join(" ")
+        );
+        return ExitCode::from(2);
+    }
     // A bracketed amc line expands to one plain amc line per combination (series.rs). Every
     // combination is checked before the source is decoded, so a bad token fails as it did before.
     let combos = match series::expand_command_line(&cli.command_line()) {
