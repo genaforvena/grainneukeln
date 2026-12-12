@@ -221,8 +221,16 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   (floor chosen; the M1 golden confirms it: frame counts match exactly).
 - Time stretch (M2, `librosa.effects.time_stretch`): `crates/gk-stretch`, depends on gk-audio only, own
   radix-2 FFT. Matches the four oracle golden cases (sine and grain, rates 0.5 and 2.0) within the fixed
-  1e-4 tolerance; the worst case is about 6.7e-5. Two details were needed to match librosa's complex64 and
+  1e-4 tolerance; the worst case is about 6.7e-5 (librosa 0.11.0, the version the goldens were made with).
+  Two details were needed to match librosa's complex64 and
   float32 arithmetic: the STFT spectrum is rounded to f32, and the phase accumulator is kept in f32.
+  The reference is version-sensitive: 1.0.1 rewrote `phase_vocoder` (cumulative phase from angle
+  differences at `floor(t)`, scipy magnitude interpolation, no phase-advance accumulator), so a
+  Python venv with 1.0.1 disagrees with gk by O(0.1-0.5) on every non-power-of-two rate even though gk
+  is exact against 0.11 (oracle 2026-12-12: `tests/reference/timestretch/manifest.json` records
+  `librosa_version` 0.11.0; the repo `.venv` has 0.11.0, scratch venvs had 1.0.1). Pin 0.11.0 for any
+  fresh Python reference or re-baseline every stretch golden together with an owner tolerance decision;
+  do not loosen the 1e-4 bound.
   `change_tempo` ports `change_audioseg_tempo` (stretch, then int16 quantisation at scale 2**15-1 with clip
   and round-half-even) and `snap_to_length` ports `snap_to_length` (stretch to the target, then trim or
   zero-pad). `snap_to_length(audio, target_ms)` takes milliseconds like the Python: the stretch rate is
