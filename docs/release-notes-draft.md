@@ -21,6 +21,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **`--list-inputs` on macOS and Windows** names the native input (ae6d68a). The Linux-only capture tests are gated
   off there (826dbe7). Not yet run on a Mac or Windows machine.
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).
+- **gk run FILE SOURCE OUT.wav:** the gk language runs from the binary (`gk -e 'script'`, `gk run FILE`, `gk repl`,
+  `--dump-grains PATH`); a bad statement is dropped with a note and the rest runs. The README documents all of these.
+- **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`.
+- **cut to a missing directory:** `gk cut SRC NODIR` says `no such directory` and exits 3 instead of printing
+  `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).
+- **quoted patterns:** `gk -e 'grid 1 | pat "x..x"'` now equals `pat x..x`; an unresolvable pattern is dropped with a
+  note instead of silently (novice #1180/#1188; gk-lang).
+- **env range:** `env` takes 0-50 and refuses other values (docs/PARAMETERS.md); it was never clamped.
 
 - **A final hit inside a partial slot is kept** (cb3c365): `pat xxxx` or `euclid` over a source whose length is not a whole number of slots lost its last hit (4.1 s source: 32 grains, now 33). `m q` keeps the Python program's count; the two can differ by one grain.
 - **Bad arguments say so** (6abc6a2): `backwards 2`, `ss 0` and `mirror 3` are dropped with a note that says what stayed the same; before, they were silently ignored. The WAV is unchanged.
@@ -74,15 +82,6 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (a51e852, 8b50c03). A missing directory that can be created is still created as before.
 - **Cross-target builds:** the host lacks the C cross toolchain, so the musl, Windows and macOS checks are UNKNOWN
   locally. CI is the authority.
-
-- **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`. (This and the next two bullets belong under New, not here.)
-- **gk run FILE SOURCE OUT.wav:** the gk language runs from the binary (`gk -e 'script'`, `gk run FILE`, `gk repl`,
-  `--dump-grains PATH`); a bad statement is dropped with a note and the rest runs. The README documents all of these.
-- **cut to a missing directory:** `gk cut SRC NODIR` says `no such directory` and exits 3 instead of printing
-  `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).
-- **quoted patterns:** `gk -e 'grid 1 | pat "x..x"'` now equals `pat x..x`; an unresolvable pattern is dropped with a
-  note instead of silently (novice #1180/#1188; gk-lang).
-- **env range:** `env` takes 0-50 and refuses other values (docs/PARAMETERS.md); it was never clamped.
 
 ## Bot (not part of the release binary)
 
