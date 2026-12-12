@@ -568,3 +568,11 @@ A RED at HEAD came from the REPO-LOCAL `target/release/gk` (06:35Z, one day old)
 source: the default `--gk` path points there, so rebuild it before believing a RED. Bisected in a
 scratch worktree at 0ec3e19 and at a8cd2d1 (with and without the uncommitted q_plan edit): all GREEN.
 Not covered: `c` bands and `m lib sim|con lk` have no script analogue (no band operator, lib not in v1).
+
+Same trap on the amc pin, 2026-12-12 18:25Z (porter): `checks/l2-pin.py` reported RED for
+`rw_l_w_s_ss`, `rw_l_w_ss_long` and `rw_snap_sw` against a release gk built at 17:54Z, after e8dedc3
+(16:55Z, the floor revert). A `cargo build -j2 --release -p gk-cli` (11 s, incremental) from e5a5698
+gave 12/12 SAME again, so the 17:54Z binary was not built from a source tree at HEAD (all stale
+worktrees are older: 3b849a3, f43199f, b8bc067, 3656ed3, 0eebdb4, 67af1f9). Nothing was wrong in
+the source and no golden was re-pinned. The binary carries no commit stamp, so the only guard is
+the mtime check in `checks/l2-pin.py`: rebuild the release before reading a RED.
