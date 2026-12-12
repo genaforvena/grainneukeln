@@ -270,7 +270,7 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 ## Examples
 
 1. Default automix (today's `amc` with no flags):
-   `slice /2 | grid 2 | pick random`
+   `slice *1 | grid 2 | pick random` (a grain is one beat, PARAMETERS.md `l`; `/2` is half a beat, not the default)
 2. Euclidean tresillo, 8 slots, grains of a quarter beat:
    `slice /4 | grid 1 | euclid 3 8`
 3. Named tresillo cycle on eighth-beat grains (the bot's `tr` preset):
