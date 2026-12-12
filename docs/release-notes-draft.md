@@ -45,6 +45,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **An absurd pattern returns instead of hanging** (this commit): `pat +9999999999,1` used to build a ten-gigabyte
   slot vector and `pat x cyc 0.00001` used to place millions of grains for minutes; the pattern length is capped at
   1048576 slots and a placement at 65536 slots over the source, each with a note (or the usual "pattern not understood").
+- **`band` in scripts** (ec7a6ab): `band LOW HIGH` band-passes every grain with the same filter as amc's `c`, `band raw`
+  turns it off, and a malformed band is dropped with a note that says the band is unchanged. It changes the audio only;
+  the `--dump-grains` log is the same with and without it.
 
 ## What does not work yet
 
