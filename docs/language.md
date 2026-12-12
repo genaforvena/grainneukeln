@@ -93,11 +93,10 @@ folder is never overwritten) and `--play` (a terminal) auditions each render, re
 
 Statements run left to right. Each one is a setting, a placement, or a transform:
 
-- **Settings** (`seed`, `slice`, `grid`) change the state for the statements after them and do not touch
-  the list; a `slice` placed after a placement does not reach it, so put `slice` before `euclid`, `pat` or
-  `poly`. `grid N` is the one exception: it creates the list, one grain per slice length across each
-  window of N beats, identity source, speed 1.0. `grid` must come first: a `grid` after a placement
-  replaces that placement, and the script says so with a note.
+- **Settings** (`seed`, `slice`) affect later statements. Put `slice` before the placement it shapes.
+  **`grid N`** places one grain at the start of each N-beat window and reads it from that position in
+  the source at speed 1.0. When the grain is shorter than the window, the remaining time is a rest.
+  A `grid` after another placement replaces its grains and reports that in a note.
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots. Their cycle is their
   own, not the grid's: `pat` uses the library's cycle (tresillo: 2 beats) unless `pat SPEC cyc C` sets it, so
   `grid 1 | pat tresillo`, `grid 2 | pat tresillo` and `pat tresillo` give the same grains (checked by
@@ -144,6 +143,9 @@ Each operator has three short parts: what it does, an example, and its status (w
 **`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
 Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
 read at its own time. A window at least as long as the source gives one grain at 0 ms and a note ("the window is longer than the source; 1 grain"); any N is accepted. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. Non-uniform beats: open question.
+
+To pack several short cuts into each beat, use a pattern with a hit in each slot.
+`slice /4 | pat xxxx | pick random` puts four quarter-beat grains in each beat and picks a source position for each.
 
 **`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here).
 Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). Status: written in gk-lang.
