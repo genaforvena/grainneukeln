@@ -699,6 +699,19 @@ revises the 06:5xZ guess: the lk sweep varies the clusters (each cluster carries
 not rule the band out. Tolerance unchanged at 4 LSB; row 43 stays RED. Next: compare one grain's banded slot
 before and after change_tempo against librosa to split stretch-input rounding from the vocoder's own error.
 
+Correction, oracle 2026-12-12 10:05Z (release gk 03:06Z): the fresh-process golden is not reproducible from the
+mixer alone, but it IS repo-venv reproducible through its own generator. `render_one('lib_s')` and
+`render_one('lib_ss')` in the repo venv (librosa 0.11.0, numpy 2.4.6) reproduce the committed golden exactly
+(max 0 LSB; lib_s 54955 frames, lib_ss 119070). The same call in the CI pinned venv (librosa 1.0.1, numpy
+2.5.5) differs (lib_s max 491, 1837 samples over 4), so any reference must be rendered with the repo venv,
+never the pinned one. Earlier text in this section that says the golden is "0.11.0 output" is right about the
+version and misleading about the route: the scratch `pyref` tree copy is not byte-equal to this golden at the
+mixer's output, and per-slot bisection against it is not valid. Separately, dumping
+`LibraryAutoMixer._render_grain` slots and concatenating them does not reconstruct the final mix (slots sum to
+71442 frames, the golden is 54955, and `normalize_loudness` follows): slot-level comparison is only usable for
+per-grain statistics, not for the final verdict. The row 43 verdict on the release binary is unchanged: max 5
+LSB, 12 of 54955 over 4; tolerance stays at 4.
+
 ## rv (library mixer reverse chance), pooled 4-SE band, written 2026-12-08 08:21Z
 
 Written before any new rv run. It replaces nothing: the pre-registered per-seed 40-60% band stays as it was
