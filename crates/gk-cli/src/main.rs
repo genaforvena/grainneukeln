@@ -199,12 +199,13 @@ pub struct M1Trace {
 pub fn apply_whole_track_speed(mut mix: Audio, speed: Option<f64>) -> Result<Audio, String> {
     match speed {
         Some(s) if s != 1.0 => {
-            // Python's mix is int16 already (`np.round(np.clip(out, -1, 1) * (2**15 - 1))` in
-            // change_audioseg_tempo, then a pydub segment), so the inverse on our f32 grid is
-            // round, not floor: floor was a half-LSB bias on every sample (oracle ruling #1915).
+            // Python's mix is int16 already, so the inverse on our f32 grid is floor(v * 32768)
+            // clamped. Not round: the stretch's own read-back is 32767 (gk-stretch
+            // `quantise_pcm`), so rounding here double-rounds and regressed l2-pin
+            // `rw_l_w_s_ss` to max 5050 LSB (floor renders the Python-matching bytes; oracle #1973).
             for v in mix.samples.iter_mut() {
                 *v = (v.clamp(-1.0, 1.0) * 32768.0)
-                    .round()
+                    .floor()
                     .clamp(-32768.0, 32767.0)
                     / 32768.0;
             }
