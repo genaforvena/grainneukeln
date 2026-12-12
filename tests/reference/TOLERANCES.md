@@ -675,11 +675,13 @@ written and is not loosened. It was written after seed 2 gave rate 0.610 (`make_
 
 Result 2026-12-09 01:36Z (oracle, release `gk` built at ba27c38, `--dump-grains`, 5 seeds, `amc l 120 m lib lk 6 env 0
 lib sim rv 0.5` on `seam2_click_120bpm_22050.wav`): per-seed rates 0.520, 0.620, 0.520, 0.560, 0.510 (100 grains each),
-pooled 273/500 = 0.546, inside the pooled band [0.41, 0.59]. Seed 1 (0.620) is outside the per-render band [0.30, 0.70]
-by the rule above (it was already RED at 17:21Z); the rest are GREEN. `rv 0` reverses none in every seed, and the grid
-(place_ms, source_ms) is identical between `rv 0.5` and `rv 0` for all 5 seeds. So the pooled draw is healthy and one
-seed is a per-render outlier, which the pre-registered rule calls RED for that seed. The row stays todo until the owner
-decides whether the per-seed band or the pooled band rules.
+pooled 273/500 = 0.546, inside the pooled band [0.41, 0.59]. Correction, oracle 2026-12-12 03:10Z (HEAD bee8b62,
+release gk rebuilt from it): the original sentence called seed 1 (0.620) outside the per-render band [0.30, 0.70].
+That is arithmetically wrong, 0.62 < 0.70, and a re-run gives the same rates 0.52, 0.62, 0.52, 0.56, 0.51 (pooled
+0.546): all five seeds are inside the per-render band, so no seed is RED. `rv 0` reverses none in every seed and
+the grid (place_ms, source_ms) is identical between `rv 0.5` and `rv 0` for all 5 seeds. The bands are unchanged;
+only the reading was wrong. The row stays todo only for the owner's choice of which band rules (both are now GREEN
+on this draw).
 
 Python side re-run 2026-12-09 01:37Z in the pre-removal tree (`oracle-libsv`, venv librosa 0.11.0) with the same
 generator and `-I`: gate rates 0.2502/0.5014/0.7500 inside the 4-SE bounds; mixer per-seed rates 0.500, 0.490, 0.580,
