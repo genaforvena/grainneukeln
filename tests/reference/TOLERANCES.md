@@ -662,6 +662,15 @@ Oracle 2026-12-12 05:18Z (release gk 04:52Z, librosa 0.11.0 shadow-installed at 
 12 isolated samples of 54955, +-5 LSB both signs, neighbours equal; so the excess is in the lib slot path, not the
 stretch or the envelope. Separately, `m lib` with whole-track `s 1.3` diverges much more (max 491 at env 0, 61 at
 env 8) while `s` removed is 0 and `m q`/`m poly` at `s 1.3 env 8` are max 2; recorded on matrix rows 43 and 91.
+Oracle 2026-12-12 06:5xZ (same /tmp/lb11 shadow run, release gk rebuilt at bf73b6b): narrowed further. The 12 excess
+samples are all +-5 LSB with equal neighbours and no consistent sign (6 negative, 6 positive diffs from Python), so a
+constant gain is ruled out: overall RMS matches (same floored int16 RMS, same `dBFS` and `max_dBFS` to the last digit,
+sum-of-squares ratio 0.9995). They are per-sample rounding flips, not a level difference. The lk sweep shows it is not
+one cluster count: `lk 2` max 6, 175 over 4; `lk 6` max 5, 12 over; `lk 11` max 4, 0 over (all 54955 frames, env 0,
+same command otherwise, Python goldens rendered the same way). So the excess grows as the library has fewer clusters
+to pick from, which points at the per-grain stretch/quantise path (`change_tempo` int16 round trip in
+`stretch_grain_channels_i16`) rather than cluster sequencing (the grain list is identical to the earlier dump). The
+tolerance is unchanged at 4 LSB; row 43 stays RED.
 
 ## rv (library mixer reverse chance), pooled 4-SE band, written 2026-12-08 08:21Z
 
