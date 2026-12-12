@@ -42,6 +42,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Empty scripts and a leading `--seed` say so** (d499630): `gk -e ''` says the script is empty, and `--seed` before a
   script gets the sentence that `--seed` is for amc (write `seed N` in the script).
 - **`snap` trims and pads like pydub** (0eebdb4): `snap_to_length` ports pydub's millisecond-based trim/pad branch.
+- **An absurd pattern returns instead of hanging** (this commit): `pat +9999999999,1` used to build a ten-gigabyte
+  slot vector and `pat x cyc 0.00001` used to place millions of grains for minutes; the pattern length is capped at
+  1048576 slots and a placement at 65536 slots over the source, each with a note (or the usual "pattern not understood").
 
 ## What does not work yet
 

@@ -179,8 +179,14 @@ pub fn pat_places(
     pat_grid(spec, cyc, rot, beat_ms, total_ms, grain).map(|(edits, _)| edits)
 }
 
+/// The most slots a `pat` placement may cover the source with (one per slot of the smallest cycle):
+/// a tiny cycle (`pat x cyc 0.0001`) would otherwise ask for millions of grains and take minutes
+/// to render. 65536 is far past any musical use (a 24 s source at 1024 slots per beat is ~45k).
+pub const PAT_MAX_SLOTS: usize = 1 << 16;
+
 /// As `pat_places`, and the pattern's cycle (the list's `mirror` unit). `rot N` rotates the cycle
-/// left by N slots before the hits are placed (negative goes right), as the amc `rot` does.
+/// left by N slots before the hits are placed (negative goes right), as the amc `rot` does. `None`
+/// when the pattern does not resolve or would place more than [`PAT_MAX_SLOTS`] slots.
 fn pat_grid(
     spec: &str,
     cyc: Option<f64>,
@@ -191,11 +197,16 @@ fn pat_grid(
 ) -> Option<(Vec<Edit>, Cycle)> {
     let (pattern, cycle_beats, _accents) =
         gk_mix::pattern::resolve_pattern(spec, cyc, rot, None).ok()?;
+    let cycle_ms = beat_ms * cycle_beats;
+    let slot_ms = cycle_ms / pattern.len() as f64;
+    if !(slot_ms.is_finite() && slot_ms > 0.0) || (total_ms / slot_ms).ceil() > PAT_MAX_SLOTS as f64
+    {
+        return None;
+    }
     let edits = slot_edits(
         gk_mix::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, cycle_beats),
         grain,
     );
-    let cycle_ms = beat_ms * cycle_beats;
     let cycle = Cycle {
         cycle_ms,
         slot_ms: cycle_ms / pattern.len() as f64,
@@ -434,6 +445,11 @@ fn run(
                     if let Some((edits, c)) = pat_grid(spec, cyc, rot, beat_ms, total_ms, grain) {
                         list = edits;
                         cycle = Some(c);
+                    } else if pat_resolves(&s.args) {
+                        notes.push(format!(
+                            "'pat {}': more than {PAT_MAX_SLOTS} slots over this source (a shorter cyc or a longer pattern); the list is unchanged",
+                            s.args.join(" ")
+                        ));
                     }
                 }
             }
@@ -1090,6 +1106,24 @@ mod tests {
         .map(|e| e.place_ms)
         .collect();
         assert_eq!(tre, [0, 750, 1500]);
+    }
+
+    #[test]
+    fn a_pat_too_dense_for_the_source_is_refused_with_a_note() {
+        // pat x cyc 0.00001 over 2000 ms: slot 0.005 ms -> 400000 slots. Before the cap this
+        // placed them all and took minutes to render; now it says so and the list is unchanged.
+        let script = parse("grid 1 | pat x cyc 0.00001");
+        let (edits, notes) = evaluate_with_notes(&script, 500.0, 2000.0, &[]);
+        assert_eq!(edits.len(), 4, "the grid's list is kept");
+        assert!(
+            notes.iter().any(|n| n.contains("more than 65536 slots")),
+            "{notes:?}"
+        );
+        // Just under the cap still places (a short source with a 10 ms cycle).
+        assert!(
+            pat_places("x", Some(0.01), 0, 500.0, 500.0, Grain::default_for(500.0))
+                .is_some_and(|e| e.len() == 100)
+        );
     }
 
     #[test]

@@ -163,6 +163,9 @@ the same one hit per cycle (14 grains each on `real_rhythm_100bpm.wav`), and den
 `pat x... cyc 2` is half as dense (7 grains), not from writing more dots. `pat SPEC cyc C` sets the cycle in beats (`grid 1 | pat tresillo cyc 1`). Replaces the list; a malformed
 name, slot string, `cyc` or `rot` leaves the list alone. `pat SPEC rot N` (cyc and rot in either order, each once) rotates the
 cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. Not yet written: `acc`. Full reference: docs/PARAMETERS.md:101-109.
+A pattern and a placement are capped so an absurd script returns instead of hanging: an additive meter
+summing past 1048576 slots (`pat +9999999999,1`) is not understood, and a `pat` that would place more
+than 65536 slots over the source (`pat x cyc 0.00001`) is refused with a note and the list is unchanged.
 `pat list` (print the pattern library) is an amc command only, not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note. To print the library, run the amc form `gk song.mp3 out/ amc m q pat list`.
 To get fewer hits (there is no `sparse` operator): use a smaller K in `euclid K N`, a longer cycle for the same
 hits (`pat x... cyc 2` instead of `pat x...`), or `mute` the beats you do not want (`grid 2 | pat tresillo | mute 1`).

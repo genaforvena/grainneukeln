@@ -337,12 +337,22 @@ fn named(name: &str) -> Option<&'static Named> {
     NAMED_PATTERNS.iter().find(|n| n.name == key)
 }
 
+/// The longest pattern accepted, in slots. A pattern is a `Vec<u8>` of one byte per slot, so an
+/// additive meter like `+9999999999,1` would build a ten-gigabyte vector before any note could be said.
+pub const MAX_PATTERN_SLOTS: usize = 1 << 20;
+
 /// Python `additive(groups)`: one hit at the head of each group (`[2,2,2,3]` -> `x.x.x.x..`).
 pub fn additive(groups: &[i64]) -> Result<Vec<u8>, String> {
     if groups.is_empty() || groups.iter().any(|g| *g <= 0) {
         return Err(format!("additive groups must all be >= 1, got {groups:?}"));
     }
-    let mut pattern = Vec::new();
+    let total: i64 = groups.iter().sum();
+    if total > MAX_PATTERN_SLOTS as i64 {
+        return Err(format!(
+            "pattern too long: {total} slots, the limit is {MAX_PATTERN_SLOTS}"
+        ));
+    }
+    let mut pattern = Vec::with_capacity(total as usize);
     for g in groups {
         pattern.push(1);
         pattern.extend(std::iter::repeat_n(0, (*g - 1) as usize));
@@ -482,6 +492,19 @@ mod tests {
 
     fn bits(s: &str) -> Vec<u8> {
         s.chars().map(|c| if c == 'x' { 1 } else { 0 }).collect()
+    }
+
+    #[test]
+    fn an_additive_meter_past_the_slot_cap_is_an_error_not_a_huge_allocation() {
+        // +9999999999,1 used to build a ten-gigabyte vector here and hang every caller.
+        let err = additive(&[9999999999, 1]).expect_err("over the cap");
+        assert!(err.contains("pattern too long"), "{err}");
+        assert!(parse_pattern("+9999999999,1").is_err());
+        // At the cap is accepted: 1048576 slots.
+        assert_eq!(
+            additive(&[MAX_PATTERN_SLOTS as i64]).unwrap().len(),
+            MAX_PATTERN_SLOTS
+        );
     }
 
     #[test]
