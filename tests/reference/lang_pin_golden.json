@@ -1,0 +1,61 @@
+{
+  "source": "tests/reference/hallucination/real_rhythm_100bpm.wav",
+  "recorded_from": "bee8b62",
+  "recipes": [
+    {
+      "name": "rw_default",
+      "script": "seed 7 | slice *1 | grid 2 | pick random",
+      "sha256": "12d1457fbf1fce8b10beb56f7b9a082006db51ce4d3febf078816cbb2c0c6102"
+    },
+    {
+      "name": "rw_l_w_s_ss",
+      "script": "seed 7 | slice 150 | grid 4 | pick random | speed 1.0 | stretch 0.8",
+      "sha256": "6a7326e3a3b0a8d3ed1f8a073423042d8c3f73b738bb398ee7f8e23e5119758f"
+    },
+    {
+      "name": "rw_l_w_ss_long",
+      "script": "seed 7 | slice 600 | grid 9 | pick random | speed 2.4",
+      "sha256": "c4c5ecc90926665ecbefbec93e046cd1fcd2bf4888bf16b9157e38f69916b507"
+    },
+    {
+      "name": "q_pat_tresillo",
+      "script": "seed 7 | grid 1 | pat tresillo",
+      "sha256": "84bc9653ead9bf35b0910346667439d4eb844c9ff9c984f0e3b79e660da9c3b2"
+    },
+    {
+      "name": "q_ek_en",
+      "script": "seed 7 | grid 1 | euclid 3 8",
+      "sha256": "44eb337fbd5c3c91c2f3d3fa1ddf0051f92ec236f2ba6ef53472b9ad6a7058dd"
+    },
+    {
+      "name": "poly_pr_4_3",
+      "script": "seed 7 | grid 1 | poly 4 against 3",
+      "sha256": "f4f401e6afc816be84fd392c9c9434b0a6b3d2e77e6173c5fc3636a2ad9f0a9f"
+    },
+    {
+      "name": "lib_rv_analogue",
+      "script": "seed 7 | grid 1 | pick random | backwards 0.5",
+      "sha256": "71fdd199c4a4d347222493ae8a1dd4fa096241b85adf118db78d389bbe324f21"
+    },
+    {
+      "name": "rw_snap_sw_analogue",
+      "script": "seed 7 | grid 1 | euclid 7 16 | snap",
+      "sha256": "86c485dbf7134d9b1e0d398f86f7d4aba426ca0caf6f2d62343137a7e67e7a75"
+    },
+    {
+      "name": "mirror",
+      "script": "seed 7 | grid 1 | euclid 3 8 | mirror",
+      "sha256": "36137eb26e2efaa9077eea9932f0638de80c1c9835ca4cddf8b0db27132beef2"
+    },
+    {
+      "name": "mute",
+      "script": "seed 7 | grid 4 | pat tresillo | mute 1",
+      "sha256": "86c1323e3403b969e7dc6020c24df16b6695215e91f748406ae01aa5a395f1c6"
+    },
+    {
+      "name": "mix_nested",
+      "script": "seed 7 | mix \"grid 2 | euclid 3 8 | backwards 0.5\"",
+      "sha256": "c1c4ae3ed17117de74e9940b5e599a0d77402fcfa15b2e882a9191b709157441"
+    }
+  ]
+}

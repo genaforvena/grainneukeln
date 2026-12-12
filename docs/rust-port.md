@@ -546,3 +546,13 @@ exactly `start_ms`, `cut_exact_ms`, `length_ms` and `reversed`, all of which `Gr
   dropped: the players still read it from `Grain`. Add it to the shared edit type only if a second renderer needs it.
 - Checks: `cargo test -j2 -p gk-mix` 78 unit + integration ok; `cargo test -j2 -p gk-cli` all result lines ok;
   `python3 -I tests/l2_pin_check.py --gk target/release/gk` 12/12 SAME (3 intentional lib rows after 88547fe).
+
+### Script-path pin (oracle, 2026-12-12): `tests/lang_pin_check.py`
+
+The amc pin (`tests/l2_pin_check.py`) covers the amc path only. The L2 refactor must also keep the
+script path (`gk -e 'SCRIPT' SOURCE OUT.wav`) byte-identical, so `tests/lang_pin_check.py` records the
+sha256 of 11 fixed scripts (seed 7, `tests/reference/hallucination/real_rhythm_100bpm.wav`) in
+`tests/reference/lang_pin_golden.json`, recorded at bee8b62, and exits 2 on any change. Tolerances: none;
+do not edit the golden to pass. `python3 -I tests/lang_pin_check.py --gk target/release/gk` is 11/11
+SAME at bee8b62, and a deliberately wrong hash goes RED (negative control run 2026-12-12).
+Not covered: `c` bands and `m lib sim|con lk` have no script analogue (no band operator, lib not in v1).
