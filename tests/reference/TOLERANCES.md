@@ -504,8 +504,12 @@ Written 2026-12-07 21:30Z by oracle, before any Rust render of these cases was c
 - Frame count, rate, channel count: exact.
 - Every int16 sample of the whole levelled render: `|rust - python| <= 4` LSB, the same bound as the band-list
   sections above. No looser bound for q.
-- A silent Python render is refused by the generator.
+- The golden was written from Python alone; a silent Python render was refused then. The script is
+  compare-only (no `--write`), so a Rust render can never become the reference.
 - Not loosened after a failing result. Regenerating the golden to match a Rust render is forbidden.
+- Oracle 2026-12-12 02:58Z, HEAD 5bc5708, release gk: GREEN, F1 and F3 max |diff| 0 LSB. Fault check:
+  a wrapper that shifts every sample +10 LSB gives RED (max 10, every sample over), exit 2; a CLI that
+  cannot exec gives UNKNOWN, exit 3.
 
 ## `amc m q pat bembe snap seed 0` on seam2 click (oracle 2026-12-08, golden `mq_snap_golden.json`)
 
