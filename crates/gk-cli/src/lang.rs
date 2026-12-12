@@ -19,9 +19,8 @@ const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin
 const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script per line; :q leaves, :stop silences the preview; each line writes the next free OUTDIR/NNN.wav)";
 
 /// The longest output `render` builds: 2^29 frames (about 3.4 h at 44.1 kHz, 2 GiB as f32 mono).
-/// `stretch` is parsed in thousandths, so the smallest factor that reaches the renderer is 0.0005:
-/// on this 24 s source it ends at about 6.7 h and is refused (the buffer alone would be 4 GiB, and
-/// the MP3 encode beside it ran minutes without finishing on this host), while `stretch 0.01`
+/// A `stretch` factor is exact, so any positive factor reaches this check: on this 24 s source
+/// `stretch 0.0001` ends far past the limit and is refused with both numbers, while `stretch 0.01`
 /// (about 40 min) passes. The limit bounds a runaway factor, not a real mix.
 const MAX_RENDER_FRAMES: usize = 1 << 29;
 

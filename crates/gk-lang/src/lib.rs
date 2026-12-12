@@ -485,8 +485,8 @@ fn run(
                 }
             }
             "stretch" => {
-                if let Some(r) = parse_ratio(&s.args) {
-                    *stretch *= r as f64 / 1000.0;
+                if let Some(r) = parse_factor(&s.args) {
+                    *stretch *= r;
                 }
             }
             _ => {}
@@ -542,15 +542,19 @@ fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64) {
 }
 
 /// One probability argument in 0..=1; anything else is `None` (the list is kept).
+/// A positive factor as written (`stretch`): the whole-mix factor is exact, not rounded to
+/// thousandths, so a tiny factor reaches the renderer's too-small refusal instead of looking
+/// malformed here. `None` for a malformed, non-positive or non-finite word.
+fn parse_factor(args: &[String]) -> Option<f64> {
+    let [word] = args else { return None };
+    let r: f64 = word.parse().ok()?;
+    (r.is_finite() && r > 0.0).then_some(r)
+}
+
 /// The one-word ratio of `ss R` in thousandths (`0.9` gives 900). Returns `None` for a malformed,
 /// non-positive or non-finite ratio, or one that rounds to 0 thousandths, so the list is left alone.
 fn parse_ratio(args: &[String]) -> Option<i64> {
-    let [word] = args else { return None };
-    let r: f64 = word.parse().ok()?;
-    if !r.is_finite() || r <= 0.0 {
-        return None;
-    }
-    let milli = (r * 1000.0).round() as i64;
+    let milli = (parse_factor(args)? * 1000.0).round() as i64;
     (milli > 0).then_some(milli)
 }
 
@@ -835,7 +839,12 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                 .into(),
         ),
         "ss" | "speed" if parse_ratio(args).is_none() => Some(
-            "speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged".into(),
+            if parse_factor(args).is_some() {
+                "speed rounds to 0 thousandths (the smallest is 0.0005); the speeds are unchanged"
+                    .into()
+            } else {
+                "speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged".into()
+            },
         ),
         "mirror" | "snap" if !args.is_empty() => {
             Some(format!("{op} takes no argument; the list is unchanged"))
@@ -869,7 +878,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         "mute" if mute_beats(args).is_none() => Some(
             "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
         ),
-        "stretch" if parse_ratio(args).is_none() => Some(
+        "stretch" if parse_factor(args).is_none() => Some(
             "stretch takes one positive ratio (e.g. stretch 0.5 or stretch 2); the length is unchanged"
                 .into(),
         ),
@@ -1582,6 +1591,33 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_tiny_positive_stretch_is_a_factor_not_a_malformed_ratio() {
+        // PROGRAM #1778: 0.0001 is positive, so it must not be called "not a ratio": it stretches
+        // (the renderer's too-small refusal is gk-cli's job), and it raises no bad-argument note.
+        let script = parse("grid 2 | stretch 0.0001");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        let (list, notes) = evaluate_with_notes(&script, 500.0, 3000.0, &[]);
+        // grid 2 over 3000 ms starts at 0, 1000, 2000; / 0.0001 gives 0, 10^7, 2 * 10^7 ms:
+        // the exact factor spreads them, nothing piles at 0, and no note is raised.
+        let starts: Vec<i64> = list.iter().map(|e| e.place_ms).collect();
+        assert_eq!(starts, [0, 10_000_000, 20_000_000]);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    #[test]
+    fn speed_below_half_a_thousandth_says_why_it_did_nothing() {
+        // `ss` is stored in thousandths, so 0.0001 rounds to 0: the note names the rounding, not
+        // a malformed argument.
+        let script = parse("grid 2 | ss 0.0001");
+        assert!(
+            script.notes[0].contains("rounds to 0 thousandths"),
+            "{:?}",
+            script.notes
+        );
+        assert!(parse("grid 2 | ss 0.0005").notes.is_empty());
     }
 
     fn args(words: &[&str]) -> Vec<String> {
