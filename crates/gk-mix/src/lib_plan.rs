@@ -4,8 +4,9 @@
 //! of its grain length, enveloped (`env`, default 8 %), and the slots are concatenated.
 //!
 //! Draw order (numpy `default_rng(seed)`): `integers(n_clusters)` for the start cluster, then per
-//! step `choice(pool)` and one `next_cluster` step. Reverse is off here (`rv 0`): Python's reverse
-//! gate uses an unseeded `random.Random()`, so a reversed render is not reproducible and is refused.
+//! step `choice(pool)` and one `next_cluster` step. The reverse gate (`amc rv`, [`reverse_draws`])
+//! draws from a stream of its own, salted by [`REVERSE_STREAM_SALT`], so the grain sequence is the
+//! same with and without `rv`.
 
 use crate::calibrate::calibrate_axis;
 use crate::cluster::{cluster, next_cluster};
@@ -351,5 +352,62 @@ mod sequence_tests {
             lib_sequence(&norm, 3, false, 7, golden.len()),
             golden.to_vec()
         );
+    }
+}
+
+#[cfg(test)]
+mod reverse_tests {
+    use super::*;
+
+    #[test]
+    fn no_draw_at_zero_probability() {
+        assert!(reverse_draws(100, 0.0, 7).is_empty());
+    }
+
+    #[test]
+    fn draws_match_numpy_pcg64_with_the_salted_seed() {
+        // numpy `default_rng(0 ^ 0x5256524552534521).random(16) < 0.5`, computed by the oracle with
+        // numpy `Generator(PCG64)` (the stream `DefaultRng` reproduces). One flag per slot, in draw
+        // order; a golden here pins the salt and the stream, not just the rate.
+        let expected = [
+            false, false, false, true, false, true, false, false, true, false, false, false, true,
+            true, true, false,
+        ];
+        assert_eq!(reverse_draws(expected.len(), 0.5, 0), expected.to_vec());
+    }
+
+    #[test]
+    fn rate_is_within_four_standard_errors_and_the_off_switch_reverses_none() {
+        // The matrix bound (parity row 110): over 20000 draws at p, the reversed fraction lies within
+        // 4 standard errors of p. Deterministic per seed, so the bound is checked, not sampled.
+        for p in [0.25, 0.5, 0.75] {
+            let n = 20000;
+            let rate = reverse_draws(n, p, 3).iter().filter(|&&r| r).count() as f64 / n as f64;
+            let bound = 4.0 * (p * (1.0 - p) / n as f64).sqrt();
+            assert!(
+                (rate - p).abs() <= bound,
+                "p {p}: rate {rate} bound {bound}"
+            );
+        }
+        assert!(reverse_draws(100, 0.0, 3).iter().all(|&r| !r));
+    }
+
+    #[test]
+    fn reverse_flags_do_not_move_a_grain_on_the_grid() {
+        let positions = [0i64, 120, 240, 360];
+        let seq = [0usize, 2, 1, 3, 0];
+        let reverses = reverse_draws(seq.len(), 0.5, 1);
+        let forward = lib_edits(&positions, 120, &seq, &[]);
+        let reversed = lib_edits(&positions, 120, &seq, &reverses);
+        let grid = |e: &Edit| (e.place_ms, e.source_ms);
+        assert_eq!(
+            forward.iter().map(grid).collect::<Vec<_>>(),
+            reversed.iter().map(grid).collect::<Vec<_>>()
+        );
+        assert!(reversed
+            .iter()
+            .zip(&forward)
+            .any(|(r, f)| r.reversed && !f.reversed));
+        assert!(forward.iter().all(|e| !e.reversed));
     }
 }
