@@ -707,3 +707,17 @@ Golden `tests/reference/mq_src2_band_stereo_snap_golden.json` (generator `make_m
 These are the `snap` shape of the graft-tabla-x-djembe and graft-doira-x-balafon recipes. The real graft clips are not
 committed, so this does not cover those recipes byte for byte.
 Result 08:56Z: `SRC2_SNAP_ST GREEN max diff 2, 0/58828 over 4 LSB`; `SRC2_SNAP_STST GREEN max diff 3, 0/58828 over 4 LSB`.
+
+## `amc m lib s 1.3 env 8` on F1 (library mix under whole-track speed), written 2026-12-12 06:27Z
+
+Written before any further `lib` `s` comparison. Python here is the pre-removal tree with the venv
+librosa (0.11.0), seeded (`seed 7`); unseeded Python's lib mixer picks differently run to run, so an
+unseeded comparison is meaningless (two `m lib env 0` runs differ by max 45662). Bound: 4 LSB on every
+int16 sample, the existing lib bound; not chosen after a result.
+
+Result (release `gk` built at 3656ed3, `--seed 7`, source `tests/reference/m1/m1_F1_canonical.wav`):
+GREEN, max diff 4, 0/53594 samples over 4 LSB, frame count equal (53594). The porter's 3656ed3 fix
+(quantise the mix to int16 before the whole-track stretch, as pydub does) brings this from max 4103 to 4.
+
+Not covered: `lk`/`con`/`rv` under `s`, other speeds, other sources. The `s`+`m lib` pin recipe
+`rw_l_w_s_ss` was re-pinned this wake (see `tests/l2_pin_check.py`).
