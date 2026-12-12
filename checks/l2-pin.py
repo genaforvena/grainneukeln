@@ -13,10 +13,14 @@ import sys
 
 
 def last_source_commit_time(repo):
-    # Unix time of the last commit touching the Rust sources or the manifests; None if git fails.
+    # Unix time of the last commit touching compiled Rust code or the manifests; None if git fails.
+    # Tests and benches are excluded: they are not linked into gk, so a test-only commit must not mark
+    # the release binary stale (it did on 86f31b9 and cost a wake to a false UNKNOWN).
     try:
         out = subprocess.run(
-            ["git", "-C", repo, "log", "-1", "--format=%ct", "--", "crates", "Cargo.toml", "Cargo.lock"],
+            ["git", "-C", repo, "log", "-1", "--format=%ct", "--",
+             "crates/*/src", "crates/*/src/**", "crates/*/build.rs",
+             "Cargo.toml", "Cargo.lock"],
             capture_output=True, text=True, timeout=30, check=True,
         ).stdout.strip()
         return int(out) if out else None
