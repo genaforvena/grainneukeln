@@ -495,6 +495,19 @@ warm-up tempo change first: observed 2026-12-07, the first `change_audioseg_temp
 global `random` state, so a fresh process's first seeded `ss` render takes different grain picks from later ones.
 The Rust matches the warm picks; the cold picks are not a target (random picks may differ).
 
+Correction, oracle 2026-12-12 07:50Z (HEAD cfcddbd, release gk): the excess over 4 LSB is the LEVEL gain, not the
+band or the stretch. Measured on `lib_s` (`amc l 120 m lib lk 6 s 1.3 c 0,0;1000,15000 seed 0 env 0`):
+
+- Rust `change_tempo` against Python `change_audioseg_tempo` on the same int16 mix, as float: max 7.7e-7, no
+  sample over 1e-5. After the int16 round trip: max 1 LSB, 194 samples differ.
+- The levelled Rust render against the levelled Python render differs on exactly those 194 samples, by
+  +-9/+10 LSB (83 at -10, 77 at +10, 22 at -9, 12 at +9), all isolated single frames.
+- Both programs apply the same level gain (about 9.8428: `min(-16 - dBFS, -1 - max_dBFS)`); the 1 LSB stretch
+  rounding is multiplied by the gain to 10 LSB.
+
+So band and stretch are within bound before the gain; whether 1 LSB at ~9.8x gain (10 LSB) is acceptable is the
+owner's ruling. Tolerance stays 4 LSB, row 43 stays RED until that ruling.
+
 ## `amc m q seed 0` on F1 and F3 (levelled export, mono, default channels)
 
 Written 2026-12-07 21:30Z by oracle, before any Rust render of these cases was compared. Golden
