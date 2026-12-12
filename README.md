@@ -40,8 +40,9 @@ gk run tresillo.gk song.mp3 out.wav
 
 The TUI's Run panel has the same entry points: its Script line (Tab past the series input) runs a script over the loaded source into the output folder, through the same evaluator as `gk -e`, and the Run log shows every dropped statement and render error. A blank Script line keeps the amc line's route.
 
-`gk -e` and `gk run` write `out.wav` (16-bit) and `out.mp3` (320 kbps, same stem). The OUT name is
-a WAV name: its extension is replaced, so `out.mp3` also writes `out.wav` and `out.mp3`. Add
+`gk -e` and `gk run` write `out.wav` (16-bit) and `out.mp3` (320 kbps, same stem). An OUT that is
+an existing directory gets `out.wav` and `out.mp3` inside it; any other OUT is a WAV name whose
+extension is replaced, so `out.mp3` also writes `out.wav` and `out.mp3`. Add
 `--dump-grains cuts.txt` to get the edit list as text (`place_ms source_ms reversed`, one line per grain).
 
 ### Operators

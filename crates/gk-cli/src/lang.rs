@@ -560,8 +560,12 @@ fn apply_taper(samples: &mut [f32], ch: usize, n: usize, env_pct: i64) {
 }
 
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).
+/// An OUT that is an existing directory gets `out.wav` inside it, like the amc form's output dir;
+/// any other OUT is a file name whose extension is replaced (`out.mp3` also writes `out.wav`).
 fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf, (u8, String)> {
-    let wav: PathBuf = if out.extension().is_some_and(|x| x == "wav") {
+    let wav: PathBuf = if out.is_dir() {
+        out.join("out.wav")
+    } else if out.extension().is_some_and(|x| x == "wav") {
         out.to_path_buf()
     } else {
         out.with_extension("wav")
