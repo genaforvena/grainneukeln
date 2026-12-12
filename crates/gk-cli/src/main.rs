@@ -191,9 +191,20 @@ pub struct M1Trace {
 
 /// Whole-track speed (Python `AutoMixerRunner.run`): `change_audioseg_tempo` on the finished mix,
 /// only when the speed is not 1.0. Unity returns the mix untouched, so the default M1 path is unchanged.
-pub fn apply_whole_track_speed(mix: Audio, speed: Option<f64>) -> Result<Audio, String> {
+///
+/// The Python mix is a pydub `AudioSegment`, i.e. already int16; the stretch therefore sees the
+/// quantised samples. The Rust mix is f32, and the phase vocoder is not scale-invariant to that
+/// rounding (a lib mix with `env 8` at `s 1.3` diverged by 4103 LSB from the unquantised input), so
+/// quantise to the int16 grid first, exactly as the WAV export would.
+pub fn apply_whole_track_speed(mut mix: Audio, speed: Option<f64>) -> Result<Audio, String> {
     match speed {
         Some(s) if s != 1.0 => {
+            for v in mix.samples.iter_mut() {
+                *v = (v.clamp(-1.0, 1.0) * 32768.0)
+                    .floor()
+                    .clamp(-32768.0, 32767.0)
+                    / 32768.0;
+            }
             change_tempo(&mix, s).map_err(|e| format!("UNKNOWN: whole-track speed {s} failed: {e}"))
         }
         _ => Ok(mix),

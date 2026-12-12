@@ -239,7 +239,11 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `crates/gk-stretch/tests/seam6_golden.rs`): all six cases pass, max abs diff 1 LSB against the fixed 4 LSB
   tolerance. Unit tests cover the grid, full-scale no-wrap, exact length and identity cases.
   Wired into `gk-cli` for whole-track `s` only: `apply_whole_track_speed` runs `change_tempo` on the
-  finished mix (Python `AutoMixerRunner.run`), unity is untouched. Per-grain `ss` (Python `_create_chunk`)
+  finished mix (Python `AutoMixerRunner.run`), unity is untouched. The Python mix is a pydub
+  `AudioSegment`, so the stretch sees int16 samples; the Rust mix is f32 and the phase vocoder is not
+  scale-invariant to that rounding (`m lib s 1.3 env 8`: 4103 LSB against the unquantised input,
+  4 LSB after quantising to the int16 grid first, against the seeded Python render `seed 7`).
+  Quantise before stretching, exactly as the WAV export does. Per-grain `ss` (Python `_create_chunk`)
   stretches each grain slot with `change_tempo`, and `gk-grains::plan_rw_speed` fills each window while its
   stretched output is below the step, as Python `while chunk_total < int(step)` does. F1 `amc l 250 ss 2`
   gives 77168 frames at seeds 1 and 2, the Python count at the same seeds. No sample-level oracle row for
