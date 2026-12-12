@@ -75,6 +75,9 @@ runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dro
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. Example:
 `gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** the source is one file (no URL or search string in the script command), and
 the amc commands are still the way to make the release modes. Use the `amc` shorthand in the table below for those.
+Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
+(checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
+
 
 **TUI script entry (decided by porter, 2026-12-11).** The Run panel's fifth Tab stop is a `Script` line: the
 statements to run, with the source and the output folder the session already has. It runs through the same
