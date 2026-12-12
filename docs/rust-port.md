@@ -555,4 +555,9 @@ sha256 of 11 fixed scripts (seed 7, `tests/reference/hallucination/real_rhythm_1
 `tests/reference/lang_pin_golden.json`, recorded at bee8b62, and exits 2 on any change. Tolerances: none;
 do not edit the golden to pass. `python3 -I tests/lang_pin_check.py --gk target/release/gk` is 11/11
 SAME at bee8b62, and a deliberately wrong hash goes RED (negative control run 2026-12-12).
+Re-check 2026-12-12 03:48Z (HEAD a8cd2d1, release gk rebuilt from it): 11/11 SAME, so the two lang
+commits since the recording (a8cd2d1's caps, no pattern in the pin near either bound) kept every byte.
+A RED at HEAD came from the REPO-LOCAL `target/release/gk` (06:35Z, one day old), not from the
+source: the default `--gk` path points there, so rebuild it before believing a RED. Bisected in a
+scratch worktree at 0ec3e19 and at a8cd2d1 (with and without the uncommitted q_plan edit): all GREEN.
 Not covered: `c` bands and `m lib sim|con lk` have no script analogue (no band operator, lib not in v1).
