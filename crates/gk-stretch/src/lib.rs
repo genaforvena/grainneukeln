@@ -13,6 +13,12 @@
 //! sine440 rate 0.5 golden while the float32 model is bit-exact (0.0), and this crate is 6.7e-5 off.
 //! Per bin the two accumulators drift by up to 2*pi in angle (the values themselves reach ~2.8e5 rad),
 //! so a "cleaner" f64 accumulator would be a different, wrong output, not a refinement.
+//!
+//! The remaining 6.7e-5 is the FFT arithmetic (measured 2026-12-12, sine440 rate 0.5): scipy's
+//! `rfft` of a float32 frame in single precision differs from this f64 FFT rounded to complex64
+//! by 6.5e-6 per bin, while the f64-then-round value matches librosa's STFT to 1.4e-14. The f32
+//! phase model reproduces librosa exactly with librosa's own STFT, so the gap is only the
+//! transform's rounding order, not the vocoder. It stays under the seam 5 tolerance (1e-4).
 
 use gk_audio::Audio;
 use std::f64::consts::PI;
