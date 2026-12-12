@@ -657,6 +657,11 @@ numpy 2.4.6) reproduces this golden exactly (max 0 LSB), so the golden is 0.11.0
 gk_stretch::time_stretch is within 1.02e-5 of librosa 0.11.0 (DM #734), so the 5 LSB enters after the stretch
 (band filter, envelope, normalize). The tolerance stays at 4 LSB; the row stays RED until the porter fixes or
 explains that path.
+Oracle 2026-12-12 05:18Z (release gk 04:52Z, librosa 0.11.0 shadow-installed at /tmp/lb11): confirmed the golden is
+0.11.0 output (shadow run reproduces it, max 0). With `env 0` (envelope a no-op) Rust differs from Python on exactly
+12 isolated samples of 54955, +-5 LSB both signs, neighbours equal; so the excess is in the lib slot path, not the
+stretch or the envelope. Separately, `m lib` with whole-track `s 1.3` diverges much more (max 491 at env 0, 61 at
+env 8) while `s` removed is 0 and `m q`/`m poly` at `s 1.3 env 8` are max 2; recorded on matrix rows 43 and 91.
 
 ## rv (library mixer reverse chance), pooled 4-SE band, written 2026-12-08 08:21Z
 

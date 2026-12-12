@@ -140,6 +140,17 @@ library path they were made on, but not for a CLI WAV at HEAD; rows 73, 90, 91, 
 keep `verified` on that reading, and row 89 now quotes the levelled golden. Re-check a row against
 the CLI only with the levelled export or with the gain divided out.
 
+Finding, oracle 2026-12-12 05:20Z (release gk 04:52Z, `m1_F1_canonical.wav`, Python tree `git archive
+ba13e5e~1` with librosa 0.11.0 shadow-installed at `/tmp/lb11`): `m lib` combined with whole-track `s` diverges
+from Python far more than the 4 LSB tolerance, so row 91's `verified` covers the stretch primitive and frame
+count but not the lib mix under `s`. `amc l 120 m lib lk 6 s 1.3 c 0,0;1000,15000 seed 0 env 0`: max 491 LSB,
+1834 of 54955 samples over 4; the same with `env 8`: max 61, 17521 over. The same command with `s` removed is
+GREEN 0 LSB, and `m q`/`m poly` at `s 1.3 env 8` are GREEN (max 2), so the fault is in the lib path under `s`,
+not in `change_tempo` itself. Row 43's `lib_s` RED (12 isolated samples at +-5 LSB) is a smaller symptom of the
+same area: with `env 0` (envelope a no-op) Rust vs Python differs on exactly those 12 isolated samples, sign
+both ways, neighbours equal, so it is in the lib slot path (cut/band/normalise), not the stretch or envelope.
+Evidence: `/mnt/mishe-scratch/grainneukeln/oracle-1212-b/`.
+
 ## D. Cutter (`cutter/sample_cut_tool.py`)
 
 | Capability | Python entry point | Command | Rust location | Oracle check | Status |
