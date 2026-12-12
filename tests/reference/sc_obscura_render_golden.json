@@ -1,0 +1,335 @@
+{
+ "recipes": [
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "3",
+    "en",
+    "8",
+    "s",
+    "1.5",
+    "ss",
+    "0.7",
+    "seed",
+    "0"
+   ],
+   "sha256": "19cdb442b9818be9409876ddc5ab89c594b2008d29648e0690b9d7f83ffd8534",
+   "tick": 1
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "clave32",
+    "s",
+    "1.35",
+    "ss",
+    "0.72",
+    "snap",
+    "seed",
+    "0"
+   ],
+   "sha256": "6776a2d91ee9b527ea64137b0e2b38d2fa870e0d9eb3c6fd92bfff99fdfbd161",
+   "tick": 2
+  },
+  {
+   "amc": [
+    "m",
+    "rw",
+    "ss",
+    "0.55",
+    "env",
+    "22",
+    "tl",
+    "src",
+    "seed",
+    "0"
+   ],
+   "sha256": "ccd0557447d573e6e1c22b15e7f073f587f5db76eedfcd2d826feb1ce6b24aa4",
+   "tick": 3
+  },
+  {
+   "amc": [
+    "m",
+    "poly",
+    "pr",
+    "3;2",
+    "s",
+    "1.6",
+    "ss",
+    "0.6",
+    "seed",
+    "0"
+   ],
+   "sha256": "4501fa3bce63e72dbbf2ac96ffab0802355e6b86fb00d58c35ca06852f82ac9a",
+   "tick": 4
+  },
+  {
+   "amc": [
+    "m",
+    "lib",
+    "con",
+    "lk",
+    "6",
+    "s",
+    "1.4",
+    "ss",
+    "0.75",
+    "l",
+    "2",
+    "seed",
+    "0"
+   ],
+   "sha256": "feff7617186eccb89a3eaf2f7403f6c0a10d2b9edf457d97d52b028669fa4a94",
+   "tick": 5
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "bembe",
+    "s",
+    "1.2",
+    "fg",
+    "-4",
+    "seed",
+    "0"
+   ],
+   "sha256": "9be535d7400b46ba227dbcdcef01b56a4ef481e99c599b878d7513673b6ca2d7",
+   "tick": 6
+  },
+  {
+   "amc": [
+    "m",
+    "rw",
+    "sw",
+    "66",
+    "s",
+    "1.4",
+    "ss",
+    "0.65",
+    "rv",
+    "0.35",
+    "tl",
+    "src",
+    "seed",
+    "0"
+   ],
+   "sha256": "cf471192bf323084bf6fd1780c00109ba4c5e238f10adc0ae5d328479c0da074",
+   "tick": 7
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "teental",
+    "l",
+    "3",
+    "ss",
+    "0.8",
+    "seed",
+    "0"
+   ],
+   "sha256": "b0a756ae776bb73283ccb8c412afb3b9407d6f8d276bce3797d5e00db30b2bea",
+   "tick": 8
+  },
+  {
+   "amc": [
+    "m",
+    "poly",
+    "pr",
+    "5;4",
+    "s",
+    "1.8",
+    "ss",
+    "0.6",
+    "l",
+    "2",
+    "seed",
+    "0"
+   ],
+   "sha256": "5c0b285cfb2f7d12b95008aac0784c04749ded797e48c61bdb9615be6d3f525e",
+   "tick": 9
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "ek",
+    "7",
+    "en",
+    "16",
+    "snap",
+    "nofill",
+    "seed",
+    "0"
+   ],
+   "sha256": "263899c6ccb5892eb275316677dd4f9fe921e3ad12eaa967396effcde6fdaaad",
+   "tick": 10
+  },
+  {
+   "amc": [
+    "m",
+    "lib",
+    "sim",
+    "lk",
+    "7",
+    "env",
+    "30",
+    "seed",
+    "0"
+   ],
+   "sha256": "393f18b392119af1e6e3c52134b71f0e158b0cf6d73f371c2135399eed79d090",
+   "tick": 11
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "aksak9",
+    "s",
+    "1.15",
+    "seed",
+    "0"
+   ],
+   "sha256": "41666ee871f37e430dfec7925a47b1260d363f00e8521d147b733dc1c82a2f8c",
+   "tick": 12
+  },
+  {
+   "amc": [
+    "m",
+    "rw",
+    "s",
+    "0.8",
+    "ss",
+    "1.35",
+    "tl",
+    "src",
+    "seed",
+    "0"
+   ],
+   "sha256": "d3b2d293f45be0630f4512402bbcae0a52d2827dac0f1acb6be354a1e906e69d",
+   "tick": 13
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "gnawa",
+    "cyc",
+    "4",
+    "s",
+    "1.3",
+    "ss",
+    "0.7",
+    "seed",
+    "0"
+   ],
+   "sha256": "b1a86d4a7ab19dd8e3a5b55911c9cd100137c6c529a8ddfb8bc0b6c758c05e6f",
+   "tick": 14
+  },
+  {
+   "amc": [
+    "m",
+    "poly",
+    "pr",
+    "3:1-1200;2:5000-16000",
+    "seed",
+    "0"
+   ],
+   "sha256": "763d4f292c1567bbf8da5dcaca75d2636f28f4f61a6c82a1d502edb7e6ad7328",
+   "tick": 15
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "maqsum",
+    "snap",
+    "sw",
+    "60",
+    "fg",
+    "-12",
+    "seed",
+    "0"
+   ],
+   "sha256": "9f5b239fb8490b4517223fff1a86c817c29e7b58c37c391ad49bf510faf87c50",
+   "tick": 16
+  },
+  {
+   "amc": [
+    "m",
+    "lib",
+    "con",
+    "lk",
+    "4",
+    "rv",
+    "0.5",
+    "l",
+    "2",
+    "seed",
+    "0"
+   ],
+   "sha256": "7fec3afdc1cfc5a3a866890e5c92b505bf3fea0bc829e6cdcf255666ee27e2d5",
+   "tick": 17
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "jhaptal",
+    "rot",
+    "3",
+    "ss",
+    "0.6",
+    "seed",
+    "0"
+   ],
+   "sha256": "39b9bc9180046766d7de1f373c9c7abec57c5c037cfdeb961c49d3783ba09b47",
+   "tick": 18
+  },
+  {
+   "amc": [
+    "m",
+    "rw",
+    "c",
+    "1,900;2500,12000",
+    "env",
+    "15",
+    "tl",
+    "src",
+    "seed",
+    "0"
+   ],
+   "tick": 19,
+   "unsupported": "UNSUPPORTED: amc c band lists and src2 render mono sources only so far (docs/parity-matrix.md)"
+  },
+  {
+   "amc": [
+    "m",
+    "q",
+    "pat",
+    "colotomic",
+    "s",
+    "1.45",
+    "ss",
+    "0.68",
+    "snap",
+    "seed",
+    "0"
+   ],
+   "sha256": "72409b420de18ebe5309459d7ab588c6f6cc7973206e9cecac3eac3986818613",
+   "tick": 20
+  }
+ ],
+ "source_sha256": "39efa83734d0e8b8510ee9defaf147215a9d20d950630ef68eb08cd2512650cb"
+}
