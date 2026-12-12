@@ -37,6 +37,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **The docs say what `euclid` counts** (47a3ca0): `euclid K N` is K grains in each beat window, not K in the file.
 - **A grid after a placement says so** (e9f6456): `pat tresillo | grid 1` replaces the pattern with a grid; the script now
   notes it (docs: grid must come first). The bytes are unchanged.
+- **A tiny `stretch` factor is kept** (d1810f1): the exact ratio is kept, so a very small positive factor is no longer
+  called malformed and dropped.
+- **Empty scripts and a leading `--seed` say so** (d499630): `gk -e ''` says the script is empty, and `--seed` before a
+  script gets the sentence that `--seed` is for amc (write `seed N` in the script).
+- **`snap` trims and pads like pydub** (0eebdb4): `snap_to_length` ports pydub's millisecond-based trim/pad branch.
 
 ## What does not work yet
 
