@@ -304,24 +304,40 @@ pub fn change_tempo(audio: &Audio, speed: f64) -> Result<Audio, &'static str> {
 /// Port of `snap_to_length(seg, target_ms)`: pitch-preserving stretch so the segment lands on
 /// `target_ms`, then trim or zero-pad to the target length. The Python derives the stretch rate
 /// from millisecond lengths (`rate = len_ms / target_ms`, pydub `len`), so this does too: the rate
-/// is `frames * 1000 / sample_rate / target_ms`, not a frame ratio (the two differ on stereo 22.05k,
-/// where 130 ms is 2866.5 frames). The target length in frames is `target_ms * sample_rate / 1000`
-/// rounded half-to-even, which reproduces pydub's conversion (2866 and 1544 on the 22.05k golden).
+/// is `round(1000 * frames / sample_rate) / target_ms`, not a frame ratio (the two differ on
+/// stereo 22.05k, where 130 ms is 2866.5 frames).
+///
+/// The trim/pad is pydub's, not a frame rounding: the stretched segment is compared in whole
+/// milliseconds (`len` rounds half to even). When it is longer it is sliced to `target_ms`,
+/// i.e. `int(target_ms * sample_rate / 1000)` frames (truncated); when it is shorter it is
+/// appended with a silent segment of the remaining milliseconds,
+/// `int(sample_rate * (target_ms - len) / 1000)` frames. When the stretched segment already
+/// rounds to `target_ms` it is returned as-is, even if its frame count differs from the target.
+/// An 800-frame 36 ms grain at 41 ms therefore stays at 911 frames (Python), not 904.
 /// Returns the input untouched when it is already on length or the target is degenerate.
 pub fn snap_to_length(audio: &Audio, target_ms: u32) -> Result<Audio, &'static str> {
-    let cur = audio.frames();
     let sr = audio.sample_rate as f64;
-    // pydub `len` is a whole number of ms, and Python derives the rate from it.
-    let cur_ms = (cur as f64 * 1000.0 / sr).round_ties_even();
-    if cur == 0 || target_ms == 0 || cur_ms == target_ms as f64 {
+    let cur = audio.frames();
+    // pydub `len` is a whole number of ms (round half to even).
+    let cur_ms = (1000.0 * cur as f64 / sr).round_ties_even();
+    let target = target_ms as f64;
+    if cur_ms == 0.0 || target == 0.0 || cur_ms == target {
         return Ok(audio.clone());
     }
-    let target = (target_ms as f64 * sr / 1000.0).round_ties_even() as usize;
-    let rate = cur_ms / target_ms as f64;
+    let rate = cur_ms / target;
     let stretched = change_tempo(audio, rate)?;
     let ch = audio.channels as usize;
+    let stretched_ms = (1000.0 * stretched.frames() as f64 / sr).round_ties_even();
     let mut samples = stretched.samples;
-    samples.resize(target * ch, 0.0);
+    if stretched_ms > target {
+        // pydub `stretched[:target_ms]`: `int(target_ms * frame_rate / 1000)` frames.
+        let end = (target * sr / 1000.0) as usize;
+        samples.truncate(end * ch);
+    } else if stretched_ms < target {
+        // pydub appends `AudioSegment.silent(duration = target_ms - len)`.
+        let pad = ((target - stretched_ms) * sr / 1000.0) as usize;
+        samples.resize(samples.len() + pad * ch, 0.0);
+    }
     Ok(Audio {
         samples,
         channels: audio.channels,
@@ -371,22 +387,50 @@ mod tempo_tests {
     }
 
     #[test]
-    fn snap_lands_on_target_ms_mono_and_stereo() {
-        // 22050 Hz fixtures: target frames are round_half_even(ms * 22.05), as the golden derives.
+    fn snap_lands_on_the_python_frame_counts_mono_and_stereo() {
+        // Measured against pyref's snap_to_length at 22050 Hz (pydub trim/pad, not a frame round).
         let mono = sine(4000, 1, 220.0);
-        for ms in [150u32, 190, 220] {
+        for (ms, want) in [(150u32, 3315usize), (190, 4199), (220, 4862), (97, 2144)] {
             let out = snap_to_length(&mono, ms).unwrap();
-            let want = (ms as f64 * 22.05).round_ties_even() as usize;
             assert_eq!(out.frames(), want, "mono target {ms} ms");
         }
         let stereo = sine(4000, 2, 220.0);
-        for ms in [120u32, 200] {
+        // 4000 frames is 181 ms, not exactly the target, so the stereo case still runs the branch.
+        for (ms, want) in [(120u32, 2652usize), (200, 4420)] {
             let out = snap_to_length(&stereo, ms).unwrap();
-            let want = (ms as f64 * 22.05).round_ties_even() as usize;
             assert_eq!(out.frames(), want, "stereo target {ms} ms");
             assert_eq!(out.samples.len(), want * 2);
             assert_eq!(out.channels, 2);
         }
+    }
+
+    #[test]
+    fn snap_keeps_the_stretched_length_when_it_rounds_to_target_ms() {
+        // 22050 Hz: 800 frames is 36 ms, target 41 ms. Python stretches at rate 36/41 and keeps the
+        // result because pydub `len` rounds it to 41 ms; it is 911 frames, not round(41 * 22.05).
+        let a = sine(800, 1, 220.0);
+        let out = snap_to_length(&a, 41).unwrap();
+        assert_eq!(out.frames(), 911);
+        assert_ne!(out.frames(), (41.0_f64 * 22.05).round_ties_even() as usize);
+    }
+
+    #[test]
+    fn snap_trims_to_the_floor_of_target_ms() {
+        // Measured in Python: 800 frames at 66 ms stretches to 67 ms (1467 frames), so pydub
+        // slices to int(66 * 22.05) = 1455 frames (floor), not round(66 * 22.05) = 1455.
+        let a = sine(800, 1, 220.0);
+        let out = snap_to_length(&a, 66).unwrap();
+        assert_eq!(out.frames(), 1455);
+    }
+
+    #[test]
+    fn snap_pads_with_a_silent_segment() {
+        // Measured in Python: 100 frames at 6 ms stretches to 5 ms (120 frames), so it appends
+        // int(22050 * 1 / 1000) = 22 silent frames.
+        let a = sine(100, 1, 220.0);
+        let out = snap_to_length(&a, 6).unwrap();
+        assert_eq!(out.frames(), 142);
+        assert!(out.samples[120..].iter().all(|s| *s == 0.0));
     }
 
     #[test]
