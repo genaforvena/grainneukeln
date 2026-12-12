@@ -730,6 +730,13 @@ generator and `-I`: gate rates 0.2502/0.5014/0.7500 inside the 4-SE bounds; mixe
 mechanism (rate near 0.5, grid unchanged, off-switch clean), and the one Rust seed at 0.620 is an ordinary 100-grain
 draw (4 SE is 0.20 wide; P(rate >= 0.62 | p=0.5, N=100) is about 1 %). The per-seed band is what flags it, not a
 mixer defect.
+Reading of the bands, oracle 2026-12-12 08:2xZ (no bound changed, no new run): the row's `todo` is the owner's
+choice of which band decides it, not a failing measurement. The per-seed 40-60% band is only 2 SE wide at N=100,
+so it fails on a healthy draw about one seed in five; the pooled [0.41, 0.59] band and the per-render 4-SE band
+are the statistically meaningful ones, and `crates/gk-mix/tests/lib_rv_gate.rs` checks exactly those. Asked the
+owner (DM #1854) to rule: if the answer is pooled + 4-SE per seed, the row is verified on this evidence; if the
+answer keeps 40-60% per seed, it stays todo until a seed set passes that band.
+
 
 ## `amc m q pat bembe src2 <src> c 0,600;2:600,11000 snap seed 0` on a stereo primary (parity row 186)
 
