@@ -20,9 +20,11 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
 
 ## Delivery targets (hard requirements)
 
-- Linux x86_64 and aarch64 (static, musl), Windows x86_64 (MSVC or gnu), macOS x86_64 with a
+- Linux x86_64 and aarch64 (static, musl), Windows x86_64 (MSVC), macOS x86_64 with a
   deployment target as old as the toolchain allows (`MACOSX_DEPLOYMENT_TARGET`, 10.12 or
-  older if rustc still supports it) and macOS aarch64.
+  older if rustc still supports it) and macOS aarch64: five shipping targets, the five
+  archives `.github/workflows/rust-release.yml` builds. Windows gnu (`x86_64-pc-windows-gnu`)
+  is a CI cross-check target (`.github/workflows/rust.yml`), not a release artifact.
 - **Pure Rust, no C or system library dependencies** (no ffmpeg, no libsndfile, no OpenSSL).
   **Single C exception: LAME** via `mp3lame-encoder` (owner decision 2026-12-07, through oracle DM
   #580: "MP3 must work; if there is a rust crate, nice, if not there should be a way"). LAME is C
@@ -139,7 +141,7 @@ file in, one rendered WAV out, through the default mixer, no filters:**
   fixtures and a fixed seed set, the Rust output matches the Python one on tempo ratio and beat
   F-measure, output frame count (`fc`), grain-length histogram and RMS-envelope correlation;
   `cargo build --release` produces one self-contained binary that `tools/gate.sh full` accepts for all
-  six delivery targets; the Rust CI is green on the commit that lands it.
+  five shipping targets (plus the CI-only windows gnu check); the Rust CI is green on the commit that lands it.
 - M1 is an **expansion base**: every later seam extends this binary, nothing is rewritten.
 
 After M1 the order is: M2 effects (band-pass, tempo, groove, grain shape), M3 the other mixers,
@@ -280,7 +282,7 @@ next wave only by a written line in the porter's wall, and the cut list below is
 | W1 engine | 12-06 23:30 | Section C complete: mixer choice (`rw`, `poly`, `quantized`, `library`), window divider, euclid, gap-fill, polyrhythm, snap, grain envelope, reverse, source B, series brackets, ranges, cartesian product, seed pack, filename labels; `c raw` and multi-band | every C row verified; one binary renders any `amc` line the Python accepts |
 | W2 CLI + tools | 12-07 06:00 | Section A flags (all), G audio I/O, `--low-memory`, destination rules, D cutter, F YouTube via the optional external `yt-dlp` process, H grind scripts as series presets | every A, D, F, G row verified except capture and uxn rows; `--help` lists every Python flag |
 | W3 TUI + pult | 12-07 12:30 | B: the full TUI on pure-Rust `ratatui` + `crossterm` (same screens, keys, HELP_TEXT); E: the pult server on std::net (no HTTP crate: `crates/gk-pult`, token gate, realpath jail, state read model; POST routes 501 until wired); A: capture (`--record`, devices) | B and E rows verified (TUI by scripted-keys test against the Python screen model); capture decision recorded (see below) |
-| W4 release | 12-07 17:00 | M7: release workflow building and smoke-testing the six targets as one self-contained binary each, README and install notes rewritten, GUI decision applied, tag `python-final`, Python tree deleted | parity matrix has only verified or owner-decision-pending rows; Rust CI green on the tag |
+| W4 release | 12-07 17:00 | M7: release workflow building and smoke-testing the five shipping targets (plus the CI-only windows gnu check) as one self-contained binary each, README and install notes rewritten, GUI decision applied, tag `python-final`, Python tree deleted | parity matrix has only verified or owner-decision-pending rows; Rust CI green on the tag |
 
 Rules that hold for every wave: one seam per commit; the oracle verifies against Python on the statistical gate
 (same grooves, different random picks) with tolerances fixed before the comparison; the hallucination gates H1-H8
@@ -465,7 +467,7 @@ native through cpal is not started. Hard stop 19:30Z: revert if not green.
 
 Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
 (3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.
-Never cut: the CLI amc grammar, the TUI's core screens, the hallucination character, the six binaries.
+Never cut: the CLI amc grammar, the TUI's core screens, the hallucination character, the five shipping binaries.
 
 ## L2: the renderers today (porter, 2026-12-10)
 
