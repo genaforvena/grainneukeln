@@ -156,6 +156,10 @@ window, or `pat` to write the rests yourself.
 Filled slots follow `stretch` as the output timeline moves. A cut made shorter by `speed` reflects
 at its edges to cover its slot. A longer cut ends at the slot boundary. These rules cover the planned
 timeline. Quiet material within the source and explicit rests are still audible as quiet.
+Golden: tests/reference/gk_lang_fill_golden.tsv (5 scripts x source lengths, 45 rows: place, length and
+reserved fill time, including a grain longer than the window and an uneven tail), checked by
+crates/gk-lang/tests/fill_golden.rs.
+
 
 **`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here).
 Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). Status: written in gk-lang.
@@ -233,6 +237,9 @@ Example: `grid 2 | pat bembe | band 300 4000` keeps the grains' low and high end
 the filter is `gk_filter::band_pass` (the same pydub-order filter amc uses per slice), applied to each rendered grain after
 its speed, taper and reverse, so it changes no edit-list position and the `--dump-grains` log is the same with or without it.
 A malformed band (`band 3000 200`, `band 0 3000`, one frequency) is dropped with a note and the earlier band stays.
+Golden: tests/reference/gk_lang_band_golden.tsv (14 scripts: the last band wins, `raw` clears it, a
+malformed band keeps the earlier one, a band inside `mix` is the outer render's), checked by
+crates/gk-lang/tests/band_golden.rs.
 
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.

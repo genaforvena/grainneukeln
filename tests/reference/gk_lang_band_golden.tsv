@@ -1,0 +1,15 @@
+# script	band
+grid 2	none
+grid 2 | band 300 4000	300 4000
+band 300 4000 | band raw	none
+band 300 4000 | band 3000 200	300 4000
+band 300 4000 | band 0 3000	300 4000
+band 300 4000 | band 3000	300 4000
+band 500 4000 | band 100 2000	100 2000
+band 300 4000 | band 4000 300	300 4000
+mix "band 300 4000"	300 4000
+band 300 4000 | mix "band raw"	none
+band 1e3 4e3	1000 4000
+band -300 4000	none
+band inf 4000	none
+band 300	none

@@ -1,0 +1,46 @@
+# script	total_ms	place_ms	len_ms	fill_ms
+slice /3 | grid 1 fill	1100	0	167	167
+slice /3 | grid 1 fill	1100	167	166	166
+slice /3 | grid 1 fill	1100	333	167	167
+slice /3 | grid 1 fill	1100	500	167	167
+slice /3 | grid 1 fill	1100	667	166	166
+slice /3 | grid 1 fill	1100	833	167	167
+slice /3 | grid 1 fill	1100	1000	100	100
+slice *2 | grid 1 fill	1000	0	1000	1000
+slice /2 | grid 2 fill	2000	0	250	250
+slice /2 | grid 2 fill	2000	250	250	250
+slice /2 | grid 2 fill	2000	500	250	250
+slice /2 | grid 2 fill	2000	750	250	250
+slice /2 | grid 2 fill	2000	1000	250	250
+slice /2 | grid 2 fill	2000	1250	250	250
+slice /2 | grid 2 fill	2000	1500	250	250
+slice /2 | grid 2 fill	2000	1750	250	250
+grid 1 fill	800	0	500	500
+grid 1 fill	800	500	300	300
+slice 120 | grid 2 fill	3000	0	111	111
+slice 120 | grid 2 fill	3000	111	111	111
+slice 120 | grid 2 fill	3000	222	111	111
+slice 120 | grid 2 fill	3000	333	111	111
+slice 120 | grid 2 fill	3000	444	112	112
+slice 120 | grid 2 fill	3000	556	111	111
+slice 120 | grid 2 fill	3000	667	111	111
+slice 120 | grid 2 fill	3000	778	111	111
+slice 120 | grid 2 fill	3000	889	111	111
+slice 120 | grid 2 fill	3000	1000	111	111
+slice 120 | grid 2 fill	3000	1111	111	111
+slice 120 | grid 2 fill	3000	1222	111	111
+slice 120 | grid 2 fill	3000	1333	111	111
+slice 120 | grid 2 fill	3000	1444	112	112
+slice 120 | grid 2 fill	3000	1556	111	111
+slice 120 | grid 2 fill	3000	1667	111	111
+slice 120 | grid 2 fill	3000	1778	111	111
+slice 120 | grid 2 fill	3000	1889	111	111
+slice 120 | grid 2 fill	3000	2000	111	111
+slice 120 | grid 2 fill	3000	2111	111	111
+slice 120 | grid 2 fill	3000	2222	111	111
+slice 120 | grid 2 fill	3000	2333	111	111
+slice 120 | grid 2 fill	3000	2444	112	112
+slice 120 | grid 2 fill	3000	2556	111	111
+slice 120 | grid 2 fill	3000	2667	111	111
+slice 120 | grid 2 fill	3000	2778	111	111
+slice 120 | grid 2 fill	3000	2889	111	111
