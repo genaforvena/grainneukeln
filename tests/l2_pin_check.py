@@ -5,6 +5,13 @@ The golden (tests/reference/l2_pin_golden.json) was recorded from gk at c72fa2c,
 edit-list refactor (c1734f4..1255dd8). Any later gk must render the same bytes for every recipe here.
 Tolerances: none. A differing recipe is a behaviour change; do not edit the golden to pass.
 
+One recipe is re-pinned by the oracle (2026-12-12): `rw_l_w_s_ss` was recorded from bytes whose
+whole-track stretch ran on the raw f32 mix, and the snap_to_length port (0eebdb4) then changed how a
+grain is trimmed to its slot before that stretch. The c72fa2c bytes diverge from the Python reference
+by max 5043 (98801 samples over 4 LSB) for this recipe, while HEAD (3656ed3, the int16-quantised
+stretch) diverges by max 30 (11 samples). The pin kept the wrong behaviour, so it now holds HEAD's
+bytes. The other eleven recipes still match c72fa2c unchanged.
+
 Usage:
   python3 -I tests/l2_pin_check.py --gk PATH            # compare; exit 0 all equal, 2 any differ, 1 error
   python3 -I tests/l2_pin_check.py --gk PATH --record   # rewrite the golden (only from the pinned gk)
