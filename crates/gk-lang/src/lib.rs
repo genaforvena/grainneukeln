@@ -126,8 +126,14 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) 
     )
 }
 
+/// Largest stream count a `poly` statement accepts. Placement cost grows with the count (one grain
+/// per hit per beat: `poly 1000000 against 3` on a 1.5 s clip took a second and 166 MB, and a
+/// billion never finished), so a larger count is refused with a note, as `euclid`'s steps are.
+pub const POLY_MAX_HITS: i64 = 1024;
+
 /// The streams of `poly A against B against …`: each stream is a positive count, the words between
-/// them are `against`. Anything else (an odd count of words, a zero, a non-number) gives `None`.
+/// them are `against`. Anything else (an odd count of words, a zero, a non-number or a count above
+/// [`POLY_MAX_HITS`]) gives `None`.
 fn poly_counts(args: &[String]) -> Option<Vec<i64>> {
     if args.len() < 3 || args.len().is_multiple_of(2) {
         return None;
@@ -140,7 +146,7 @@ fn poly_counts(args: &[String]) -> Option<Vec<i64>> {
             }
         } else {
             let c: i64 = w.parse().ok()?;
-            if c <= 0 {
+            if c <= 0 || c > POLY_MAX_HITS {
                 return None;
             }
             counts.push(c);
@@ -1020,9 +1026,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         "seed" if !matches!(args, [v] if v.parse::<u64>().is_ok()) => Some(
             "seed takes one whole number (seed 7); the seed is unchanged".into(),
         ),
-        "poly" if poly_counts(args).is_none() => Some(
-            "poly takes counts joined by against (poly 4 against 3); the list is unchanged".into(),
-        ),
+        "poly" if poly_counts(args).is_none() => Some(format!(
+            "poly takes counts joined by against, each 1 to {POLY_MAX_HITS} (poly 4 against 3); the list is unchanged"
+        )),
         "mute" if mute_beats(args).is_none() => Some(
             "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
         ),
@@ -1609,6 +1615,21 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_poly_count_above_the_cap_is_refused_with_a_note() {
+        // `poly 1000000007 against 3` used to build its list (and hang); the cap refuses it by name.
+        let script = parse("grid 1 | poly 1000000007 against 3");
+        let before = evaluate(&parse("grid 1"), 500.0, 2000.0).len();
+        assert_eq!(evaluate(&script, 500.0, 2000.0).len(), before);
+        assert!(script
+            .notes
+            .iter()
+            .any(|n| n.contains(&POLY_MAX_HITS.to_string()) && n.contains("poly")));
+        // The cap itself still places.
+        let at_cap = format!("grid 1 | poly {POLY_MAX_HITS} against 3");
+        assert!(!evaluate(&parse(&at_cap), 500.0, 2000.0).is_empty());
     }
 
     #[test]

@@ -48,6 +48,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **`band` in scripts** (ec7a6ab): `band LOW HIGH` band-passes every grain with the same filter as amc's `c`, `band raw`
   turns it off, and a malformed band is dropped with a note that says the band is unchanged. It changes the audio only;
   the `--dump-grains` log is the same with and without it.
+- **An absurd `poly` count returns instead of hanging**: each stream count is capped at 1024 (`POLY_MAX_HITS`, like
+  `euclid`'s steps); `poly 1000000007 against 3` was still building its list after five minutes, and is now dropped
+  with a note naming the limit.
 
 ## What does not work yet
 
