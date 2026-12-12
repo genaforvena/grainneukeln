@@ -205,7 +205,7 @@ Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: wr
 Example: `mirror` turns tresillo `x..x..x.` into `.x..x..x`. Status: written in gk-lang; mirror twice gives the list back. With
 nothing placed yet, or with an argument, it leaves the list alone.
 
-**`mix "SCRIPT"`** merges the placements of a quoted script into the current list, sorted by output time.
+**`mix "SCRIPT"`** adds the placements of a quoted script to the current list, sorted by output time. It is a plain union: two grains on the same time both play (that spot is louder), unlike `poly`, where hits on the same time are one grain.
 Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: the quoted script runs from an empty list with
 the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone. No per-layer gain in v1.
 
