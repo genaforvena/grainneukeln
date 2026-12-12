@@ -53,8 +53,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 - **YouTube download** works on a re-test of 2026-12-09: two public videos download and render on the release build
   (079c358). A per-video 403 was not re-run, so a blocked video can still fail. Standing commitment (docs/rust-port.md).
-- **Parity:** 16 of 141 rows in `docs/parity-matrix.md` are not verified (Uxn panel, Source/Bands/Run panels, several
-  grind batches, release binaries per target). Row 76 (pattern-run output name) is an owner decision.
+- **Parity:** 12 of 141 rows in `docs/parity-matrix.md` are not verified (Uxn ROM control and panel, `m lib rv`,
+  several grind batches, release binaries per target). Row 85 (pattern-run output name) is an owner decision.
 - **stretch (`lib_s`):** the librosa 0.11 complex rounding is matched (ba27c38), but the oracle still reports the
   fresh golden 5 LSB off (76e5ef1, 0171244). Open.
 - **Frame count, settled as reference behaviour:** a 16000-frame source at 8000 Hz with `amc m q` writes 16992 frames
@@ -73,10 +73,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   locally. CI is the authority.
 
 - **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`.
-- **gk run FILE:** says plainly that the gk language is not in this build (it was a bare usage error) and points to
-  `gk SRC OUT amc ...`. The language itself is not usable yet (docs/language.md).
-- **Language draft (gk-lang, no CLI yet):** a dropped statement's note names the statement as written
-  (`'eucld 3 8' (statement 3): ...`), with a line number for a file. Not yet reachable from the binary.
+- **gk run FILE SOURCE OUT.wav:** the gk language runs from the binary (`gk -e 'script'`, `gk run FILE`, `gk repl`,
+  `--dump-grains PATH`); a bad statement is dropped with a note and the rest runs. Not yet in the README (L3 step).
 - **cut to a missing directory:** `gk cut SRC NODIR` says `no such directory` and exits 3 instead of printing
   `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).
 - **quoted patterns:** `gk -e 'grid 1 | pat "x..x"'` now equals `pat x..x`; an unresolvable pattern is dropped with a
