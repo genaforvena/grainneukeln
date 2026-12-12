@@ -492,6 +492,11 @@ fn run(
                 let relative = s.args.first().is_some_and(|word| word.starts_with(['/', '*']));
                 let chained = relative && i > 0 && script.statements[i - 1].op == "slice";
                 let unit = if chained { length_ms } else { beat_ms };
+                // A placement before this slice fixed the grains' length: the new setting only
+                // reaches placements after it, so say so (`slice` silently did nothing).
+                let placement_before = script.statements[..i]
+                    .iter()
+                    .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
                 if let Some((mut g, length)) = parse_slice_length(&s.args, unit) {
                     // A grain longer than the source plays to the source's end, the same as one that
                     // fits exactly: the bytes do not change, but the note says the slice was clamped.
@@ -500,6 +505,21 @@ fn run(
                             "'slice {}': slice is longer than the source ({} ms); it plays to the source's end",
                             s.args.join(" "),
                             total_ms.floor() as i64
+                        ));
+                    }
+                    // `grid 2 | slice 400` renders exactly `grid 2`: the placement already made
+                    // its grains. A seed after every operator warns too; a beginner expects it.
+                    if placement_before {
+                        let first = script
+                            .statements
+                            .iter()
+                            .find(|t| GRID_PLACEMENTS.contains(&t.op.as_str()))
+                            .map(|t| t.op.as_str())
+                            .unwrap_or("grid");
+                        notes.push(format!(
+                            "'slice {}' (statement {}) comes after {first}, so it does not change {first}'s grains; put slice before {first} to change them",
+                            s.args.join(" "),
+                            i + 1
                         ));
                     }
                     if chained && s.args.len() == 1 {
@@ -811,6 +831,10 @@ fn mirror(list: &mut [Edit], cycle: Option<Cycle>) {
     }
     list.sort_by_key(|e| e.place_ms);
 }
+
+/// The statements that make grains (or re-make the list): a `slice` after one of them only
+/// reaches the placements written after it.
+const GRID_PLACEMENTS: &[&str] = &["grid", "euclid", "pat", "poly"];
 
 /// The operators of language v1 (docs/language.md, "Operators").
 pub const OPERATORS: &[&str] = &[
@@ -2085,6 +2109,24 @@ mod tests {
         let (_, quiet) =
             evaluate_with_notes(&parse("seed 7 | grid 2 | pick random"), 500.0, 4000.0, &[]);
         assert!(quiet.is_empty(), "{quiet:?}");
+    }
+
+    #[test]
+    fn a_slice_after_a_placement_says_it_changes_nothing() {
+        let (_, notes) = evaluate_with_notes(&parse("grid 2 | slice 400"), 500.0, 4000.0, &[]);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("'slice 400' (statement 2) comes after grid"),
+            "{notes:?}"
+        );
+        // Before the placement it is the setting: quiet.
+        let (_, quiet) = evaluate_with_notes(&parse("slice 400 | grid 2"), 500.0, 4000.0, &[]);
+        assert!(quiet.is_empty(), "{quiet:?}");
+        // Two slices in a row are the chaining form (`/2` of the previous length), not a misplaced
+        // setting; a chained slice before the placement is a setting too: both are quiet.
+        let (_, chained) =
+            evaluate_with_notes(&parse("slice 250 | slice /2 | grid 1"), 500.0, 2000.0, &[]);
+        assert!(chained.is_empty(), "{chained:?}");
     }
 
     #[test]

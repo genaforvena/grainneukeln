@@ -43,6 +43,9 @@ the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous 
   line of the form `operator arguments`.
 - A `|` inside a double-quoted string does not separate statements. Quote a slot string only when it has a
   space or a `|`: `pat "x..x | x.x."` needs the quotes (one pattern, two bars), `pat x..x..x.` does not.
+- Inside a quoted slot string every character is a slot, so `#` there is a hit, not a comment:
+  `pat "x#x#"` is four hits, while `pat x..x # x..x` is the pattern `x..x` followed by a comment.
+  Hits are `x X 1 # o`, rests `. - _ 0`; spaces are ignored inside the string.
 
 ```
 grid 2 | pick random | backwards 0.2 | stretch 0.9
