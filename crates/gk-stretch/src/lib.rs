@@ -6,7 +6,13 @@
 //! The golden lives in `tests/reference/timestretch/` and the tolerances in
 //! `tests/reference/TOLERANCES.md` ("Seam 5"). Both are oracle's; do not loosen them here.
 //!
-//! The FFT is a plain radix-2 implementation so the crate adds no dependency.
+//!
+//! Why the f32 accumulator matters (measured 2026-12-12 against the seam 5 golden): librosa's
+//! `phase_acc` starts as float32 (`np.angle` of complex64) and `phase_acc += ...` writes back into
+//! that float32 array. A numpy model of the same code with a float64 accumulator is 0.00227 off the
+//! sine440 rate 0.5 golden while the float32 model is bit-exact (0.0), and this crate is 6.7e-5 off.
+//! Per bin the two accumulators drift by up to 2*pi in angle (the values themselves reach ~2.8e5 rad),
+//! so a "cleaner" f64 accumulator would be a different, wrong output, not a refinement.
 
 use gk_audio::Audio;
 use std::f64::consts::PI;
