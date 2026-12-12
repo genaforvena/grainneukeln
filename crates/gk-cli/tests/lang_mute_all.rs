@@ -66,3 +66,20 @@ fn a_script_with_no_placement_still_says_so() {
     assert!(err.contains("placed no grains"), "stderr was: {err}");
     assert!(!err.contains("mute removed"), "stderr was: {err}");
 }
+
+#[test]
+fn an_empty_or_comment_only_script_says_it_is_empty() {
+    // Novice DOCS #1769: an empty script is not "a script that placed no grains": say it is empty.
+    for (script, tag) in [("", "empty"), ("# only a comment", "comment")] {
+        let (ok, err) = run_script(script, tag);
+        assert!(!ok, "{tag}: nothing to write must exit non-zero");
+        assert!(
+            err.contains("the script is empty"),
+            "{tag}: stderr was: {err}"
+        );
+        assert!(
+            !err.contains("placed no grains"),
+            "{tag}: stderr was: {err}"
+        );
+    }
+}

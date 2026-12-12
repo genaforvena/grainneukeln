@@ -6,20 +6,24 @@ use std::process::Command;
 
 #[test]
 fn seed_flag_in_script_form_is_refused_with_a_note() {
-    for seed_args in [&["--seed", "7"][..], &["--seed=7"][..]] {
+    // Before the mode (novice #1768) and after it: both get the sentence, not clap's unknown-argument tip.
+    for args in [
+        &["-e", "grid 2", "--seed", "7"][..],
+        &["-e", "grid 2", "--seed=7"][..],
+        &["--seed", "7", "-e", "grid 2"][..],
+        &["--seed=7", "-e", "grid 2"][..],
+    ] {
         let out = Command::new(env!("CARGO_BIN_EXE_gk"))
-            .arg("-e")
-            .arg("grid 2")
-            .args(seed_args)
+            .args(args)
             .arg("song.mp3")
             .arg("s.wav")
             .output()
             .expect("run the CLI");
-        assert_eq!(out.status.code(), Some(2), "{seed_args:?}");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(
             err.contains("the script form has no --seed flag") && err.contains("seed N"),
-            "{seed_args:?}: {err}"
+            "{args:?}: {err}"
         );
     }
 }

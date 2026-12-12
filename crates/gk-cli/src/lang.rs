@@ -314,6 +314,16 @@ fn run_script(
     let mut notes: Vec<String> = Vec::new();
     let script = gk_lang::parse(text);
     notes.extend(script.notes.iter().cloned());
+    if gk_lang::split_statements(text).is_empty() {
+        // Nothing to place or mute: say the script is empty, not that a placement failed to place.
+        let mut full =
+            "the script is empty: add a placement (grid, euclid, pat, poly, ...); nothing written"
+                .to_string();
+        for note in &notes {
+            full.push_str(&format!("\nnote: {note}"));
+        }
+        return Err((2, full));
+    }
     let rate = source.sample_rate;
     let (total_ms, beat_ms) = (an.total_ms, an.beat_ms);
     // `pick onset` reads the source's raw onset positions; the detector runs only when a script asks for them.

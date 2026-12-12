@@ -934,6 +934,22 @@ fn main() -> ExitCode {
         let pair: Vec<String> = raw.drain(1..3).collect();
         raw.extend(pair);
     }
+    // `gk --seed 7 -e SCRIPT SOURCE OUT`: the script form refuses --seed with its own sentence (README), so hand
+    // the flag to lang::run instead of letting clap reject `-e` as an unknown flag of the amc grammar. Only the
+    // seed-then-mode form is moved, so a source file named `run` keeps its amc meaning.
+    let seed_then_mode = (raw.get(1).map(String::as_str) == Some("--seed")
+        && matches!(raw.get(3).map(String::as_str), Some("-e" | "run")))
+        || (raw.get(1).is_some_and(|w| w.starts_with("--seed="))
+            && matches!(raw.get(2).map(String::as_str), Some("-e" | "run")));
+    if seed_then_mode {
+        if raw[1] == "--seed" {
+            let pair: Vec<String> = raw.drain(1..3).collect();
+            raw.extend(pair);
+        } else {
+            let word = raw.remove(1);
+            raw.push(word);
+        }
+    }
     if raw.get(1).map(String::as_str) == Some("cut") {
         return gk_cli::cutter::run(&raw[2..]);
     }
