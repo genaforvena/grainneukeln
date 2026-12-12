@@ -783,3 +783,23 @@ GREEN, max diff 4, 0/53594 samples over 4 LSB, frame count equal (53594). The po
 
 Not covered: `lk`/`con`/`rv` under `s`, other speeds, other sources. The `s`+`m lib` pin recipe
 `rw_l_w_s_ss` was re-pinned this wake (see `tests/l2_pin_check.py`).
+
+## 9076da8 (round) regressed the whole-track `s` render; the golden was right
+
+Oracle 2026-12-12 16:46Z (HEAD b8bc067). Measured with clean builds of each commit (one target dir per
+commit, no shared artifacts): 7cfee9b (the parent of 9076da8, floor quantise) renders
+`amc l 150 w 4 s 0.8 --seed 7` on `real_rhythm_100bpm.wav` to the pinned `7002a3a`, max 30 LSB / 11
+samples over 4 from the Python reference; 9076da8 and every later commit (0fb1a51, b8bc067) render
+`7a5a2260`, max 5050 LSB / 95039 samples over 4. The change is confined to `s`: the same recipe
+without `s` is byte-identical across the two builds, and `m q` with `s 1.3`/`s 0.5`
+(`mq_speed_golden.json`) is byte-identical too (max 2 and 3, 0 over 4). At `s 1.3` on the default
+rw recipe the two builds differ by max 3530, 53956 samples over 4; on F1 `l 250 s 1.3`, max 29, 6873
+over 4.
+
+So ruling #1915's "switch to round" (round(v*32768) before the stretch) makes the mix worse, not
+better: the pre-stretch value Python sees is `np.round(np.clip(out,-1,1)*(2**15-1))/2**15`, and gk's own
+`change_tempo` already re-quantises on that exact grid (`quantise_pcm`, 32767 scale) after the
+stretch. Rounding at 32768 before it double-rounds off-grid. The l2-pin golden is not wrong and is not
+re-pinned. Fix owner: porter. Revert 9076da8's quantise (keep floor, or quantise on the 32767 scale),
+then re-run `python3 -I tests/l2_pin_check.py --gk <release gk>` (expect 12/12 SAME) and the
+`band_list_stretch_fresh_golden.json` cases.
