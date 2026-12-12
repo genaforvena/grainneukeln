@@ -20,6 +20,8 @@ pub struct Edit {
     /// Grain length (ms) and edge taper (% of the grain) in effect when the statement ran.
     pub len_ms: i64,
     pub env_pct: i64,
+    /// Covered placements require the entire grain to fit inside the source.
+    pub fit_source: bool,
     /// Per-grain playback speed in thousandths (1000 = 1.0, pitch kept), set by `speed` (`ss` alias).
     pub speed_milli: i64,
 }
@@ -46,27 +48,32 @@ impl Grain {
 /// and `*N` of one beat. Returns `None` (the setting is kept) for anything malformed or for a
 /// length that is not positive; `env` must be 0..=100 (`env 0` turns the taper off).
 pub fn parse_slice(args: &[String], beat_ms: f64) -> Option<Grain> {
+    parse_slice_length(args, beat_ms).map(|(grain, _)| grain)
+}
+
+fn parse_slice_length(args: &[String], unit_ms: f64) -> Option<(Grain, f64)> {
     let len_word = args.first()?;
-    let len_ms = if let Some(d) = len_word.strip_prefix('/') {
+    let length = if let Some(d) = len_word.strip_prefix('/') {
         let n: i64 = d.parse().ok()?;
         if n <= 0 {
             return None;
         }
-        (beat_ms / n as f64).round() as i64
+        unit_ms / n as f64
     } else if let Some(m) = len_word.strip_prefix('*') {
         let n: i64 = m.parse().ok()?;
         if n <= 0 {
             return None;
         }
-        (beat_ms * n as f64).round() as i64
+        unit_ms * n as f64
     } else {
         len_word
             .strip_suffix("ms")
             .unwrap_or(len_word)
-            .parse()
-            .ok()?
+            .parse::<i64>()
+            .ok()? as f64
     };
-    if len_ms <= 0 {
+    let len_ms = length.round() as i64;
+    if !length.is_finite() || len_ms <= 0 {
         return None;
     }
     let env_pct = match args.get(1..) {
@@ -80,7 +87,7 @@ pub fn parse_slice(args: &[String], beat_ms: f64) -> Option<Grain> {
         }
         Some(_) => return None,
     };
-    Some(Grain { len_ms, env_pct })
+    Some((Grain { len_ms, env_pct }, length))
 }
 
 /// The `band` setting: the one band-pass every rendered grain goes through (Hz), as amc's
@@ -181,6 +188,7 @@ fn slot_edits(slots: Vec<f64>, grain: Grain) -> Vec<Edit> {
                 reversed: false,
                 len_ms: grain.len_ms,
                 env_pct: grain.env_pct,
+                fit_source: false,
                 speed_milli: 1000,
             }
         })
@@ -301,11 +309,51 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -
             reversed: false,
             len_ms: grain.len_ms,
             env_pct: grain.env_pct,
+            fit_source: false,
             speed_milli: 1000,
         });
         i += 1;
     }
     edits
+}
+
+/// Pack each window with evenly spaced cuts no longer than the requested grain.
+/// A grain longer than the window sets the spacing itself.
+fn filled_grid(
+    window_ms: f64,
+    length_ms: f64,
+    total_ms: f64,
+    grain: Grain,
+) -> Option<(Vec<Edit>, Cycle)> {
+    let window_ms = window_ms.max(length_ms);
+    let per_window = (window_ms / length_ms - 1e-9).ceil().max(1.0);
+    let slot_ms = window_ms / per_window;
+    let count = (total_ms / slot_ms).ceil();
+    if !count.is_finite() || count > PAT_MAX_SLOTS as f64 {
+        return None;
+    }
+    let edits = (0..count as usize)
+        .filter_map(|index| {
+            let place_ms = (index as f64 * slot_ms).round() as i64;
+            let end_ms = ((index + 1) as f64 * slot_ms).min(total_ms).round() as i64;
+            (end_ms > place_ms).then_some(Edit {
+                place_ms,
+                source_ms: Some(place_ms),
+                reversed: false,
+                len_ms: end_ms - place_ms,
+                env_pct: grain.env_pct,
+                fit_source: true,
+                speed_milli: 1000,
+            })
+        })
+        .collect();
+    Some((
+        edits,
+        Cycle {
+            cycle_ms: window_ms,
+            slot_ms,
+        },
+    ))
 }
 
 /// Edits of a parsed script over one beat and a total length, in statement order. `grid N` creates
@@ -393,6 +441,13 @@ fn run(
 ) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = Grain::default_for(beat_ms);
+    let mut length_ms = beat_ms;
+    let implicit_fill = !script.statements.iter().any(|statement| {
+        matches!(
+            statement.op.as_str(),
+            "grid" | "euclid" | "pat" | "poly" | "mix"
+        )
+    });
     let mut seed_value = seed0;
     let mut rng: u64 = seed0;
     let mut cycle: Option<Cycle> = None;
@@ -423,7 +478,10 @@ fn run(
                 }
             }
             "slice" => {
-                if let Some(g) = parse_slice(&s.args, beat_ms) {
+                let relative = s.args.first().is_some_and(|word| word.starts_with(['/', '*']));
+                let chained = relative && i > 0 && script.statements[i - 1].op == "slice";
+                let unit = if chained { length_ms } else { beat_ms };
+                if let Some((mut g, length)) = parse_slice_length(&s.args, unit) {
                     // A grain longer than the source plays to the source's end, the same as one that
                     // fits exactly: the bytes do not change, but the note says the slice was clamped.
                     if g.len_ms as f64 > total_ms {
@@ -433,18 +491,34 @@ fn run(
                             total_ms.floor() as i64
                         ));
                     }
+                    if chained && s.args.len() == 1 {
+                        g.env_pct = grain.env_pct;
+                    }
                     grain = g;
+                    length_ms = length;
+                }
+                if implicit_fill && script.statements.get(i + 1).is_none_or(|next| next.op != "slice") {
+                    if let Some((edits, clock)) = filled_grid(2.0 * beat_ms, length_ms, total_ms, grain) {
+                        list = edits;
+                        cycle = Some(clock);
+                    } else {
+                        notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
+                    }
                 }
             }
             "grid" => {
-                let parsed = match s.args.as_slice() {
-                    [] => Some(None),
-                    [n] => n.parse::<i64>().ok().map(|_| Some(n.as_str())),
-                    _ => None,
-                };
-                if let Some(n) = parsed {
-                    list = grid_starts(n, beat_ms, total_ms, grain);
+                if let Some((n, fill)) = grid_args(&s.args) {
                     let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
+                    if fill {
+                        if let Some((edits, clock)) = filled_grid(beats * beat_ms, length_ms, total_ms, grain) {
+                            list = edits;
+                            cycle = Some(clock);
+                        } else {
+                            notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
+                        }
+                        continue;
+                    }
+                    list = grid_starts(n, beat_ms, total_ms, grain);
                     // One window longer than the source gives one grain at 0 ms: say so, the bytes are the same.
                     if list.len() == 1 && beats * beat_ms >= total_ms {
                         notes.push(format!(
@@ -495,7 +569,7 @@ fn run(
                 }
             }
             "pick" if s.args.first().map(String::as_str) == Some("onset") => {
-                pick_onset(&mut list, onsets);
+                pick_onset(&mut list, onsets, total_ms);
             }
             "pick" if s.args.first().map(String::as_str) == Some("random") => {
                 pick_random(&mut list, &mut rng, total_ms);
@@ -599,7 +673,12 @@ fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64) {
         return;
     }
     for e in list.iter_mut() {
-        e.source_ms = Some((next_u64(rng) % total) as i64);
+        let positions = if e.fit_source {
+            total.saturating_sub(e.len_ms as u64) + 1
+        } else {
+            total
+        };
+        e.source_ms = Some((next_u64(rng) % positions) as i64);
     }
 }
 
@@ -649,11 +728,12 @@ fn snap(list: &mut [Edit], cycle: Option<Cycle>) {
     }
 }
 
-fn pick_onset(list: &mut [Edit], onsets: &[i64]) {
+fn pick_onset(list: &mut [Edit], onsets: &[i64], total_ms: f64) {
     for e in list.iter_mut() {
         let at = e.source_ms.unwrap_or(e.place_ms);
         let i = onsets.partition_point(|&o| o < at);
-        if let Some(&o) = onsets.get(i) {
+        let last = (total_ms.floor() as i64 - e.len_ms).max(0);
+        if let Some(&o) = onsets.get(i).filter(|&&o| !e.fit_source || o <= last) {
             e.source_ms = Some(o);
         } else {
             e.source_ms = Some(at);
@@ -927,8 +1007,8 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             format!("euclid takes hits and steps as two whole numbers with 0 <= hits <= steps and 1 <= steps <= {EUCLID_MAX_STEPS} (euclid 3 8); the list is unchanged"),
         ),
         // A non-numeric or zero grid used to empty the list without a word; `grid` alone is 2 beats.
-        "grid" if !grid_args_parse(args) => Some(
-            "grid takes a whole number of beats above 0 (grid 2), or nothing for 2 beats; the list is unchanged"
+        "grid" if grid_args(args).is_none() => Some(
+            "grid takes a whole number of beats above 0 (grid 2), optionally followed by fill (grid 2 fill); the list is unchanged"
                 .into(),
         ),
         // The seed is a setting, not an operator: a bad one used to keep the old seed silently.
@@ -972,12 +1052,14 @@ fn euclid_args_parse(args: &[String]) -> bool {
     }
 }
 
-/// `grid` takes nothing (2 beats) or one whole number of beats above 0.
-fn grid_args_parse(args: &[String]) -> bool {
-    match args {
-        [] => true,
-        [n] => n.parse::<i64>().is_ok_and(|v| v > 0),
-        _ => false,
+/// A positive window length, with an optional fill modifier.
+fn grid_args(args: &[String]) -> Option<(Option<&str>, bool)> {
+    let fill = args.last().is_some_and(|word| word == "fill");
+    let length = if fill { &args[..args.len() - 1] } else { args };
+    match length {
+        [] => Some((None, fill)),
+        [n] if n.parse::<i64>().is_ok_and(|v| v > 0) => Some((Some(n), fill)),
+        _ => None,
     }
 }
 
@@ -1807,6 +1889,75 @@ mod tests {
     }
 
     #[test]
+    fn fill_uses_short_grains_without_leaving_a_tail_gap() {
+        let edits = evaluate(&parse("slice /3 | grid 1 fill"), 500.0, 1100.0);
+        let edges: Vec<_> = edits
+            .iter()
+            .map(|grain| (grain.place_ms, grain.place_ms + grain.len_ms))
+            .collect();
+        assert_eq!(
+            edges,
+            [
+                (0, 167),
+                (167, 333),
+                (333, 500),
+                (500, 667),
+                (667, 833),
+                (833, 1000),
+                (1000, 1100)
+            ]
+        );
+    }
+
+    #[test]
+    fn consecutive_slices_compose_and_use_a_filled_grid_by_default() {
+        let edits = evaluate(&parse("slice /3 env 24 | slice *2"), 500.0, 1000.0);
+        let lengths: Vec<_> = edits
+            .iter()
+            .map(|grain| (grain.place_ms, grain.len_ms))
+            .collect();
+        assert_eq!(lengths, [(0, 333), (333, 334), (667, 333)]);
+        assert!(edits.iter().all(|grain| grain.env_pct == 24));
+        let long = evaluate(&parse("slice *2 | grid 1 fill"), 500.0, 2000.0);
+        assert_eq!(
+            long.iter().map(|grain| grain.place_ms).collect::<Vec<_>>(),
+            [0, 1000]
+        );
+    }
+
+    #[test]
+    fn fill_keeps_explicit_pattern_rests_and_bounds_the_number_of_grains() {
+        let edits = evaluate(&parse("slice /4 | grid 1 fill | pat x..."), 500.0, 1500.0);
+        assert_eq!(
+            edits.iter().map(|grain| grain.place_ms).collect::<Vec<_>>(),
+            [0, 500, 1000]
+        );
+        let (large, notes) = evaluate_with_notes(
+            &parse("slice 1 | grid 1 fill"),
+            500.0,
+            (PAT_MAX_SLOTS + 1) as f64,
+            &[],
+        );
+        assert!(large.is_empty());
+        assert!(notes
+            .iter()
+            .any(|note| note.contains("filled grid exceeds")));
+    }
+
+    #[test]
+    fn filled_grains_pick_source_positions_that_fit_the_whole_cut() {
+        for script in [
+            "seed 7 | slice /3 | grid 1 fill | pick random",
+            "slice /3 | grid 1 fill | pick onset",
+        ] {
+            let edits = evaluate_with_onsets(&parse(script), 500.0, 1000.0, &[45, 995]);
+            assert!(edits
+                .iter()
+                .all(|grain| { grain.source_ms.unwrap() + grain.len_ms <= 1000 }));
+        }
+    }
+
+    #[test]
     fn grid_bad_or_zero_n_gives_no_grains_and_a_later_placement_replaces_the_list() {
         assert!(evaluate(&parse("grid 0"), 500.0, 2000.0).is_empty());
         assert!(evaluate(&parse("grid x"), 500.0, 2000.0).is_empty());
@@ -1855,7 +2006,9 @@ mod tests {
         assert_eq!(s.statements.len(), 2);
         assert_eq!(
             s.notes,
-            ["'eucld 3 8' (statement 2): unknown operator 'eucld' (dropped); did you mean 'euclid'?"]
+            [
+                "'eucld 3 8' (statement 2): unknown operator 'eucld' (dropped); did you mean 'euclid'?"
+            ]
         );
     }
 
@@ -1960,7 +2113,9 @@ mod tests {
         assert_eq!(s.statements.len(), 2);
         assert_eq!(
             s.notes,
-            ["'eucld 3 8' (statement 3, line 4): unknown operator 'eucld' (dropped); did you mean 'euclid'?"]
+            [
+                "'eucld 3 8' (statement 3, line 4): unknown operator 'eucld' (dropped); did you mean 'euclid'?"
+            ]
         );
     }
 

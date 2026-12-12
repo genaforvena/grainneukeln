@@ -49,6 +49,7 @@ a WAV name: its extension is replaced, so `out.mp3` also writes `out.wav` and `o
 | operator | what it does | example | status |
 |----------|--------------|---------|--------|
 | `grid N` | one window per N beats, a grain at each window's start (default 2) | `grid 2` | works (constant tempo) |
+| `grid N fill` | tile each window with short grains, or space longer grains by their own length | `slice /3 \| grid 1 fill` | works |
 | `slice LEN [env PCT]` | grain length and edge taper for the grains after it | `slice /2`, `slice 250 env 0` | works |
 | `pick random` | source position of each grain, uniform over the source | `pick random` | works |
 | `pick onset` | the first sharp attack at or after each grain's own time | `pick onset` | works |

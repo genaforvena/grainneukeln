@@ -46,7 +46,9 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
         || args.first().map(String::as_str) == Some("-h")
     {
         println!("{usage}");
-        println!("Evaluates a gk script over SOURCE and writes OUT.wav and OUT.mp3 (the script is the whole program).");
+        println!(
+            "Evaluates a gk script over SOURCE and writes OUT.wav and OUT.mp3 (the script is the whole program)."
+        );
         println!("--dump-grains PATH writes the edit list as `place_ms source_ms reversed` lines.");
         return ExitCode::SUCCESS;
     }
@@ -66,7 +68,9 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             }
         } else if w == "--seed" || w.starts_with("--seed=") {
             // The README says the script form has no --seed flag: the seed is a `seed N` statement.
-            eprintln!("the script form has no --seed flag: write `seed N` in the script, e.g. `gk -e 'seed 7 | grid 2 | pick random' SOURCE OUT.wav`");
+            eprintln!(
+                "the script form has no --seed flag: write `seed N` in the script, e.g. `gk -e 'seed 7 | grid 2 | pick random' SOURCE OUT.wav`"
+            );
             return ExitCode::from(2);
         } else {
             positional.push(w.clone());
@@ -217,7 +221,9 @@ impl Preview {
         let backend = if play {
             let found = gk_tui::player::detect(gk_tui::player::on_path);
             if found.is_none() {
-                eprintln!("no player found (ffplay, afplay, paplay, aplay): the renders are exported only");
+                eprintln!(
+                    "no player found (ffplay, afplay, paplay, aplay): the renders are exported only"
+                );
             }
             found
         } else {
@@ -588,6 +594,7 @@ mod tests {
             reversed,
             len_ms,
             env_pct: 0,
+            fit_source: false,
             speed_milli: 1000,
         }
     }
