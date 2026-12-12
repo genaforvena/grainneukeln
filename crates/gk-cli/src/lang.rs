@@ -408,9 +408,17 @@ fn run_script(
 /// not silently dropped from the plan.
 fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
     let rate = source.sample_rate;
+    let minimum = if edits.iter().all(|edit| edit.fill_ms.is_some()) {
+        0
+    } else {
+        source.frames()
+    };
     let end = edits
         .iter()
         .map(|e| {
+            if let Some(span) = e.fill_ms {
+                return gk_mix::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
+            }
             let len_ms = if e.speed_milli > 0 && e.speed_milli != 1000 {
                 gk_mix::stretched_grain_ms(e.len_ms.max(1), rate, e.speed_milli as f64 / 1000.0)
             } else {
@@ -419,7 +427,7 @@ fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
             gk_mix::ms_to_frames(e.place_ms.max(0), rate)
                 .saturating_add(gk_mix::ms_to_frames(len_ms.max(1), rate).max(1))
         })
-        .fold(source.frames(), usize::max);
+        .fold(minimum, usize::max);
     if end > MAX_RENDER_FRAMES {
         return Err(format!(
             "stretch is too small: the last grain ends at {end} frames ({} s at {rate} Hz), past the {MAX_RENDER_FRAMES}-frame limit; use a larger factor",
@@ -480,6 +488,15 @@ fn render(
                 }
             }
         }
+        let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
+        if let Some(span) = e.fill_ms {
+            let slot_end = gk_mix::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
+            fit_grain_to_slot(&mut grain.samples, ch, slot_end.saturating_sub(at));
+        }
+        let n = grain.frames();
+        if n == 0 {
+            continue;
+        }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
         if let Some(b) = band {
             // The band is per grain, on the cut and shaped piece, as amc's `c` filters each slice.
@@ -488,7 +505,6 @@ fn render(
                 Err(msg) => notes.push(format!("band not applied to a grain: {msg}")),
             }
         }
-        let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
         // `end` was planned from this grain's place and length, so `at + n` fits unless speed
         // stretched the grain; the clip keeps that case inside the buffer instead of panicking.
         let n = n.min(end.saturating_sub(at));
@@ -504,6 +520,23 @@ fn render(
         channels: source.channels,
         sample_rate: rate,
     })
+}
+
+/// Keep all frames in a filled slot covered. Reflect a short cut at its edges so
+/// the same endpoint samples meet, instead of jumping to the start.
+fn fit_grain_to_slot(samples: &mut Vec<f32>, channels: usize, frames: usize) {
+    let original = samples.len() / channels;
+    if frames <= original {
+        samples.truncate(frames * channels);
+        return;
+    }
+    let period = 2 * original;
+    samples.reserve((frames - original) * channels);
+    for frame in original..frames {
+        let offset = frame % period;
+        let from = offset.min(period - 1 - offset) * channels;
+        samples.extend_from_within(from..from + channels);
+    }
 }
 
 /// Linear fade in and out over `env_pct` % of the grain (split between the two edges), `0` = no taper.
@@ -594,7 +627,7 @@ mod tests {
             reversed,
             len_ms,
             env_pct: 0,
-            fit_source: false,
+            fill_ms: None,
             speed_milli: 1000,
         }
     }
@@ -608,6 +641,32 @@ mod tests {
         assert_eq!(out.samples[10..15], [20.0, 21.0, 22.0, 23.0, 24.0]);
         assert_eq!(out.samples[..10], [0.0; 10]);
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn filled_slots_cover_the_stretched_timeline_in_both_directions() {
+        let mut src = ramp(1000);
+        src.samples.fill(0.5);
+        for (factor, end) in [("0.5", 2000), ("2", 500)] {
+            let script =
+                gk_lang::parse(&format!("slice /4 env 0 | grid 1 fill | stretch {factor}"));
+            let edits = gk_lang::evaluate(&script, 500.0, 1000.0);
+            let out = render(&src, &edits, None, &mut Vec::new()).unwrap();
+            assert_eq!(out.samples, vec![0.5; end]);
+        }
+    }
+
+    #[test]
+    fn short_stereo_cuts_reflect_their_edges_to_fill_a_slot() {
+        let mut samples = vec![1.0, -1.0, 2.0, -2.0, 3.0, -3.0];
+        fit_grain_to_slot(&mut samples, 2, 8);
+        assert_eq!(
+            samples,
+            [
+                1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 3.0, -3.0, 2.0, -2.0, 1.0, -1.0, 1.0, -1.0, 2.0,
+                -2.0
+            ]
+        );
     }
 
     #[test]

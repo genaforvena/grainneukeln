@@ -153,6 +153,9 @@ To pack several short cuts into each beat, use a pattern with a hit in each slot
 a tiny leftover cut at the end of the window. A grain longer than the window sets the spacing itself.
 Source picks in a filled grid fit the whole grain inside the source. Use `grid N` for one cut per
 window, or `pat` to write the rests yourself.
+Filled slots follow `stretch` as the output timeline moves. A cut made shorter by `speed` reflects
+at its edges to cover its slot. A longer cut ends at the slot boundary. These rules cover the planned
+timeline. Quiet material within the source and explicit rests are still audible as quiet.
 
 **`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here).
 Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). Status: written in gk-lang.

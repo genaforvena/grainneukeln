@@ -126,7 +126,9 @@ fn play_needs_a_terminal_and_piped_input_stays_export_only() {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let src = dir.join("src.wav");
     write_silent_wav(&src, 44100);
-    let (ok, stderr) = run_repl(cli, &["--play"], &src, &dir.join("out"), b"grid 2\n");
+    // The CLI rejects the pipe before reading it. An empty input still makes stdin
+    // a pipe, without racing a write against that expected exit.
+    let (ok, stderr) = run_repl(cli, &["--play"], &src, &dir.join("out"), b"");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!ok, "--play with piped input is refused: {stderr}");
     assert!(

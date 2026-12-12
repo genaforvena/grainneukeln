@@ -20,8 +20,8 @@ pub struct Edit {
     /// Grain length (ms) and edge taper (% of the grain) in effect when the statement ran.
     pub len_ms: i64,
     pub env_pct: i64,
-    /// Covered placements require the entire grain to fit inside the source.
-    pub fit_source: bool,
+    /// Filled placements reserve this much output time and require a complete source cut.
+    pub fill_ms: Option<i64>,
     /// Per-grain playback speed in thousandths (1000 = 1.0, pitch kept), set by `speed` (`ss` alias).
     pub speed_milli: i64,
 }
@@ -188,7 +188,7 @@ fn slot_edits(slots: Vec<f64>, grain: Grain) -> Vec<Edit> {
                 reversed: false,
                 len_ms: grain.len_ms,
                 env_pct: grain.env_pct,
-                fit_source: false,
+                fill_ms: None,
                 speed_milli: 1000,
             }
         })
@@ -309,7 +309,7 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -
             reversed: false,
             len_ms: grain.len_ms,
             env_pct: grain.env_pct,
-            fit_source: false,
+            fill_ms: None,
             speed_milli: 1000,
         });
         i += 1;
@@ -342,7 +342,7 @@ fn filled_grid(
                 reversed: false,
                 len_ms: end_ms - place_ms,
                 env_pct: grain.env_pct,
-                fit_source: true,
+                fill_ms: Some(end_ms - place_ms),
                 speed_milli: 1000,
             })
         })
@@ -407,7 +407,12 @@ pub fn evaluate_with_band(
         .filter(|e| e.place_ms > 0 && (e.place_ms as f64 / mix.stretch).round() as i64 == 0)
         .count();
     for e in list.iter_mut() {
-        e.place_ms = (e.place_ms as f64 / mix.stretch).round() as i64;
+        let place = (e.place_ms as f64 / mix.stretch).round() as i64;
+        if let Some(span) = e.fill_ms {
+            let end = (e.place_ms.saturating_add(span) as f64 / mix.stretch).round() as i64;
+            e.fill_ms = Some(end.saturating_sub(place));
+        }
+        e.place_ms = place;
     }
     if piled > 0 {
         notes.push(format!(
@@ -673,7 +678,7 @@ fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64) {
         return;
     }
     for e in list.iter_mut() {
-        let positions = if e.fit_source {
+        let positions = if e.fill_ms.is_some() {
             total.saturating_sub(e.len_ms as u64) + 1
         } else {
             total
@@ -733,7 +738,7 @@ fn pick_onset(list: &mut [Edit], onsets: &[i64], total_ms: f64) {
         let at = e.source_ms.unwrap_or(e.place_ms);
         let i = onsets.partition_point(|&o| o < at);
         let last = (total_ms.floor() as i64 - e.len_ms).max(0);
-        if let Some(&o) = onsets.get(i).filter(|&&o| !e.fit_source || o <= last) {
+        if let Some(&o) = onsets.get(i).filter(|&&o| e.fill_ms.is_none() || o <= last) {
             e.source_ms = Some(o);
         } else {
             e.source_ms = Some(at);
