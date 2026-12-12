@@ -243,7 +243,8 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `AudioSegment`, so the stretch sees int16 samples; the Rust mix is f32 and the phase vocoder is not
   scale-invariant to that rounding (`m lib s 1.3 env 8`: 4103 LSB against the unquantised input,
   4 LSB after quantising to the int16 grid first, against the seeded Python render `seed 7`).
-  Quantise before stretching, exactly as the WAV export does. Per-grain `ss` (Python `_create_chunk`)
+  Quantise before stretching, exactly as the WAV export does: `round(v * 32768)` clamped to int16,
+  not floor (floor is a half-LSB bias on every sample; oracle ruling 2026-12-12). Per-grain `ss` (Python `_create_chunk`)
   stretches each grain slot with `change_tempo`, and `gk-grains::plan_rw_speed` fills each window while its
   stretched output is below the step, as Python `while chunk_total < int(step)` does. F1 `amc l 250 ss 2`
   gives 77168 frames at seeds 1 and 2, the Python count at the same seeds. No sample-level oracle row for

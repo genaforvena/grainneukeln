@@ -199,9 +199,12 @@ pub struct M1Trace {
 pub fn apply_whole_track_speed(mut mix: Audio, speed: Option<f64>) -> Result<Audio, String> {
     match speed {
         Some(s) if s != 1.0 => {
+            // Python's mix is int16 already (`np.round(np.clip(out, -1, 1) * (2**15 - 1))` in
+            // change_audioseg_tempo, then a pydub segment), so the inverse on our f32 grid is
+            // round, not floor: floor was a half-LSB bias on every sample (oracle ruling #1915).
             for v in mix.samples.iter_mut() {
                 *v = (v.clamp(-1.0, 1.0) * 32768.0)
-                    .floor()
+                    .round()
                     .clamp(-32768.0, 32767.0)
                     / 32768.0;
             }
