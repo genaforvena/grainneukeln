@@ -22,12 +22,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   off there (826dbe7). Not yet run on a Mac or Windows machine.
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).
 
-- **A final hit inside a partial slot is kept** (this commit): `pat xxxx` or `euclid` over a source whose length is not a whole number of slots lost its last hit (4.1 s source: 32 grains, now 33). `m q` keeps the Python program's count; the two can differ by one grain.
-- **Bad arguments say so** (this commit): `backwards 2`, `ss 0` and `mirror 3` are dropped with a note that says what stayed the same; before, they were silently ignored. The WAV is unchanged.
-- **Malformed slice says so** (this commit): `slice 250%`, `slice 0` and `slice 250 env 200` are dropped with a note; the slice length stays as it was. Before, they were silently ignored.
-- **Common wrong words get a hint** (this commit): `slower`, `faster`, `speed` and `tempo` say "did you mean 'stretch'", and `reverse` says "did you mean 'backwards'". The dropped statement is unchanged.
-- **A mute past its window says so** (this commit): `grid 1 | mute 2` (beat 2 is past a one-beat window) prints `note: 'mute 2': beat 2 is past the window ...` and the other beats still apply; before, the beat was silently ignored. A `mute` with no grid before it now says so too.
-- **Malformed euclid, poly, mute, stretch and mix say so** (this commit): `euclid x 8`, `poly 4 against x`, `mute x`, bare `stretch` and bare `mix` in a script are dropped with a note; before, they were silently ignored. The WAV is unchanged for the rest of the script.
+- **A final hit inside a partial slot is kept** (cb3c365): `pat xxxx` or `euclid` over a source whose length is not a whole number of slots lost its last hit (4.1 s source: 32 grains, now 33). `m q` keeps the Python program's count; the two can differ by one grain.
+- **Bad arguments say so** (6abc6a2): `backwards 2`, `ss 0` and `mirror 3` are dropped with a note that says what stayed the same; before, they were silently ignored. The WAV is unchanged.
+- **Malformed slice says so** (c459cd0): `slice 250%`, `slice 0` and `slice 250 env 200` are dropped with a note; the slice length stays as it was. Before, they were silently ignored.
+- **Common wrong words get a hint** (12cc7e2): `slower`, `faster`, `speed` and `tempo` say "did you mean 'stretch'", and `reverse` says "did you mean 'backwards'". The dropped statement is unchanged.
+- **A mute past its window says so** (62cc6dc): `grid 1 | mute 2` (beat 2 is past a one-beat window) prints `note: 'mute 2': beat 2 is past the window ...` and the other beats still apply; before, the beat was silently ignored. A `mute` with no grid before it now says so too.
+- **Malformed euclid, poly, mute, stretch and mix say so** (1671df7): `euclid x 8`, `poly 4 against x`, `mute x`, bare `stretch` and bare `mix` in a script are dropped with a note; before, they were silently ignored. The WAV is unchanged for the rest of the script.
 - **README opens with the language** (dc2c738): one-liner, file example, the operator table with status, and the error behaviour; `amc` is now a Shorthand section. `amc` output is not yet byte-identical to its script.
 - **The REPL and stdin scripts** (fd872a9, fe832d7): `gk repl SOURCE OUTDIR` runs one script per line, `gk -e -` and
   `gk run -` read the script from stdin, and `--play` (a terminal) auditions each render. A reopened OUTDIR keeps its
@@ -42,14 +42,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Empty scripts and a leading `--seed` say so** (d499630): `gk -e ''` says the script is empty, and `--seed` before a
   script gets the sentence that `--seed` is for amc (write `seed N` in the script).
 - **`snap` trims and pads like pydub** (0eebdb4): `snap_to_length` ports pydub's millisecond-based trim/pad branch.
-- **An absurd pattern returns instead of hanging** (this commit): `pat +9999999999,1` used to build a ten-gigabyte
+- **An absurd pattern returns instead of hanging** (a8cd2d1): `pat +9999999999,1` used to build a ten-gigabyte
   slot vector and `pat x cyc 0.00001` used to place millions of grains for minutes; the pattern length is capped at
   1048576 slots and a placement at 65536 slots over the source, each with a note (or the usual "pattern not understood").
 - **`band` in scripts** (ec7a6ab): `band LOW HIGH` band-passes every grain with the same filter as amc's `c`, `band raw`
   turns it off, and a malformed band is dropped with a note that says the band is unchanged. It changes the audio only;
   the `--dump-grains` log is the same with and without it.
-- **An absurd `poly` count returns instead of hanging**: each stream count is capped at 1024 (`POLY_MAX_HITS`, like
-  `euclid`'s steps); `poly 1000000007 against 3` was still building its list after five minutes, and is now dropped
+- **An absurd `poly` count returns instead of hanging** (f3923bf): each stream count is capped at 1024 (`POLY_MAX_HITS`,
+  like `euclid`'s steps); `poly 1000000007 against 3` was still building its list after five minutes, and is now dropped
   with a note naming the limit.
 
 ## What does not work yet
@@ -69,15 +69,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   7 s per source minute, so a 61-minute source needs about 7.7 GB and roughly 7 minutes on one core. Snap is not the
   cause (the no-snap run stalls too). Until the mix streams, keep sources under about 40 minutes on the 5 GiB plant.
   The bot already trims sources to 25 minutes.
-- **Missing output directory:** when the output's directory cannot be created, the error now names that directory
-  (`cannot write OUT: the directory DIR could not be created: permission denied`) instead of blaming the file.
-  A missing directory that can be created is still created as before.
+- **Missing output directory:** when the output's directory cannot be created, the error names that directory
+  (`cannot write OUT: the directory DIR could not be created: permission denied`) instead of blaming the file
+  (a51e852, 8b50c03). A missing directory that can be created is still created as before.
 - **Cross-target builds:** the host lacks the C cross toolchain, so the musl, Windows and macOS checks are UNKNOWN
   locally. CI is the authority.
 
-- **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`.
+- **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`. (This and the next two bullets belong under New, not here.)
 - **gk run FILE SOURCE OUT.wav:** the gk language runs from the binary (`gk -e 'script'`, `gk run FILE`, `gk repl`,
-  `--dump-grains PATH`); a bad statement is dropped with a note and the rest runs. Not yet in the README (L3 step).
+  `--dump-grains PATH`); a bad statement is dropped with a note and the rest runs. The README documents all of these.
 - **cut to a missing directory:** `gk cut SRC NODIR` says `no such directory` and exits 3 instead of printing
   `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).
 - **quoted patterns:** `gk -e 'grid 1 | pat "x..x"'` now equals `pat x..x`; an unresolvable pattern is dropped with a
@@ -92,15 +92,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   the bot's own repo, not gk).
 - TUI source panel: a file with no beat (too steady or silent) now reads "Loaded, but 0 beats — source too steady/silent
   to latch a pulse" with no tick, as the Python panel did (novice-independent; oracle row 45, mishe #1144).
-- **gk -e / gk run --dump-grains PATH:** writes the script's edit list as `place_ms source_ms reversed` lines (the grid modes' columns), so the release build can be diffed against the `gk_lang_*_golden.tsv` files. Not yet in the README (L3 step).
+- **gk -e / gk run --dump-grains PATH:** writes the script's edit list as `place_ms source_ms reversed` lines (the grid modes' columns), so the release build can be diffed against the `gk_lang_*_golden.tsv` files (55aa434).
 - **gk --help lists the script forms** (`gk -e`, `gk run`) with a note that a script without `seed N` is seed 0 and that `--seed` is amc only (porter, novice #1233/#1234). Help text only; the flag set is unchanged.
-- **A mute that removes every grain says so** (this commit): `grid 2 | mute 1,2` prints `mute removed every grain: nothing to write` (was the 'placed no grains' line). `mute K` does nothing on a window shorter than K beats; docs/language.md and README say so.
-- **Write errors read plainly** (this commit): a file that cannot be written prints `UNKNOWN: cannot write PATH: is a directory` style text without the raw `(os error N)` suffix; exit 3 is documented in the README Errors section (novice PROGRAM #1288). `docs/language.md`: `stretch R` divides times by R (summary fixed, novice DOCS #1289); a `slice` after `grid` changes nothing (novice DOCS #1292).
-- **A script's output folder that cannot be made is named** (this commit): `gk -e` now says `UNKNOWN: cannot write PATH: the directory DIR could not be created: ...` like the amc form (was only `permission denied` on the file; novice #1004 on the script path). Test `missing_out_dir_script.rs`.
-- **`pick onset` works from the command line** (this commit): `gk -e` and `gk run` passed an empty onset list, so `grid 2 | pick onset` left every grain where it was (README said it works). The CLI now runs the onset detector when a script has `pick onset`. Test `pick_onset_from_the_cli_moves_the_grains`.
+- **A mute that removes every grain says so** (872b14e): `grid 2 | mute 1,2` prints `mute removed every grain: nothing to write` (was the 'placed no grains' line). `mute K` does nothing on a window shorter than K beats; docs/language.md and README say so.
+- **Write errors read plainly** (8a4b8ed): a file that cannot be written prints `UNKNOWN: cannot write PATH: is a directory` style text without the raw `(os error N)` suffix; exit 3 is documented in the README Errors section (novice PROGRAM #1288). `docs/language.md`: `stretch R` divides times by R (summary fixed, novice DOCS #1289); a `slice` after `grid` changes nothing (novice DOCS #1292).
+- **A script's output folder that cannot be made is named** (8b50c03): `gk -e` now says `UNKNOWN: cannot write PATH: the directory DIR could not be created: ...` like the amc form (was only `permission denied` on the file; novice #1004 on the script path). Test `missing_out_dir_script.rs`.
+- **`pick onset` works from the command line** (5079f9f): `gk -e` and `gk run` passed an empty onset list, so `grid 2 | pick onset` left every grain where it was (README said it works). The CLI runs the onset detector when a script has `pick onset`. Test `pick_onset_from_the_cli_moves_the_grains`.
 - **`pat SPEC rot N`** rotates a pattern's cycle left by N slots (negative goes right), as the amc `rot` does (e.g. `grid 1 | pat tresillo rot 1`). Test `pat_rot_rotates_the_cycle_left_and_a_bad_rot_leaves_the_list_alone`; docs/language.md and README pattern row. `acc` is still not written.
-- **`pick` and bare `slice` say when they are dropped** (this commit): `grid 2 | pick 0`, `pick random 2`, bare `pick` and bare `slice` used to change nothing without a word; now they give a note `pick takes random or onset ... (dropped)` (or the slice message) and the rest of the script runs. Test `a_bare_or_unknown_pick_or_slice_says_so`.
-- **`euclid`, `grid` and `seed` say when their arguments are wrong** (this commit): `euclid 3 0`, `euclid 9 8`, `grid 0`, `grid x` and `seed x` used to empty the list or keep the old seed without a word; now they give a note and the rest of the script runs. `euclid 0 8` (a rest) stays valid. Test `a_degenerate_euclid_grid_or_seed_says_so`.
+- **`pick` and bare `slice` say when they are dropped** (c0a761f): `grid 2 | pick 0`, `pick random 2`, bare `pick` and bare `slice` used to change nothing without a word; now they give a note `pick takes random or onset ... (dropped)` (or the slice message) and the rest of the script runs. Test `a_bare_or_unknown_pick_or_slice_says_so`.
+- **`euclid`, `grid` and `seed` say when their arguments are wrong** (1a3f416): `euclid 3 0`, `euclid 9 8`, `grid 0`, `grid x` and `seed x` used to empty the list or keep the old seed without a word; now they give a note and the rest of the script runs. `euclid 0 8` (a rest) stays valid. Test `a_degenerate_euclid_grid_or_seed_says_so`.
 - **The docs say what `mute` matches** (d8fbad6, 7b97ea6, 9e3ed45, 88af7e9): only grains that start exactly on a
   listed beat of the window the last placement set (`pat` keeps its own cycle), so a hit between beats stays
   (`grid 1 | pat xxxxxxxx | mute 1`: 189 grains become 165 on a 120 BPM click); a one-hit-per-beat pattern
