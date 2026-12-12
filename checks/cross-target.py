@@ -48,15 +48,31 @@ def installed_targets(rustup: str) -> set[str] | None:
     return {line.strip() for line in out.splitlines() if line.strip()}
 
 
-def built_crates(cargo: str) -> set[str] | None:
-    """Crates in the build graph of any delivery target (normal and build deps, all platforms)."""
+def target_graph(cargo: str, target: str) -> set[str] | None:
+    """Crates a delivery target builds (normal and build deps, that target's platform deps)."""
     try:
-        out = subprocess.run([cargo, "tree", "--workspace", "--target", "all", "-e", "normal,build",
+        out = subprocess.run([cargo, "tree", "--workspace", "--target", target, "-e", "normal,build",
                               "--prefix", "none", "--format", "{p}"],
                              cwd=ROOT, capture_output=True, text=True, timeout=120, check=True).stdout
     except (subprocess.SubprocessError, OSError):
         return None
-    names = {line.split()[0] for line in out.splitlines() if line.strip()}
+    return {line.split()[0] for line in out.splitlines() if line.strip()}
+
+
+def built_crates(cargo: str) -> set[str] | None:
+    """Union of the delivery targets' graphs.
+
+    NOT `cargo tree --target all`: that unions every platform a dependency can build for (Android
+    jni/ndk, wasm web-sys, Linux alsa via cpal), so it reported crates no delivery target compiles
+    (oracle 2026-12-12: all five TARGETS have zero flagged crates, --target all had six). The rule
+    is unchanged: a C-backed crate in a delivery target's graph is still RED.
+    """
+    names: set[str] = set()
+    for target in TARGETS:
+        graph = target_graph(cargo, target)
+        if graph is None:
+            return None
+        names |= graph
     return names or None
 
 
