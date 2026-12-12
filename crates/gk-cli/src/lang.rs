@@ -336,7 +336,8 @@ fn run_script(
     } else {
         Vec::new()
     };
-    let (edits, run_notes) = gk_lang::evaluate_with_notes(&script, beat_ms, total_ms, &onsets);
+    let ((edits, run_notes), band) =
+        gk_lang::evaluate_with_band(&script, beat_ms, total_ms, &onsets);
     notes.extend(run_notes.iter().cloned());
     if edits.is_empty() {
         // Same script without its `mute` statements: if that places grains, mute removed them all.
@@ -385,7 +386,7 @@ fn run_script(
         }
     }
     let mut render_notes = Vec::new();
-    let rendered = render(source, &edits, &mut render_notes).map_err(|msg| (2, msg))?;
+    let rendered = render(source, &edits, band, &mut render_notes).map_err(|msg| (2, msg))?;
     notes.extend(render_notes.iter().cloned());
     let grains = edits.len();
     let wav = write_wav_mp3(out, rendered, grains)?;
@@ -427,7 +428,12 @@ fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
 /// source's end is heard instead of cut off, because the buffer is as long as `planned_frames` says.
 /// A grain reads `source_ms` (or its own place when the source position is unbound) for `len_ms`,
 /// then optionally runs `speed` (pitch kept), its edge taper and its reverse flag, and is added at `place_ms`.
-fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Result<Audio, String> {
+fn render(
+    source: &Audio,
+    edits: &[Edit],
+    band: Option<gk_lang::Band>,
+    notes: &mut Vec<String>,
+) -> Result<Audio, String> {
     let ch = usize::from(source.channels.max(1));
     let rate = source.sample_rate;
     let frames = source.frames();
@@ -469,6 +475,13 @@ fn render(source: &Audio, edits: &[Edit], notes: &mut Vec<String>) -> Result<Aud
             }
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
+        if let Some(b) = band {
+            // The band is per grain, on the cut and shaped piece, as amc's `c` filters each slice.
+            match gk_filter::band_pass(&grain, b.low, b.high) {
+                Ok(g) => grain = g,
+                Err(msg) => notes.push(format!("band not applied to a grain: {msg}")),
+            }
+        }
         let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
         // `end` was planned from this grain's place and length, so `at + n` fits unless speed
         // stretched the grain; the clip keeps that case inside the buffer instead of panicking.
@@ -583,7 +596,8 @@ mod tests {
     fn a_grain_lands_at_its_place_and_reads_its_source_span() {
         let src = ramp(100);
         let mut notes = Vec::new();
-        let out = render(&src, &[edit(10, 20, 5, false)], &mut notes).expect("within the limit");
+        let out =
+            render(&src, &[edit(10, 20, 5, false)], None, &mut notes).expect("within the limit");
         assert_eq!(out.samples[10..15], [20.0, 21.0, 22.0, 23.0, 24.0]);
         assert_eq!(out.samples[..10], [0.0; 10]);
         assert!(notes.is_empty());
@@ -593,7 +607,8 @@ mod tests {
     fn a_reversed_grain_plays_its_span_backwards() {
         let src = ramp(100);
         let mut notes = Vec::new();
-        let out = render(&src, &[edit(0, 20, 4, true)], &mut notes).expect("within the limit");
+        let out =
+            render(&src, &[edit(0, 20, 4, true)], None, &mut notes).expect("within the limit");
         assert_eq!(out.samples[..4], [23.0, 22.0, 21.0, 20.0]);
     }
 
@@ -604,6 +619,7 @@ mod tests {
         let out = render(
             &src,
             &[edit(0, 8, 50, false), edit(0, 50, 5, false)],
+            None,
             &mut notes,
         )
         .expect("within the limit");
@@ -614,10 +630,58 @@ mod tests {
     fn a_grain_placed_past_the_source_end_grows_the_output_and_is_heard() {
         let src = ramp(10);
         let mut notes = Vec::new();
-        let out = render(&src, &[edit(20, 0, 5, false)], &mut notes).expect("within the limit");
+        let out =
+            render(&src, &[edit(20, 0, 5, false)], None, &mut notes).expect("within the limit");
         assert_eq!(out.frames(), 25);
         assert_eq!(out.samples[20..25], [0.0, 1.0, 2.0, 3.0, 4.0]);
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn a_band_filters_each_grain_and_leaves_the_log_alone() {
+        // 2 s of a 200 Hz tone plus a 5000 Hz tone at 22050 Hz: the band keeps the low one.
+        let rate = 22050;
+        let samples: Vec<f32> = (0..rate * 2)
+            .map(|i| {
+                let t = i as f32 / rate as f32;
+                (t * 200.0 * std::f32::consts::TAU).sin() * 0.5
+                    + (t * 5000.0 * std::f32::consts::TAU).sin() * 0.5
+            })
+            .collect();
+        let src = Audio {
+            samples,
+            channels: 1,
+            sample_rate: rate,
+        };
+        let grain = [edit(0, 0, 500, false)];
+        let mut notes = Vec::new();
+        let plain = render(&src, &grain, None, &mut notes).expect("within the limit");
+        let banded = render(
+            &src,
+            &grain,
+            Some(gk_lang::Band {
+                low: 100.0,
+                high: 500.0,
+            }),
+            &mut notes,
+        )
+        .expect("within the limit");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_ne!(plain.samples, banded.samples, "the band changed nothing");
+        // Energy at the 5000 Hz bin (Goertzel, one period of 441 samples at 22050 Hz): the band removes it.
+        let energy = |s: &[f32], f: f32| {
+            let (re, im) = s
+                .iter()
+                .enumerate()
+                .fold((0.0f64, 0.0f64), |(re, im), (i, &v)| {
+                    let a = std::f64::consts::TAU * f as f64 * i as f64 / rate as f64;
+                    (re + f64::from(v) * a.cos(), im - f64::from(v) * a.sin())
+                });
+            re * re + im * im
+        };
+        let before = energy(&plain.samples, 5000.0);
+        let after = energy(&banded.samples, 5000.0);
+        assert!(after < before / 100.0, "5000 Hz energy {before} -> {after}");
     }
 
     #[test]

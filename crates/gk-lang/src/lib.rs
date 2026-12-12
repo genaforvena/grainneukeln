@@ -83,6 +83,29 @@ pub fn parse_slice(args: &[String], beat_ms: f64) -> Option<Grain> {
     Some(Grain { len_ms, env_pct })
 }
 
+/// The `band` setting: the one band-pass every rendered grain goes through (Hz), as amc's
+/// `c LOW HIGH`. `None` is no band (`c raw`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Band {
+    pub low: f64,
+    pub high: f64,
+}
+
+/// Parse the words of a `band` statement: `LOW HIGH` in Hz, two positive finite numbers with
+/// `LOW < HIGH` (the same edges amc's `c` takes). `raw` on its own turns the band off. Anything
+/// else is `None` (the band is kept).
+pub fn parse_band(args: &[String]) -> Option<Option<Band>> {
+    match args {
+        [word] if word == "raw" => Some(None),
+        [low, high] => {
+            let edge = |w: &str| w.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
+            let (low, high) = (edge(low)?, edge(high)?);
+            (low < high).then_some(Some(Band { low, high }))
+        }
+        _ => None,
+    }
+}
+
 /// Output times (ms, rounded) of the hits of `E(k, n)` tiled over `total_ms`: the placement that the
 /// `euclid k n` statement gives. `beat_ms` is one beat and the cycle is one beat, as in `m q`.
 /// Source is the identity (docs/language.md, "Evaluation order"): each hit reads the source at its
@@ -313,43 +336,59 @@ pub fn evaluate_with_notes(
     total_ms: f64,
     onsets: &[i64],
 ) -> (Vec<Edit>, Vec<String>) {
-    let mut stretch = 1.0;
+    evaluate_with_band(script, beat_ms, total_ms, onsets).0
+}
+
+/// As `evaluate_with_notes`, and the band the script set (`band LOW HIGH`; `band raw` turns it off):
+/// the renderer applies it to each grain, since a band is not part of an edit's position.
+pub fn evaluate_with_band(
+    script: &Script,
+    beat_ms: f64,
+    total_ms: f64,
+    onsets: &[i64],
+) -> ((Vec<Edit>, Vec<String>), Option<Band>) {
+    let mut mix = MixSettings {
+        stretch: 1.0,
+        band: None,
+    };
     let mut notes = Vec::new();
-    let mut list = run(
-        script,
-        beat_ms,
-        total_ms,
-        onsets,
-        0,
-        &mut stretch,
-        &mut notes,
-    );
+    let mut list = run(script, beat_ms, total_ms, onsets, 0, &mut mix, &mut notes);
     // Whole-mix `stretch`: applied once, after every placement is rounded (docs/language.md).
     let piled = list
         .iter()
-        .filter(|e| e.place_ms > 0 && (e.place_ms as f64 / stretch).round() as i64 == 0)
+        .filter(|e| e.place_ms > 0 && (e.place_ms as f64 / mix.stretch).round() as i64 == 0)
         .count();
     for e in list.iter_mut() {
-        e.place_ms = (e.place_ms as f64 / stretch).round() as i64;
+        e.place_ms = (e.place_ms as f64 / mix.stretch).round() as i64;
     }
     if piled > 0 {
         notes.push(format!(
-            "stretch {stretch}: {piled} grain(s) now start at 0 ms; the grains pile up (a smaller factor keeps them apart)"
+            "stretch {}: {piled} grain(s) now start at 0 ms; the grains pile up (a smaller factor keeps them apart)",
+            mix.stretch
         ));
     }
-    (list, notes)
+    ((list, notes), mix.band)
+}
+
+/// The settings a script sets for the whole render rather than for one edit: `stretch` (the
+/// whole-mix speed factor) and `band` (the one band-pass). A `mix` shares them with its parent.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MixSettings {
+    pub stretch: f64,
+    pub band: Option<Band>,
 }
 
 /// The script's statements in order. `seed0` is the seed the stream starts from (0 for a script, the
-/// enclosing script's seed for a `mix`), and a `seed` statement changes it. `stretch` collects the
-/// whole-mix factor of every `stretch` statement (a `mix` shares it, so its stretch is whole-mix too).
+/// enclosing script's seed for a `mix`), and a `seed` statement changes it. `mix` collects the
+/// whole-mix settings of every `stretch` and `band` statement (a `mix` shares them, so they are
+/// whole-mix too).
 fn run(
     script: &Script,
     beat_ms: f64,
     total_ms: f64,
     onsets: &[i64],
     seed0: u64,
-    stretch: &mut f64,
+    mix: &mut MixSettings,
     notes: &mut Vec<String>,
 ) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
@@ -378,7 +417,9 @@ fn run(
             }
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
-                    list.extend(run(&sub, beat_ms, total_ms, onsets, seed_value, stretch, notes));
+                    list.extend(run(
+                        &sub, beat_ms, total_ms, onsets, seed_value, mix, notes,
+                    ));
                 }
             }
             "slice" => {
@@ -502,7 +543,12 @@ fn run(
             }
             "stretch" => {
                 if let Some(r) = parse_factor(&s.args) {
-                    *stretch *= r;
+                    mix.stretch *= r;
+                }
+            }
+            "band" => {
+                if let Some(b) = parse_band(&s.args) {
+                    mix.band = b;
                 }
             }
             _ => {}
@@ -687,6 +733,7 @@ pub const OPERATORS: &[&str] = &[
     "backwards",
     "mirror",
     "mix",
+    "band",
     "ss",
     "speed",
     "snap",
@@ -900,6 +947,10 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         ),
         "mix" if mix_script(args).is_none() => Some(
             "mix takes one quoted script (mix \"grid 2 | pat bembe\"), with no mix inside it; the list is unchanged"
+                .into(),
+        ),
+        "band" if parse_band(args).is_none() => Some(
+            "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged"
                 .into(),
         ),
         _ => None,
@@ -1915,9 +1966,49 @@ mod tests {
 
     #[test]
     fn every_v1_operator_is_known() {
-        // 13 operators; `ss` is a legacy alias for `speed`, both in OPERATORS (14 names).
-        assert_eq!(OPERATORS.len(), 14);
+        // 14 operators (13 v1 plus `band`); `ss` is a legacy alias for `speed`, both in OPERATORS (15 names).
+        assert_eq!(OPERATORS.len(), 15);
         assert!(OPERATORS.contains(&"speed") && OPERATORS.contains(&"ss"));
+        assert!(OPERATORS.contains(&"band"));
+    }
+
+    #[test]
+    fn band_sets_the_render_band_and_raw_turns_it_off() {
+        let band = |s: &str| evaluate_with_band(&parse(s), 500.0, 2000.0, &[]).1;
+        assert_eq!(band("grid 1"), None);
+        assert_eq!(
+            band("band 200 3000 | grid 1"),
+            Some(Band {
+                low: 200.0,
+                high: 3000.0
+            })
+        );
+        assert_eq!(band("band 200 3000 | band raw | grid 1"), None);
+        // The band does not change the edit list: it is the renderer's step.
+        assert_eq!(
+            places("band 200 3000 | grid 1", 2000.0),
+            places("grid 1", 2000.0)
+        );
+        // A malformed band is dropped with a note and keeps the old band.
+        let s = parse("band 200 3000 | band 3000 200");
+        assert_eq!(s.notes.len(), 1, "{:?}", s.notes);
+        assert!(
+            s.notes[0].contains("the band is unchanged"),
+            "{:?}",
+            s.notes
+        );
+        assert_eq!(
+            band("band 200 3000 | band 3000 200"),
+            Some(Band {
+                low: 200.0,
+                high: 3000.0
+            })
+        );
+        // The band is one render-wide setting shared with `mix` (like `stretch`): the last statement wins.
+        assert_eq!(
+            band("band 200 3000 | grid 1 | mix \"band raw | pat bembe\""),
+            None
+        );
     }
 
     fn places(s: &str, total: f64) -> Vec<i64> {
@@ -1944,10 +2035,13 @@ mod tests {
     #[test]
     fn mute_past_the_window_or_without_a_window_says_so() {
         let notes = |src: &str| {
-            let mut stretch = 1.0;
+            let mut mix = MixSettings {
+                stretch: 1.0,
+                band: None,
+            };
             let mut notes = Vec::new();
             let s = parse(src);
-            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut stretch, &mut notes);
+            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut mix, &mut notes);
             notes
         };
         // grid 1 windows are one beat (500 ms here), so beat 2 (offset 500) is past the window.
@@ -1971,10 +2065,13 @@ mod tests {
     #[test]
     fn slice_longer_than_the_source_says_so_and_keeps_the_bytes() {
         let run_notes = |src: &str| {
-            let mut stretch = 1.0;
+            let mut mix = MixSettings {
+                stretch: 1.0,
+                band: None,
+            };
             let mut notes = Vec::new();
             let s = parse(src);
-            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut stretch, &mut notes);
+            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut mix, &mut notes);
             notes
         };
         let n = run_notes("slice 999999999999 | grid 2");

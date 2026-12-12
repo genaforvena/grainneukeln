@@ -131,10 +131,10 @@ millisecond away from zero: the hit at slot 3 is 187.5 ms, stored as 188. So the
 Then `stretch 0.5` doubles each `out_ms` (0, 376, 750). `src_ms` is not stretched: it stays 188 and 375.
 No random numbers are drawn, so no seed is needed.
 
-## Operators (13 in v1)
+## Operators (14 in v1)
 
-The thirteen operators are `grid`, `slice`, `pick`, `euclid`, `pat`, `poly`, `mute`, `backwards`, `mirror`,
-`mix`, `speed`, `snap` and `stretch` (`ss` is a legacy alias for `speed`, not a fourteenth operator). `seed` is a setting, not an operator (it is the RNG seed, the `seed 42`
+The fourteen operators are `grid`, `slice`, `pick`, `euclid`, `pat`, `poly`, `mute`, `backwards`, `mirror`,
+`mix`, `speed`, `snap`, `stretch` and `band` (`ss` is a legacy alias for `speed`, not a fifteenth operator). `seed` is a setting, not an operator (it is the RNG seed, the `seed 42`
 line above). The history (rev 3: `backwards` renamed from `reverse`,
 `mirror` and `mix` added from novice findings LANGUAGE #949 and #950; rev 4: `mute` added and `poly` written
 `poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2):
@@ -212,6 +212,13 @@ A factor so large that grains that started after 0 ms land on 0 ms gives a note 
 piles every grain at 0 ms): the grains pile up, and gk says so. Status: written in gk-lang: each start
 time is divided by R once, after rounding. Several stretches multiply. Open: whether a stretched grain
 should also play longer (L2 question).
+
+**`band LOW HIGH`** band-passes every grain (Hz, `LOW < HIGH`), as amc's `c LOW HIGH` does; `band raw` turns it off (`c raw`).
+Example: `grid 2 | pat bembe | band 300 4000` keeps the grains' low and high ends out. Status: written in gk-lang:
+the filter is `gk_filter::band_pass` (the same pydub-order filter amc uses per slice), applied to each rendered grain after
+its speed, taper and reverse, so it changes no edit-list position and the `--dump-grains` log is the same with or without it.
+A malformed band (`band 3000 200`, `band 0 3000`, one frequency) is dropped with a note and the earlier band stays.
+
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
@@ -317,8 +324,8 @@ Still open:
 
 1. `lib` mode (bot `ls`/`lc`): a `lib` operator that writes the list, or a separate tool? Lean: separate tool,
    since it keeps clustering state (PARAMETERS.md:188-192). Owner call.
-2. The band form of `pr` (`4:1-2000`) and two-source layers: a `band` operator and a `source2` name, or
-   later? Needed for `c`-band recipes; no v1 example uses them.
+2. The band form of `pr` (`4:1-2000`) and two-source layers: the band is written (`band LOW HIGH`, one band for every
+   grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
    q default from the code before the sketch is final.
 4. The `speed` column in `--dump-grains`: not added yet. Until the oracle accepts a format, the log keeps three

@@ -697,6 +697,7 @@ dependencies = [
  "gk-capture",
  "gk-cutter",
  "gk-feedback",
+ "gk-filter",
  "gk-grains",
  "gk-grid",
  "gk-lang",
