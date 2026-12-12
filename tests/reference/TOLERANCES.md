@@ -671,6 +671,20 @@ same command otherwise, Python goldens rendered the same way). So the excess gro
 to pick from, which points at the per-grain stretch/quantise path (`change_tempo` int16 round trip in
 `stretch_grain_channels_i16`) rather than cluster sequencing (the grain list is identical to the earlier dump). The
 tolerance is unchanged at 4 LSB; row 43 stays RED.
+Oracle 2026-12-12 07:3xZ (release gk 07:15Z, seed 0, env 0, no band unless named): the excess is the band filter
+seen through the per-grain stretch, not the stretch alone. Same recipe `amc l 120 m lib lk 6 s 1.3 seed 0 env 0` on
+m1_F1_canonical.wav, Python golden from py_variants.py (pre-removal tree, repo venv librosa 0.11.0):
+- no `c` (bypass): max 4 LSB, 0 over 4 (5884 samples differ by 3-4);
+- `c 0,0` (the golden's own edges; Python's ChannelConfig already defaults to 0/15000): max 5, 31 over;
+- `c 0,15000`, `c 0,10000`, `c 0,5000`: max 4, 0 over;
+- `c 1000,15000`: max 10, 194 over; signed diffs are exactly +-10 and +-9 (83 at -10, 77 at +10), a rounding
+  flip of a filtered value amplified by the stretch, not a level shift.
+`c 1000,15000` without `s` is 0 LSB on all 71442 frames, so the band filter alone is bit-identical: the excess
+appears only when the stretch follows the band. Python applies the band per grain and then stretches the summed
+slot; a 1 LSB IIR rounding in the grain becomes up to ~10 LSB after the phase vocoder's int16 round trip. This
+revises the 06:5xZ guess: the lk sweep varies the clusters (each cluster carries its own band edges), so it did
+not rule the band out. Tolerance unchanged at 4 LSB; row 43 stays RED. Next: compare one grain's banded slot
+before and after change_tempo against librosa to split stretch-input rounding from the vocoder's own error.
 
 ## rv (library mixer reverse chance), pooled 4-SE band, written 2026-12-08 08:21Z
 
