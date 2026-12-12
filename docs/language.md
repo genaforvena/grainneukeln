@@ -104,9 +104,10 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   filled two-beat grid.
   A `grid` after another placement replaces its grains and reports that in a note.
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots. Their cycle is their
-  own, not the grid's: `pat` uses the library's cycle (tresillo: 2 beats) unless `pat SPEC cyc C` sets it, so
-  `grid 1 | pat tresillo`, `grid 2 | pat tresillo` and `pat tresillo` give the same grains (checked by
-  grain-log hash, #1213). `grid 1 | pat tresillo cyc 1` plays tresillo over a 1-beat cycle. `poly` does the
+  own, not the grid's: `pat` uses the pattern's cycle (tresillo: 2 beats, `x...`: 1 beat); `cyc C` sets it in
+  beats, so it only changes a pattern whose own cycle differs (`pat tresillo cyc 2` changes nothing, it is
+  already 2; `pat x... cyc 2` halves the density). So `grid 1 | pat tresillo`, `grid 2 | pat tresillo` and `pat tresillo`
+  give the same grains (checked by grain-log hash, #1213). `grid 1 | pat tresillo cyc 1` plays tresillo over a 1-beat cycle. `poly` does the
   same with phasing streams.
   Example (#1207): on `tests/reference/hallucination/real_rhythm_100bpm.wav`, `grid 1 | pat tresillo` logs 20
   grains and `grid 1 | pat tresillo cyc 1` logs 40. Halving the cycle doubles the hits over the same source.
@@ -183,7 +184,7 @@ Example: `euclid 3 8` gives 3 grains in each beat window, so a 24 s file at 120 
 Examples: `pat tresillo`, `pat x..x..x.`, `pat +2,2,2,3` (the 9/8 aksak). Status: written in gk-lang: hits tile the cycle over
 the whole source, so a slot string repeats every cycle (`cyc`, default 1 beat): `pat x...` and `pat x.......` place
 the same one hit per cycle (14 grains each on `real_rhythm_100bpm.wav`), and density comes from hits per cycle, e.g.
-`pat x... cyc 2` is half as dense (7 grains), not from writing more dots. `pat SPEC cyc C` sets the cycle in beats (`grid 1 | pat tresillo cyc 1`). Replaces the list; a malformed
+`pat x... cyc 2` is half as dense (7 grains), not from writing more dots. `pat SPEC cyc C` sets the cycle in beats: it only changes a pattern whose own cycle differs from C (tresillo is already 2 beats, so `pat tresillo cyc 2` changes nothing; `x...` is 1 beat, so `cyc 2` halves it). `grid 1 | pat tresillo cyc 1` is the 1-beat form. Replaces the list; a malformed
 name, slot string, `cyc` or `rot` leaves the list alone. `pat SPEC rot N` (cyc and rot in either order, each once) rotates the
 cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. Not yet written: `acc`. Full reference: docs/PARAMETERS.md:101-109.
 A pattern and a placement are capped so an absurd script returns instead of hanging: an additive meter
