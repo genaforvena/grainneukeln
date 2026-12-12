@@ -323,6 +323,14 @@ The `amc` default is not the sketch's length: on `tests/reference/seam2_click_12
 | q | `m q pat tresillo`: sha256 `1bedc02d…`, 270244 frames, 94 grains, places 0, 128, 255 (two slots per hit); `m q ek 3 en 8`: sha256 `23ab9d3a…`, 267422 frames, 188 grains | `seed 7 \| grid 1 \| pat tresillo \| snap`; `seed 7 \| grid 1 \| euclid 3 8 \| snap` | sha256 `468dd754…` (36 grains, places 0, 383, 765) and `e40a4f1e…` (71 grains, places 0, 191, 383). amc tiles one cycle per beat and fills the rests (`fg`), the script places only the hits, and `pat` uses its own 2-beat cycle. |
 | poly | sha256 `1008b3bc…`, 264600 frames, 166 grains; first source times 5525 and 11050 ms | `seed 7 \| grid 1 \| poly 4 against 3` | sha256 `566b4325…`, 275514 frames, 142 grains; first grains at source 0 and 128. Default `pr` is `4;3`, but amc's draw order differs (Determinism). |
 
+Second check (porter, 2026-12-12 08:38Z, release gk, seed 7, on `tests/reference/hallucination/real_rhythm_100bpm.wav`): still no byte-identical row, and the lengths differ too.
+
+| mode | amc (`--seed 7`) | script | result |
+|---|---|---|---|
+| rw | sha256 `17d9c343…`, 266384 bytes | `seed 7 \| slice *1 \| grid 2 \| pick random` | sha256 `12d1457f…`, 352844 bytes. |
+| q | `m q pat tresillo`: sha256 `d3966a03…`, 366162 bytes | `seed 7 \| grid 1 \| pat tresillo \| snap` | sha256 `bd9a2e08…`, 352844 bytes. |
+| poly | sha256 `11b8f52b…`, 352844 bytes (same bytes three runs) | `seed 7 \| grid 1 \| poly 4 against 3` | sha256 `f4f401e6…`, 372952 bytes: longer than amc's, though the earlier table measured fewer grains (142 against 166). |
+
 Also found: `amc m poly` and `amc m q` write `sample24_rw.wav` (the `_rw` name, as PARAMETERS.md:168-169 says), and their `--dump-grains` log is the `place_ms source_ms reversed` columns while `rw`'s is `window start_ms length_ms`, so a byte comparison is the only check shared by amc and script. The script form needs `seed N` written in the script (`gk -e` has no `--seed` flag; `--seed` is amc only), and `gk -e` takes the source and output as positionals: `gk -e 'SCRIPT' SOURCE OUT.wav`. The `lib` form is decided: it is a separate tool, not a script operator. `lib` clusters measured onsets across the whole source (PARAMETERS.md `m lib`), and its reverse coin (`rv`) is not seed-reproducible (ALGORITHMS.md §7.5): grain selection is seed-stable, but `lib` with `rv` cannot promise its bytes from a seed, so it does not fit the seed-stable script rule. The `lib` mode stays on the CLI until a `lib` tool exists.
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
