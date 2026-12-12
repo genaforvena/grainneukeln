@@ -305,7 +305,7 @@ the first things the bot will be able to send as scripts.
 
 | today | script (sketch) | notes |
 |---|---|---|
-| `amc` (default, `rw`, bot `rw`) | `slice /2 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). |
+| `amc` (default, `rw`, bot `rw`) | `slice *1 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). `*1` is the real default (`l` is 1 beat, PARAMETERS.md): `slice /2` was wrong here (hash check below). |
 | bot `hs`: `l /2 ss 0.9 s 0.85` | `slice /2 \| grid 2 \| speed 0.9 \| stretch 0.85` | direct (`ss` in the bot flag is written `speed` here). |
 | bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | sketch only: amc's `q` places a grain on every slot (gap fill on by default, `fg`; PARAMETERS.md:84-85), the script only on the hits (measured, below). |
 | bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (PARAMETERS.md:105). |
@@ -327,7 +327,7 @@ The `amc` default is not the sketch's length: on `tests/reference/seam2_click_12
 
 | mode | amc (`--seed 7`) | script | result |
 |---|---|---|---|
-| rw | sha256 `d82f27d6…`, 213655 frames, 19 grains; log is `window start_ms length_ms` (`0 1532 510`) | `seed 7 \| slice *1 \| grid 2 \| pick random` | sha256 `b88b2a52…`, 264600 frames, 12 grains. `slice /2` gives `c79a3a94…` with the same 12 grains and frames, so `slice` changes bytes even when it changes neither. `slice *1` is the real default (PARAMETERS.md:25: `l` is 1 beat), so the table's `slice /2` is wrong as a default. |
+| rw | sha256 `d82f27d6…`, 213655 frames, 19 grains; log is `window start_ms length_ms` (`0 1532 510`) | `seed 7 \| slice *1 \| grid 2 \| pick random` | sha256 `b88b2a52…`, 264600 frames, 12 grains. `slice /2` gives `c79a3a94…` with the same 12 grains and frames, so `slice` changes bytes even when it changes neither. |
 | q | `m q pat tresillo`: sha256 `1bedc02d…`, 270244 frames, 94 grains, places 0, 128, 255 (two slots per hit); `m q ek 3 en 8`: sha256 `23ab9d3a…`, 267422 frames, 188 grains | `seed 7 \| grid 1 \| pat tresillo \| snap`; `seed 7 \| grid 1 \| euclid 3 8 \| snap` | sha256 `468dd754…` (36 grains, places 0, 383, 765) and `e40a4f1e…` (71 grains, places 0, 191, 383). amc tiles one cycle per beat and fills the rests (`fg`), the script places only the hits, and `pat` uses its own 2-beat cycle. |
 | poly | sha256 `1008b3bc…`, 264600 frames, 166 grains; first source times 5525 and 11050 ms | `seed 7 \| grid 1 \| poly 4 against 3` | sha256 `566b4325…`, 275514 frames, 142 grains; first grains at source 0 and 128. Default `pr` is `4;3`, but amc's draw order differs (Determinism). |
 
