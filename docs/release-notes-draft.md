@@ -89,3 +89,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **`pat SPEC rot N`** rotates a pattern's cycle left by N slots (negative goes right), as the amc `rot` does (e.g. `grid 1 | pat tresillo rot 1`). Test `pat_rot_rotates_the_cycle_left_and_a_bad_rot_leaves_the_list_alone`; docs/language.md and README pattern row. `acc` is still not written.
 - **`pick` and bare `slice` say when they are dropped** (this commit): `grid 2 | pick 0`, `pick random 2`, bare `pick` and bare `slice` used to change nothing without a word; now they give a note `pick takes random or onset ... (dropped)` (or the slice message) and the rest of the script runs. Test `a_bare_or_unknown_pick_or_slice_says_so`.
 - **`euclid`, `grid` and `seed` say when their arguments are wrong** (this commit): `euclid 3 0`, `euclid 9 8`, `grid 0`, `grid x` and `seed x` used to empty the list or keep the old seed without a word; now they give a note and the rest of the script runs. `euclid 0 8` (a rest) stays valid. Test `a_degenerate_euclid_grid_or_seed_says_so`.
+- **The docs say what `mute` matches** (d8fbad6, 7b97ea6, 9e3ed45, 88af7e9): only grains that start exactly on a
+  listed beat of the window the last placement set (`pat` keeps its own cycle), so a hit between beats stays
+  (`grid 1 | pat xxxxxxxx | mute 1`: 189 grains become 165 on a 120 BPM click); a one-hit-per-beat pattern
+  (`pat x.......`) is emptied by `mute 1` (`mute removed every grain: nothing to write`), not one beat.
+- **The mode-to-script table is measured** (60be98c): `rw`, `q` and `poly` compared against their scripts by grain
+  count and sha256; where they differ (amc's `fg` fill, its default slice, the 8-slot-per-beat offset) the table says why.
