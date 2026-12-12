@@ -408,6 +408,9 @@ fn run_script(
 /// not silently dropped from the plan.
 fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
     let rate = source.sample_rate;
+    // A list of only filled slots is fully described by the fills (they follow `stretch`). Any
+    // other list keeps the source's length: a grain past the shrunk list (or a fill followed by a
+    // stretch, which no longer covers the source) must not be cut.
     let minimum = if edits.iter().all(|edit| edit.fill_ms.is_some()) {
         0
     } else {
@@ -658,6 +661,18 @@ mod tests {
             let out = render(&src, &edits, None, &mut Vec::new()).unwrap();
             assert_eq!(out.samples, vec![0.5; end]);
         }
+    }
+
+    #[test]
+    fn a_stretch_after_placed_grains_keeps_the_source_length() {
+        // Novice PROGRAM: `grid 1 | pat tresillo | stretch 2` wrote 264600 frames at 22050 Hz
+        // (12.0 s) where the source is 12000 ms: the last grain started at 5865 ms and its
+        // 500 ms ran past 12 s, so the output must hold the source's 12 s.
+        let src = ramp(12_000);
+        let script = gk_lang::parse("grid 1 | pat tresillo | stretch 2");
+        let edits = gk_lang::evaluate(&script, 500.0, 12_000.0);
+        let out = render(&src, &edits, None, &mut Vec::new()).unwrap();
+        assert_eq!(out.frames(), 12_000, "the source's length is kept");
     }
 
     #[test]

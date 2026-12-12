@@ -67,7 +67,8 @@ a slice that fits, and the run says so with a note (novice finding PROGRAM #1442
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 `stretch` moves grains later but never shortens them: the output is as long as the source or the last
 grain, whichever ends later, so nothing placed past the source's end is silently lost (space is padded
-with silence).
+with silence). The one exception is a list made only of filled slots (`grid 1 fill`), whose length is
+the fills' own: they follow `stretch`, so that output is exactly the filled timeline.
 
 The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line script and `gk run FILE SOURCE OUT.wav`
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement. Add
@@ -224,7 +225,8 @@ window or the gap to the next grain.
 
 **`stretch R`** moves when grains start: each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower.
 Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. The output keeps the source's
-length or grows to the last grain's end, whichever is later, so grains moved past the end are heard.
+length or grows to the last grain's end, whichever is later, so grains moved past the end are heard
+(a list made only of filled slots is exactly the filled timeline: the fills are divided too).
 A factor so small that the planned output passes 2^29 frames (about 3.4 h at 44.1 kHz) is refused
 with both numbers (`stretch is too small: the last grain ends at N frames (M s at R Hz), past the
 536870912-frame limit`): the buffer and the MP3 encode beside it would not finish.
