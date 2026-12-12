@@ -123,6 +123,13 @@ the per-render band" is arithmetically wrong (0.620 < 0.70). A re-run gives the 
 0.52/0.62/0.52/0.56/0.51, pooled 0.546, so all five seeds are inside the per-render band and no seed is RED;
 `rv 0` reverses none and the grid is equal on all five. The bands are unchanged (TOLERANCES.md carries the same
 correction). The row stays todo only for the owner's ruling on which band decides; both are GREEN on this draw.
+Note 2026-12-12 03:50Z (a8cd2d1, release gk at HEAD): rows 83-84 gain two Rust-only caps, a deliberate
+divergence from Python, which has neither: `additive` refuses a meter summing past 1048576 slots
+(`pat +9999999999,1` used to build a 10 GB vector and hang) and a `pat` placement over 65536 slots is
+refused with a note that keeps the list (`pat x cyc 0.00001`). Both were run through the CLI: the
+first says "pattern not understood (dropped)", the second "more than 65536 slots over this source …
+the list is unchanged" and wrote 14 grains in 0.3 s. No ordinary pattern reaches either bound, so the
+goldens are unaffected; the owner may rule on whether the limits match Python's unbounded behaviour.
 
 Correction, oracle 2026-12-12 02:58Z (HEAD 5bc5708, release gk): re-measured every section-C row
 whose check claimed a CLI WAV bit-identical or sha-equal to a raw golden. At HEAD the CLI WAV is
