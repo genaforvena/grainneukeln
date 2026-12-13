@@ -483,6 +483,9 @@ fn run(
             }
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
+                    // The inner script's own notes (a dropped statement) are not the outer script's
+                    // parse notes: carry them too, or `mix "grid 1 | bogus 3"` drops silently.
+                    notes.extend(sub.notes.iter().cloned());
                     list.extend(run(
                         &sub, beat_ms, total_ms, onsets, seed_value, mix, notes,
                     ));
@@ -1482,6 +1485,39 @@ mod tests {
         assert_eq!(
             evaluate(&parse("grid 1 | mix \"nosuch\""), 500.0, 2000.0),
             grid
+        );
+    }
+
+    #[test]
+    fn a_dropped_statement_inside_mix_is_noted_by_the_outer_script() {
+        // The inner script is parsed on its own, so its note lives on `sub.notes`: carrying it is what
+        // makes `mix "grid 1 | bogus 3"` say the statement was dropped instead of dropping it silently.
+        let ((_, notes), _) = evaluate_with_band(
+            &parse("grid 1 | mix \"grid 1 | bogus 3\""),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert_eq!(
+            notes,
+            ["'bogus 3' (statement 2): unknown operator 'bogus' (dropped)"]
+        );
+        // A malformed argument inside the mix says so too, and the outer list is still the grid's.
+        let ((list, notes), _) = evaluate_with_band(
+            &parse("grid 1 | mix \"grid 1 | speed 0\""),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert_eq!(
+            list,
+            evaluate(&parse("grid 1 | mix \"grid 1\""), 500.0, 2000.0)
+        );
+        assert_eq!(
+            notes,
+            [
+                "'speed 0' (statement 2): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)"
+            ]
         );
     }
 

@@ -220,6 +220,7 @@ nothing placed yet, or with an argument, it leaves the list alone.
 **`mix "SCRIPT"`** adds the placements of a quoted script to the current list, sorted by output time. It is a plain union: two grains on the same time both play (that spot is louder), unlike `poly`, where hits on the same time are one grain.
 Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: the quoted script runs from an empty list with
 the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone. No per-layer gain in v1.
+A statement the quoted script drops (`mix "grid 1 | bogus 3"`) is noted like any other dropped statement.
 
 **`speed R`** sets the speed of every grain, pitch kept (`ss R` is the same, kept as a legacy alias for old bot scripts). R > 1 plays faster (`speed 2` is twice as fast), R < 1 slower.
 Example: `speed 0.9`. Status: written in gk-lang: one positive ratio; malformed, zero or non-finite leaves the list alone. No draw.
