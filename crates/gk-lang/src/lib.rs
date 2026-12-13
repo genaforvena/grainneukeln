@@ -999,11 +999,30 @@ pub fn parse(src: &str) -> Script {
                 } else {
                     format!("'{written}' (statement {})", index + 1)
                 };
-                let hint = parts
-                    .first()
-                    .and_then(|w| nearest_pattern(pat_spec(w)))
-                    .map(|name| format!("; did you mean '{name}'?"))
-                    .unwrap_or_default();
+                // Point at the real trouble first: a known operator or a trailing number glued onto
+                // `pat` reads like a pattern name, so "did you mean 'tresillo'" would blame the
+                // wrong word (novice PROGRAM #2244: `pat tresillo mute 2`).
+                let rest = parts.get(2..).map(|r| r.join(" ")).unwrap_or_default();
+                let rest = if rest.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {rest}")
+                };
+                let hint = match parts.as_slice() {
+                    [spec, extra, ..] if OPERATORS.contains(&extra.as_str()) => {
+                        format!(
+                            "; pat takes one pattern: did you mean 'pat {spec} | {extra}{rest}'?"
+                        )
+                    }
+                    [spec, count, ..] if count.parse::<f64>().is_ok() => {
+                        format!("; pat takes one pattern: did you mean 'pat {spec} | euclid {count}{rest}'?")
+                    }
+                    _ => parts
+                        .first()
+                        .and_then(|w| nearest_pattern(pat_spec(w)))
+                        .map(|name| format!("; did you mean '{name}'?"))
+                        .unwrap_or_default(),
+                };
                 script.notes.push(format!(
                     "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}"
                 ));
@@ -1523,6 +1542,31 @@ mod tests {
         let bad = parse("grid 1 | pat \"nosuch\"");
         assert_eq!(bad.notes.len(), 1, "a dropped pattern must say so");
         assert!(bad.notes[0].contains("pattern not understood"));
+    }
+
+    #[test]
+    fn a_glued_operator_after_pat_is_named_instead_of_the_pattern() {
+        // Novice PROGRAM #2244: `pat tresillo mute 2` is a missing `|`, not a bad pattern name.
+        let glued = parse("grid 2 | pat tresillo mute 2");
+        assert_eq!(glued.notes.len(), 1, "{:?}", glued.notes);
+        assert!(
+            glued.notes[0].contains("did you mean 'pat tresillo | mute 2'?"),
+            "{:?}",
+            glued.notes
+        );
+        let counted = parse("grid 2 | pat tresillo 3");
+        assert!(
+            counted.notes[0].contains("did you mean 'pat tresillo | euclid 3'?"),
+            "{:?}",
+            counted.notes
+        );
+        // A real typo still gets the pattern-name hint.
+        let typo = parse("grid 2 | pat tresilo");
+        assert!(
+            typo.notes[0].contains("did you mean 'tresillo'?"),
+            "{:?}",
+            typo.notes
+        );
     }
 
     #[test]

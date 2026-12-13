@@ -275,6 +275,11 @@ still runs; the script operator is a separate tool, see open questions), output 
   'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?
   ```
 
+  A `pat` that does not resolve says so, and when the trouble is a missing `|` it says that instead of
+  blaming the pattern name: `pat tresillo mute 2` gives `pat takes one pattern: did you mean
+  'pat tresillo | mute 2'?`, and `pat tresillo 3` suggests `pat tresillo | euclid 3`. A real typo
+  (`pat tresilo`) still gets `did you mean 'tresillo'?`.
+
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`).
 
