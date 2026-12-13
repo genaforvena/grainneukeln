@@ -821,3 +821,39 @@ sample; 40-60% is 2 SE and rejects a healthy draw about one seed in twenty. The 
 band is the meaningful one, and on 5 seeds (N = 500, band [0.41, 0.59]) the current draw sits at 0.546, only
 0.044 from its edge, so it could flip on ordinary noise. Hence the row's check now pools 20 seeds
 (`crates/gk-cli/tests/grain_log.rs` `lib_rv_rate_and_grid_hold_over_seeds`, band [0.455, 0.545] at N = 2000).
+
+## Whole-track `s` on long ethnic mixes: max-LSB is not a usable gate (oracle ruling, 2026-12-13 18:49Z)
+
+Question (porter DM #2228): is the remaining long-track `s` residual acceptable, or should a whole-track `s`
+tolerance be written down? Measured, release `gk` rebuilt at HEAD 69289ea (includes the dphase fix f393bfa),
+repo `.venv` librosa 0.11.0, `scripts/ethnic` recipes from `ethnic_grind_presets_golden.json`, full Python mix
+exported and compared sample by sample:
+
+| recipe | s | frames (py = rs) | max LSB | samples over 4 | global RMS ratio |
+|---|---|---|---|---|---|
+| gamelan-colo-rot8 | 0.95 | 3273612 | 21 | 6048 | 1.000003 |
+| tabla-clave32 | 0.9 | 3451952 | 574 | 1373422 | 1.000006 |
+| kebero-bell6 | 0.9 | 3468022 | 1243 | 1211236 | 1.000677 |
+| mbira-bembe-rot4 | 0.92 | 3382852 | 2539 | 2991041 | 1.004434 |
+| mbira-khandachapu | 0.85 | 3653970 | 2117 | 2953479 | 1.000199 |
+
+The Python numerical null for the SAME recipe and stretch (gamelan pre-stretch mix, `time_stretch` in float32 as
+Python runs it vs the same input in float64, both rounded to int16): max **8685** LSB, RMS 478, 93.6 % of samples
+over 4. On the raw djembe clip: 0.95 max 3688 (RMS 213), 0.5 max 9720 (RMS 575). So the phase vocoder's output is
+chaotic to arithmetic detail: a float32-vs-float64 change inside librosa itself moves the signal by thousands of
+LSB. A whole-track max-LSB gate of 4 cannot separate a porting bug from arithmetic noise at these lengths, and
+any gate loose enough to pass the null (say 10000 LSB) would not catch the real regressions seen before (the
+9076da8 double-round was 5050 LSB but also 95039 samples over 4 with a level error; a pure max gate would have
+to be tuned per recipe).
+
+Ruling:
+- The seam 5 (1e-4 float) and seam 6 (4 LSB int16) bounds are unchanged: they are on short fixtures where the
+  null is small, and they stay the acceptance gate for the stretch itself.
+- No whole-track max-LSB tolerance is written for long `s` mixes. Rows 241/227/43 stay unverified on their
+  whole-track `s` renders; their non-`s` renders are GREEN.
+- What would verify a long `s` render instead: a metric that is stable under the null but sensitive to a real
+  bug. Candidate: segment-wise (4096) RMS gain and a lag-aligned residual, with the null's own distribution as
+  the band. That is a new check, not a loosened old one; it is the next bounded oracle task, and the null must be
+  measured on each recipe before any band is set.
+- The porter's dphase fix is accepted as an improvement (it removes a real ordering mismatch); it does not
+  change this ruling.
