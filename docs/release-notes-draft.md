@@ -34,6 +34,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   note instead of silently (novice #1180/#1188; gk-lang).
 - **env range:** `env` takes 0-50 and refuses other values (docs/PARAMETERS.md); it was never clamped.
 - **An unwritten grain log is named:** when a run writes nothing (a `mute` that removed every grain), `--dump-grains PATH` writes no log, and the message now says `(the grain log PATH was not written)` instead of leaving the path silently absent (novice #2263; test `the_unwritten_grain_log_is_named`).
+- **A slice longer than the source is clamped, not just noted:** `slice 999999999999` on a 24 s file now gives the grains a 24 s length, so the output is the same as a slice that fits; before, the note said "it plays to the source's end" while the grains kept the huge length, and `slice 5000000 | grid 1` took a minute and 1.3 GiB for 24 s of audio (and `slice 999999999999 | grid 1` was refused as "stretch is too small", blaming stretch). Novice #2269; test `slice_longer_than_the_source_says_so_and_keeps_the_bytes`.
 
 - **A final hit inside a partial slot is kept** (cb3c365): `pat xxxx` or `euclid` over a source whose length is not a whole number of slots lost its last hit (4.1 s source: 32 grains, now 33). `m q` keeps the Python program's count; the two can differ by one grain.
 - **Bad arguments say so** (6abc6a2): `backwards 2`, `ss 0` and `mirror 3` are dropped with a note that says what stayed the same; before, they were silently ignored. The WAV is unchanged.

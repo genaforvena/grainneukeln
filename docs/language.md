@@ -53,7 +53,7 @@ grid 2 | pick random | backwards 0.2 | stretch 0.9
 
 ```
 seed 42              # setting (not an operator): the RNG seed
-slice 250 env 8      # grain length in ms, edge taper in %, for the placements below it; placed BEFORE grid/poly/euclid so it reaches them
+slice 250 env 8      # grain length in ms and edge taper in % (env is an argument OF slice: write it on the same line); placed BEFORE grid/poly/euclid so it reaches them
 grid 1
 euclid 3 8
 ```
@@ -64,8 +64,10 @@ to write: `slice 400` and `env 12`. The program also accepts the suffixes `slice
 `env 12%`, so an old habit runs as meant. The docs do not promise them: write the bare number.
 A malformed `slice` (`slice 250%`, `slice 0`, `slice 250 env 200`) is dropped with a note that says the slice is
 unchanged; before this it was dropped silently (novice finding, 2026-12-10).
-A `slice` longer than the source (`slice 999999999999` on a 24 s file) plays to the source's end, the same bytes as
-a slice that fits, and the run says so with a note (novice finding PROGRAM #1442, 2026-12-11).
+A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clamped to the source's length, so it
+plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
+note (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed but the grains kept the huge
+length, so `slice 5000000 | grid 1` on 24 s took a minute and 1.3 GiB before it finished).
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 `stretch` moves grains later but never shortens them: the output is as long as the source or the last
@@ -173,7 +175,7 @@ reserved fill time, including a grain longer than the window and an uneven tail)
 crates/gk-lang/tests/fill_golden.rs.
 
 
-**`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here).
+**`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here). `env` is only an argument of `slice`: a statement of its own (`slice 200 | env 8`) is dropped with "unknown operator 'env'", so write `slice 200 env 8` (novice LANGUAGE #2270).
 Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). `env` takes 0-50, the same range as amc's `env`: a larger value is dropped with a note. Status: written in gk-lang.
 Adjacent slices compound their relative lengths. `slice /3 | slice *2` takes a third of a beat and
 doubles it, then fills the default grid with three grains across each two-beat window. An absolute
@@ -226,7 +228,7 @@ Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: wr
 Example: `mirror` turns tresillo `x..x..x.` into `.x..x..x`. Status: written in gk-lang; mirror twice gives the list back. With
 nothing placed yet, or with an argument, it leaves the list alone.
 
-**`mix "SCRIPT"`** adds the placements of a quoted script to the current list, sorted by output time. It is a plain union: two grains on the same time both play (that spot is louder), unlike `poly`, where hits on the same time are one grain.
+**`mix "SCRIPT"`** adds the placements of a quoted script to the current list, sorted by output time. It is a plain union: two grains on the same time both play (that spot is louder), unlike `poly`, where hits on the same time are one grain. One level only: a `mix` inside the quoted script is refused with a note that names the inner mix, and the list is unchanged (write the inner part without `mix`).
 Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: the quoted script runs from an empty list with
 the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone. No per-layer gain in v1.
 A statement the quoted script drops (`mix "grid 1 | bogus 3"`) is noted like any other dropped statement.

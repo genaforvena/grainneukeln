@@ -518,9 +518,16 @@ fn run(
                     .iter()
                     .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
                 if let Some((mut g, length)) = parse_slice_length(&s.args, unit) {
-                    // A grain longer than the source plays to the source's end, the same as one that
-                    // fits exactly: the bytes do not change, but the note says the slice was clamped.
-                    if g.len_ms as f64 > total_ms {
+                    // A grain longer than the source plays to the source's end: clamp it here, so
+                    // the note is true and nothing downstream plans a buffer past the source for
+                    // a grain that could only ever read `total_ms` of it (a 5 000 000 ms slice
+                    // took a minute and 1.3 GiB to render 24 s of audio).
+                    let length = length.min(total_ms);
+                    let clamped = g.len_ms as f64 > total_ms;
+                    // Round up: at 44100 Hz a 20.5 ms source is 904 frames and a 20 ms grain is 882,
+                    // so the truncated length would cut the source's last frame.
+                    g.len_ms = g.len_ms.min(total_ms.ceil() as i64).max(1);
+                    if clamped {
                         notes.push(format!(
                             "'slice {}': slice is longer than the source ({} ms); it plays to the source's end",
                             s.args.join(" "),
@@ -1115,10 +1122,15 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             "stretch takes one positive ratio (e.g. stretch 0.5 or stretch 2); the length is unchanged"
                 .into(),
         ),
-        "mix" if mix_script(args).is_none() => Some(
-            "mix takes one quoted script (mix \"grid 2 | pat bembe\"), with no mix inside it; the list is unchanged"
-                .into(),
-        ),
+        "mix" if mix_script(args).is_none() => Some(match args {
+            // The outer mix is fine; the quoted script holds another one. Name the inner statement,
+            // or the note reads as if the writer's own outer mix were the malformed part
+            // (novice PROGRAM #2271).
+            [_, ..] if args.iter().any(|word| word.trim_matches('"').contains("mix")) => {
+                "the script inside mix contains another mix; a mix cannot be nested (write the inner part without mix, e.g. grid 1 | pat bembe); the list is unchanged".to_string()
+            }
+            _ => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
+        }),
         "band" if parse_band(args).is_none() => Some(
             "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged"
                 .into(),
@@ -1618,6 +1630,15 @@ mod tests {
                 2000.0
             ),
             grid
+        );
+        // A nested mix is named as the inner one: the outer statement is valid (novice PROGRAM #2271).
+        let nested = parse("grid 1 | mix \"mix \\\"pat x...\\\"\"");
+        assert_eq!(nested.notes.len(), 1, "{:?}", nested.notes);
+        assert!(
+            nested.notes[0].contains("the script inside mix contains another mix")
+                && !nested.notes[0].contains("mix takes one quoted script"),
+            "{}",
+            nested.notes[0]
         );
         assert_eq!(evaluate(&parse("grid 1 | mix pat"), 500.0, 2000.0), grid);
         assert_eq!(
@@ -2498,6 +2519,33 @@ mod tests {
             places("slice 999999999999 | grid 2", 2000.0),
             places("slice 2000 | grid 2", 2000.0)
         );
+        // The length is clamped too, not just noted: a grain can only ever read the source, and a
+        // huge length would otherwise make the renderer plan a buffer for it (novice PROGRAM #2269:
+        // `slice 5000000 | grid 1` on 24 s hung past 120 s and 1.3 GiB).
+        let lengths = |src: &str| -> Vec<i64> {
+            evaluate(&parse(src), 500.0, 2000.0)
+                .iter()
+                .map(|e| e.len_ms)
+                .collect()
+        };
+        assert_eq!(
+            lengths("slice 999999999999 | grid 2"),
+            lengths("slice 2000 | grid 2")
+        );
+        assert!(lengths("slice 999999999999 | grid 2")
+            .iter()
+            .all(|&l| l == 2000));
+        // On a source that is not a whole number of ms, a grain clamped to it rounds up: at 50 ms the
+        // 20.5 ms source needs 21 ms of grain to reach its last frame (44100 Hz: 904 frames).
+        let lengths_half = |src: &str| -> Vec<i64> {
+            evaluate(&parse(src), 500.0, 20.5)
+                .iter()
+                .map(|e| e.len_ms)
+                .collect()
+        };
+        assert!(lengths_half("slice 999999999999 | grid 2")
+            .iter()
+            .all(|&l| l == 21));
     }
 
     #[test]
