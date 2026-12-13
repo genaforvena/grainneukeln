@@ -1,7 +1,8 @@
 # grainneukeln TUI — user guide
 
 > The gk language is the direction: every `amc` command here is a script (the table in [`language.md`](language.md)
-> maps them). The TUI still runs the `amc` grammar today; the script editor is planned (language track L4).
+> maps them). The Run panel's Script line (Tab past the series field) already runs a script through the same
+> evaluator as `gk -e`; a full script editor is planned (language track L4).
 
 A keyboard-driven terminal interface to the whole grinder. It runs over SSH, needs no display
 server, and reaches **everything the command line reaches** — the `amc` grammar is a first-class
@@ -155,6 +156,13 @@ seed [1,2,3,4,5]       →  5 takes of one recipe, different RNG each — the va
 Un-bracketed params hold constant across the sweep. Each combination's label goes into its
 filename, so file ↔ recipe stays correlatable afterwards. The progress bar spans the whole series,
 not each render.
+
+## Script line
+
+Tab past the Series field to reach the **Script line** on the Run panel. When it is not blank, Ctrl+R runs
+it through the same evaluator as `gk -e` instead of the amc line: a script over the loaded source into the
+output folder. The Run log shows each dropped statement's note and any render error; a blank line keeps the
+amc route. A script that places no grains is refused with the same message as the CLI.
 
 ---
 

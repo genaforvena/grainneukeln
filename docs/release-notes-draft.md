@@ -59,6 +59,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **An absurd `poly` count returns instead of hanging** (f3923bf): each stream count is capped at 1024 (`POLY_MAX_HITS`,
   like `euclid`'s steps); `poly 1000000007 against 3` was still building its list after five minutes, and is now dropped
   with a note naming the limit.
+- **A dropped statement inside `mix` is noted** (4e520f0): `mix "grid 1 | bogus 3"` used to drop the inner statement
+  silently, because the inner script's notes were not carried to the outer run; they are now, and a malformed inner
+  argument says so too.
+- **A trailing word on `euclid` is refused** (8f8d859): `euclid 3 8 xyz` used to place the list and ignore `xyz`; it is
+  now dropped with the usual note and the list is unchanged.
+- **A later `grid` replaces an earlier one silently** (5feb206, docs only): docs/language.md says so; a script that
+  wants two grids layers them with `mix "grid N"`.
 
 ## What does not work yet
 
