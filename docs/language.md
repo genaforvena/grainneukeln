@@ -174,7 +174,7 @@ crates/gk-lang/tests/fill_golden.rs.
 
 
 **`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here).
-Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). Status: written in gk-lang.
+Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). `env` takes 0-50, the same range as amc's `env`: a larger value is dropped with a note. Status: written in gk-lang.
 Adjacent slices compound their relative lengths. `slice /3 | slice *2` takes a third of a beat and
 doubles it, then fills the default grid with three grains across each two-beat window. An absolute
 length resets that calculation.

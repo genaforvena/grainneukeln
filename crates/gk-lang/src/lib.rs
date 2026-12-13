@@ -49,7 +49,7 @@ impl Grain {
 
 /// Parse the words of a `slice` statement: `LEN [env PCT]`, LEN in ms (`250`, `250ms`), or `/N`
 /// and `*N` of one beat. Returns `None` (the setting is kept) for anything malformed or for a
-/// length that is not positive; `env` must be 0..=100 (`env 0` turns the taper off).
+/// length that is not positive; `env` must be 0..=50, the amc range (`env 0` turns the taper off).
 pub fn parse_slice(args: &[String], beat_ms: f64) -> Option<Grain> {
     parse_slice_length(args, beat_ms).map(|(grain, _)| grain)
 }
@@ -83,7 +83,7 @@ fn parse_slice_length(args: &[String], unit_ms: f64) -> Option<(Grain, f64)> {
         None | Some([]) => 8,
         Some([kw, pct]) if kw == "env" => {
             let p: i64 = pct.strip_suffix('%').unwrap_or(pct).parse().ok()?;
-            if !(0..=100).contains(&p) {
+            if !(0..=50).contains(&p) {
                 return None;
             }
             p
@@ -2070,6 +2070,7 @@ mod tests {
             &["*-1"],
             &["x"],
             &["250", "env"],
+            &["250", "env", "51"],
             &["250", "env", "101"],
             &["250", "loud", "3"],
         ] {
