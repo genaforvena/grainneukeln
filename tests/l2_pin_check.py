@@ -12,6 +12,13 @@ by max 5043 (98801 samples over 4 LSB) for this recipe, while HEAD (3656ed3, the
 stretch) diverges by max 30 (11 samples). The pin kept the wrong behaviour, so it now holds HEAD's
 bytes. The other eleven recipes still match c72fa2c unchanged.
 
+Two more recipes are re-pinned by the oracle (2026-12-13): f393bfa (subtract the two float32 angles
+before phi_advance, matching librosa's np.angle of complex64) moved `rw_l_w_ss_long` and `rw_snap_sw`
+off the c72fa2c bytes. Against the Python reference (67af1f9, repo .venv) at HEAD 5ff8b69 they are
+now max 3 LSB / 0 samples over 4 and max 2 LSB / 0 over 4 (before f393bfa: 249 and 8 over 4), and
+frame counts and RMS ratio match exactly (198432 frames, 1.00000; 178075 frames, 1.00000). The pin
+kept the worse behaviour; it now holds HEAD's bytes. The other ten recipes still match c72fa2c.
+
 Usage:
   python3 -I tests/l2_pin_check.py --gk PATH            # compare; exit 0 all equal, 2 any differ, 1 error
   python3 -I tests/l2_pin_check.py --gk PATH --record   # rewrite the golden (only from the pinned gk)

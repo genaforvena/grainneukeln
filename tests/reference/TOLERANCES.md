@@ -857,3 +857,13 @@ Ruling:
   measured on each recipe before any band is set.
 - The porter's dphase fix is accepted as an improvement (it removes a real ordering mismatch); it does not
   change this ruling.
+
+## l2-pin re-pin after f393bfa (oracle, 2026-12-13)
+
+f393bfa (subtract the two float32 angles before phi_advance) moved `rw_l_w_ss_long` and `rw_snap_sw` off
+their c72fa2c bytes. Checked against the Python reference (67af1f9 worktree, repo .venv) with the release
+gk at HEAD 5ff8b69: `rw_l_w_ss_long` max 3 LSB, 0 samples over 4, 198432 frames both, RMS ratio 1.00000;
+`rw_snap_sw` max 2, 0 over 4, 178075 frames both, ratio 1.00000 (the porter measured 249 and 8 over 4
+before f393bfa). The pin kept the worse behaviour, so both hashes are re-pinned to HEAD's bytes in
+`tests/reference/l2_pin_golden.json`; the other ten recipes still match c72fa2c. Revert f393bfa and the
+pin goes RED again, which is the point.
