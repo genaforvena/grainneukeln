@@ -968,6 +968,63 @@ mod odd_chunk_tests {
             "complete data is not a truncation"
         );
     }
+
+    /// A 16-bit mono WAV with `channels` interleaved channels (all but the first negated), so a
+    /// frame is `channels` samples and the block alignment is visible in the decoded length.
+    fn wav_with_channels(samples_per_channel: usize, channels: u16) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(b"WAVE");
+        body.extend_from_slice(b"fmt ");
+        body.extend_from_slice(&16u32.to_le_bytes());
+        body.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        body.extend_from_slice(&channels.to_le_bytes());
+        body.extend_from_slice(&22050u32.to_le_bytes());
+        body.extend_from_slice(&(22050u32 * 2 * channels as u32).to_le_bytes());
+        body.extend_from_slice(&(2 * channels).to_le_bytes());
+        body.extend_from_slice(&16u16.to_le_bytes());
+        body.extend_from_slice(b"data");
+        body.extend_from_slice(
+            &((samples_per_channel * channels as usize * 2) as u32).to_le_bytes(),
+        );
+        for i in 0..samples_per_channel {
+            let v = (i as i16).wrapping_mul(1024);
+            for c in 0..channels {
+                let s = if c == 0 { v } else { v.wrapping_neg() };
+                body.extend_from_slice(&s.to_le_bytes());
+            }
+        }
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    #[test]
+    fn six_channel_wav_reads_every_channel() {
+        let a = decode_wav(std::io::Cursor::new(wav_with_channels(32, 6))).unwrap();
+        assert_eq!(a.channels, 6);
+        assert_eq!(a.frames(), 32);
+        assert!(a.samples[7] < 0.0, "second channel is the negated one");
+        assert!(a.samples[6] > 0.0, "frame 1 starts at channel 0 again");
+    }
+
+    #[test]
+    fn truncated_multichannel_wav_drops_the_partial_frame() {
+        // A cut 6-channel file: the header claims 32 frames, the bytes hold 20 frames and a bit.
+        let mut bytes = wav_with_channels(32, 6);
+        let data_at = bytes.windows(4).position(|w| w == b"data").unwrap();
+        let block = 6 * 2;
+        bytes.truncate(data_at + 8 + 20 * block + 5);
+        assert!(canonical_wav(&bytes).is_none(), "the header over-claims");
+        let fixed = truncated_wav(&bytes).expect("the whole frames are rebuilt");
+        let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
+        assert_eq!(a.channels, 6);
+        assert_eq!(
+            a.frames(),
+            20,
+            "the partial frame is dropped, not misaligned"
+        );
+    }
 }
 
 #[cfg(test)]

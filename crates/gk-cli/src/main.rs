@@ -44,7 +44,7 @@ pub const M1_WINDOW_DIVIDER: usize = 4;
   gk song.mp3 output amc l /2 s 0.9
   gk song.mp3 output amc m q pat bembe
   gk --record 15 --seed 1 \"\" output amc
-  gk -e 'grid 2 | slice /2 | pick random | backwards 0.2' song.mp3 out.wav
+  gk -e 'slice /2 | grid 2 | pick random | backwards 0.2' song.mp3 out.wav
   gk run tresillo.gk song.mp3 out.wav
 
 Scripts (the gk language, docs/language.md): `gk -e 'SCRIPT' SOURCE OUT.wav` runs one line, `gk run FILE SOURCE OUT.wav`

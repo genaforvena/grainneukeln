@@ -18,7 +18,7 @@ The examples read a source file named `song.mp3`: put your own audio file there 
 One line:
 
 ```bash
-gk -e 'grid 2 | slice /2 | pick random | backwards 0.2' song.mp3 out.wav
+gk -e 'slice /2 | grid 2 | pick random | backwards 0.2' song.mp3 out.wav
 ```
 
 A file (`tresillo.gk`), run with `gk run FILE SOURCE OUT.wav`:
