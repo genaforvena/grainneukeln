@@ -321,12 +321,14 @@ fn run_script(
     notes.extend(script.notes.iter().cloned());
     if gk_lang::split_statements(text).is_empty() {
         // Nothing to place or mute: say the script is empty, not that a placement failed to place.
-        let mut full =
-            "the script is empty: add a placement (grid, euclid, pat, poly, ...); nothing written"
-                .to_string();
+        // Notes (a dropped statement) come first: they explain the line, the reason reads after.
+        let mut full = String::new();
         for note in &notes {
-            full.push_str(&format!("\nnote: {note}"));
+            full.push_str(&format!("note: {note}\n"));
         }
+        full.push_str(
+            "the script is empty: add a placement (grid, euclid, pat, poly, ...); nothing written",
+        );
         return Err((2, full));
     }
     let rate = source.sample_rate;
@@ -368,10 +370,12 @@ fn run_script(
             "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
         };
         // The notes so far (a dropped statement, ...) stay in the message: a failed run never hides them.
-        let mut full = msg.to_string();
+        // They come first, so the reason reads after the line that caused it.
+        let mut full = String::new();
         for note in &notes {
-            full.push_str(&format!("\nnote: {note}"));
+            full.push_str(&format!("note: {note}\n"));
         }
+        full.push_str(msg);
         return Err((2, full));
     }
     if let Some(path) = dump {

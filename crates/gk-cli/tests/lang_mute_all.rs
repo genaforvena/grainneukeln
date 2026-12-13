@@ -68,6 +68,18 @@ fn a_script_with_no_placement_still_says_so() {
 }
 
 #[test]
+fn a_dropped_statement_note_comes_before_the_reason() {
+    // The note explains the line; printing the reason first read as if it belonged to the next line.
+    let (ok, err) = run_script("bogus op", "order");
+    assert!(!ok);
+    let note = err
+        .find("unknown operator 'bogus'")
+        .expect("the note is printed");
+    let reason = err.find("placed no grains").expect("the reason is printed");
+    assert!(note < reason, "stderr was: {err}");
+}
+
+#[test]
 fn an_empty_or_comment_only_script_says_it_is_empty() {
     // Novice DOCS #1769: an empty script is not "a script that placed no grains": say it is empty.
     for (script, tag) in [("", "empty"), ("# only a comment", "comment")] {
