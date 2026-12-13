@@ -10,8 +10,13 @@ fn grain_log(line: &[&str], tag: &str) -> Vec<String> {
     let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/reference/seam2_click_120bpm_22050.wav");
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("gk-grain-log-{tag}-{}", std::process::id()));
+    // Each call gets its own directory: the tests in this file run in parallel in one process, so the pid
+    // alone collides (two calls with the same tag removed each other's dir mid-render).
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "gk-grain-log-{tag}-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp output dir");
     let log = dir.join("log.txt");
