@@ -230,7 +230,7 @@ Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: 
 the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone. No per-layer gain in v1.
 A statement the quoted script drops (`mix "grid 1 | bogus 3"`) is noted like any other dropped statement.
 
-**`speed R`** sets the speed of every grain, pitch kept (`ss R` is the same, kept as a legacy alias for old bot scripts). R > 1 plays faster (`speed 2` is twice as fast), R < 1 slower.
+**`speed R`** sets the speed of every grain, pitch kept (`ss R` is the same, kept as a legacy alias for old bot scripts). R > 1 plays faster (`speed 2` is twice as fast), R < 1 slower, but only each grain: the hits keep their time. Measured on tests/reference/seam2_click_120bpm_22050.wav with `grid 2 | pat tresillo`: 275514 frames without it, 286760 with `speed 0.5`, and 539783 with `stretch 0.5` (novice LANGUAGE #2229: `speed` did not make the mix slower). The length depends on the source, since a longer grain may run past it; for a slower mix write `stretch 0.5`, which moves the hits apart and doubles the output.
 Example: `speed 0.9`. Status: written in gk-lang: one positive ratio; malformed, zero or non-finite leaves the list alone. No draw.
 
 **`snap`** stretches each grain (pitch kept) to its slot, so it fits the rhythm.

@@ -642,14 +642,30 @@ fn run(
                     // A window with no length (a source shorter than a beat) is `mute`'s own no-op: no note.
                     let sized = c.cycle_ms.is_finite() && c.cycle_ms > 0.0;
                     let window = (c.cycle_ms / beat_ms).round() as i64;
-                    let past = beats.iter().filter(|&&k| (k - 1) as f64 * beat_ms >= c.cycle_ms);
-                    for &k in past.filter(|_| sized) {
+                    let before = list.len();
+                    mute(&mut list, c, beat_ms, &beats);
+                    let past: Vec<i64> = beats
+                        .iter()
+                        .copied()
+                        .filter(|&k| (k - 1) as f64 * beat_ms >= c.cycle_ms)
+                        .collect();
+                    for k in past.iter().filter(|_| sized) {
                         notes.push(format!(
                             "'mute {}': beat {k} is past the window (it has beats 1 to {window}); that beat is ignored",
                             s.args.join(" ")
                         ));
                     }
-                    mute(&mut list, c, beat_ms, &beats);
+                    // A beat inside the window that removed nothing is the other silent case: the list
+                    // has no hit exactly there (novice LANGUAGE #2230 expected mute 2 to take the
+                    // tresillo's second hit, which is at half a beat, not on beat 2).
+                    let removed = before - list.len();
+                    let inside = beats.iter().filter(|k| !past.contains(k)).count();
+                    if sized && inside > 0 && removed == 0 {
+                        notes.push(format!(
+                            "'mute {}': no grain starts on that beat, so nothing was removed (the window has beats 1 to {window}; a hit between beats stays)",
+                            s.args.join(" ")
+                        ));
+                    }
                 }
                 (None, Some(_)) => notes.push(format!(
                     "'mute {}': mute needs a grid, euclid, poly or pat before it; the list is unchanged",
@@ -2388,7 +2404,19 @@ mod tests {
             n[0],
             "'mute 2': beat 2 is past the window (it has beats 1 to 1); that beat is ignored"
         );
-        // Beats inside the window say nothing.
+        // A beat inside the window that removed nothing says so: tresillo's hits are 0, 375, 750 ms in a
+        // 1000 ms cycle, so no hit sits on beat 2 (500 ms) and `mute 2` leaves all six grains (LANGUAGE #2230).
+        let n = notes("grid 1 | pat tresillo | mute 2");
+        assert_eq!(n.len(), 1, "{n:?}");
+        assert_eq!(
+            n[0],
+            "'mute 2': no grain starts on that beat, so nothing was removed (the window has beats 1 to 2; a hit between beats stays)"
+        );
+        // grid 2 has one grain per window, at its start: mute 2 removes nothing.
+        assert_eq!(notes("grid 2 | mute 2").len(), 1);
+        // A beat that does remove grains says nothing.
+        assert!(notes("grid 1 | pat tresillo | mute 1").is_empty());
+        // Beats inside the window say nothing when they took a grain.
         assert!(notes("grid 1 | mute 1").is_empty());
         // A mixed list notes only the beat past the window; the grains are unchanged by the note.
         assert_eq!(notes("grid 1 | mute 1,2").len(), 1);
