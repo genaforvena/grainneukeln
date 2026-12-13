@@ -188,6 +188,9 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `elst` media_time, webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
   since the decoder and mkv reader do not apply them). All five match `tests/reference/decode_golden.json`
   (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle.
+  A WAV cut short (data shorter than the header claims: a cut download, a crash mid-write) decodes the frames
+  present, as Python's readers do (`truncated_wav` corrects the header; porter 2026-12-13: `half.wav`, a 88244-byte
+  file whose header claims 176400 bytes of data, decodes to 44100 frames, the same count soundfile reads).
   Still to port: resampling (rubato), float/8-bit/multichannel goldens.
 - Seam 2 (onset, tempo, beats): `crates/gk-onset`, librosa 0.11 defaults (median onset envelope,
   120 BPM prior, DP tightness 100, trim). Golden tests on the seam-2 click clip and the 25

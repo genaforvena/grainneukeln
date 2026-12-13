@@ -149,10 +149,14 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         // hound cannot open a file with an odd-sized chunk before `data` (it does not skip the
         // RIFF pad byte), while Python's readers accept it. Walk the chunk list ourselves and
         // decode only the `fmt ` and `data` chunks; the file is read again only in this case.
-        Err(AudioError::Wav(e)) => match canonical_wav(&std::fs::read(path)?) {
-            Some(bytes) => decode_wav(std::io::Cursor::new(bytes)),
-            None => Err(AudioError::Wav(e)),
-        },
+        Err(AudioError::Wav(e)) => {
+            let bytes = std::fs::read(path)?;
+            let relaxed = canonical_wav(&bytes).or_else(|| truncated_wav(&bytes));
+            match relaxed {
+                Some(canonical) => decode_wav(std::io::Cursor::new(canonical)),
+                None => Err(AudioError::Wav(e)),
+            }
+        }
         other => other,
     }
 }
@@ -179,6 +183,9 @@ fn canonical_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         at = body.saturating_add(size).saturating_add(size & 1);
     }
     let (fmt, data) = (fmt?, data?);
+    if data.len() < declared_data_len(bytes)? {
+        return None;
+    }
     let riff_len = 4 + 8 + fmt.len() + 8 + data.len();
     let mut out = Vec::with_capacity(riff_len + 8);
     out.extend_from_slice(b"RIFF");
@@ -191,6 +198,81 @@ fn canonical_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out.extend_from_slice(data);
     Some(out)
+}
+
+/// The `data` chunk's declared length from the header, when the file has a readable chunk list.
+fn declared_data_len(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut at = 12usize;
+    while at + 8 <= bytes.len() {
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        if &bytes[at..at + 4] == b"data" {
+            return Some(size);
+        }
+        at = at
+            .saturating_add(8)
+            .saturating_add(size)
+            .saturating_add(size & 1);
+    }
+    None
+}
+
+/// Rebuild a WAV whose `data` chunk is shorter than its header claims (a cut download, a crash
+/// mid-write) with the header corrected to the bytes present, so the available frames decode as
+/// Python's readers decode them. `None` when the chunk list is unreadable or no whole frame is left.
+fn truncated_wav(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let declared = declared_data_len(bytes)?;
+    let (mut fmt, mut data) = (None, None);
+    let mut at = 12usize;
+    while at + 8 <= bytes.len() {
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = at + 8;
+        let end = body.saturating_add(size).min(bytes.len());
+        match &bytes[at..at + 4] {
+            b"fmt " if fmt.is_none() => fmt = Some(&bytes[body..end]),
+            b"data" if data.is_none() => data = Some(&bytes[body..end]),
+            _ => {}
+        }
+        at = body.saturating_add(size).saturating_add(size & 1);
+    }
+    let (fmt, data) = (fmt?, data?);
+    if data.len() >= declared {
+        return None;
+    }
+    // Drop a trailing partial frame so the decoder sees whole frames only.
+    let block = block_align(fmt)?;
+    let data = &data[..data.len() - data.len() % block];
+    if data.is_empty() {
+        return None;
+    }
+    let riff_len = 4 + 8 + fmt.len() + 8 + data.len();
+    let mut out = Vec::with_capacity(riff_len + 8);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(riff_len as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+    out.extend_from_slice(fmt);
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(data);
+    Some(out)
+}
+
+/// Bytes per frame from a `fmt ` chunk body (channels times bytes per sample).
+fn block_align(fmt: &[u8]) -> Option<usize> {
+    if fmt.len() < 16 {
+        return None;
+    }
+    let channels = u16::from_le_bytes(fmt[2..4].try_into().ok()?) as usize;
+    let bits = u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize;
+    let block = channels * bits.div_ceil(8);
+    (block > 0).then_some(block)
 }
 
 /// Codec registry: symphonia's enabled codecs plus the pure-Rust Opus decoder (webm/ogg opus).
@@ -852,6 +934,39 @@ mod odd_chunk_tests {
     fn canonical_wav_refuses_what_is_not_a_wave_file() {
         assert!(canonical_wav(b"RIFF\0\0\0\0AVI ").is_none());
         assert!(canonical_wav(b"not a wav at all").is_none());
+    }
+
+    #[test]
+    fn truncated_wav_corrects_the_header_to_the_bytes_present() {
+        // A 4-sample data chunk whose header claims 400 samples: a cut download keeps half the data.
+        let mut bytes = wav_with_odd_list_chunk(&[0i16; 200]);
+        let data_at = bytes
+            .windows(4)
+            .position(|w| w == b"data")
+            .expect("the data chunk");
+        bytes.truncate(data_at + 8 + 8); // header + four samples
+        assert!(canonical_wav(&bytes).is_none(), "the header over-claims");
+        let fixed = truncated_wav(&bytes).expect("the available frames are rebuilt");
+        let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
+        assert_eq!(a.frames(), 4);
+        assert!(a.samples.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn truncated_wav_drops_a_partial_frame_and_refuses_no_frames() {
+        let mut bytes = wav_with_odd_list_chunk(&[0i16; 200]);
+        let data_at = bytes.windows(4).position(|w| w == b"data").unwrap();
+        bytes.truncate(data_at + 8 + 7); // three whole frames and one byte
+        let fixed = truncated_wav(&bytes).expect("three frames are rebuilt");
+        let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
+        assert_eq!(a.frames(), 3);
+        let mut none = wav_with_odd_list_chunk(&[0i16; 200]);
+        none.truncate(data_at + 8 + 1); // less than one frame
+        assert!(truncated_wav(&none).is_none());
+        assert!(
+            truncated_wav(&wav_with_odd_list_chunk(&[1, 2])).is_none(),
+            "complete data is not a truncation"
+        );
     }
 }
 

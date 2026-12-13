@@ -13,6 +13,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   decodes (4025644).
 - **Multichannel MP3 input.** More than two channels are downmixed to stereo with ffmpeg's gains, the normalised
   matrix (73d772e, dffdaa2).
+- **A cut WAV still renders.** A WAV whose data is shorter than its header claims (a cut download, a crash
+  mid-write) now decodes the frames that are there, as Python's readers do, instead of refusing the file
+  (`read_wav` corrects the header; tests `truncated_wav_corrects_the_header_to_the_bytes_present` and
+  `truncated_wav_drops_a_partial_frame_and_refuses_no_frames`).
 - **Odd sources are tested.** 0- and 1-frame WAVs, an 8-bit WAV, ogg/vorbis, ogg/opus, m4a/AAC and a minute of
   silence render under the quantized and library mixers (1f54546, 0c5b13b). The 20-minute mono case renders at full
   length under `q` and `lib` in about 30 s with about 600 MB peak memory on the release build (933b9f7; an ignored test, not run in CI).
