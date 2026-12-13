@@ -75,8 +75,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 - **YouTube download** works on a re-test of 2026-12-09: two public videos download and render on the release build
   (079c358). A per-video 403 was not re-run, so a blocked video can still fail. Standing commitment (docs/rust-port.md).
-- **Parity:** 12 of 141 rows in `docs/parity-matrix.md` are not verified (Uxn ROM control and panel, `m lib rv`,
-  several grind batches, release binaries per target). Row 85 (pattern-run output name) is an owner decision.
+- **Parity:** 10 of 141 rows in `docs/parity-matrix.md` are not verified (2026-12-13 18:15Z parity signal):
+  Uxn panel (65), pattern-run output file name (88, an owner decision), the Sasha Vnov / Obscura / Gong / yyCZ /
+  YouTube / World / Ethnic grind batches (236, 238-243) and release binaries per target (255).
 - **stretch (`lib_s`):** the librosa 0.11 complex rounding is matched (ba27c38), but the oracle still reports the
   fresh golden 5 LSB off (76e5ef1, 0171244). Open.
 - **Frame count, settled as reference behaviour:** a 16000-frame source at 8000 Hz with `amc m q` writes 16992 frames
@@ -118,3 +119,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (`pat x.......`) is emptied by `mute 1` (`mute removed every grain: nothing to write`), not one beat.
 - **The mode-to-script table is measured** (60be98c): `rw`, `q` and `poly` compared against their scripts by grain
   count and sha256; where they differ (amc's `fg` fill, its default slice, the 8-slot-per-beat offset) the table says why.
+- **A mute that removed nothing says so** (690d835): `grid 2 | pat tresillo | mute 2` and `grid 2 | mute 2` printed
+  nothing when no grain started on that beat; they now say `'mute 2': no grain starts on that beat, so nothing was
+  removed (the window has beats 1 to 2; a hit between beats stays)`. docs/language.md `speed R` now says it slows only
+  each grain (measured 275514 / 286760 frames with `speed 0.5`) and points to `stretch 0.5` for a slower mix (539783).
