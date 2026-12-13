@@ -477,6 +477,16 @@ read `audio2` under ROM control. The TUI does not even load Source B in Uxn mode
 and `rv` **do** apply there (seeded once per run; ROM lines never emit `env`/`rv` tokens, so every
 tick's `config_automix` falls back to the seeded values). See `../uxn_ctrl/README.md`.
 
+**Closed loop (`--uxn-feedback`):** each tick is fed one feedback byte measured from the
+source's rhythm density (Python `uxn_stream._density_profile` / `_measure_feedback_byte`,
+Rust `gk_feedback::uxn_feedback`). The profile is the source's beat positions that leave a
+whole 2000 ms grain inside it (evenly capped to 24), each scored as its onset rate over the
+window; a tick's byte is that grain's density scaled against the profile peak times 1.25
+headroom, truncated to 0..=255, indexed as `tick % len`. Only the byte's low two bits reach the
+ROM's pattern index, so it perturbs the band list, not the timing. An empty profile gives 0,
+and a source with no beats (shorter than one grain, or unpitched noise with no detected beats)
+therefore drives the ROM exactly as the open loop does.
+
 ---
 
 ## 8. Loudness & export
