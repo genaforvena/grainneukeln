@@ -359,6 +359,10 @@ Second check (porter, 2026-12-12 08:38Z, release gk, seed 7, on `tests/reference
 Also found: `amc m poly` and `amc m q` write `sample24_rw.wav` (the `_rw` name, as PARAMETERS.md:168-169 says), and their `--dump-grains` log is the `place_ms source_ms reversed` columns while `rw`'s is `window start_ms length_ms`, so a byte comparison is the only check shared by amc and script. The script form needs `seed N` written in the script (`gk -e` has no `--seed` flag; `--seed` is amc only), and `gk -e` takes the source and output as positionals: `gk -e 'SCRIPT' SOURCE OUT.wav`. The `lib` form is decided: it is a separate tool, not a script operator. `lib` clusters measured onsets across the whole source (PARAMETERS.md `m lib`), which the v1 operator set does not express. The Rust port draws its `rv` reverse coin from the `amc` seed (ALGORITHMS.md §7.5; the Python reference's coin was unseeded), so `m lib rv` does promise its bytes from a seed; the reason it stays out is the clustering, not the coin. The `lib` mode stays on the CLI until a `lib` tool exists.
 Re-check (porter, 2026-12-12 19:20Z, debug gk at f5cc4de, seed 7, same click fixture): every hash in both tables above reproduces exactly, so the table is not stale: `rw` amc `d82f27d6…` / script `b88b2a52…`, `q pat tresillo` `1bedc02d…` / `468dd754…`, `q ek 3 en 8` `23ab9d3a…` / `e40a4f1e…`, `poly` `1008b3bc…` / `566b4325…`. No row is byte-identical, as the tables say.
 Re-check (porter, 2026-12-13 05:40Z, debug gk from dad0ead, seed 7, same click fixture): unchanged again, so the language work since has not moved parity: `rw` amc `d82f27d6…` / script `b88b2a52…`, `q pat tresillo` `1bedc02d…` / `468dd754…`, `q ek 3 en 8` `23ab9d3a…` / `e40a4f1e…`, `poly` `1008b3bc…` / `566b4325…`.
+**`lib` is a separate tool, not a script operator** (decided 2026-12-13, above; the reasoning is in the paragraph before
+the re-check lines). So `gk SRC OUT amc m lib sim lk 6` stays the way to run it, scripts do not gain a `lib` operator, and
+the two bot presets (`ls`: `sim lk 6`, `lc`: `con lk 8`) stay amc commands. What the tool's command line looks like is
+still open; when it is designed, it belongs here next to `gk repl`.
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
@@ -372,8 +376,8 @@ an unreadable source fails the script; the CLI keeps writing a 16-bit WAV and a 
 
 Still open:
 
-1. `lib` mode (bot `ls`/`lc`): a `lib` operator that writes the list, or a separate tool? Lean: separate tool,
-   since it keeps clustering state (PARAMETERS.md:188-192). Owner call.
+1. `lib` mode (bot `ls`/`lc`): decided 2026-12-13, a separate tool, not a script operator (the paragraph above "Open
+   questions" has the reason). What that tool's command line looks like is still open.
 2. The band form of `pr` (`4:1-2000`) and two-source layers: the band is written (`band LOW HIGH`, one band for every
    grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
