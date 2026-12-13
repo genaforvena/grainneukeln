@@ -103,6 +103,8 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   Add `fill` to fit grains across the whole window. A script with `slice` and no placement uses a
   filled two-beat grid.
   A `grid` after another placement replaces its grains and reports that in a note.
+  A later `grid` also replaces an earlier `grid` silently (no note: both are `grid`): `grid 2 | grid 4` is
+  byte-identical to `grid 4` (checked on the 120 BPM click: sha256 6d838efe…, 6 grains).
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots. Their cycle is their
   own, not the grid's: `pat` uses the pattern's cycle (tresillo: 2 beats, `x...`: 1 beat); `cyc C` sets it in
   beats, so it only changes a pattern whose own cycle differs (`pat tresillo cyc 2` changes nothing, it is
