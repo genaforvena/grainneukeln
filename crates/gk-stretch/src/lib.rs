@@ -19,6 +19,12 @@
 //! by 6.5e-6 per bin, while the f64-then-round value matches librosa's STFT to 1.4e-14. The f32
 //! phase model reproduces librosa exactly with librosa's own STFT, so the gap is only the
 //! transform's rounding order, not the vocoder. It stays under the seam 5 tolerance (1e-4).
+//!
+//! dphase association (measured 2026-12-13 on the ethnic djembe mix, 3.29M samples, against
+//! librosa 0.11 running the same int16 mix): librosa subtracts the two float32 angles first and
+//! only then the float64 `phi_advance`; subtracting all three in float64 drifts the accumulator
+//! and left 27 LSB at rate 0.95 (now 25), 58 at 0.5 (now 11) and 6 at 2.0. The rest is the
+//! float32 FFT/istft rounding order above, still within seam 5's tolerance on the short golden.
 
 use gk_audio::Audio;
 use std::f64::consts::PI;
@@ -201,9 +207,12 @@ fn stretch_stream(x: &[f64], rate: f64, length: usize) -> Vec<f64> {
                 re: (f64::from(co) * mag) as f32 as f64,
                 im: (f64::from(si) * mag) as f32 as f64,
             };
-            // dphase is float64 (float32 angles promoted by the float64 phi_advance); only the
-            // accumulator sum is stored back as float32.
-            let mut dphase = f64::from(c1.angle() as f32) - f64::from(c0.angle() as f32) - phi[k];
+            // dphase is float64, but librosa computes it as np.angle(columns[1]) -
+            // np.angle(columns[0]) first: both angles are float32 (np.angle of complex64) and
+            // the subtraction happens in float32 before the float64 phi_advance is subtracted.
+            // Doing the subtraction in f64 instead drifts the accumulator on long inputs.
+            let (a1, a0) = (c1.angle() as f32, c0.angle() as f32);
+            let mut dphase = f64::from(a1 - a0) - phi[k];
             dphase -= 2.0 * PI * (dphase / (2.0 * PI)).round_ties_even();
             phase[k] = (f64::from(phase[k]) + phi[k] + dphase) as f32;
         }
