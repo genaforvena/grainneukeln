@@ -7,6 +7,13 @@ every script operator reaches. The golden (tests/reference/lang_pin_golden.json)
 at the build of bee8b62, before the L2 edit-list refactor. Tolerances: none. A differing
 recipe is a behaviour change; do not edit the golden to pass.
 
+One re-pin (oracle 2026-12-13, after bisecting the RED): `rw_snap_sw_analogue` moved at f393bfa
+(gk-stretch: subtract the two float32 angles before phi_advance, matching librosa's np.angle of
+complex64). The amc pin's `rw_snap_sw` moved at the same commit and was re-pinned in 8a39dcd only
+after measuring against the Python reference: max 2 LSB, 0 samples over 4, same frames and RMS
+ratio (before: 249 LSB). This golden now holds the HEAD bytes for that one recipe; the other ten
+still equal the bee8b62 recording.
+
 No script analogue exists for the amc pin's band recipes (`c` bands) or `m lib sim|con lk`:
 the language has no band operator and lib is not in v1 (docs/language.md).
 

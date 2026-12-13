@@ -40,7 +40,7 @@
     {
       "name": "rw_snap_sw_analogue",
       "script": "seed 7 | grid 1 | euclid 7 16 | snap",
-      "sha256": "86c485dbf7134d9b1e0d398f86f7d4aba426ca0caf6f2d62343137a7e67e7a75"
+      "sha256": "cb63e6731073505d352222d56f0ca6c505bd3c803ce05af46b8ff77c9eb654ff"
     },
     {
       "name": "mirror",

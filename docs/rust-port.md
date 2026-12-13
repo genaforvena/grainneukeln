@@ -574,6 +574,15 @@ source: the default `--gk` path points there, so rebuild it before believing a R
 scratch worktree at 0ec3e19 and at a8cd2d1 (with and without the uncommitted q_plan edit): all GREEN.
 Not covered: `c` bands and `m lib sim|con lk` have no script analogue (no band operator, lib not in v1).
 
+Re-pin 2026-12-13 (oracle): at HEAD the pin went RED on `rw_snap_sw_analogue` only. Bisected by
+building the debug gk at each candidate commit: GREEN through f393bfa's parent (6005ad6) and at
+3656ed3, e8dedc3, 9076da8, f43199f, 7b5986d; DIFF from f393bfa (gk-stretch: subtract the two float32
+angles before phi_advance). That is the same commit and the same recipe family that moved the amc
+pin's `rw_snap_sw`; it was re-pinned there (8a39dcd) only after measuring against the Python reference
+(max 2 LSB, 0 samples over 4, same frames and RMS ratio; before 249 LSB). The lang pin golden was
+never updated for it, so only that one hash was re-recorded from the HEAD binary; the other ten still
+equal the bee8b62 recording (`python3 -I tests/lang_pin_check.py --gk ...` 11/11 GREEN after).
+
 Same trap on the amc pin, 2026-12-12 18:25Z (porter): `checks/l2-pin.py` reported RED for
 `rw_l_w_s_ss`, `rw_l_w_ss_long` and `rw_snap_sw` against a release gk built at 17:54Z, after e8dedc3
 (16:55Z, the floor revert). A `cargo build -j2 --release -p gk-cli` (11 s, incremental) from e5a5698
