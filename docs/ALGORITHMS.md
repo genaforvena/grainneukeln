@@ -440,7 +440,7 @@ Where each mixer applies them:
 | `rw` — `default_mixer._create_chunk` | per **channel**, right after each channel's slice (each channel already cuts from its own random `start_cut`, so an independent per-channel draw is consistent with the mixer's existing character — deliberately *not* "fixed" to match the others) | once, on the finished chunk, after `ss` |
 | `q` — `quantized_mixer._create_grain` | **once per grain**, on the primary slice before the channel loop; the single decision is re-applied to each channel's own slice | once, on the finished grain, after snap + `ss` |
 | `poly` — `poly_mixer._create_grain` | once per grain, same pattern as `q` | once, after `ss` |
-| `lib` — `library_mixer._render_grain` | once per grain, via a **fresh unseeded** `random.Random()` — grain *selection* is fully seed-determined before `_render_grain` runs, but the reverse coin itself is **not seed-reproducible** (honest, documented gap; see §9) | once, after `ss` |
+| `lib` — `library_mixer._render_grain` | once per grain, via a **fresh unseeded** `random.Random()` in the Python reference — grain *selection* is fully seed-determined before `_render_grain` runs, but the reverse coin itself is **not seed-reproducible** there (honest, documented gap; see §9). The Rust port draws it from the `amc` seed (salted, `lib_plan.rs` `reverse_draws`), so it reproduces per seed while leaving the grain sequence untouched | once, after `ss` |
 
 In the multi-band mixers reverse is a property of the **grain as a whole**: one coin per grain,
 every band shares the outcome. (A per-channel redraw could reverse the low band while the highs
