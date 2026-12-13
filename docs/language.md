@@ -138,6 +138,11 @@ Edit times are whole milliseconds (i64). Rounding happens once per placement, be
 millisecond away from zero: the hit at slot 3 is 187.5 ms, stored as 188. So the placements are 0, 188 and 375 ms.
 Then `stretch 0.5` doubles each `out_ms` (0, 376, 750). `src_ms` is not stretched: it stays 188 and 375.
 No random numbers are drawn, so no seed is needed.
+The numbers above are for a 500 ms beat. On the committed click fixture
+(`tests/reference/seam2_click_120bpm_22050.wav`) the engine measures 510 ms (the detector's rounding),
+so the same script places 0, 382, 766 there (oracle, debug gk 2026-12-13: pre-stretch 0, 191, 383;
+`stretch 0.5` gives 0, 382, 766). `gk_lang_stretch_golden.tsv` is the 500 ms case, because the test
+passes the beat by hand.
 
 ## Operators (14 in v1)
 
