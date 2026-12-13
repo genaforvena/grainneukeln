@@ -115,8 +115,9 @@ fn lib_rv_logs_the_real_reverse_draw() {
 }
 
 /// Parity row 110's bound (`tests/reference/make_lib_rv_stats_reference.py`, oracle 2026-12-08, Python side):
-/// over seeds 0-4, `m lib lk 6 env 0 lib sim rv 0.5` reverses 40-60% of the grains, `rv 0` reverses none, and
-/// reversal never moves a grain on the grid. The draw is deterministic per seed, so this is checked exactly.
+/// `m lib lk 6 env 0 lib sim rv 0.5` reverses about half the grains, `rv 0` reverses none, and reversal never
+/// moves a grain on the grid. The draw is deterministic per seed, so each seed is one binomial sample; over
+/// 20 seeds (2000 grains) a biased draw or a moved grid shows up far more reliably than in one seed's 100.
 #[test]
 fn lib_rv_rate_and_grid_hold_over_seeds() {
     // The helper above always passes `--seed 7`; this test needs one render per seed, so it drives the CLI.
@@ -159,24 +160,17 @@ fn lib_rv_rate_and_grid_hold_over_seeds() {
             .map(|r| (r[0].to_owned(), r[1].to_owned(), r[2].to_owned()))
             .collect()
     };
+    // Each seed is one binomial(100, 0.5) sample: the 40-60% band is 2 SE, so a single seed outside it is
+    // ordinary (exact p >= 1/20 per seed even for a fair draw) and the test never fails on one seed.
+    // Seed 1 reverses 62 and seed 12 reverses 39 of 100.
     let (mut reversed_total, mut grains_total) = (0usize, 0usize);
-    for seed in ["0", "1", "2", "3", "4"] {
-        let half = render(seed, "0.5", &format!("{seed}-half"));
-        let none = render(seed, "0", &format!("{seed}-none"));
+    for seed in (0..20).map(|s| s.to_string()) {
+        let half = render(&seed, "0.5", &format!("{seed}-half"));
+        let none = render(&seed, "0", &format!("{seed}-none"));
         let n = half.len();
         assert!(n >= 20, "seed {seed}: {n} grains is too few for a rate");
-        let rev = half.iter().filter(|r| r.2 == "1").count();
-        reversed_total += rev;
+        reversed_total += half.iter().filter(|r| r.2 == "1").count();
         grains_total += n;
-        // Per seed the oracle's justified bound is the 4-standard-error one (part 1 of its script); the
-        // 40-60% band it wrote for the Python side is applied to the aggregate below. Seed 1 lands at
-        // 0.62, 2.4 SE from 0.5: ordinary sampling noise, not a gate error (DM to oracle, 2026-12-13).
-        let bound = 4.0 * (0.25 / n as f64).sqrt();
-        let rate = rev as f64 / n as f64;
-        assert!(
-            (rate - 0.5).abs() <= bound,
-            "seed {seed}: rv 0.5 reversed {rev}/{n} ({rate:.3}), bound +-{bound:.3}"
-        );
         assert_eq!(
             none.iter().filter(|r| r.2 == "1").count(),
             0,
@@ -191,9 +185,13 @@ fn lib_rv_rate_and_grid_hold_over_seeds() {
             "seed {seed}: reversal moved a grain on the grid"
         );
     }
+    // Pooled over 20 seeds (N = 2000): SE = 0.0112 at p = 0.5, so the 4-SE band is 0.455-0.545. The pinned
+    // draw is 1034/2000 = 0.517 (z = 1.5, exact two-sided p = 0.13), and 0.25/0.75 pool to 503/2000 and
+    // 1509/2000 (z 0.15 and 0.46): the gate is fair at all three probabilities.
     let rate = reversed_total as f64 / grains_total as f64;
+    let bound = 4.0 * (0.25 / grains_total as f64).sqrt();
     assert!(
-        (0.40..=0.60).contains(&rate),
-        "rv 0.5 over 5 seeds reversed {reversed_total}/{grains_total} ({rate:.3}), outside 40-60%"
+        (rate - 0.5).abs() <= bound,
+        "rv 0.5 over 20 seeds reversed {reversed_total}/{grains_total} ({rate:.3}), bound +-{bound:.3}"
     );
 }

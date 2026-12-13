@@ -803,3 +803,21 @@ stretch. Rounding at 32768 before it double-rounds off-grid. The l2-pin golden i
 re-pinned. Fix owner: porter. Revert 9076da8's quantise (keep floor, or quantise on the 32767 scale),
 then re-run `python3 -I tests/l2_pin_check.py --gk <release gk>` (expect 12/12 SAME) and the
 `band_list_stretch_fresh_golden.json` cases.
+
+## rv (library mixer reverse chance), 20-seed verdict, oracle 2026-12-13 08:20Z (row 110)
+
+No pre-registered bound changed. New measurement, release gk (HEAD, 05:16Z build) on
+`seam2_click_120bpm_22050.wav`, `amc l 120 m lib lk 6 env 0 lib sim rv 0.5`, seeds 0-19, `--dump-grains`,
+100 grains per seed: per-seed reversed counts 52 62 52 56 51 49 57 51 54 56 53 54 39 55 47 48 48 51 48 51,
+pooled 1034/2000 = 0.517 (SE 0.0112, z = 1.52, exact two-sided p = 0.13). The extremes are seed 1 (62,
+p = 0.021) and seed 12 (39, p = 0.035); both are ordinary for a fair draw once 20 seeds are looked at
+(expected >= 2 seeds at p <= 0.05). `rv 0.25` pools to 503/2000 and `rv 0.75` to 1509/2000 (z 0.15 and 0.46):
+the gate is fair at three probabilities, not just at 0.5. `rv 0` reverses none and the grid is unchanged on
+every seed.
+
+Why the per-seed 40-60% band does not decide the row: it was written for Python's unseeded draw, where many
+100-grain renders pooled. The Rust draw is deterministic per seed, so one seed is one binomial(100, 0.5)
+sample; 40-60% is 2 SE and rejects a healthy draw about one seed in twenty. The pre-registered pooled 4-SE
+band is the meaningful one, and on 5 seeds (N = 500, band [0.41, 0.59]) the current draw sits at 0.546, only
+0.044 from its edge, so it could flip on ordinary noise. Hence the row's check now pools 20 seeds
+(`crates/gk-cli/tests/grain_log.rs` `lib_rv_rate_and_grid_hold_over_seeds`, band [0.455, 0.545] at N = 2000).
