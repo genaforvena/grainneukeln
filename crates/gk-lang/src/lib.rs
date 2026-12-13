@@ -1079,10 +1079,11 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
 /// over one beat takes seconds; 999999 steps never finished), so a larger value is refused with a note.
 pub const EUCLID_MAX_STEPS: i64 = 1024;
 
-/// `euclid HITS STEPS`: the evaluator reads the first two words as whole numbers.
+/// `euclid HITS STEPS`: exactly two words, both whole numbers. A trailing word (`euclid 3 8 xyz`) is
+/// refused with the same note as any other bad argument rather than silently ignored.
 fn euclid_args_parse(args: &[String]) -> bool {
     match args {
-        [k, n, ..] => match (k.parse::<i64>(), n.parse::<i64>()) {
+        [k, n] => match (k.parse::<i64>(), n.parse::<i64>()) {
             (Ok(k), Ok(n)) => (1..=EUCLID_MAX_STEPS).contains(&n) && (0..=n).contains(&k),
             _ => false,
         },
@@ -1151,6 +1152,7 @@ mod tests {
         for src in [
             "grid 4 | euclid x 8",
             "grid 4 | euclid 3",
+            "grid 4 | euclid 3 8 xyz",
             "grid 2 | euclid 999999 1000000",
             "grid 2 | euclid 1025 1025",
             "grid 4 | poly 4 against x",
