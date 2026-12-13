@@ -123,6 +123,14 @@ the per-render band" is arithmetically wrong (0.620 < 0.70). A re-run gives the 
 0.52/0.62/0.52/0.56/0.51, pooled 0.546, so all five seeds are inside the per-render band and no seed is RED;
 `rv 0` reverses none and the grid is equal on all five. The bands are unchanged (TOLERANCES.md carries the same
 correction). The row stays todo only for the owner's ruling on which band decides; both are GREEN on this draw.
+Oracle measurement 2026-12-13 00:1xZ (row 110; release gk 22:32Z, click source, `--dump-grains` so the counts are
+the edit list's own flags): seeds 0-19, `amc l 120 m lib lk 6 env 0 seed S lib sim rv 0.5`, reversed 1034 of 2000
+grains = 0.517, inside the pre-registered pooled 40-60% (4-SE band 0.455-0.545) and inside 4 SE of 0.5.
+Per-seed rates span 0.39 (seed 12) to 0.62 (seed 1); two of twenty seeds fall outside the per-render 40-60%
+band, which at n=100 is the ordinary chance rate (P(single seed outside) = 0.035, so ~0.7 expected, P(>=2) ~ 0.19),
+not a gate failure. `rv 0` reverses none and the grid (place_ms, source_ms) is equal to `rv 0` on every seed.
+`cargo test -p gk-mix --test lib_rv_gate` 3 of 3 passed on HEAD. Both bands are GREEN on this draw; the row stays
+todo only for the owner's ruling on which band decides.
 Note 2026-12-12 03:50Z (a8cd2d1, release gk at HEAD): rows 83-84 gain two Rust-only caps, a deliberate
 divergence from Python, which has neither: `additive` refuses a meter summing past 1048576 slots
 (`pat +9999999999,1` used to build a 10 GB vector and hang) and a `pat` placement over 65536 slots is
