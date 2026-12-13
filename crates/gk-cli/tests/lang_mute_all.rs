@@ -95,3 +95,34 @@ fn an_empty_or_comment_only_script_says_it_is_empty() {
         );
     }
 }
+
+#[test]
+fn the_unwritten_grain_log_is_named() {
+    // Novice PROGRAM #2263: with --dump-grains, a mute that empties the run writes no log; say so instead of
+    // leaving the path silently absent. The log itself is not created: the run wrote nothing.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-mute-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let log = dir.join("grains.txt");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2 | mute 1,2")
+        .arg(&src)
+        .arg(dir.join("out.wav"))
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr).into_owned();
+    assert!(!run.status.success(), "nothing to write must exit non-zero");
+    assert!(
+        err.contains("the grain log") && err.contains("was not written"),
+        "stderr was: {err}"
+    );
+    assert!(!log.exists(), "a failed run must not leave a log behind");
+    let _ = std::fs::remove_dir_all(&dir);
+}

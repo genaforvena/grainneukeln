@@ -362,20 +362,28 @@ fn run_script(
                 .collect(),
             notes: Vec::new(),
         };
-        let msg = if script.statements.iter().any(|s| s.op == "mute")
+        let mut msg = if script.statements.iter().any(|s| s.op == "mute")
             && !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, &onsets).is_empty()
         {
-            "mute removed every grain: nothing to write"
+            "mute removed every grain: nothing to write".to_string()
         } else {
             "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
+                .to_string()
         };
+        // A --dump-grains path is not written on this failure: say so, or its absence looks like a bug.
+        if let Some(path) = dump {
+            msg.push_str(&format!(
+                " (the grain log {} was not written)",
+                path.display()
+            ));
+        }
         // The notes so far (a dropped statement, ...) stay in the message: a failed run never hides them.
         // They come first, so the reason reads after the line that caused it.
         let mut full = String::new();
         for note in &notes {
             full.push_str(&format!("note: {note}\n"));
         }
-        full.push_str(msg);
+        full.push_str(&msg);
         return Err((2, full));
     }
     if let Some(path) = dump {
