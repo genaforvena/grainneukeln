@@ -505,6 +505,14 @@ fn render(
             continue;
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
+        if e.accent_db != 0.0 {
+            // The `acc` accent, as a gain on the shaped grain: the same dB-to-factor step amc uses
+            // (`apply_gain_i16`), on the float samples so nothing is quantized twice.
+            let factor = 10f64.powf(e.accent_db / 20.0) as f32;
+            for sample in &mut grain.samples {
+                *sample *= factor;
+            }
+        }
         if let Some(b) = band {
             // The band is per grain, on the cut and shaped piece, as amc's `c` filters each slice.
             match gk_filter::band_pass(&grain, b.low, b.high) {
@@ -640,6 +648,7 @@ mod tests {
             env_pct: 0,
             fill_ms: None,
             speed_milli: 1000,
+            accent_db: 0.0,
         }
     }
 
@@ -699,6 +708,23 @@ mod tests {
         let out =
             render(&src, &[edit(0, 20, 4, true)], None, &mut notes).expect("within the limit");
         assert_eq!(out.samples[..4], [23.0, 22.0, 21.0, 20.0]);
+    }
+
+    #[test]
+    fn an_accents_gain_scales_its_grain_and_leaves_the_others_alone() {
+        let src = ramp(100);
+        let mut loud = edit(0, 20, 4, false);
+        loud.accent_db = -6.0;
+        let mut notes = Vec::new();
+        let out = render(&src, &[loud, edit(10, 30, 2, false)], None, &mut notes)
+            .expect("within the limit");
+        // -6 dB scales the first grain by 10^(-6/20); the unaccented grain is untouched.
+        let factor = 10f64.powf(-6.0 / 20.0) as f32;
+        for (i, got) in out.samples[..4].iter().enumerate() {
+            let want = (20 + i) as f32 * factor;
+            assert!((got - want).abs() < 1e-4, "{got} vs {want}");
+        }
+        assert_eq!(out.samples[10..12], [30.0, 31.0]);
     }
 
     #[test]
