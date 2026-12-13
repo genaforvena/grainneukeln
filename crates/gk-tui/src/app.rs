@@ -2124,7 +2124,9 @@ mod tests {
     /// The dead-source refusal: a recorder stub that writes a silent WAV is probed before the take, the take never
     /// starts (no `rec-*.wav`), and the status names the source, its peak and the refusal. The stub is found through
     /// `take_which`, so PATH is not touched; it copies a silent WAV onto its last argument and then sleeps.
-    #[cfg(unix)]
+    // Not on macOS or Windows: there `plan_take` returns the native rung before it asks `which` (owner order #705),
+    // so a named stub is never consulted and the probe reads the machine's default input instead.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "windows"))))]
     fn silent_stub_which(name: &str) -> Option<String> {
         (name == "pw-record").then(|| {
             std::env::temp_dir()
@@ -2135,8 +2137,9 @@ mod tests {
         })
     }
 
-    // Unix only: the stub is a shell script and is chmod'ed through std::os::unix.
-    #[cfg(unix)]
+    // Unix only, and not macOS: the stub is a shell script and is chmod'ed through std::os::unix. macOS CI failed
+    // here because the native rung ignores the stub (see `silent_stub_which`).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "windows"))))]
     #[test]
     fn record_refuses_a_dead_source_before_the_take_and_names_it() {
         let dir = std::env::temp_dir().join(format!("gk-tui-preflight-{}", std::process::id()));
