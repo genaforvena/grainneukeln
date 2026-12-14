@@ -1120,20 +1120,29 @@ fn main() -> ExitCode {
         cli.source = Some(path);
     }
     // A script file given without `run` (`gk SCRIPT.gk SOURCE OUT.wav`) is not an amc line: say how to run it.
+    // With no command words, the next positional is OUT, not DEST_DIR, so name the full form (novice #2297).
     if cli
         .source
         .as_ref()
         .is_some_and(|p| p.extension().is_some_and(|e| e == "gk"))
     {
-        let mut hint = vec!["gk run".to_string()];
-        hint.extend(cli.source.as_ref().map(|p| p.display().to_string()));
+        let script = cli
+            .source
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let mut hint = vec!["gk run".to_string(), script.clone()];
         hint.extend(cli.dest_dir.as_ref().map(|p| p.display().to_string()));
         hint.extend(cli.commands.iter().cloned());
         eprintln!(
-            "UNSUPPORTED: {} is a gk script, not an amc command; did you mean '{}'? (gk run FILE SOURCE OUT.wav)",
-            cli.source.as_ref().map_or_else(String::new, |p| p.display().to_string()),
+            "UNSUPPORTED: {script} is a gk script, not an amc command; did you mean '{}'?",
             hint.join(" ")
         );
+        if cli.commands.is_empty() {
+            eprintln!("(gk run FILE SOURCE OUT.wav: the second path after the script is OUT, not a directory)");
+        } else {
+            eprintln!("(gk run FILE SOURCE OUT.wav)");
+        }
         return ExitCode::from(2);
     }
     // The positionals are optional at the clap level so that `--tui` alone parses; the amc run needs them here.
