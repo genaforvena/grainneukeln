@@ -1206,6 +1206,8 @@ fn nearest(op: &str) -> Option<&'static str> {
     match op {
         "slower" | "faster" | "slow" | "fast" | "tempo" => return Some("stretch"),
         "reverse" | "reversed" | "backward" => return Some("backwards"),
+        // 'flip' names reversing the order of the hits, which is 'mirror', not 'backwards' (novice LANGUAGE #2377).
+        "flip" | "flipped" => return Some("mirror"),
         _ => {}
     }
     OPERATORS
@@ -2420,14 +2422,15 @@ mod tests {
 
     #[test]
     fn common_wrong_words_point_at_the_right_operator() {
-        let s = parse("grid 1 | slower 2 | reverse 0.5 | sparse");
+        let s = parse("grid 1 | slower 2 | reverse 0.5 | flip | sparse");
         assert_eq!(
             s.notes,
             [
                 "'slower 2' (statement 2): unknown operator 'slower' (dropped); did you mean 'stretch'?",
                 "'reverse 0.5' (statement 3): unknown operator 'reverse' (dropped); did you mean 'backwards'?",
+                "'flip' (statement 4): unknown operator 'flip' (dropped); did you mean 'mirror'?",
                 // A word with no operator behind it gets no hint (novice DM 1586: 'sparse' is not an operator).
-                "'sparse' (statement 4): unknown operator 'sparse' (dropped)",
+                "'sparse' (statement 5): unknown operator 'sparse' (dropped)",
             ]
         );
     }
