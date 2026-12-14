@@ -1,0 +1,29 @@
+//! A script file given without `run` says how to run it, even when OUT is a `.wav`
+//! (novice finding #2285, 2026-12-14: `gk typo.gk a.wav --` answered about DEST_DIR only).
+
+use std::process::Command;
+
+#[test]
+fn a_script_file_without_run_points_at_gk_run() {
+    let base = std::env::temp_dir().join(format!("gk-script-no-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let script = base.join("typo.gk");
+    std::fs::write(&script, b"grid 2\n").expect("script file");
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg(&script)
+        .args(["a.wav", "--"])
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "exit: {out:?}");
+    assert!(
+        stderr.contains("is a gk script") && stderr.contains("gk run"),
+        "stderr does not point at gk run: {stderr}"
+    );
+    assert!(
+        !stderr.contains("DEST_DIR"),
+        "stderr still starts from DEST_DIR: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
