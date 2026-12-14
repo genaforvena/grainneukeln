@@ -140,6 +140,18 @@ def main():
             print(f"wrote {GOLDEN}: {len(items)} items")
             return 0
         golden = json.load(open(GOLDEN))
+        have = {item_key(it["script"], it["index"]) for it in golden["items"]}
+        expected = [item_key(s, i) for s, spec in SCRIPTS.items()
+                    if os.path.exists(os.path.expanduser(spec[0]))
+                    for i in range(len(presets[s]["entries"]))]
+        missing = [k for k in expected if k not in have]
+        if want and item_key(*want) not in have:
+            print(f"UNKNOWN {item_key(*want)} is not recorded in the pin: use --record --only {item_key(*want)}")
+            return 1
+        if missing and not want:
+            print(f"UNKNOWN partial pin: {len(missing)} of {len(expected)} renderable items are not "
+                  f"recorded (first {missing[0]}): use --record, or check one with --only")
+            return 1
         differ = []
         for it in golden["items"]:
             if want and (it["script"], it["index"]) != want:
