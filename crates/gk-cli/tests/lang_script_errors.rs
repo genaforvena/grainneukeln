@@ -1,0 +1,65 @@
+//! Script-form errors name their cause instead of blaming a valid operator or printing bare usage
+//! (novice PROGRAM: `gk -e 'grid 2; pat tresillo' ...` blamed `grid 2`, and `gk -e` given twice just
+//! printed usage).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Mono 16-bit 22050 Hz WAV of `frames` zero samples (44-byte header), as odd_sources.rs writes.
+fn write_silent_wav(path: &Path, frames: u32) {
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    b.resize(44 + data_len as usize, 0);
+    std::fs::write(path, b).expect("write the fixture WAV");
+}
+
+/// Run `gk ARGS SRC OUT` on a 2-second silent source and return (exit code, stderr).
+fn run(tag: &str, args: &[&str]) -> (Option<i32>, String) {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let done = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(args)
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    (
+        done.status.code(),
+        String::from_utf8_lossy(&done.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn semicolon_is_named_not_blamed_on_the_first_operator() {
+    let (code, err) = run("semicolon", &["-e", "grid 2; pat tresillo"]);
+    // Nothing places grains once the statement is dropped, so the run ends with the usual
+    // "placed no grains" refusal; what matters is that the note names the `;`.
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("';' is not a separator"), "{err}");
+    assert!(!err.contains("grid takes"), "{err}");
+}
+
+#[test]
+fn second_e_says_one_script_per_gk() {
+    let (code, err) = run("twice", &["-e", "grid 2", "-e", "pat tresillo"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("one script per gk"), "{err}");
+    assert!(!err.contains("usage:"), "{err}");
+}

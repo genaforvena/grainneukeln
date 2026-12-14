@@ -917,6 +917,10 @@ pub struct Script {
 }
 
 /// Split a script into `(line_number, statement_text)` pairs, honouring comments and quotes.
+///
+/// `|` and newlines separate statements. `;` does not: it stays in the statement text, and
+/// [`parse`] drops that statement with a note saying so (novice PROGRAM: `grid 2; pat tresillo`
+/// used to blame `grid 2`, which is valid).
 pub fn split_statements(src: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (idx, raw_line) in src.lines().enumerate() {
@@ -940,6 +944,21 @@ pub fn split_statements(src: &str) -> Vec<(usize, String)> {
     }
     out.retain(|(_, s)| !s.trim().is_empty());
     out
+}
+
+/// Whether `stmt` holds a `;` outside quotes: a separator some other language taught, but here
+/// it is just part of the statement, so the statement is dropped with a note instead of being
+/// blamed on its first operator.
+fn unquoted_semicolon(stmt: &str) -> bool {
+    let mut in_quotes = false;
+    stmt.chars().any(|ch| match ch {
+        '"' => {
+            in_quotes = !in_quotes;
+            false
+        }
+        ';' => !in_quotes,
+        _ => false,
+    })
 }
 
 /// Split one statement into words; a double-quoted run is one word (quotes kept).
@@ -976,6 +995,21 @@ pub fn parse(src: &str) -> Script {
     for (index, (line, text)) in split_statements(src).into_iter().enumerate() {
         let mut parts = words(&text);
         if parts.is_empty() {
+            continue;
+        }
+        if unquoted_semicolon(&text) {
+            // `;` is not a separator here: without this the statement reads as one operator with
+            // the next statement glued into its arguments, and the note blames the first operator
+            // even when it is valid (novice PROGRAM: `grid 2; pat tresillo` blamed `grid 2`).
+            let written = text.trim();
+            let at = if is_file {
+                format!("'{written}' (statement {}, line {line})", index + 1)
+            } else {
+                format!("'{written}' (statement {})", index + 1)
+            };
+            script.notes.push(format!(
+                "{at}: ';' is not a separator (dropped); separate statements with | or a newline"
+            ));
             continue;
         }
         let op = parts.remove(0);
@@ -2229,6 +2263,32 @@ mod tests {
         assert_eq!(ops, ["grid", "pick", "stretch"]);
         assert_eq!(s.statements[1].args, ["random"]);
         assert!(s.notes.is_empty());
+    }
+
+    #[test]
+    fn semicolon_is_not_a_separator_and_is_named() {
+        // `grid 2` is valid, so blaming it (the old note) was misleading: say what is wrong.
+        let s = parse("grid 2; pat tresillo");
+        assert!(s.statements.is_empty());
+        assert_eq!(
+            s.notes,
+            ["'grid 2; pat tresillo' (statement 1): ';' is not a separator (dropped); separate statements with | or a newline"]
+        );
+        let seed = parse("seed 7; grid 2");
+        assert!(seed.statements.is_empty());
+        assert!(seed.notes[0].contains("';' is not a separator"));
+        // A `;` inside a quoted slot string is data (a rest), not a separator.
+        let quoted = parse("grid 1 | mix \"pat bembe | stretch 2\"");
+        assert!(quoted.notes.is_empty());
+        assert_eq!(quoted.statements.len(), 2);
+    }
+
+    #[test]
+    fn quoted_semicolon_is_data() {
+        // Quoted arguments (`mix` scripts, slot strings) may hold a `;`: it is data there.
+        let s = parse("grid 1 | mix \"pat x;x\"");
+        assert!(s.statements.iter().any(|x| x.op == "mix"), "{:?}", s.notes);
+        assert!(!s.notes.iter().any(|n| n.contains("not a separator")));
     }
 
     #[test]

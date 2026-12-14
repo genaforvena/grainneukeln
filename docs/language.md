@@ -41,6 +41,8 @@ the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous 
   end of the line. **decided:** no braces and no nesting in v1; the one place a script sits inside another is
   the quoted argument of `mix`, which is one level deep. Every statement is one
   line of the form `operator arguments`.
+- `;` is not a separator: a statement holding one is dropped with the note "';' is not a
+  separator", and the rest of the script runs. Write `grid 2 | pat tresillo`, not `grid 2; pat tresillo`.
 - A `|` inside a double-quoted string does not separate statements. Quote a slot string only when it has a
   space or a `|`: `pat "x..x | x.x."` needs the quotes (one pattern, two bars), `pat x..x..x.` does not.
 - Inside a quoted slot string every character is a slot, so `#` there is a hit, not a comment:

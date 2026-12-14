@@ -77,7 +77,15 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
         }
     }
     let [text_arg, src, out] = positional.as_slice() else {
-        eprintln!("{usage}");
+        // `gk -e 'a' -e 'b' SOURCE OUT` reaches here with the second `-e` as a positional word
+        // (only the first is the mode), and a bare usage line did not say what was wrong.
+        if positional.iter().any(|w| w == "-e" || w == "run") {
+            eprintln!(
+                "one script per gk: write both statements in one script, joined with | or a newline"
+            );
+        } else {
+            eprintln!("{usage}");
+        }
         return ExitCode::from(2);
     };
     let text = if text_arg == "-" {
