@@ -1,7 +1,7 @@
 {
  "script": "scripts/grinds/gong_grind.sh",
- "recorded_from": "gk built at c72fa2c (pin-c72 release), 2026-12-09, run through probe/gong187/run_base.sh",
- "note": "WAV sha256 of each recipe's *_rw.wav on its real primary (downloads/ethnic/gong/full, gitignored, host-local). Pins the bytes of the existing edit-list path; not a comparison with Python. Tolerance: none.",
+ "recorded_from": "gk built at dc9e480 (HEAD release), re-record after f393bfa changed the stretch bytes",
+ "note": "WAV sha256 of each recipe's *_rw.wav on its real primary (downloads/ethnic/gong/full, gitignored, host-local). Pins the bytes of the existing edit-list path; not a comparison with Python. Tolerance: none. Re-recorded 2026-12-14: f393bfa (gk-stretch f32 angle subtraction, librosa-exact dphase) moved the bytes; each recipe rendered twice on the same gk and both renders matched before writing.",
  "recipes": [
   {
    "slug": "besakih-colotomic",
@@ -19,7 +19,7 @@
     "seed",
     "901"
    ],
-   "sha256": "6bd3c3d5a61d1c16ccb51fc1157b89117ca630237b58eafe7dd92fa6b90fcc91"
+   "sha256": "ba52972b3b7075da388c39bf72f5dd3f386b9b248e30b41594a76e29eb9cf342"
   },
   {
    "slug": "pura-colo-rot8",
@@ -39,7 +39,7 @@
     "seed",
     "902"
    ],
-   "sha256": "8aa86316b76e09cc6ea6855dbbf7b601d45d7c93bf1663dfe145df0d081cabc7"
+   "sha256": "ffd53c5be1e6b3233fc8ac0a543da7a3fe397987a9db1c5592e7ce5651c09c0a"
   },
   {
    "slug": "javanese-colotomic",
@@ -56,7 +56,7 @@
     "seed",
     "903"
    ],
-   "sha256": "421c648a253b9509dec70836d8561426ea73a76dd30897fa8f13ab067593ba00"
+   "sha256": "ffd40f6b519ef897531e0b8e7f351969a6666a61bdc8498fe07b875193b5c42a"
   },
   {
    "slug": "kulintang-colotomic",
@@ -73,7 +73,7 @@
     "seed",
     "904"
    ],
-   "sha256": "dde34ce89db13039aa032d057946ceb5359e68b905cbfa36c01c653813788098"
+   "sha256": "98a86e1f7fba3a0973b3c6942d945d4c6d6aedba1d04dde112cf994693a0cc72"
   },
   {
    "slug": "kulintangph-binalig",
@@ -112,7 +112,7 @@
     "seed",
     "906"
    ],
-   "sha256": "72c4ff7ecc056abf889b06574ce277ded98a9026c80884509340aa5dace6c5d4"
+   "sha256": "0d44331d9e34f35f1164ce6551901168ef79805be21435386559ec39fc18c9ed"
   },
   {
    "slug": "natpwe-siwa-rot4",
@@ -134,7 +134,7 @@
     "seed",
     "907"
    ],
-   "sha256": "e00103a0b54040054b6a99467b558405cbb6cd5398001aba72384352c5f190fd"
+   "sha256": "49965e2f49c9cbf1a55d867c9b4558b626a5848771ab5a19956a6c206e55b3ea"
   },
   {
    "slug": "vietnam-hocket",
@@ -153,7 +153,7 @@
     "seed",
     "908"
    ],
-   "sha256": "48412b2b9b4295818c767e4c34fe985869b198b053fee32389d5d8f984960f55"
+   "sha256": "d8f523c422da407ffe6faf34a543ea89f13c3da7e46a810726c679848aaf6b0e"
   },
   {
    "slug": "bidayuh-hocket-rot2",
@@ -177,7 +177,7 @@
     "seed",
     "909"
    ],
-   "sha256": "ed719619998f27f0391efcae01d53003e21db6bafb8eb171408f914b2dd8f754"
+   "sha256": "dee166977b9df384702c3bfc85c3d3d738f2c02d0449cbb300e81e92f4c3ee46"
   },
   {
    "slug": "besakih-slow-r8",
@@ -201,7 +201,7 @@
     "seed",
     "921"
    ],
-   "sha256": "81a4bed37be1a6b3352e29498ebe4af43395109ec3b47452eb7de8705e9c0575"
+   "sha256": "e3445f5226cd679ec4831c79b4da9a066888ce1972794032c9a1fe06f7d8afd0"
   },
   {
    "slug": "kulintang-aksak9",
@@ -218,7 +218,7 @@
     "seed",
     "922"
    ],
-   "sha256": "edb2e02f2571d6db83aff2421bca134192d30a9628260228ec892f3102a1d994"
+   "sha256": "f9ae30dec8c2d26fce8804de822c3a472adeaa2f2ba3a8fcdb005210e2e3e008"
   },
   {
    "slug": "hsaingwaing-jaji",
@@ -237,7 +237,7 @@
     "seed",
     "923"
    ],
-   "sha256": "2b6bc632c4fbeb0fa109e6b07269e378982c71397c5a71e7b9804f7908e949ec"
+   "sha256": "e3857c4b2d7d0550fc612d921da83edae670ea84448cd1cc7847b3f6f004ea68"
   },
   {
    "slug": "graft-bali-x-burma",
@@ -256,7 +256,7 @@
     "seed",
     "931"
    ],
-   "sha256": "c7ce6298bd0d71b10ee5ef8ffcf8712b96bd67154ba1227c1272491ecda6e4d8"
+   "sha256": "f04f70d037486340c117374565da937a63e595da716486c7754eaf3c81b04dc8"
   },
   {
    "slug": "graft-kulintang-x-viet",
@@ -294,7 +294,7 @@
     "seed",
     "933"
    ],
-   "sha256": "f5af38fdb7b4028791394f4a19d12382aca36b03712181618908a8befca55054"
+   "sha256": "cdf1a78366aed6e625045e7840d7fdf864d5115bd7479ca3d5297208379751e2"
   }
  ]
 }
