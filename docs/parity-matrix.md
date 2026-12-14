@@ -307,3 +307,16 @@ re-recorded `tests/reference/sc_obscura_render_golden.json` (tick 19 keeps its p
 so the row stays todo.
 
 Note, oracle 2026-12-14 14:53Z (rows 236, 243): spot rechecks of the render pins on the HEAD release gk (`target/release/gk`, cc53b57): `sasha_render_pin_check.py --only sasha_vnov_grind:0` SAME, `--only sasha_dontbesad_grind:24` SAME, `ethnic_render_pin_check.py --only 0` GREEN. These are byte pins of the Rust renderer, not Python parity; the rows stay todo for their un-rendered parts.
+
+Note, oracle 2026-12-14 21:34Z (row 243, ethnic render pin, full): all 21 recipes rendered on the HEAD
+release gk (`/mnt/mishe-scratch/grainneukeln/target/release/gk`, 12:37Z build, HEAD 399cf1b) and every
+WAV sha256 equals `tests/reference/ethnic_grind_render_golden.json`: `python3 -I
+tests/ethnic_render_pin_check.py --gk target/release/gk` prints SAME for all 21 (including the 4 stereo
+`src2` grafts), exit 0, 2m27s. This closes the "renders for the stereo src2 band are still not compared"
+gap named above; it is a Rust byte pin, not Python parity, so the row stays todo.
+
+Note, oracle 2026-12-14 21:43Z (row 239, gong render pin, full): all 15 recipes rendered on the same
+HEAD release gk and every WAV sha256 equals `tests/reference/gong_grind_render_golden.json`:
+`python3 -I tests/gong_render_pin_check.py --gk target/release/gk` prints SAME for all 15, exit 0, 9m21s.
+`gong_closed_loop.sh` is still not covered (`tests/gong_closed_loop_check.py` exists with a 1500s
+timeout), so the row stays todo.
