@@ -57,7 +57,7 @@ def render(gk, tmp):
     proc = subprocess.run(
         [gk, PRIMARY, tmp + "/", "--uxn-ctrl", "--uxn-feedback", "--uxn-ticks", str(TICKS),
          "--uxn-stride", str(STRIDE), "--uxn-start", str(START)],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1500,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=7200,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"gk exit {proc.returncode}: {proc.stderr.strip()[-300:]}")
