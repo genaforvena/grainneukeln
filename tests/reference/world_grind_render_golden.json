@@ -1,7 +1,7 @@
 {
   "what": "Render pin for world_grind treatments (10 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
-  "gk": "release gk built from ac1cd2d (2026-12-14 04:13Z); 5 items re-recorded (two renders a/ and b/ matched each), the other 5 PENDING (kora-2a1f3ad4 exceeded the 900 s render timeout under load; koto, tarantella, balalaika, balkan not yet re-run)",
-  "golden_from": "the 5 re-recorded items: two independent renders a/ and b/ on 2026-12-14 04:15-04:30Z, they matched; the values moved because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed",
+  "gk": "release gk built from HEAD ac1cd2d+ (2026-12-14 04:13Z); all 10 items re-recorded 2026-12-14 04:55-05:01Z, each with two renders a/ and b/ that matched",
+  "golden_from": "two independent renders a/ and b/ per item on 2026-12-14 (a/ == b/ on all 10); the values moved from the 2026-12-09 pin because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed",
   "not_covered": "the other 26 local clips, the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
   "tolerance": "none (sha256 equality); do not edit the golden to pass",
   "items": [
@@ -45,42 +45,35 @@
       "tradition": "kora",
       "amc": "m q pat bembe snap s 0.95 env 12 seed 6739",
       "clip_sha256": "3b50113cd1da03597c6156654974f67967fd758a4860a23657012cea60164e29",
-      "render_wav_sha256": "be0acfcd23cee47a16b51a75a928e6c16a8e67559addc81fe704ea730df87c9b"
+      "render_wav_sha256": "41a4bcf390527993af241b8514c8427970e3e0db82494a9310a143b6ffcea143"
     },
     {
       "slug": "koto-c5a41c40",
       "tradition": "koto",
       "amc": "m q pat jajinmori snap s 0.95 env 12 seed 3387",
       "clip_sha256": "1e2c8881923e0964c37419270839dd08d3b3f3d42e3e427fe2685d49502ff64c",
-      "render_wav_sha256": "cbc3a14bc72fabc1c1900298d40d98aa37b7bae8c9c16bffebe7b7bf4da484bb"
+      "render_wav_sha256": "f9178abcb1f6198878e626ec1562046505903dbf9132241ad790db449b990abc"
     },
     {
       "slug": "tarantella-31f306dd",
       "tradition": "tarantella",
       "amc": "m q pat tarantella snap s 0.95 env 12 seed 7914",
       "clip_sha256": "c8aff121b6865f5b21be8e71005500368593dca415764c8b23f70efc949d4d1b",
-      "render_wav_sha256": "5bf16cf1e762e246f1a7adb91f380bced525e1fac5f96574f8642e1911e5ab25"
+      "render_wav_sha256": "31bd761ff0993a8029333e9be1ba38522422c676f714991dc23d49e56eaa733b"
     },
     {
       "slug": "balalaika-bd6a2be1",
       "tradition": "balalaika",
       "amc": "m q pat polka2 snap s 0.95 env 12 seed 4281",
       "clip_sha256": "bcbf0b9c643d1f2de5d4fbe1286cd75e04b377983372de3272cf7d3853caf615",
-      "render_wav_sha256": "8ff894724d191a881009948fc078d0fb2ac9a9f677a2b3080b9bb11ffffcad2c"
+      "render_wav_sha256": "e38c9bd8df7b9da6cd4c3ad52e048be3cb8b0c43cd946816429c8c7ef808aec0"
     },
     {
       "slug": "balkan-4f29fa78",
       "tradition": "balkan",
       "amc": "m q pat aksak7 snap s 0.95 env 12 seed 8872",
       "clip_sha256": "9cc541f896bdaf59334609a33b8c66faf03682b2fb1e178f1657d1d04448fe23",
-      "render_wav_sha256": "30b76d2a3117e0cfe50713c8a67e53b7d1d05708d3fee4ffb2a56b795a4dd7fe"
+      "render_wav_sha256": "f0bf6b3edc5db333fc09a8de9389119e8f40385d78c94d718b66bc1eefb90447"
     }
-  ],
-  "pending_rerecord": [
-    "kora-2a1f3ad4",
-    "koto-c5a41c40",
-    "tarantella-31f306dd",
-    "balalaika-bd6a2be1",
-    "balkan-4f29fa78"
   ]
 }
