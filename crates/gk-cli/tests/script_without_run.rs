@@ -44,8 +44,12 @@ fn a_script_file_and_one_file_argument_names_run_with_source_and_out() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "exit: {out:?}");
     assert!(
-        stderr.contains("is a gk script") && stderr.contains("'gk run"),
-        "stderr does not point at gk run: {stderr}"
+        stderr.contains("gk run") && stderr.contains("a.wav") && stderr.contains("OUT.wav"),
+        "the hint does not name the given path as SOURCE and an OUT: {stderr}"
+    );
+    assert!(
+        !stderr.contains("not a directory"),
+        "the note contradicts the hint: {stderr}"
     );
     assert!(
         !stderr.contains("DEST_DIR"),

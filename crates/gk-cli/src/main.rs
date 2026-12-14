@@ -1131,18 +1131,32 @@ fn main() -> ExitCode {
             .as_ref()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        let mut hint = vec!["gk run".to_string(), script.clone()];
-        hint.extend(cli.dest_dir.as_ref().map(|p| p.display().to_string()));
-        hint.extend(cli.commands.iter().cloned());
-        eprintln!(
-            "UNSUPPORTED: {script} is a gk script, not an amc command; did you mean '{}'?",
-            hint.join(" ")
-        );
-        if cli.commands.is_empty() {
-            eprintln!("(gk run FILE SOURCE OUT.wav: the second path after the script is OUT, not a directory)");
+        // With no command words the positionals are SOURCE then OUT: never show a lone path where
+        // `gk run` would read it as SOURCE, or the hint contradicts its own parenthetical (novice #2285).
+        let (hint, note) = if cli.commands.is_empty() {
+            match cli.dest_dir.as_ref() {
+                Some(p) => (
+                    format!("gk run {} {} OUT.wav", script, p.display()),
+                    format!(
+                        "(gk run FILE SOURCE OUT.wav: {} is SOURCE; OUT comes next)",
+                        p.display()
+                    ),
+                ),
+                None => (
+                    format!("gk run {script} SOURCE OUT.wav"),
+                    "(gk run FILE SOURCE OUT.wav)".to_string(),
+                ),
+            }
         } else {
-            eprintln!("(gk run FILE SOURCE OUT.wav)");
-        }
+            let mut hint = vec!["gk run".to_string(), script.clone()];
+            hint.extend(cli.dest_dir.as_ref().map(|p| p.display().to_string()));
+            hint.extend(cli.commands.iter().cloned());
+            (hint.join(" "), "(gk run FILE SOURCE OUT.wav)".to_string())
+        };
+        eprintln!(
+            "UNSUPPORTED: {script} is a gk script, not an amc command; did you mean '{hint}'?"
+        );
+        eprintln!("{note}");
         return ExitCode::from(2);
     }
     // The positionals are optional at the clap level so that `--tui` alone parses; the amc run needs them here.
