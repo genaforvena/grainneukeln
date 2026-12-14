@@ -297,4 +297,13 @@ Note, oracle 2026-12-14 13:19Z (row 236, Sasha render pin): the render pin is co
 
 Note, oracle 2026-12-14 14:50Z (row 238, obscura render pin): re-rendered all 20 `obscura_grind` treatments on the HEAD release gk (`target/release/gk`, 12:37Z build, HEAD cc53b57) after the pin went DIFF on 15 of 20: the pin was stale, not the code. `tests/obscura_render_pin_check.py` now says SAME all recipes with the re-recorded `tests/reference/obscura_grind_render_golden.json`; the feed cuts are unchanged (write-from recomputes and pins each feed sha256). The stale hashes predate the 2026-12-12/13 gk-stretch commits (0eebdb4, f5cc4de, d86ca11, f393bfa), the same class as the l2-pin re-pin noted in TOLERANCES.md. This is a Rust byte pin, not Python parity: `sc_obscura_grind` renders and `sc_obscura_redeliver.sh` are still not covered, so the row stays todo. `sc_obscura_render_golden.json` is still stale (ticks 7 and 13 DIFF, row 227 notes): do not trust it until re-recorded.
 
+Note, oracle 2026-12-14 18:55Z (row 238, sc_obscura render pin): re-rendered all 20 `sc_obscura_grind`
+treatments on the HEAD release gk (`target/release/gk`, HEAD 9f8abb5) after the pin went DIFF on 16 of
+20: the pin was stale, not the code. Ticks 1-4 rendered twice each gave identical sha256 both times, so
+the renders are deterministic; the stale hashes were from before the 2026-12-12/13 gk-stretch commits
+(0eebdb4, f5cc4de, d86ca11, f393bfa). `tests/sc_obscura_full_check.py` now says SAME all recipes with the
+re-recorded `tests/reference/sc_obscura_render_golden.json` (tick 19 keeps its pinned `unsupported` line:
+`c` band lists on `m rw`, src2 render mono sources only). `sc_obscura_redeliver.sh` is still not covered,
+so the row stays todo.
+
 Note, oracle 2026-12-14 14:53Z (rows 236, 243): spot rechecks of the render pins on the HEAD release gk (`target/release/gk`, cc53b57): `sasha_render_pin_check.py --only sasha_vnov_grind:0` SAME, `--only sasha_dontbesad_grind:24` SAME, `ethnic_render_pin_check.py --only 0` GREEN. These are byte pins of the Rust renderer, not Python parity; the rows stay todo for their un-rendered parts.
