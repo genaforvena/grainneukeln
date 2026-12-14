@@ -155,6 +155,7 @@ line above). The history (rev 3: `backwards` renamed from `reverse`,
 `poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2):
 
 Each operator has three short parts: what it does, an example, and its status (what gk-lang runs today).
+Two are easy to confuse: `backwards` reverses the **sound**, `mirror` reverses the **order of hits** (the rule of thumb is repeated after the table, line 266).
 
 **`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
 Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
