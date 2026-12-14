@@ -52,8 +52,7 @@ grid 2 | pick random | backwards 0.2 | stretch 0.9
 ```
 
 ```
-seed 42              # setting (not an operator): the RNG seed
-slice 250 env 8      # grain length in ms and edge taper in % (env is an argument OF slice: write it on the same line); placed BEFORE grid/poly/euclid so it reaches them
+slice 250 env 8      # ONE statement (not two): 250 ms grain, 8 % taper; env is not a setting of its own, so write it after slice; put this line BEFORE grid/poly/euclid so it reaches them
 grid 1
 euclid 3 8
 ```
@@ -104,7 +103,8 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   the source at speed 1.0. `N` is optional: a bare `grid` is `grid 2` (two beats per window). When the grain is shorter than the window, the remaining time is a rest.
   Add `fill` to fit grains across the whole window. A script with `slice` and no placement uses a
   filled two-beat grid.
-  A `grid` after another placement replaces its grains and reports that in a note.
+  A `grid` after another placement replaces its grains and reports that in a note that starts with
+  `your pattern was dropped`.
   A later `grid` also replaces an earlier `grid` silently (no note: both are `grid`): `grid 2 | grid 4` is
   byte-identical to `grid 4` (checked on the 120 BPM click: sha256 6d838efe…, 6 grains).
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots. Their cycle is their
