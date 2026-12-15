@@ -15,9 +15,10 @@ export function hashScript(text) {
   return h.toString(16).padStart(8, "0");
 }
 
-// A take is {script, wavSha, grains, seconds, at}: the newest first, capped.
+// A take is {script, takeId, grains, seconds, at}: the newest first, capped. takeId is a SHA-256
+// prefix of the WAV, so the same script over different sources is a different take.
 export function addTake(takes, take, cap) {
-  const key = (t) => t.script + "\n" + t.wavSha;
+  const key = (t) => t.script + "\n" + t.takeId;
   const rest = takes.filter((t) => key(t) !== key(take));
   return [take].concat(rest).slice(0, cap || 20);
 }
@@ -35,7 +36,8 @@ export function loadTakes(storage) {
   if (!storage) return [];
   try {
     const raw = JSON.parse(storage.getItem(STORE_HASHES) || "[]");
-    return Array.isArray(raw) ? raw : [];
+    // Entries from before takeId carried a 4 KB FNV hash as wavSha: not comparable, so dropped.
+    return Array.isArray(raw) ? raw.filter((t) => t && typeof t.takeId === "string") : [];
   } catch (e) {
     return [];
   }

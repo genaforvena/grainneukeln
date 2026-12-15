@@ -14,7 +14,7 @@ memory: no file I/O, no MP3, WAV only.
 - The player plays the take; notes from the evaluator (a dropped statement, a refusal)
   appear inline under the script.
 - Download the WAV, the grain log (`place_ms source_ms reversed`), or the script.
-  Takes are kept (script + WAV identity) and can be reloaded; the script is saved in
+  Takes are kept (script + the WAV's SHA-256 prefix) and can be reloaded; the script is saved in
   `localStorage`.
 - **Share link** puts the script in the URL fragment (never sent to a server).
 

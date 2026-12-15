@@ -16,10 +16,13 @@ assert.equal(s.scriptFromHash("#"), null);
 
 // Takes: newest first, one per (script, wav), capped.
 let takes = [];
-for (let i = 0; i < 5; i++) takes = s.addTake(takes, { script: "s" + i, wavSha: "w" + i }, 3);
+for (let i = 0; i < 5; i++) takes = s.addTake(takes, { script: "s" + i, takeId: "w" + i }, 3);
 assert.deepEqual(takes.map((t) => t.script), ["s4", "s3", "s2"], "capped at 3, newest first");
-takes = s.addTake(takes, { script: "s2", wavSha: "w2" }, 3);
+takes = s.addTake(takes, { script: "s2", takeId: "w2" }, 3);
 assert.deepEqual(takes.map((t) => t.script), ["s2", "s4", "s3"], "a repeat moves to the front, no duplicate");
+// The same script over two different sources is two takes, not one.
+takes = s.addTake(takes, { script: "s2", takeId: "other" }, 3);
+assert.equal(takes.filter((t) => t.script === "s2").length, 2, "one script over another WAV keeps both takes");
 
 // Storage: saved script round-trips; empty storage gives the fallback; broken JSON is [].
 const mem = new Map();
@@ -28,6 +31,9 @@ assert.equal(s.loadScript(storage, "fallback"), "fallback");
 s.saveScript(storage, "kept");
 assert.equal(s.loadScript(storage, "fallback"), "kept");
 assert.deepEqual(s.loadTakes(storage), []);
+s.saveTakes(storage, takes);
+mem.set("gk.takes", JSON.stringify([{ script: "old", wavSha: "1a2b3c4d", grains: 1 }, { script: "new", takeId: "00ff", grains: 2 }]));
+assert.deepEqual(s.loadTakes(storage).map((t) => t.script), ["new"], "takes saved before takeId are dropped");
 s.saveTakes(storage, takes);
 assert.deepEqual(s.loadTakes(storage), takes);
 mem.set("gk.takes", "{not json");

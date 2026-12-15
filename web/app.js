@@ -41,7 +41,7 @@ const storage = (() => { try { return window.localStorage; } catch (e) { return 
 const worker = new Worker("worker.js", { type: "module" });
 let source = null;       // {name}
 let takes = loadTakes(storage);
-let last = null;        // {wavUrl, grainsText, script, wavSha, grains, seconds}
+let last = null;        // {wavUrl, grainsText, script, takeId, grains, seconds}
 let jobId = 0;
 let sourceJob = 0;
 
@@ -141,7 +141,7 @@ function run() {
   worker.postMessage({ type: "eval", id: jobId, script: els.script.value });
 }
 
-function show(msg) {
+async function show(msg) {
   const wav = base64ToBytes(msg.wav);
   if (last && last.wavUrl) URL.revokeObjectURL(last.wavUrl);
   const wavUrl = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
@@ -149,7 +149,7 @@ function show(msg) {
   const grainsText = msg.edits
     .map((e) => `${e.place_ms} ${e.source_ms} ${e.reversed ? "reversed" : "forward"}`)
     .join("\n") + "\n";
-  last = { wavUrl, grainsText, script, grains: msg.grains, seconds: msg.seconds, wavSha: shaHex(wav).slice(0, 12) };
+  last = { wavUrl, grainsText, script, grains: msg.grains, seconds: msg.seconds, takeId: await takeId(wav) };
   els.player.src = wavUrl;
   els.player.play().catch(() => {});
   els.outputInfo.textContent = `${msg.grains} grains, ${(wav.length / 1048576).toFixed(2)} MB WAV, rendered in ${msg.render_ms} ms`;
@@ -158,7 +158,7 @@ function show(msg) {
   setDownload(els.dlGk, textUrl(script + "\n"), "take.gk");
   els.notes.replaceChildren(...(msg.notes || []).map((n) => Object.assign(document.createElement("li"), { textContent: n })));
   setStatus(`Done: ${hashScript(script)}.`);
-  takes = addTake(takes, { script, wavSha: last.wavSha, grains: msg.grains, seconds: msg.seconds, at: Date.now() });
+  takes = addTake(takes, { script, takeId: last.takeId, grains: msg.grains, seconds: msg.seconds, at: Date.now() });
   saveTakes(storage, takes);
   renderTakes();
 }
@@ -196,11 +196,8 @@ function base64ToBytes(text) {
   return out;
 }
 
-// A short WAV identity for the take list: the first 4 KB plus the length, FNV-1a, 8 hex digits.
-function shaHex(bytes) {
-  let h = 0x811c9dc5;
-  const n = Math.min(bytes.length, 4096);
-  for (let i = 0; i < n; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
-  h ^= bytes.length; h = Math.imul(h, 0x01000193) >>> 0;
-  return h.toString(16).padStart(8, "0");
+// A short identity for a take: the first 8 bytes of SHA-256 of the whole WAV, 16 hex digits.
+async function takeId(bytes) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...h.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
