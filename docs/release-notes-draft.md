@@ -72,6 +72,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   now dropped with the usual note and the list is unchanged.
 - **A later `grid` replaces an earlier one silently** (5feb206, docs only): docs/language.md says so; a script that
   wants two grids layers them with `mix "grid N"`.
+- **A script file without `run` is named** (bf8822e, be778fd, f04e33e): `gk FILE` (any argument count) says to write
+  `gk run SOURCE OUT.wav`, never a bare path; the hint names SOURCE and an OUT.
+- **`;` and a second `-e` say so** (859a161): `;` is named as a non-separator (a script is one line per `-e`), and a
+  second `-e` is refused with a sentence instead of the last one silently winning.
+- **A wrong operator name gets a hint** (f6ff2b3): `flip` says "did you mean 'mirror'" (novice LANGUAGE #2377).
+- **The grid-replaces note leads with what was dropped** (ac1cd2d): the note names the dropped placement first.
 
 ## What does not work yet
 
