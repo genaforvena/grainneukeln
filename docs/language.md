@@ -394,8 +394,14 @@ Still open:
    grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
    q default from the code before the sketch is final.
-4. The `speed` column in `--dump-grains`: not added yet. Until the oracle accepts a format, the log keeps three
-   columns (`place_ms source_ms reversed`) for every mode, so no parity row changes bytes. Oracle decides.
+4. The `speed` column in `--dump-grains`: **not in v1** (oracle, 2026-12-15). The log keeps three
+   columns (`place_ms source_ms reversed`) for every mode. Reasons: (a) amc's log has no such column,
+   so the edit log is the one text both forms share, and a fourth column would break the diff that
+   parity rows rely on; (b) `speed` and `snap` leave the log unchanged on purpose, like `band`: on the
+   click fixture `grid 2 | pat tresillo` renders 275514 frames and `| speed 0.5` renders 286760 with
+   the same log (checked 2026-12-15); (c) `speed` is already a field of the edit list
+   (`Edit::speed_milli`), so the operator goldens cover it without a log change. If a future debugging
+   need appears, add a separate `--dump-edits` rather than widen the shared log.
 5. Per-layer volume (novice LANGUAGE #1084 and #1402: "I cannot make one layer quieter" / wanted `mix "..."` at half volume, no way in v1). Candidate: a `gain R` transform
    that sets a per-grain gain, so `mix` layers can differ in level. Needs a gain field on the edit list, which
    the renderer does not have yet, so it is not written. Owner/oracle call: in v1 or after?
