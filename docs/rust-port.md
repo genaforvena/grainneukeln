@@ -31,6 +31,9 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   compiled into the binary by the `cc` crate and statically linked; no system library and no
   runtime dependency. It is chosen over `shine-rs` (pure Rust, LGPL-2.0) on measured quality. No
   other C dependency is added without a new owner decision.
+  The C is behind the `mp3-encode` cargo feature of `gk-audio` (off by default, so a wasm
+  build of the pure crates needs no C toolchain; `gk-cli` turns it on). mp3 decode is
+  symphonia and stays available without it.
   Decode with `symphonia`, resample with `rubato`, FFT with `realfft`, WAV with `hound`, mic
   and playback through the platform player (not `cpal`: `cpal` 0.15 on Linux pulls `alsa-sys`,
   which links libasound; probe 2026-12-07 in scratch, `cargo tree -e normal`. Playback shells out

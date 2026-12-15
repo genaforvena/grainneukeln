@@ -743,6 +743,7 @@ mod tests {
 }
 
 /// Full-bandwidth mp3 bitrate, the Python default (`automixer/utils.py` `MP3_BITRATE_DEFAULT`, "320k").
+#[cfg(feature = "mp3-encode")]
 pub const MP3_BITRATE_KBPS: u16 = 320;
 
 /// Downmix interleaved multichannel audio to stereo for mp3, as ffmpeg's swresample does for the
@@ -754,6 +755,7 @@ pub const MP3_BITRATE_KBPS: u16 = 320;
 /// 4ch FL FR FC BC (not quad), gains FL 0.4531, FC 0.3203 to both, BC 0.2265 to both;
 /// 5ch FL FR FC BL BR, gains FL 0.4142, FC 0.2929 to both, BL 0.2929 to L, BR 0.2929 to R;
 /// 6ch FL FR FC LFE BL BR, the same as 5ch with LFE 0. Channels past those roles are dropped.
+#[cfg(feature = "mp3-encode")]
 fn mp3_stereo_downmix(samples: &[f32], channels: usize) -> Vec<f32> {
     const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
     // (left, right) coefficient per input channel index, by layout, before normalisation.
@@ -791,8 +793,10 @@ fn mp3_stereo_downmix(samples: &[f32], channels: usize) -> Vec<f32> {
 /// `encode_wav_i16`. Interleaved input; more than two channels are downmixed to stereo first
 /// (`mp3_stereo_downmix`), since libmp3lame only encodes mono and stereo.
 /// Frames per LAME call in `encode_mp3` (about 10 s at 44.1 kHz).
+#[cfg(feature = "mp3-encode")]
 const MP3_ENCODE_CHUNK_FRAMES: usize = 441_000;
 
+#[cfg(feature = "mp3-encode")]
 pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
     use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, MonoPcm, Quality};
     let bad = |what: &str| AudioError::Unsupported(format!("mp3 encode: {what}"));
@@ -1027,7 +1031,7 @@ mod odd_chunk_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mp3-encode"))]
 mod mp3_encode_tests {
     use super::*;
 
