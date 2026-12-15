@@ -593,3 +593,17 @@ gave 12/12 SAME again, so the 17:54Z binary was not built from a source tree at 
 worktrees are older: 3b849a3, f43199f, b8bc067, 3656ed3, 0eebdb4, 67af1f9). Nothing was wrong in
 the source and no golden was re-pinned. The binary carries no commit stamp, so the only guard is
 the mtime check in `checks/l2-pin.py`: rebuild the release before reading a RED.
+
+### gk-eval (porter, 2026-12-15): the script seam is a pure crate
+
+`crates/gk-eval` holds what `gk -e`/`gk run`/`gk repl` and any wasm build share: `analyse` (the M1 beat
+list, `gk_grid::grid_ms`, `gk_grains::beat_interval`), `evaluate` (parse + `evaluate_with_band`, onsets
+detected only when a statement asks), `run_script` (the empty/no-grain refusals with their notes, then
+`render`), `render`, `planned_frames` (the 2^29-frame limit), `fit_grain_to_slot`, `apply_taper` and
+`grain_log` (the `place_ms source_ms reversed` columns). It does no file I/O and depends only on
+gk-audio (without `mp3-encode`), gk-feedback, gk-filter, gk-grains, gk-grid, gk-lang, gk-mix,
+gk-onset and gk-stretch, so it checks for `wasm32-unknown-unknown` (`cargo check --target
+wasm32-unknown-unknown -p gk-eval`, 2026-12-15). `crates/gk-cli/src/lang.rs` keeps the file and
+terminal side: reading the script and source, levelling and writing the WAV/MP3, the grain log file,
+the REPL and its preview player. No behaviour change: `tests/lang_pin_check.py` 11/11 SAME after the
+move (release gk from this commit).
