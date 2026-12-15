@@ -455,6 +455,8 @@ fn a_relative_source_resolves_inside_the_output_dir_and_a_url_is_not_faked() {
     );
 
     let pult = Arc::new(Mutex::new(pult_in(&dir)));
+    // A pult with no fetcher refuses the URL by name, never as a bad file.
+    pult.lock().unwrap().fetch_url = None;
     let url = json!({"value": "https://example.invalid/x"}).to_string();
     let refused = source_route(
         &pult,
@@ -467,6 +469,72 @@ fn a_relative_source_resolves_inside_the_output_dir_and_a_url_is_not_faked() {
         pult.lock().unwrap().busy.is_none(),
         "a refused URL never marks busy"
     );
+}
+
+#[test]
+fn a_url_source_is_fetched_then_loaded_and_a_failed_fetch_is_a_status() {
+    let dir = scratch("route-source-url");
+    let wav = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/seam2_click_120bpm_22050.wav"
+    );
+    let copy = dir.join("fetched.wav");
+    fs::copy(wav, &copy).unwrap();
+    let pult = Arc::new(Mutex::new(pult_in(&dir)));
+    let asked: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    {
+        let asked = Arc::clone(&asked);
+        let copy = copy.clone();
+        pult.lock().unwrap().fetch_url = Some(Arc::new(move |url: &str, _dir: &Path| {
+            asked.lock().unwrap().push(url.to_string());
+            Ok(copy.clone())
+        }));
+    }
+    let body = json!({"value": "https://example.invalid/v"}).to_string();
+    let resp = source_route(
+        &pult,
+        "tok",
+        &post_req("/api/source", "tok", body.as_bytes()),
+    )
+    .unwrap();
+    assert_eq!(resp.status, 200, "{}", body_text(&resp));
+    assert_eq!(
+        asked.lock().unwrap().as_slice(),
+        ["https://example.invalid/v"]
+    );
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while pult.lock().unwrap().busy.is_some() {
+        assert!(Instant::now() < deadline, "the fetched load did not finish");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let p = pult.lock().unwrap();
+    assert!(p.state.loaded);
+    assert_eq!(p.state.source_path, copy.to_string_lossy());
+    assert!(p.error.is_none(), "{:?}", p.error);
+    drop(p);
+
+    // A fetch error is the status line, with busy cleared, and the URL is the named source.
+    pult.lock().unwrap().state.loaded = false;
+    pult.lock().unwrap().fetch_url =
+        Some(Arc::new(|_: &str, _: &Path| Err("no network".to_string())));
+    let resp = source_route(
+        &pult,
+        "tok",
+        &post_req("/api/source", "tok", body.as_bytes()),
+    )
+    .unwrap();
+    assert_eq!(resp.status, 200);
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while pult.lock().unwrap().busy.is_some() {
+        assert!(Instant::now() < deadline, "the failed fetch did not finish");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let p = pult.lock().unwrap();
+    assert_eq!(
+        p.error.as_deref(),
+        Some("load failed: download failed: no network")
+    );
+    assert!(!p.state.loaded, "a failed fetch loads nothing");
 }
 
 #[test]

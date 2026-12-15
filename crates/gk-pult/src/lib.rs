@@ -5,11 +5,12 @@
 //! `std::net`. No crate beyond `serde_json` and the workspace's own crates.
 //!
 //! Wired: `POST /api/amc` (the amc grammar in `gk_tui::amc`, saved to the shared checkpoint); `POST /api/source`
-//! for a local file (resolved as Python's `resolve_source`, decoded and beat-tracked on a background thread by
-//! `gk_cutter::load`, busy while it runs); and the refusals the Python pult gives with no recorder and no source:
-//! `record/stop` and `record/cancel` while idle (409 "not recording") and `run` with no source (409 "No source
-//! loaded"). Not wired yet, answered 501 with the route named: record start, grind, and URL sources (the yt-dlp
-//! download). A 501 is never a silent no-op.
+//! for a local file or a URL (resolved as Python's `resolve_source`; a URL is fetched by the native YouTube
+//! download, no external program, then decoded and beat-tracked on a background thread by `gk_cutter::load`,
+//! busy while it runs); record start/stop/cancel through `record.rs`; and the refusals the Python pult gives with
+//! no recorder and no source: `record/stop` and `record/cancel` while idle (409 "not recording") and `run` with no
+//! source (409 "No source loaded"). Not wired yet, answered 501 with the route named: Uxn grinds (and the amc
+//! lines the TUI does not map). A 501 is never a silent no-op.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -207,7 +208,13 @@ pub struct Pult {
     pub last_take: Option<Value>,
     /// Finds a binary on PATH for the capture ladder. Injected so a test can say "no recorder installed".
     pub which: fn(&str) -> Option<String>,
+    /// Fetches a URL source into `output_dir` and returns the file (the CLI's `resolve_source`: native
+    /// YouTube download, no external program). Injected so a test never reaches the network.
+    pub fetch_url: Option<Arc<DownloadFn>>,
 }
+
+/// Fetches a URL source into a directory and returns the downloaded file (the CLI's `DownloadFn`).
+pub type DownloadFn = dyn Fn(&str, &Path) -> Result<PathBuf, String> + Send + Sync;
 
 /// One render of a grind: its amc tokens and, for a series combination, the label the file is named by.
 #[derive(Debug, Clone, PartialEq)]
@@ -267,6 +274,9 @@ impl Pult {
             take_device: None,
             last_take: None,
             which: record::which_on_path,
+            fetch_url: Some(Arc::new(|url: &str, dir: &Path| {
+                gk_youtube::download_native(url, dir)
+            })),
         }
     }
 
@@ -745,14 +755,22 @@ fn source_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<R
             &json!({"error": "pult state is poisoned"}),
         ));
     };
-    if value.starts_with("http://") || value.starts_with("https://") {
-        // The Python loader downloads URLs (yt-dlp). This port does not yet; say so instead of failing as a bad file.
-        let state = guard.snapshot();
-        return Some(Response::json(
-            501,
-            &json!({"ok": false, "error": "URL sources are not wired in the Rust pult yet; load a file", "state": state}),
-        ));
-    }
+    let fetch = if value.starts_with("http://") || value.starts_with("https://") {
+        // The Python loader downloads a URL before decoding it. A pult with no fetcher says so instead of
+        // failing as a bad file.
+        match guard.fetch_url.clone() {
+            Some(fetch) => Some((fetch, value.clone())),
+            None => {
+                let state = guard.snapshot();
+                return Some(Response::json(
+                    501,
+                    &json!({"ok": false, "error": "URL sources are not wired in this pult; load a file", "state": state}),
+                ));
+            }
+        }
+    } else {
+        None
+    };
     match guard.begin_load(&value) {
         Err(e) => {
             let status = if e.starts_with("busy") || e == "nothing to load" {
@@ -768,7 +786,20 @@ fn source_route(pult: &Arc<Mutex<Pult>>, token: &str, req: &Request) -> Option<R
         Ok(path) => {
             let shared = Arc::clone(pult);
             let worker_path = path.clone();
+            let dir = guard.output_dir.clone();
             thread::spawn(move || {
+                let worker_path = match fetch {
+                    Some((fetch, url)) => match fetch(&url, &dir) {
+                        Ok(file) => file.to_string_lossy().into_owned(),
+                        Err(e) => {
+                            if let Ok(mut p) = shared.lock() {
+                                p.finish_load(&url, Err(format!("download failed: {e}")));
+                            }
+                            return;
+                        }
+                    },
+                    None => worker_path,
+                };
                 let result = gk_cutter::load::load_cutter(&worker_path);
                 if let Ok(mut p) = shared.lock() {
                     p.finish_load(&worker_path, result);
