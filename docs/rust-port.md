@@ -607,3 +607,21 @@ wasm32-unknown-unknown -p gk-eval`, 2026-12-15). `crates/gk-cli/src/lang.rs` kee
 terminal side: reading the script and source, levelling and writing the WAV/MP3, the grain log file,
 the REPL and its preview player. No behaviour change: `tests/lang_pin_check.py` 11/11 SAME after the
 move (release gk from this commit).
+
+### gk-web (porter, 2026-12-15): the browser instrument is the same bytes
+
+`crates/gk-web` is the wasm32 side of `web/`: `Session::load(name, bytes)` decodes with
+`gk_audio::read_audio_bytes` (the in-memory twin of `read_source`: same extension rule, WAV repair,
+M4A edit-list trim, WebM padding) and analyses once with `gk_eval::analyse`; `Session::eval(script)`
+runs `gk_eval::run_script` and returns JSON `{ok, wav (base64), grains, notes, edits}` or
+`{ok: false, code, error, notes}`. `WebGk` is the wasm-bindgen surface. The WAV is the CLI's exact
+path (clamp and 16-bit quantise, `normalize_loudness`, `encode_wav_i16`), and the equality is
+measured, not assumed: `seed 7 | grid 1 | pat tresillo` on `/mnt/mishe-scratch/wp/webs/src2s.wav`
+gives sha256 `3df1e616…` from the wasm and from the release gk (oracle's pin), and a 3-minute
+stereo 44.1 kHz source gives `678f5b55…` from both.
+
+Measured 2026-12-15 in node 20 (wasm-bindgen 0.2.130 glue, release wasm 2.0 MB after wasm-bindgen):
+2 s source load+render 6 ms; 30 s stereo load 2.6 s, render 0.3 s, peak RSS 140 MB; 3 min stereo
+load 14.5 s, render 1.3 s, peak RSS 532 MB. The CLI on the same 3-minute source: 9.2 s, 171 MB.
+Wasm is slower because wasm32-unknown-unknown has no threads and the module is single-threaded;
+memory is the browser budget risk, so the page warns on long sources.

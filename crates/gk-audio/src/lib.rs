@@ -384,6 +384,56 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     }
 }
 
+/// Decode a source held in memory, the bytes of a file with the same extension rule as
+/// [`read_source`]: wav, mp3, ogg, flac, m4a or webm (the M4A edit list and WebM trims included).
+/// A browser (gk-web) has bytes, not paths, and this keeps one decode rule for both.
+pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioError> {
+    if data.is_empty() {
+        return Err(AudioError::Decode(
+            "the file is empty (0 bytes), so there is no audio in it".to_string(),
+        ));
+    }
+    let ext = extension.to_ascii_lowercase();
+    match ext.as_str() {
+        "wav" => match decode_wav(std::io::Cursor::new(data.clone())) {
+            Err(AudioError::Wav(e)) => {
+                match canonical_wav(&data).or_else(|| truncated_wav(&data)) {
+                    Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
+                    None => Err(AudioError::Wav(e)),
+                }
+            }
+            other => other,
+        },
+        "mp3" | "ogg" | "flac" => {
+            decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext))
+        }
+        "m4a" => {
+            let priming = mp4_edit_media_time(&data).unwrap_or(0);
+            let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("m4a"))?;
+            let skip = (priming as usize)
+                .saturating_mul(audio.channels as usize)
+                .min(audio.samples.len());
+            audio.samples.drain(..skip);
+            Ok(audio)
+        }
+        "webm" => {
+            let pre_skip = opus_head_pre_skip(&data).unwrap_or(0) as usize;
+            let tail_ns = ebml_last_discard_padding(&data).unwrap_or(0);
+            let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("webm"))?;
+            let channels = audio.channels as usize;
+            let tail = (tail_ns as u128 * 48_000 / 1_000_000_000) as usize;
+            let total = audio.samples.len() / channels.max(1);
+            let keep_from = pre_skip.min(total);
+            let keep_to = total.saturating_sub(tail).max(keep_from);
+            audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
+            Ok(audio)
+        }
+        other => Err(AudioError::Unsupported(format!(
+            "source extension '{other}'"
+        ))),
+    }
+}
+
 /// Decode an mp3 file from disk.
 pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let file = std::fs::File::open(path)?;
