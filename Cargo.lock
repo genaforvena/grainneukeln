@@ -796,6 +796,7 @@ dependencies = [
  "gk-cutter",
  "gk-series",
  "gk-tui",
+ "gk-youtube",
  "serde_json",
 ]
 
