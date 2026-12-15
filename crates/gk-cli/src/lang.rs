@@ -169,6 +169,12 @@ pub fn repl(args: &[String]) -> ExitCode {
         }
     };
     let an = analyse(&source);
+    // Fail at start, not at the first render: a missing OUTDIR would otherwise print a write error per
+    // line, and the next free NNN scan below already reads the directory.
+    if let Err(e) = fs::create_dir_all(outdir) {
+        eprintln!("cannot create {outdir}: {e}");
+        return ExitCode::from(2);
+    }
     let outdir = PathBuf::from(outdir);
     // The next free NNN: a reopened directory keeps its earlier takes (they are never overwritten).
     let mut next = 1usize;

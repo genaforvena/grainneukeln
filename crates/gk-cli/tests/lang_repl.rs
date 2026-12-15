@@ -136,3 +136,24 @@ fn play_needs_a_terminal_and_piped_input_stays_export_only() {
         "the refusal says why: {stderr}"
     );
 }
+
+#[test]
+fn a_missing_outdir_is_created() {
+    // `gk repl SRC NEWDIR` used to fail every render ("cannot write ... could not be created"): nothing
+    // created OUTDIR, while `gk -e` and `gk run` write into a new path. The session creates it at start.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-mkdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("fresh").join("out");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\n:q\n");
+    let rendered = outdir.join("001.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(
+        rendered,
+        "the first take is written into the new OUTDIR: {stderr}"
+    );
+}
