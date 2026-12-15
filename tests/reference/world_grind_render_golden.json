@@ -1,7 +1,7 @@
 {
- "what": "Render pin for world_grind treatments (18 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
+ "what": "Render pin for world_grind treatments (20 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
  "gk": "release gk built from HEAD 6e8dca8 (2026-12-14); the 6 new items rendered twice each (a/ and b/ matched) 2026-12-14 23:46-23:57Z; the two throatsinging items were rendered 2026-12-15 01:52Z with the same binary",
- "golden_from": "two independent renders a/ and b/ per item on 2026-12-14 (a/ == b/ on all 10); the values moved from the 2026-12-09 pin because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed; six more items added 2026-12-14 23:57Z from two matching renders each, on the current pairing; throatsinging-2e1341e4 and -e0a2b3ee added 2026-12-15 01:52-01:57Z, two matching renders each",
+ "golden_from": "two independent renders a/ and b/ per item on 2026-12-14 (a/ == b/ on all 10); the values moved from the 2026-12-09 pin because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed; six more items added 2026-12-14 23:57Z from two matching renders each, on the current pairing; throatsinging-2e1341e4 and -e0a2b3ee added 2026-12-15 01:52-01:57Z, two matching renders each; persian-080e0a3d and klezmer-5ab9bb95 added 2026-12-15 02:32-02:34Z, two matching renders each",
  "not_covered": "the other 20 local clips (largest 1.5G), the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
  "tolerance": "none (sha256 equality); do not edit the golden to pass",
  "items": [
@@ -130,6 +130,20 @@
    "amc": "m q pat aksak5 snap s 0.95 env 12 seed 2735",
    "clip_sha256": "d0913647871f9dc459af48ea6393458dd4d7d18391da8488863afa336eacf542",
    "render_wav_sha256": "6c5738729151cf93c20474ab083013aac2fffbe9fbeda38dbe81269b4619b8d8"
+  },
+  {
+   "slug": "persian-080e0a3d",
+   "tradition": "persian",
+   "amc": "m q pat sheshohasht snap s 0.95 env 12 seed 8597",
+   "clip_sha256": "434f39aeebcfb22d6f6e3c7cc39f494e2647e4a026253b9b24ea24195f41a8e6",
+   "render_wav_sha256": "3a2c29a4411432c399614dbc8f9ef104a58497861996efddf45722da23b2886b"
+  },
+  {
+   "slug": "klezmer-5ab9bb95",
+   "tradition": "klezmer",
+   "amc": "m q pat freylekhs snap s 0.95 env 12 seed 7499",
+   "clip_sha256": "2344dbfab5e11c155e91be7ba6619467cfd0921f72222d0942b5222828ad8403",
+   "render_wav_sha256": "a732a6ff2552c3beb111f8704f636ad88b956902cc17fe4faa361aa86e61f10d"
   }
  ]
 }
