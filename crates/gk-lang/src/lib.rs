@@ -567,6 +567,10 @@ fn run(
             "grid" => {
                 if let Some((n, fill)) = grid_args(&s.args) {
                     let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
+                    // Say what a bare `grid` means: the docs default was a real point of confusion (novice PROGRAM #2548).
+                    if s.args.is_empty() {
+                        notes.push("'grid' with no number is 'grid 2' (two beats per window); write 'grid 1' for one grain per beat".to_string());
+                    }
                     if fill {
                         if let Some((edits, clock)) = filled_grid(beats * beat_ms, length_ms, total_ms, grain) {
                             list = edits;
@@ -2169,6 +2173,14 @@ mod tests {
             .map(|e| e.place_ms)
             .collect();
         assert_eq!(per_beat, [0, 500, 1000]);
+        // The bare form says what it means (novice PROGRAM #2548): same bytes as `grid 2`, plus a note.
+        let (_, notes) = evaluate_with_notes(&parse("grid"), 500.0, 2000.0, &[]);
+        assert_eq!(
+            notes,
+            ["'grid' with no number is 'grid 2' (two beats per window); write 'grid 1' for one grain per beat"]
+        );
+        let (_, explicit) = evaluate_with_notes(&parse("grid 2"), 500.0, 2000.0, &[]);
+        assert!(explicit.is_empty(), "{explicit:?}");
     }
 
     #[test]
