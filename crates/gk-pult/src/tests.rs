@@ -498,15 +498,17 @@ fn a_url_source_is_fetched_then_loaded_and_a_failed_fetch_is_a_status() {
     )
     .unwrap();
     assert_eq!(resp.status, 200, "{}", body_text(&resp));
-    assert_eq!(
-        asked.lock().unwrap().as_slice(),
-        ["https://example.invalid/v"]
-    );
+    // The fetch runs on the load worker after the route returns, so wait for the load before reading what it
+    // asked: the record is written by that thread, and asserting first races it on a fast machine.
     let deadline = Instant::now() + Duration::from_secs(120);
     while pult.lock().unwrap().busy.is_some() {
         assert!(Instant::now() < deadline, "the fetched load did not finish");
         thread::sleep(Duration::from_millis(50));
     }
+    assert_eq!(
+        asked.lock().unwrap().as_slice(),
+        ["https://example.invalid/v"]
+    );
     let p = pult.lock().unwrap();
     assert!(p.state.loaded);
     assert_eq!(p.state.source_path, copy.to_string_lossy());
