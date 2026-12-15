@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gk in the browser</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>gk</h1>
+    <p class="tagline">the granular rhythm instrument: drop a sound, write a script, hear it</p>
+  </header>
+
+  <main>
+    <section id="source" class="panel">
+      <div id="drop" class="drop" tabindex="0" role="button" aria-label="Drop or choose a WAV file">
+        <p><strong>Drop a WAV here</strong>, paste a path-free file, or <label class="link">choose a file<input id="file" type="file" accept=".wav,audio/wav" hidden></label></p>
+        <p id="source-info" class="muted">No source loaded. WAV only (16, 24, 32-bit; mono or stereo).</p>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="row">
+        <label class="grow"><span class="muted">Script</span>
+          <textarea id="script" spellcheck="false" rows="6"
+            placeholder="seed 7 | grid 1 | pat tresillo"></textarea>
+        </label>
+      </div>
+      <div class="row controls">
+        <button id="run" class="primary">Run <kbd>Ctrl</kbd>+<kbd>Enter</kbd></button>
+        <label class="check"><input id="auto" type="checkbox"> auto-preview</label>
+        <button id="example">An example</button>
+        <button id="share">Share link</button>
+        <button id="clear">Clear</button>
+      </div>
+      <p id="status" class="muted" role="status" aria-live="polite"></p>
+      <ul id="notes" class="notes" aria-label="Notes from the last run"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>Output</h2>
+      <audio id="player" controls></audio>
+      <div class="row controls">
+        <a id="dl-wav" class="button disabled" download="take.wav">WAV</a>
+        <a id="dl-grains" class="button disabled" download="take.grains.txt">grains</a>
+        <a id="dl-gk" class="button disabled" download="take.gk">script</a>
+      </div>
+      <p id="output-info" class="muted"></p>
+      <h3>Takes</h3>
+      <ol id="takes" class="takes" aria-label="Previous takes"></ol>
+    </section>
+
+    <section class="panel">
+      <h2>Operators</h2>
+      <p class="muted">Join statements with <code>|</code> or a new line. <code>seed N</code> makes a run repeatable.</p>
+      <dl id="operators" class="operators"></dl>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

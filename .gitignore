@@ -24,3 +24,6 @@ target/
 # logs and profiles are never part of the project
 *.log
 *.prof
+
+# the wasm-bindgen output of web/ (built by .github/workflows/pages.yml)
+web/pkg/

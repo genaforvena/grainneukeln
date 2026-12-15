@@ -1,0 +1,53 @@
+name: Pages
+
+# Builds web/ for GitHub Pages: the wasm module (wasm32-unknown-unknown), the
+# wasm-bindgen glue, then the static page. No release is published; the site is a
+# preview of the browser instrument.
+
+on:
+  push:
+    branches: [master]
+    paths: ["web/**", "crates/gk-web/**", "crates/gk-eval/**", "crates/gk-audio/**", "Cargo.toml", "Cargo.lock", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --target wasm32-unknown-unknown -p gk-web
+      - name: wasm-bindgen
+        run: |
+          curl -sSfL -o wbg.tar.gz https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz
+          tar xzf wbg.tar.gz
+          ./wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen \
+            --target web --out-dir web/pkg --out-name gk_web \
+            target/wasm32-unknown-unknown/release/gk_web.wasm
+      - name: node test (state helpers)
+        run: node web/test/state.test.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

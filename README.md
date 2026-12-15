@@ -287,6 +287,7 @@ part of this repository.
 | `tests/reference/` | golden data and tolerances the Rust output is judged against |
 | `docs/` | user guides, the port plan, the parity matrix |
 | `tools/`, `checks/` | the quality gate (`tools/gate.sh fast`, `tools/gate.sh full`) |
+| `web/` | the same instrument in a browser tab (wasm; the script language, WAV only): see `web/README.md` |
 | `.github/` | CI on Linux, Windows and macOS, and the release bundles |
 
 Build and test with `tools/gate.sh fast` (format, lint with `-D warnings`, tests). `tools/gate.sh full` also

@@ -1,0 +1,58 @@
+// The page's small state helpers, kept out of app.js so they can be tested in node:
+// a script hash for the share link, the take history, the saved script.
+
+const STORE_SCRIPT = "gk.script";
+const STORE_HASHES = "gk.takes";
+
+// FNV-1a 32-bit over UTF-16 code units, as 8 hex digits: short enough for a URL fragment,
+// stable across engines, and not a security hash (the link only carries the script text).
+export function hashScript(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+// A take is {script, wavSha, grains, seconds, at}: the newest first, capped.
+export function addTake(takes, take, cap) {
+  const key = (t) => t.script + "\n" + t.wavSha;
+  const rest = takes.filter((t) => key(t) !== key(take));
+  return [take].concat(rest).slice(0, cap || 20);
+}
+
+export function loadScript(storage, fallback) {
+  const saved = storage && storage.getItem(STORE_SCRIPT);
+  return saved != null ? saved : fallback;
+}
+
+export function saveScript(storage, text) {
+  if (storage) storage.setItem(STORE_SCRIPT, text);
+}
+
+export function loadTakes(storage) {
+  if (!storage) return [];
+  try {
+    const raw = JSON.parse(storage.getItem(STORE_HASHES) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function saveTakes(storage, takes) {
+  if (storage) storage.setItem(STORE_HASHES, JSON.stringify(takes));
+}
+
+// The share link: the script in the fragment (never sent to a server) next to its hash.
+export function shareLink(base, script) {
+  return base + "#" + hashScript(script) + "=" + encodeURIComponent(script);
+}
+
+export function scriptFromHash(hash) {
+  const m = /^#([0-9a-f]{8})=(.*)$/.exec(hash || "");
+  if (!m) return null;
+  const script = decodeURIComponent(m[2]);
+  return hashScript(script) === m[1] ? script : null;
+}

@@ -156,6 +156,11 @@ impl WebGk {
             None => serde_json::json!({"ok": false, "error": "no source loaded"}).to_string(),
         }
     }
+
+    /// The language's operator names, for the page's operator panel: JSON array of strings.
+    pub fn operators() -> String {
+        serde_json::to_string(gk_lang::OPERATORS).expect("a string array serialises")
+    }
 }
 
 impl Default for WebGk {
