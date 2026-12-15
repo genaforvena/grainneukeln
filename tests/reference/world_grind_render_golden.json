@@ -1,79 +1,121 @@
 {
-  "what": "Render pin for world_grind treatments (10 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
-  "gk": "release gk built from HEAD ac1cd2d+ (2026-12-14 04:13Z); all 10 items re-recorded 2026-12-14 04:55-05:01Z, each with two renders a/ and b/ that matched",
-  "golden_from": "two independent renders a/ and b/ per item on 2026-12-14 (a/ == b/ on all 10); the values moved from the 2026-12-09 pin because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed",
-  "not_covered": "the other 26 local clips, the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
-  "tolerance": "none (sha256 equality); do not edit the golden to pass",
-  "items": [
-    {
-      "slug": "carnatic-6677e027",
-      "tradition": "carnatic",
-      "amc": "m q pat adi snap s 0.95 env 12 seed 3447",
-      "clip_sha256": "e32dd664b52b0c426c624aecdbe954e9aee0bb1d09abe336ca78e08184627b9c",
-      "render_wav_sha256": "84debc552b5af539050ee2626de865d7166194e9bc9d5e68d345ead44cdd50d1"
-    },
-    {
-      "slug": "bagpipe-32d5593a",
-      "tradition": "bagpipe",
-      "amc": "m q pat reel snap s 0.95 env 12 seed 3294",
-      "clip_sha256": "f89e7039d36a31a0341a9ce8cd27bd1a3a038cc4fa899d2082d248cb3615f716",
-      "render_wav_sha256": "d1369dd73f3a3ea4007359f4016207837f69a5d7e7139bd2a06d7f4c8f6aad7a"
-    },
-    {
-      "slug": "bagpipe-c860ac4c",
-      "tradition": "bagpipe",
-      "amc": "m q pat reel snap s 0.95 env 12 seed 1028",
-      "clip_sha256": "c40cfacac3e2aff7fd2f145faab7083c6c3e418af10f4fa4439ec1b7147b10cc",
-      "render_wav_sha256": "abf05b4125d419c773be9229ac1a9c0fa647ebde01644c94859780860caab656"
-    },
-    {
-      "slug": "fado-c84544a2",
-      "tradition": "fado",
-      "amc": "m q pat habanera snap s 0.95 env 12 seed 9057",
-      "clip_sha256": "a4894d6c7112bee54f4cfd37f28dec83afc9f5baab009893a807e6f506b2271f",
-      "render_wav_sha256": "d763584d730ffa8de58999adcb88395435f3b20d21037db0d31762573e73f4b9"
-    },
-    {
-      "slug": "gamelan-3b7e5bf9",
-      "tradition": "gamelan",
-      "amc": "m q pat colotomic snap s 0.95 env 12 seed 2800",
-      "clip_sha256": "24e3e4b938c9fa57b8fbd10116663806c43f895257c44140d996f9948410a23a",
-      "render_wav_sha256": "e5d7778e65e825725647818bc54dd8db9d21334e0b8fdc7e3aea49b18a45f78d"
-    },
-    {
-      "slug": "kora-2a1f3ad4",
-      "tradition": "kora",
-      "amc": "m q pat bembe snap s 0.95 env 12 seed 6739",
-      "clip_sha256": "3b50113cd1da03597c6156654974f67967fd758a4860a23657012cea60164e29",
-      "render_wav_sha256": "41a4bcf390527993af241b8514c8427970e3e0db82494a9310a143b6ffcea143"
-    },
-    {
-      "slug": "koto-c5a41c40",
-      "tradition": "koto",
-      "amc": "m q pat jajinmori snap s 0.95 env 12 seed 3387",
-      "clip_sha256": "1e2c8881923e0964c37419270839dd08d3b3f3d42e3e427fe2685d49502ff64c",
-      "render_wav_sha256": "f9178abcb1f6198878e626ec1562046505903dbf9132241ad790db449b990abc"
-    },
-    {
-      "slug": "tarantella-31f306dd",
-      "tradition": "tarantella",
-      "amc": "m q pat tarantella snap s 0.95 env 12 seed 7914",
-      "clip_sha256": "c8aff121b6865f5b21be8e71005500368593dca415764c8b23f70efc949d4d1b",
-      "render_wav_sha256": "31bd761ff0993a8029333e9be1ba38522422c676f714991dc23d49e56eaa733b"
-    },
-    {
-      "slug": "balalaika-bd6a2be1",
-      "tradition": "balalaika",
-      "amc": "m q pat polka2 snap s 0.95 env 12 seed 4281",
-      "clip_sha256": "bcbf0b9c643d1f2de5d4fbe1286cd75e04b377983372de3272cf7d3853caf615",
-      "render_wav_sha256": "e38c9bd8df7b9da6cd4c3ad52e048be3cb8b0c43cd946816429c8c7ef808aec0"
-    },
-    {
-      "slug": "balkan-4f29fa78",
-      "tradition": "balkan",
-      "amc": "m q pat aksak7 snap s 0.95 env 12 seed 8872",
-      "clip_sha256": "9cc541f896bdaf59334609a33b8c66faf03682b2fb1e178f1657d1d04448fe23",
-      "render_wav_sha256": "f0bf6b3edc5db333fc09a8de9389119e8f40385d78c94d718b66bc1eefb90447"
-    }
-  ]
+ "what": "Render pin for world_grind treatments (16 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
+ "gk": "release gk built from HEAD 6e8dca8 (2026-12-14); the 6 new items rendered twice each (a/ and b/ matched) 2026-12-14 23:46-23:57Z",
+ "golden_from": "two independent renders a/ and b/ per item on 2026-12-14 (a/ == b/ on all 10); the values moved from the 2026-12-09 pin because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed; six more items added 2026-12-14 23:57Z from two matching renders each, on the current pairing",
+ "not_covered": "the other 20 local clips (largest 1.5G), the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
+ "tolerance": "none (sha256 equality); do not edit the golden to pass",
+ "items": [
+  {
+   "slug": "carnatic-6677e027",
+   "tradition": "carnatic",
+   "amc": "m q pat adi snap s 0.95 env 12 seed 3447",
+   "clip_sha256": "e32dd664b52b0c426c624aecdbe954e9aee0bb1d09abe336ca78e08184627b9c",
+   "render_wav_sha256": "84debc552b5af539050ee2626de865d7166194e9bc9d5e68d345ead44cdd50d1"
+  },
+  {
+   "slug": "bagpipe-32d5593a",
+   "tradition": "bagpipe",
+   "amc": "m q pat reel snap s 0.95 env 12 seed 3294",
+   "clip_sha256": "f89e7039d36a31a0341a9ce8cd27bd1a3a038cc4fa899d2082d248cb3615f716",
+   "render_wav_sha256": "d1369dd73f3a3ea4007359f4016207837f69a5d7e7139bd2a06d7f4c8f6aad7a"
+  },
+  {
+   "slug": "bagpipe-c860ac4c",
+   "tradition": "bagpipe",
+   "amc": "m q pat reel snap s 0.95 env 12 seed 1028",
+   "clip_sha256": "c40cfacac3e2aff7fd2f145faab7083c6c3e418af10f4fa4439ec1b7147b10cc",
+   "render_wav_sha256": "abf05b4125d419c773be9229ac1a9c0fa647ebde01644c94859780860caab656"
+  },
+  {
+   "slug": "fado-c84544a2",
+   "tradition": "fado",
+   "amc": "m q pat habanera snap s 0.95 env 12 seed 9057",
+   "clip_sha256": "a4894d6c7112bee54f4cfd37f28dec83afc9f5baab009893a807e6f506b2271f",
+   "render_wav_sha256": "d763584d730ffa8de58999adcb88395435f3b20d21037db0d31762573e73f4b9"
+  },
+  {
+   "slug": "gamelan-3b7e5bf9",
+   "tradition": "gamelan",
+   "amc": "m q pat colotomic snap s 0.95 env 12 seed 2800",
+   "clip_sha256": "24e3e4b938c9fa57b8fbd10116663806c43f895257c44140d996f9948410a23a",
+   "render_wav_sha256": "e5d7778e65e825725647818bc54dd8db9d21334e0b8fdc7e3aea49b18a45f78d"
+  },
+  {
+   "slug": "kora-2a1f3ad4",
+   "tradition": "kora",
+   "amc": "m q pat bembe snap s 0.95 env 12 seed 6739",
+   "clip_sha256": "3b50113cd1da03597c6156654974f67967fd758a4860a23657012cea60164e29",
+   "render_wav_sha256": "41a4bcf390527993af241b8514c8427970e3e0db82494a9310a143b6ffcea143"
+  },
+  {
+   "slug": "koto-c5a41c40",
+   "tradition": "koto",
+   "amc": "m q pat jajinmori snap s 0.95 env 12 seed 3387",
+   "clip_sha256": "1e2c8881923e0964c37419270839dd08d3b3f3d42e3e427fe2685d49502ff64c",
+   "render_wav_sha256": "f9178abcb1f6198878e626ec1562046505903dbf9132241ad790db449b990abc"
+  },
+  {
+   "slug": "tarantella-31f306dd",
+   "tradition": "tarantella",
+   "amc": "m q pat tarantella snap s 0.95 env 12 seed 7914",
+   "clip_sha256": "c8aff121b6865f5b21be8e71005500368593dca415764c8b23f70efc949d4d1b",
+   "render_wav_sha256": "31bd761ff0993a8029333e9be1ba38522422c676f714991dc23d49e56eaa733b"
+  },
+  {
+   "slug": "balalaika-bd6a2be1",
+   "tradition": "balalaika",
+   "amc": "m q pat polka2 snap s 0.95 env 12 seed 4281",
+   "clip_sha256": "bcbf0b9c643d1f2de5d4fbe1286cd75e04b377983372de3272cf7d3853caf615",
+   "render_wav_sha256": "e38c9bd8df7b9da6cd4c3ad52e048be3cb8b0c43cd946816429c8c7ef808aec0"
+  },
+  {
+   "slug": "balkan-4f29fa78",
+   "tradition": "balkan",
+   "amc": "m q pat aksak7 snap s 0.95 env 12 seed 8872",
+   "clip_sha256": "9cc541f896bdaf59334609a33b8c66faf03682b2fb1e178f1657d1d04448fe23",
+   "render_wav_sha256": "f0bf6b3edc5db333fc09a8de9389119e8f40385d78c94d718b66bc1eefb90447"
+  },
+  {
+   "slug": "fado-10371737",
+   "tradition": "fado",
+   "amc": "m q pat habanera snap s 0.95 env 12 seed 2798",
+   "clip_sha256": "77a92584a491da6c017cdd7af14df5fbd8d0fdb89c9643142f7a3992a96fcc25",
+   "render_wav_sha256": "6d31e58410365bd63844344ad512341cc6f96dad72d1a552b70acdaf499c8579"
+  },
+  {
+   "slug": "csardas-195facdd",
+   "tradition": "csardas",
+   "amc": "m q pat polka2 snap s 0.95 env 12 seed 3115",
+   "clip_sha256": "8ea345dd3db91534a5841037d404bd0ff348b322df4e17b79fefebbd4595bf81",
+   "render_wav_sha256": "edc8d7bb77fcf3cfd8b8dc010a4831477471557e347fed0324e0e9d5e13a5e42"
+  },
+  {
+   "slug": "tarantella-bc646857",
+   "tradition": "tarantella",
+   "amc": "m q pat tarantella snap s 0.95 env 12 seed 8113",
+   "clip_sha256": "9002f17d94c5944def3ad8f280c48b68d96a334d9037dcecd80a96baff8e9694",
+   "render_wav_sha256": "1f6ffdd39abf91984d978f5c349874fd21a7c7e8cfca6844e1cb5a3fc74a9775"
+  },
+  {
+   "slug": "flamenco-fc114303",
+   "tradition": "flamenco",
+   "amc": "m q pat buleria snap s 0.95 env 12 seed 8787",
+   "clip_sha256": "cf3d33014bacd7f90aef072476cf4a4643982bf27fef5bf87c16ba8323a1f748",
+   "render_wav_sha256": "c7d8af73e5f5154b7946a4e2a699cf56a7ac3f47ffac7886ed9fb72ce50357af"
+  },
+  {
+   "slug": "csardas-5dfac78e",
+   "tradition": "csardas",
+   "amc": "m q pat polka2 snap s 0.95 env 12 seed 2319",
+   "clip_sha256": "df069bc3018baf81e23eac6831a52ef5e4dbc38120d4c2fbb248390a6c9087b6",
+   "render_wav_sha256": "0cd1b55ea752aed8def50ebcce92dbf0908947dd9d8e1dc250188bbb86e5de45"
+  },
+  {
+   "slug": "tango-13c6e5c3",
+   "tradition": "tango",
+   "amc": "m q pat habanera snap s 0.95 env 12 seed 1985",
+   "clip_sha256": "a2844a8e0de1b4e3b37dda14ce9fe277f71322536fe24c59f9682a9770d51c68",
+   "render_wav_sha256": "ee5aabd179c19344eb0d04d824ec8b87db60a8f71537cb06f3570a891457be5e"
+  }
+ ]
 }
