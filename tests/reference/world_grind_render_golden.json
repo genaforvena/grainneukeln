@@ -1,7 +1,7 @@
 {
- "what": "Render pin for world_grind treatments (20 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
- "gk": "release gk built from HEAD 6e8dca8 (2026-12-14); the 6 new items rendered twice each (a/ and b/ matched) 2026-12-14 23:46-23:57Z; the two throatsinging items were rendered 2026-12-15 01:52Z with the same binary",
- "golden_from": "two independent renders a/ and b/ per item on 2026-12-14 (a/ == b/ on all 10); the values moved from the 2026-12-09 pin because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed; six more items added 2026-12-14 23:57Z from two matching renders each, on the current pairing; throatsinging-2e1341e4 and -e0a2b3ee added 2026-12-15 01:52-01:57Z, two matching renders each; persian-080e0a3d and klezmer-5ab9bb95 added 2026-12-15 02:32-02:34Z, two matching renders each",
+ "what": "Render pin for world_grind treatments (23 so far) (row 190): the input clip sha256 and the sha256 of the *_rw.wav the pinned gk writes for the amc line the shell decides (pattern from the pairing table, seed = cksum(slug) % 9000 + 1000).",
+ "gk": "release gk built from HEAD 6fb72b4 (2026-12-15 02:59Z); the last 6 items rendered twice each (a/ and b/ matched) 2026-12-15 06:2x-06:4xZ",
+ "golden_from": "two independent renders a/ and b/ per item on 2026-12-14 (a/ == b/ on all 10); the values moved from the 2026-12-09 pin because f393bfa (gk-stretch: subtract the two float32 angles before phi_advance) changed the render, not because a tolerance changed; six more items added 2026-12-14 23:57Z from two matching renders each, on the current pairing; throatsinging-2e1341e4 and -e0a2b3ee added 2026-12-15 01:52-01:57Z, two matching renders each; persian-080e0a3d and klezmer-5ab9bb95 added 2026-12-15 02:32-02:34Z, two matching renders each three more items added 2026-12-15 06:4xZ from two matching renders (polska-60bbb451, kora-f360e1c4, oud-333a56ea) on the gk from HEAD 6fb72b4; the earlier items were rendered on the 6e8dca8 binary and none of the Rust commits since touched the render path without a check",
  "not_covered": "the other 20 local clips (largest 1.5G), the mp3 sidecars, the 41-row live pairing run, and the shell's own render (Python implementation removed at ba13e5e)",
  "tolerance": "none (sha256 equality); do not edit the golden to pass",
  "items": [
@@ -144,6 +144,27 @@
    "amc": "m q pat freylekhs snap s 0.95 env 12 seed 7499",
    "clip_sha256": "2344dbfab5e11c155e91be7ba6619467cfd0921f72222d0942b5222828ad8403",
    "render_wav_sha256": "a732a6ff2552c3beb111f8704f636ad88b956902cc17fe4faa361aa86e61f10d"
+  },
+  {
+   "slug": "polska-60bbb451",
+   "tradition": "polska",
+   "amc": "m q pat polska snap s 0.95 env 12 seed 3750",
+   "clip_sha256": "4ec55cc039636188f6fe54b3d580fb7479904750fb17da53a01e7fc92b95f0b0",
+   "render_wav_sha256": "c589e5688a249a328b01a21c589bc48239c6d9cac3014b0e7fac92728573c135"
+  },
+  {
+   "slug": "kora-f360e1c4",
+   "tradition": "kora",
+   "amc": "m q pat bembe snap s 0.95 env 12 seed 9251",
+   "clip_sha256": "3c4ad4161e5112e9034724f89e5ba524d574ed8750b38987c42df245237941cc",
+   "render_wav_sha256": "eecee15baf87984c4e7b09109235cbdf7aa8e34c437d7af911c704ea330773e2"
+  },
+  {
+   "slug": "oud-333a56ea",
+   "tradition": "oud",
+   "amc": "m q pat maqsum snap s 0.95 env 12 seed 1419",
+   "clip_sha256": "3086eff887b70db6f62bd35ee165da741facd74e33b157a8a65216a6997f25a0",
+   "render_wav_sha256": "25de5d1aea2737c661409214551960b58bcbaa21b817f87ec48c914cd6c14a09"
   }
  ]
 }
