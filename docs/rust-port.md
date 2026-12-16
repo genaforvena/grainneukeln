@@ -645,13 +645,21 @@ Run (Ctrl+Enter) still renders the full take byte-identical to the CLI (pin test
 Browser proof (180 s wav, beat 511 ms): preview 12 ms / 8 s / 24 grains, downloads off, takes 0; full Run
 141 ms / 180 s, downloads on, takes 1; 0 page errors.
 
-Media grabbing in the web page (owner #2596): a static page cannot run yt-dlp and YouTube/Twitch fetches
-hit CORS/PO-token 403s, so no link is claimed to work in-browser. Decision recorded 2026-12-16: keep
-grabbing in the native CLI/TUI (`gk-youtube`, same PO 403 limit as before) and the bot; the web page
-takes dropped/downloaded files. A future step may add a self-hosted grabber the page calls, but only
-with a real-browser check on a real YouTube link before any claim; direct CORS-permitting URLs alone
-would cover neither YouTube nor Twitch. Snippet preview landed first so a grabbed long source stays
-responsive either way.
+Media grabbing in the web page (owner #2596, updated 2026-12-16): the page now has a link input.
+Decision: (b) direct `http(s)` media URLs that permit CORS (e.g. archive.org) are fetched in-page;
+(a) YouTube and non-CORS hosts go through an optional self-hosted grabber endpoint configured with
+`?grabber=https://host/grab` (saved in `localStorage`): the page POSTs JSON `{"url"}` and receives
+media bytes (`Content-Type` decides video/audio; `X-Gk-Filename` optional; CORS headers required).
+The repo carries only the client protocol — a grabber using yt-dlp/ffmpeg stays outside the CC0
+repo. (c) if neither path can fetch a link, the page shows a plain note naming the link and reason
+and points at gk CLI / file drop; no silent fallback. Chromium proof (real page served locally,
+2026-12-16): archive.org mp3 loaded directly as `mpthreetest.mp3` (12.4 s, beat 576 ms), 33 grains
+rendered, downloads enabled; YouTube `jNQXAC9IVRw` via a local test grabber loaded as video
+(19.1 s, beat 256 ms), 112 grains, 112 timeline bars, preview `currentTime` advanced 0.33 -> 1.83 s
+with a live grain highlighted; a refused YouTube grab and a no-grabber YouTube/HTML link each showed
+a plain note; dropped mp4 file still loaded with picture preview and timeline. Remaining deployment
+step: the public GitHub Pages build has no grabber URL configured by default, so a public YouTube
+paste needs the owner/operator to host a grabber and open/deploy the page with `?grabber=...`.
 
 Update 2026-12-16 (owner feedback via operator, web mix-as-source): after a full Run, the page's
 "Use mix as source" button sends the rendered WAV bytes through the worker's `load` again, so

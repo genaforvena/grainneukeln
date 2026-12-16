@@ -29,6 +29,12 @@ textarea {
   padding: 0.6rem; border: 1px solid var(--line); border-radius: 8px;
   background: var(--bg); color: var(--fg); resize: vertical; tab-size: 2;
 }
+input[type=url] {
+  width: 100%; font: 14px/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--fg);
+}
+.url-row { margin-top: 0.8rem; align-items: flex-end; }
 textarea:focus, button:focus-visible, a.button:focus-visible, .drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button, a.button {
   font: inherit; padding: 0.4rem 0.8rem; border-radius: 8px; cursor: pointer;

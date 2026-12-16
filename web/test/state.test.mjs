@@ -40,4 +40,15 @@ mem.set("gk.takes", "{not json");
 assert.deepEqual(s.loadTakes(storage), [], "broken JSON reads as no takes");
 assert.deepEqual(s.loadTakes(null), [], "no storage reads as no takes");
 
+// URL links: YouTube hosts/forms are routed to the grabber; direct media URLs are not.
+for (const u of ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://youtu.be/jNQXAC9IVRw", "https://m.youtube.com/shorts/abc", "https://youtube.com/live/x"]) {
+  assert.equal(s.isYouTubeUrl(u), true, u);
+}
+for (const u of ["https://archive.org/download/testmp3testfile/mpthreetest.mp3", "https://example.test/video.mp4", "not a url", "https://www.youtube.com/feed/subscriptions"]) {
+  assert.equal(s.isYouTubeUrl(u), false, u);
+}
+assert.equal(s.mediaFilename("https://example.test/a/b/song.mp3?x=1"), "song.mp3");
+assert.equal(s.mediaFilename("https://example.test/", "my clip.webm"), "my clip.webm");
+assert.equal(s.mediaFilename("https://example.test/", "../../etc/passwd"), "passwd");
+
 console.log("state.test: ok");

@@ -1,13 +1,13 @@
 // The page: one source, one script, one worker. The worker owns the wasm module; this file
 // owns the DOM, the saved script and the take history.
-import { hashScript, addTake, loadScript, saveScript, loadTakes, saveTakes, shareLink, scriptFromHash } from "./state.js";
+import { hashScript, addTake, loadScript, saveScript, loadTakes, saveTakes, shareLink, scriptFromHash, isYouTubeUrl, mediaFilename } from "./state.js";
 import { generateExample } from "./examples.js";
 import { explainScript } from "./explain.js";
 import { OP_TEXT, DEFAULT_SCRIPT } from "./operators.js";
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  drop: $("drop"), file: $("file"), sourceInfo: $("source-info"), script: $("script"),
+  drop: $("drop"), file: $("file"), sourceInfo: $("source-info"), url: $("url"), loadUrl: $("load-url"), script: $("script"),
   run: $("run"), auto: $("auto"), example: $("example"), share: $("share"), clear: $("clear"),
   status: $("status"), notes: $("notes"), player: $("player"), preview: $("preview"),
   previewTitle: $("preview-title"), timeline: $("timeline"), explain: $("explain"),
@@ -28,6 +28,13 @@ let syncRaf = null;
 const PREVIEW_DELAY_MS = 600;
 
 init();
+
+// Optional media grabber endpoint: `?grabber=https://host/grab` (saved in storage). A static
+// GitHub Pages page cannot fetch YouTube/non-CORS hosts itself; the grabber POSTs {url} and
+// answers with the media bytes (or JSON {error}). Direct CORS-permitting media URLs skip it.
+const urlParam = new URLSearchParams(location.search).get("grabber");
+const GRABBER = (urlParam && urlParam.trim()) || (storage && storage.getItem("gk.grabber")) || "";
+if (urlParam && urlParam.trim() && storage) { try { storage.setItem("gk.grabber", urlParam.trim()); } catch (e) {} }
 
 function init() {
   const fromLink = scriptFromHash(location.hash);
@@ -54,6 +61,8 @@ function armPreview() {
   els.useSource.addEventListener("click", useMixAsSource);
   els.drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); els.file.click(); } });
   els.file.addEventListener("change", () => els.file.files[0] && loadSource(els.file.files[0]));
+  els.loadUrl.addEventListener("click", () => loadUrl(els.url.value));
+  els.url.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); loadUrl(els.url.value); } });
   ["dragenter", "dragover"].forEach((t) => els.drop.addEventListener(t, (e) => { e.preventDefault(); els.drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((t) => els.drop.addEventListener(t, (e) => { e.preventDefault(); els.drop.classList.remove("over"); }));
   els.drop.addEventListener("drop", (e) => {
@@ -151,6 +160,59 @@ function clearOutput() {
   els.timeline.replaceChildren();
   for (const el of [els.dlWav, els.dlGrains, els.dlGk]) { el.removeAttribute("href"); el.classList.add("disabled"); }
   els.useSource.disabled = true;
+}
+
+// Load a pasted http(s) link. A direct media URL that permits CORS (e.g. archive.org) is fetched
+// in-page. YouTube and non-CORS hosts go to the configured grabber endpoint, which returns the
+// media bytes (audio-only links load as audio; a video container keeps the picture preview).
+// A link neither path can fetch shows a plain note, never a silent fallback.
+async function loadUrl(raw) {
+  const text = (raw || "").trim();
+  if (!/^https?:\/\//i.test(text)) {
+    setStatus("Enter an http:// or https:// link.");
+    return;
+  }
+  clearTimeout(previewTimer); previewTimer = null;
+  setStatus(`Fetching ${text} ...`);
+  if (!isYouTubeUrl(text)) {
+    try {
+      const res = await fetch(text);
+      if (res.ok) {
+        const type = (res.headers.get("content-type") || "").split(";")[0].trim();
+        if (type && type !== "text/html" && type !== "application/json" && !type.startsWith("text/")) {
+          const blob = await res.blob();
+          const name = mediaFilename(text, res.headers.get("x-gk-filename"));
+          await loadSource(new File([blob], name, { type: type || blob.type }));
+          return;
+        }
+      }
+    } catch (e) { /* CORS or network: try the grabber below */ }
+  }
+  if (!GRABBER) {
+    setStatus(isYouTubeUrl(text)
+      ? "YouTube links need a media grabber: a static browser page cannot download them. Download with gk (or another tool) and drop the file here, or open this page with ?grabber=<grabber URL>."
+      : "Could not fetch this link directly in the browser (CORS or network) and no grabber is configured. Download the media and drop the file here, or open this page with ?grabber=<grabber URL>.");
+    return;
+  }
+  try {
+    const res = await fetch(GRABBER, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: text }),
+    });
+    const type = (res.headers.get("content-type") || "").split(";")[0].trim();
+    if (!res.ok || type === "application/json") {
+      let detail = "";
+      try { const j = await res.json(); detail = j.error || j.message || ""; } catch (e) { detail = await res.text().catch(() => ""); }
+      setStatus(`Could not grab ${text}: ${detail || `grabber answered ${res.status}`}.`);
+      return;
+    }
+    const blob = await res.blob();
+    const name = mediaFilename(text, res.headers.get("x-gk-filename"));
+    await loadSource(new File([blob], name, { type: type || blob.type }));
+  } catch (e) {
+    setStatus(`Could not grab ${text}: ${e && e.message ? e.message : e}.`);
+  }
 }
 
 async function loadSource(file) {

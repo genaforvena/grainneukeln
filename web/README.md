@@ -12,6 +12,18 @@ in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Outpu
   or a video file. Non-WAV audio and a video's audio track are decoded in the page and
   re-encoded as WAV for the worker; the picture is kept for the preview below. A file the
   browser cannot decode is refused with a note naming it.
+- **Link input:** paste an `http://` or `https://` link. A direct media URL that allows browser
+  CORS (for example an archive.org file) is fetched in-page and becomes the source (a `video/*`
+  response keeps the picture preview, an `audio/*` response loads audio-only). YouTube and any
+  host that refuses browser CORS go through an optional grabber endpoint configured as
+  `?grabber=https://host/grab` (saved in `localStorage`): the page POSTs JSON `{"url": ...}` and
+  receives the media bytes with `Content-Type` (plus optional `X-Gk-Filename`, URL-encoded;
+  the grabber must send `Access-Control-Allow-Origin` and
+  `Access-Control-Expose-Headers: X-Gk-Filename`). A non-2xx or JSON `{error}` reply is shown as
+  a plain note. The grabber is deployed outside this repo (anything using yt-dlp or ffmpeg
+  stays out of the CC0 repo); this repository carries only the page's client protocol. With no
+  grabber configured, or when the grabber refuses, the page shows a plain note naming the
+  link and reason and says to download and drop the file — no silent fallback.
 - **Picture preview (video sources):** while the take plays, the video shows the grain
   being heard (from the edit list: `place_ms`/`source_ms`/`reversed`/`len_ms`), and a
   timeline strip shows one bar per grain — click a bar to hear from there. Forward grains
@@ -43,8 +55,11 @@ in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Outpu
 
 ## What it does not do
 
-- No mic, no URL fetching, no `amc`-style modes (the script
-  is the only surface). The CLI and TUI remain the full interfaces.
+- No mic, no `amc`-style modes (the script is the only surface). The CLI and TUI remain the
+  full interfaces.
+- The GitHub Pages build has no grabber endpoint of its own: YouTube links need the page opened
+  with `?grabber=<grabber URL>` (a self-hosted grabber) or a direct media URL. Without one the
+  page refuses the link with a plain note instead of silently doing nothing.
 - Long sources are held in memory: a 3-minute stereo source needs about 530 MB at
   peak in the wasm heap (measured in node, 2026-12-15). The page warns above 5
   minutes; a very long source may still exhaust a browser's memory.
@@ -58,7 +73,8 @@ version in `Cargo.lock`). `.github/workflows/pages.yml` does exactly this and
 publishes `web/` to GitHub Pages on every push that touches it; serve the folder with
 any static server to run it locally (`python3 -m http.server` in `web/`).
 
-`web/test/state.test.mjs` checks the page's state helpers in node:
+`web/test/state.test.mjs` checks the page's state helpers (including link classification and
+fetched-media filenames) in node:
 `node web/test/state.test.mjs`. `web/test/operators.test.mjs` checks that the
 operator cards and the default script show only arguments gk accepts (e.g.
 `backwards` takes a probability 0..1, not an Nth grain).

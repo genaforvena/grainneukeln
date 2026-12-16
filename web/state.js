@@ -59,3 +59,37 @@ export function scriptFromHash(hash) {
   try { script = decodeURIComponent(m[2]); } catch { return null; }
   return hashScript(script) === m[1] ? script : null;
 }
+
+// YouTube watch/short links cannot be fetched by a static page (CORS and bot checks): they
+// go to the optional grabber endpoint instead of an in-page fetch.
+export function isYouTubeUrl(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase().replace(/^www\.|^m\./, "");
+    if (host === "youtu.be") return true;
+    if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      return u.pathname === "/watch" || u.pathname.startsWith("/shorts/") || u.pathname.startsWith("/live/");
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+// A filename for media fetched from a URL: the grabber's header wins, otherwise the last path
+// segment; never a path (separators become '_').
+export function mediaFilename(url, headerName) {
+  const clean = (name) => {
+    let decoded = name;
+    try { decoded = decodeURIComponent(name); } catch {}
+    const base = decoded.split(/[\\/]/).pop().replace(/[\0-\x1f]/g, "").trim();
+    return base && base !== "." && base !== ".." ? base : "";
+  };
+  if (headerName && clean(headerName)) return clean(headerName);
+  try {
+    const u = new URL(url);
+    const base = clean(u.pathname);
+    if (base) return base;
+  } catch {}
+  return "grabbed";
+}

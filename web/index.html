@@ -18,6 +18,12 @@
         <p><strong>Drop a WAV, MP3, OGG, FLAC, M4A, opus or video here</strong>, paste a path-free file, or <label class="link">choose a file<input id="file" type="file" accept=".wav,.mp3,.ogg,.oga,.opus,.flac,.m4a,.aac,audio/wav,audio/mpeg,audio/ogg,audio/flac,audio/mp4,audio/aac,video/*,.mp4,.mov,.webm,.mkv" hidden></label></p>
         <p id="source-info" class="muted">No source loaded. WAV goes straight in; other audio and video are decoded in this browser first.</p>
       </div>
+      <div class="row url-row">
+        <label class="grow"><span class="muted">Or paste an http(s) link: a direct media file, or YouTube / another host through a configured grabber</span>
+          <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=..." spellcheck="false" autocomplete="off">
+        </label>
+        <button id="load-url" type="button">Load link</button>
+      </div>
     </section>
 
     <section class="panel">
