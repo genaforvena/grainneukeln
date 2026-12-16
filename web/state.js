@@ -55,6 +55,7 @@ export function shareLink(base, script) {
 export function scriptFromHash(hash) {
   const m = /^#([0-9a-f]{8})=(.*)$/.exec(hash || "");
   if (!m) return null;
-  const script = decodeURIComponent(m[2]);
+  let script;
+  try { script = decodeURIComponent(m[2]); } catch { return null; }
   return hashScript(script) === m[1] ? script : null;
 }

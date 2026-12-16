@@ -45,6 +45,11 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid currentColor; border
 .notes { margin: 0.6rem 0 0; padding-left: 1.2rem; color: var(--note); font-size: 0.92rem; }
 .notes:empty { display: none; }
 audio { width: 100%; margin-top: 0.2rem; }
+.preview { width: 100%; margin-top: 0.2rem; background: #000; border-radius: 8px; }
+.timeline { position: relative; height: 1.1rem; margin-top: 0.4rem; background: color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 4px; overflow: hidden; }
+.timeline .grain { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: 0.75; border: 0; padding: 0; cursor: pointer; }
+.timeline .grain.rev { opacity: 0.4; }
+.timeline .grain.live { opacity: 1; outline: 1px solid var(--fg); }
 .takes { padding-left: 1.2rem; margin: 0; font-size: 0.9rem; }
 .takes li { margin: 0.2rem 0; }
 .takes code { color: var(--muted); }

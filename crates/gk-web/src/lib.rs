@@ -52,6 +52,7 @@ impl Session {
                             "place_ms": e.place_ms,
                             "source_ms": e.source_ms,
                             "reversed": e.reversed,
+                            "len_ms": e.len_ms,
                         })
                     })
                     .collect();

@@ -14,9 +14,9 @@
 
   <main>
     <section id="source" class="panel">
-      <div id="drop" class="drop" tabindex="0" role="button" aria-label="Drop or choose a WAV file">
-        <p><strong>Drop a WAV here</strong>, paste a path-free file, or <label class="link">choose a file<input id="file" type="file" accept=".wav,audio/wav" hidden></label></p>
-        <p id="source-info" class="muted">No source loaded. WAV only (16, 24, 32-bit; mono or stereo).</p>
+      <div id="drop" class="drop" tabindex="0" role="button" aria-label="Drop or choose an audio or video file">
+        <p><strong>Drop a WAV, MP3, OGG, FLAC, M4A, opus or video here</strong>, paste a path-free file, or <label class="link">choose a file<input id="file" type="file" accept=".wav,.mp3,.ogg,.oga,.opus,.flac,.m4a,.aac,audio/wav,audio/mpeg,audio/ogg,audio/flac,audio/mp4,audio/aac,video/*,.mp4,.mov,.webm,.mkv" hidden></label></p>
+        <p id="source-info" class="muted">No source loaded. WAV goes straight in; other audio and video are decoded in this browser first.</p>
       </div>
     </section>
 
@@ -36,11 +36,16 @@
       </div>
       <p id="status" class="muted" role="status" aria-live="polite"></p>
       <ul id="notes" class="notes" aria-label="Notes from the last run"></ul>
+      <h3>How this script works</h3>
+      <ul id="explain" class="explain" aria-label="Explanation of the current script"></ul>
     </section>
 
     <section class="panel">
       <h2>Output</h2>
       <audio id="player" controls></audio>
+      <h3 id="preview-title" hidden>Picture preview follows the grains</h3>
+      <video id="preview" class="preview" muted playsinline hidden></video>
+      <div id="timeline" class="timeline" hidden role="img" aria-label="Grain timeline: each bar is one grain at its place in the take"></div>
       <div class="row controls">
         <a id="dl-wav" class="button disabled" download="take.wav">WAV</a>
         <a id="dl-grains" class="button disabled" download="take.grains.txt">grains</a>

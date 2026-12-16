@@ -2,11 +2,22 @@
 
 The same instrument as `gk`, built as a wasm module (`crates/gk-web`) and driven by
 this static page. It decodes one source, analyses it once, and renders gk scripts in
-memory: no file I/O, no MP3, WAV only.
+memory: no file I/O, no server-side processing. WAV in, WAV out; other audio formats
+(MP3, OGG, FLAC, M4A, opus — where the browser can decode them) and a video file's
+audio track are decoded in the page (`decodeAudioData`) and become the source.
 
 ## What v1 does
 
-- Drop or choose a WAV (16, 24, 32-bit float; mono or stereo).
+- Drop or choose a WAV (16, 24, 32-bit float; mono or stereo), MP3, OGG, FLAC, M4A or opus,
+  or a video file. Non-WAV audio and a video's audio track are decoded in the page and
+  re-encoded as WAV for the worker; the picture is kept for the preview below. A file the
+  browser cannot decode is refused with a note naming it.
+- **Picture preview (video sources):** while the take plays, the video shows the grain
+  being heard (from the edit list: `place_ms`/`source_ms`/`reversed`/`len_ms`), and a
+  timeline strip shows one bar per grain — click a bar to hear from there. Forward grains
+  play; reversed grains step backwards frame by frame (a video element cannot play in
+  reverse). No muxed video is exported: downloads stay WAV + grain log + script, as in
+  the CLI. A video whose audio track the browser cannot decode is refused with a note.
 - Write a script in the language (`docs/language.md`), join statements with `|` or a
   new line. `seed N` makes a run repeatable.
 - **Run** (Ctrl+Enter) renders; **auto-preview** renders after every source load, "An example", and
@@ -21,11 +32,12 @@ memory: no file I/O, no MP3, WAV only.
 
 ## What it does not do
 
-- No MP3 input or output, no mic, no URL fetching, no `amc`-style modes (the script
+- No mic, no URL fetching, no `amc`-style modes (the script
   is the only surface). The CLI and TUI remain the full interfaces.
 - Long sources are held in memory: a 3-minute stereo source needs about 530 MB at
   peak in the wasm heap (measured in node, 2026-12-15). The page warns above 5
   minutes; a very long source may still exhaust a browser's memory.
+- No muxed video export; the picture preview is playback-only (above).
 
 ## Building it
 

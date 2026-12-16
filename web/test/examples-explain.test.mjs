@@ -1,0 +1,66 @@
+// Node test for web/examples.js and web/explain.js: generated examples are
+// varied and use only known operators with in-range arguments; the explainer
+// describes each segment, uses the result when given, and calls out unknowns.
+import { generateExample, EXAMPLE_PATTERNS } from "../examples.js";
+import { explainScript, KNOWN } from "../explain.js";
+import assert from "assert";
+
+// Deterministic RNG (mulberry32) so the test never flakes.
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const seen = new Set();
+for (let i = 0; i < 300; i++) {
+  const script = generateExample(rng(1000 + i));
+  seen.add(script);
+  const segs = script.split(" | ");
+  assert.match(segs[0], /^seed \d+$/, script);
+  for (const seg of segs) {
+    const op = seg.split(" ")[0];
+    assert.ok(KNOWN.has(op), `${op} in ${script}`);
+    if (op === "backwards" && seg.split(" ")[1]) {
+      const p = Number(seg.split(" ")[1]);
+      assert.ok(p >= 0 && p <= 1, `backwards probability in range: ${seg}`);
+    }
+    if (op === "euclid") {
+      const [, h, s] = seg.split(" ").map((x) => Number(x) || x);
+      assert.ok(Number(h) >= 1 && Number(h) <= Number(s) && Number(s) <= 16, seg);
+    }
+    if (op === "pat") assert.ok(EXAMPLE_PATTERNS.includes(seg.split(" ")[1]), seg);
+    if (op === "grid") assert.ok([1, 2, 4].includes(Number(seg.split(" ")[1])), seg);
+  }
+  // Every generated script explains without an unknown-operator line.
+  const lines = explainScript(script, null);
+  assert.ok(lines.every((l) => !l.includes("I don't know")), script);
+}
+assert.ok(seen.size > 250, `examples vary across clicks (${seen.size} distinct of 300)`);
+
+// Explainer: per-segment, concrete numbers from a result, unknowns called out.
+const lines = explainScript("seed 7 | grid 2 | pat tresillo | backwards 0.5", {
+  beatMs: 500, grains: 2, seconds: 2.0,
+  edits: [
+    { place_ms: 0, source_ms: 0, reversed: false, len_ms: 250 },
+    { place_ms: 500, source_ms: 500, reversed: true, len_ms: 250 },
+  ],
+});
+assert.ok(lines[0].includes("seed 7") && lines[0].includes("same"), lines[0]);
+assert.ok(lines[1].includes("grid 2") && lines[1].includes("1000 ms"), lines[1]);
+assert.ok(lines[2].includes("tresillo"), lines[2]);
+assert.ok(lines[3].includes("50%"), lines[3]);
+assert.ok(lines[4].includes("2 grains") && lines[4].includes("1 of them reversed"), lines[4]);
+
+const bad = explainScript("grid 1 | frobnicate 3 | backwards 2", null);
+assert.ok(bad[1].includes("frobnicate") && bad[1].includes("dropped"), bad[1]);
+assert.ok(bad[2].includes("0 to 1"), bad[2]);
+assert.deepEqual(explainScript("", null), explainScript("  \n ", null));
+assert.ok(explainScript("", null)[0].includes("empty"));
+
+console.log("examples-explain.test: ok");
