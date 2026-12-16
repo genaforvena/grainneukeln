@@ -48,6 +48,12 @@ fn an_existing_directory_out_gets_the_file_inside_it() {
     assert!(dir.join("out.wav").exists(), "out/out.wav written");
     assert!(dir.join("out.mp3").exists(), "out/out.mp3 written");
     assert!(!base.join("out.wav").exists(), "nothing beside out/");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains(&dir.join("out.wav").display().to_string())
+            && stdout.contains(&dir.join("out.mp3").display().to_string()),
+        "the run reports both files: {stdout:?}"
+    );
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -61,5 +67,11 @@ fn a_named_out_file_keeps_its_replaced_extension() {
     assert!(run.status.success(), "run: {run:?}");
     assert!(base.join("take.wav").exists(), "take.wav written");
     assert!(base.join("take.mp3").exists(), "take.mp3 written");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains(&base.join("take.wav").display().to_string())
+            && stdout.contains(&base.join("take.mp3").display().to_string()),
+        "the run reports both files: {stdout:?}"
+    );
     let _ = std::fs::remove_dir_all(&base);
 }

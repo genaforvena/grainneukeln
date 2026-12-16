@@ -374,9 +374,11 @@ fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf,
         });
     match result {
         Ok(()) => {
+            let mp3 = wav.with_extension("mp3");
             println!(
-                "wrote {} ({grains} grains, {} frames at {} Hz)",
+                "wrote {} and {} ({grains} grains, {} frames at {} Hz)",
                 wav.display(),
+                mp3.display(),
                 audio.frames(),
                 audio.sample_rate
             );

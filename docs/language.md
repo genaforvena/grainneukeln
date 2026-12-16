@@ -106,7 +106,8 @@ Statements run left to right. Each one is a setting, a placement, or a transform
 - **Settings** (`seed`, `slice`) affect later statements. Put `slice` before the placement it shapes.
   **`grid N`** places one grain at the start of each N-beat window and reads it from that position in
   the source at speed 1.0. `N` is optional: a bare `grid` is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"). When the grain is shorter than the window, the remaining time is a rest.
-  Add `fill` to fit grains across the whole window. A script with `slice` and no placement uses a
+  Add `fill` after the number to fit grains across the whole window: `fill` is an argument of `grid`, not a
+  statement of its own (`grid 1 fill` works; a bare `fill` is dropped with "unknown operator 'fill'"). A script with `slice` and no placement uses a
   filled two-beat grid.
   A `grid` after another placement replaces its grains and reports that in a note that starts with
   `your pattern was dropped`.
@@ -170,7 +171,8 @@ To pack several short cuts into each beat, use a pattern with a hit in each slot
 `slice /4 | pat xxxx | pick random` puts four quarter-beat grains in each beat and picks a source position for each.
 
 **`grid N fill`** chooses enough grains to cover each N-beat window and fits them evenly, without
-a tiny leftover cut at the end of the window. A grain longer than the window sets the spacing itself.
+a tiny leftover cut at the end of the window. `fill` must follow `grid` on the same statement: a bare
+`fill` is dropped with "unknown operator 'fill'". A grain longer than the window sets the spacing itself.
 Source picks in a filled grid fit the whole grain inside the source. Use `grid N` for one cut per
 window, or `pat` to write the rests yourself.
 Filled slots follow `stretch` as the output timeline moves. A cut made shorter by `speed` reflects
