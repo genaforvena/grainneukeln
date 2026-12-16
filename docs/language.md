@@ -294,7 +294,9 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
 - A source with no beat interval (under the 1 s floor grid, or an empty beat list) says so instead of asking for a placement: `no beat was found in a 0.2 s source; nothing written` (novice PROGRAM #2615). An unknown `--flag` anywhere in the script form is rejected with `unknown flag --bogus` and exit 2, never taken as an output name (novice PROGRAM #2614).
 - An OUT or `--dump-grains` path that would overwrite the source file is refused with exit 2 and
   nothing is written (`refusing to overwrite the source ...`): `gk -e 'grid 2' song.mp3 song.wav`
-  would write `song.wav` and `song.mp3`, replacing the source MP3. The REPL skips a take number
+  would write `song.wav` and `song.mp3`, replacing the source MP3. A `--dump-grains` path that names
+  the render's own WAV or MP3 output is refused the same way (`refusing to overwrite the output ...`),
+  instead of being silently replaced by the audio. The REPL skips a take number
   that collides with the source.
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
   hide it. The note never carries user content to a log.

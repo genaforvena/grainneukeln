@@ -128,6 +128,16 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             );
             return ExitCode::from(2);
         }
+        for target in [&wav_path, &mp3_path] {
+            if same_file(target, d) {
+                eprintln!(
+                    "refusing to overwrite the output {}: --dump-grains {} names the same file; choose another path",
+                    target.display(),
+                    d.display()
+                );
+                return ExitCode::from(2);
+            }
+        }
     }
     let source = match gk_audio::read_source(&resolved) {
         Ok(a) => a,

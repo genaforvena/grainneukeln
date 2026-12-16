@@ -93,6 +93,39 @@ fn out_with_the_source_mp3_stem_is_refused() {
 }
 
 #[test]
+fn dump_grains_naming_an_output_is_refused() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-dump-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let before = std::fs::read(&src).expect("read source");
+    // Both files the render writes: OUT.wav and its MP3 sibling.
+    for (out_name, dump_name) in [("out.wav", "out.wav"), ("out.wav", "out.mp3")] {
+        let out = dir.join(out_name);
+        let dump = dir.join(dump_name);
+        let run = gk(&[
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out.as_os_str(),
+            "--dump-grains".as_ref(),
+            dump.as_os_str(),
+        ]);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "refused: {err}");
+        assert!(err.contains("refusing to overwrite the output"), "{err}");
+        assert!(err.contains("--dump-grains"), "{err}");
+        assert!(!out.exists(), "no output was written");
+        assert!(!dir.join("out.mp3").exists(), "no MP3 sibling was written");
+    }
+    let after = std::fs::read(&src).expect("source still there");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(before, after, "the source bytes are untouched");
+}
+
+#[test]
 fn dump_grains_naming_the_source_is_refused() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("gk-overwrite-dump-{}", std::process::id()));
