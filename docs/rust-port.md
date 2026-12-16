@@ -1,21 +1,24 @@
 # Rust port
 
 Goal: grainneukeln as one Rust codebase, with no Python left: beat detection, grain slicing,
-mixing, TUI, mic capture and the `pult` server. It ships as **self-contained binaries** for
-Linux, Windows and old Macs, which is a main reason for the port.
+mixing, the gk script language (`gk -e`, `gk run`, `gk repl`), mic capture and the browser build
+(`web/`). It ships as **self-contained binaries** for Linux, Windows and old Macs, which is a main
+reason for the port.
 
-## Scope: full functionality, both interfaces
+## Scope: scripts, CLI and browser
 
-The port keeps **both the TUI and the CLI**, and **every capability the Python program has**:
-every command-line flag and parameter, every TUI screen and key binding, config loading, source
-selection and capture, the mixers and pattern iterators, `automixer` series, `cutter`, `pult`
-server, `youtube` search and download, and the grind scripts' workflows. Nothing is dropped or
-simplified without the owner's explicit decision.
+The program keeps the **gk script language and the source side of the CLI** (`gk -e`, `gk run`,
+`gk repl`, `--record`, `--list-inputs`, YouTube search/download and local decode) and the browser
+build. On 2026-12-16 the owner directed the removal of the legacy `amc` command line, terminal
+UI, cutter, phone remote (pult), Uxn ROM control and series sweeps, with their crates, tests and
+docs (`gk-cutter`, `gk-feedback`, `gk-mix`, `gk-pult`, `gk-series`, `gk-tui`, `gk-uxn`, `uxn_ctrl/`).
+`docs/parity-matrix.md` is the oracle-owned historical checklist; rows for removed surfaces are
+superseded by this owner decision.
 
 `docs/parity-matrix.md` is the checklist, owned by `oracle`: one row per capability (entry
 point in the Python code, the CLI flag or TUI screen, its Rust location, the oracle check that
 covers it, status `todo | ported | verified | owner decision pending`). It is built first, from the
-code, `README.md`, `docs/TUI_GUIDE.md`, `docs/PARAMETERS.md` and the scripts. A seam is done only when
+code, `README.md` and the scripts. A seam is done only when
 its rows are `verified`; the Python is deleted only when every row is `verified` or owner-decided.
 
 ## Delivery targets (hard requirements)

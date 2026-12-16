@@ -3,7 +3,7 @@ name = "gk-cli"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "gk: the grainneukeln program (TUI, amc CLI, and the cut subcommand)."
+description = "The gk program: the gk script language (gk -e, gk run, gk repl), its source side (local file, YouTube URL or search, live mic) and the WAV/MP3 export."
 
 [lib]
 name = "gk_cli"
@@ -14,31 +14,15 @@ name = "gk"
 path = "src/main.rs"
 
 [dependencies]
-clap = { version = "4.5", features = ["derive"] }
-signal-hook = "0.3"
 gk-audio = { path = "../gk-audio", features = ["mp3-encode"] }
-gk-cutter = { path = "../gk-cutter" }
-gk-filter = { path = "../gk-filter" }
-gk-names = { path = "../gk-names" }
-gk-query = { path = "../gk-query" }
-gk-onset = { path = "../gk-onset" }
-gk-grid = { path = "../gk-grid" }
-gk-grains = { path = "../gk-grains" }
-gk-lang = { path = "../gk-lang" }
-gk-eval = { path = "../gk-eval" }
-gk-mix = { path = "../gk-mix" }
-gk-uxn = { path = "../gk-uxn" }
-gk-stretch = { path = "../gk-stretch" }
-gk-youtube = { path = "../gk-youtube" }
-gk-tui = { path = "../gk-tui" }
 gk-capture = { path = "../gk-capture" }
-gk-feedback = { path = "../gk-feedback" }
-gk-pult = { path = "../gk-pult" }
+gk-eval = { path = "../gk-eval" }
+gk-youtube = { path = "../gk-youtube" }
 
 [dev-dependencies]
-# The TUI series expander: a unit test checks the CLI expander against it.
-gk-series = { path = "../gk-series" }
-# Scripted keys for the headless TUI test (ratatui is already in the graph through gk-tui).
-ratatui = "0.30"
-serde_json = "1"
 sha2 = "0.10"
+
+# In-process output for `gk repl --play` (`player::Backend::Native`) on macOS and Windows only: cpal there
+# pulls no libasound (see gk-capture).
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = "0.18"

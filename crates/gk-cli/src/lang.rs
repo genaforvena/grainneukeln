@@ -6,6 +6,8 @@
 //! This module owns the file and terminal side: reading the script and source, writing the WAV/MP3 and the
 //! grain log, the REPL and its preview player.
 
+pub mod player;
+
 use std::fs::{self, File};
 use std::io::{BufRead, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -94,10 +96,20 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             }
         }
     };
-    let source = match gk_audio::read_source(src) {
+    // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
+    let resolved = match crate::source::resolve(src, Path::new(out), None) {
+        Ok(p) => p,
+        Err(msg) => {
+            if !msg.is_empty() {
+                eprintln!("{msg}");
+            }
+            return ExitCode::from(2);
+        }
+    };
+    let source = match gk_audio::read_source(&resolved) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("cannot read source {src}: {}", e.plain());
+            eprintln!("cannot read source {}: {}", resolved.display(), e.plain());
             return ExitCode::from(2);
         }
     };
@@ -123,8 +135,8 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
 /// A bad line prints its notes and the session goes on; `:q` or end of input leaves.
 ///
 /// `--play` (opt-in; needs a terminal for stdin) auditions each successful render through the platform player
-/// the Outputs panel uses (`gk_tui::player`): the previous preview is stopped and the new one starts. `:stop`
-/// silences the preview and the session goes on.
+/// ([`player`]): the previous preview is stopped and the new one starts. `:stop` silences the preview and the
+/// session goes on.
 pub fn repl(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) == Some("--help")
         || args.first().map(String::as_str) == Some("-h")
@@ -150,10 +162,20 @@ pub fn repl(args: &[String]) -> ExitCode {
         eprintln!("--play needs a terminal: piped input is export-only");
         return ExitCode::from(2);
     }
-    let source = match gk_audio::read_source(src) {
+    // SOURCE may be a local file, a URL or search text: resolve it once, beside OUTDIR.
+    let resolved = match crate::source::resolve(src, Path::new(outdir), None) {
+        Ok(p) => p,
+        Err(msg) => {
+            if !msg.is_empty() {
+                eprintln!("{msg}");
+            }
+            return ExitCode::from(2);
+        }
+    };
+    let source = match gk_audio::read_source(&resolved) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("cannot read source {src}: {}", e.plain());
+            eprintln!("cannot read source {}: {}", resolved.display(), e.plain());
             return ExitCode::from(2);
         }
     };
@@ -170,7 +192,7 @@ pub fn repl(args: &[String]) -> ExitCode {
     while outdir.join(format!("{next:03}.wav")).exists() {
         next += 1;
     }
-    let mut preview = Preview::new(play);
+    let mut preview = player::Preview::new(play);
     let stdin = std::io::stdin();
     loop {
         if interactive {
@@ -212,63 +234,6 @@ pub fn repl(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The REPL's audition (`--play`): one preview at a time, replaced by each new render. A missing player is said
-/// once at start, not per line, and never stops the session.
-struct Preview {
-    backend: Option<gk_tui::player::Backend>,
-    child: Option<std::process::Child>,
-}
-
-impl Preview {
-    fn new(play: bool) -> Self {
-        let backend = if play {
-            let found = gk_tui::player::detect(gk_tui::player::on_path);
-            if found.is_none() {
-                eprintln!(
-                    "no player found (ffplay, afplay, paplay, aplay): the renders are exported only"
-                );
-            }
-            found
-        } else {
-            None
-        };
-        Preview {
-            backend,
-            child: None,
-        }
-    }
-
-    /// Stop the running preview (if any) and play `wav` instead.
-    fn play(&mut self, wav: &Path) {
-        self.stop();
-        let Some(backend) = self.backend else {
-            return;
-        };
-        let Some(args) = gk_tui::player::argv(backend, wav, 0.0) else {
-            eprintln!("{} cannot play {}", backend.program(), wav.display());
-            return;
-        };
-        match gk_tui::player::spawn(backend.program(), &args) {
-            Ok(child) => self.child = child,
-            Err(e) => eprintln!("cannot start {}: {e}", backend.program()),
-        }
-    }
-
-    /// Stop the preview and wait for the player to exit.
-    fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-impl Drop for Preview {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
 /// What one script run produced: the WAV it wrote and every note (dropped statements, unapplied
 /// speed, ...). The caller decides where the notes go (stderr for `gk -e`, the Run log for the TUI).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,27 +254,6 @@ pub fn run_one(
     dump: Option<&Path>,
 ) -> Result<Outcome, (u8, String)> {
     run_script(text, source, an, out, dump)
-}
-
-/// The TUI's Script route (`ScriptRunner`, docs/language.md "TUI script entry"): the same evaluator
-/// as `gk -e`, with the output file named inside `dest_dir` like the amc route's renders. Notes are
-/// not printed here: the Run log shows them.
-pub fn run_script_to_dir(text: &str, source: &str, dest_dir: &str) -> Result<Outcome, String> {
-    let audio = gk_audio::read_source(source)
-        .map_err(|e| format!("cannot read source {source}: {}", e.plain()))?;
-    let an = analyse(&audio);
-    let dir = Path::new(dest_dir);
-    fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let stamp = gk_pult::record::stamp(std::time::SystemTime::now());
-    // The stamp is second-resolution: a second render in the same second would overwrite the
-    // first take, so a taken name gets a counter instead.
-    let mut out = dir.join(format!("script_{stamp}.wav"));
-    let mut n = 2;
-    while out.exists() {
-        out = dir.join(format!("script_{stamp}_{n}.wav"));
-        n += 1;
-    }
-    run_script(text, &audio, &an, &out, None).map_err(|(_, msg)| msg)
 }
 
 fn run_script(

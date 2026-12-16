@@ -31,7 +31,7 @@ SCRATCH = "/mnt/mishe-scratch/grainneukeln/release-checklist"
 DEFAULT_CLI = "/mnt/mishe-scratch/grainneukeln/target-oracle/release/gk"
 RATE = 44100
 RUN_TIMEOUT = 240
-RENDER_ARGS = ["amc", "m", "q", "pat", "gnawa", "snap", "s", "0.95", "env", "12", "--seed", "1"]
+RENDER_SCRIPT = "seed 1 | grid 1 | pat gnawa | snap | speed 0.95 | env 12"
 UNCHECKED_TARGETS = [
     "windows import (x86_64-pc-windows-msvc)",
     "macOS floor (x86_64-apple-darwin, aarch64-apple-darwin)",
@@ -104,7 +104,7 @@ def main() -> int:
     # Noise, silence and stereo tone WAV in, WAV and MP3 out.
     for src in ("noise.wav", "silence.wav", "tone_stereo.wav"):
         d = os.path.join(SCRATCH, "out_" + src.replace(".", "_"))
-        rc, err = run_cli(cli, [os.path.join(SCRATCH, src), d] + RENDER_ARGS, d)
+        rc, err = run_cli(cli, ["-e", RENDER_SCRIPT, os.path.join(SCRATCH, src), os.path.join(d, "out.wav")], d)
         results.append(check(f"wav-in {src}", rc, err, d, ".wav"))
         if rc == "timeout":
             unknown = True
@@ -119,7 +119,7 @@ def main() -> int:
         results.append(True)
         print(f"PASS mp3-out: {os.path.basename(mp3s[0])}")
         d = os.path.join(SCRATCH, "out_mp3_in")
-        rc, err = run_cli(cli, [mp3s[0], d] + RENDER_ARGS, d)
+        rc, err = run_cli(cli, ["-e", RENDER_SCRIPT, mp3s[0], os.path.join(d, "out.wav")], d)
         results.append(check("mp3-in", rc, err, d, ".wav"))
         if rc == "timeout":
             unknown = True

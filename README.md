@@ -112,8 +112,8 @@ Statements fall into four kinds, and they run left to right:
 `backwards` reverses the **sound**; `mirror` reverses the **order of the hits**. To hear the same
 rhythm with every grain backwards, write a bare `backwards`.
 
-The pattern library (`tresillo`, `bembe`, aksak meters and more) is printed by
-`gk song.mp3 out/ amc m q pat list`, so you can copy a name into a `pat`.
+The pattern library (`tresillo`, `bembe`, aksak meters and more) is documented in
+[docs/language.md](docs/language.md), so you can copy a name into a `pat`.
 
 The full reference — every argument, its limits and its exact behaviour — is
 [docs/language.md](docs/language.md).
@@ -130,22 +130,12 @@ A run stops with exit code 2 and writes nothing when the source cannot be read, 
 grains, the source is too short for a beat grid, or the script has an unknown flag. It stops with exit
 code 3 when the output cannot be written; that message starts with `UNKNOWN:` — check the path.
 
-## The terminal UI
+## Scripts and the browser
 
-```bash
-gk                                    # no arguments: opens the UI, pick the source inside it
-gk song.mp3 out/ --tui                # preload a source and an output folder
-```
-
-`q`, `Ctrl+Q` or `Ctrl+C` quits; `F1` lists the keys. The UI reaches everything the command line
-reaches:
-
-- **Source** (`Ctrl+1`): a file, an `artist - track` search, or the microphone.
-- **Params, Mixer, Bands** (`Ctrl+2/3/4`): the settings as controls, live.
-- **Run** (`Ctrl+5`): the Script line takes a gk script (blank uses the panel settings), plus progress
-  and the run log.
-- **Uxn ROM control** (`Ctrl+6`): drive the settings from a Uxn sequencer ROM.
-- **Outputs** (`Ctrl+O`): the renders so far, newest first, with play and seek.
+The command line runs scripts (`gk -e`, `gk run`, `gk repl`) and records a live microphone take
+(`gk --record`). The terminal UI, the `amc` command line and the cutter were removed on 2026-12-16:
+the script language, the REPL and the browser build are the whole program. The browser version runs
+gk in a tab.
 
 ## The same instrument in a browser
 
@@ -173,11 +163,8 @@ searches are fetched by gk itself, though YouTube refuses some videos.
 
 | doc | what is in it |
 |---|---|
-| [docs/language.md](docs/language.md) | the language: every operator, syntax, errors, and how the old amc settings map to scripts |
+| [docs/language.md](docs/language.md) | the language: every operator, syntax and errors |
 | [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) | the pipeline, the rhythm character, and performance |
-| [docs/PARAMETERS.md](docs/PARAMETERS.md) | every `amc` setting and the mode matrix |
-| [docs/TUI_GUIDE.md](docs/TUI_GUIDE.md) | the terminal UI, key by key |
-| [docs/COMMANDS.md](docs/COMMANDS.md) | the cutter, the live microphone, the phone remote (pult), Uxn control, YouTube, and every flag |
 | [web/README.md](web/README.md) | the browser build |
 | [docs/MAC_TEST.md](docs/MAC_TEST.md) | a manual check for a release on an old Mac |
 

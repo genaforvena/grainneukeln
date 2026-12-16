@@ -28,7 +28,7 @@ pub struct Analysis {
 /// The beat grid: the M1 beat list, then the grid's beat interval (beat_grid_floor gives 500 ms for noise).
 pub fn analyse(source: &Audio) -> Analysis {
     let total_ms = source.frames() as f64 * 1000.0 / f64::from(source.sample_rate);
-    let beats = gk_feedback::beats::beats_ms(source);
+    let beats = gk_grid::beats::beats_ms(source);
     let grid = gk_grid::grid_ms(&beats, total_ms.round_ties_even());
     let beat_ms = gk_grains::beat_interval(&grid) as f64;
     Analysis { total_ms, beat_ms }
@@ -243,15 +243,15 @@ pub fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
         .iter()
         .map(|e| {
             if let Some(span) = e.fill_ms {
-                return gk_mix::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
+                return gk_lang::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
             }
             let len_ms = if e.speed_milli > 0 && e.speed_milli != 1000 {
-                gk_mix::stretched_grain_ms(e.len_ms.max(1), rate, e.speed_milli as f64 / 1000.0)
+                gk_lang::stretched_grain_ms(e.len_ms.max(1), rate, e.speed_milli as f64 / 1000.0)
             } else {
                 e.len_ms.max(1)
             };
-            gk_mix::ms_to_frames(e.place_ms.max(0), rate)
-                .saturating_add(gk_mix::ms_to_frames(len_ms.max(1), rate).max(1))
+            gk_lang::ms_to_frames(e.place_ms.max(0), rate)
+                .saturating_add(gk_lang::ms_to_frames(len_ms.max(1), rate).max(1))
         })
         .fold(minimum, usize::max);
     if end > MAX_RENDER_FRAMES {
@@ -285,8 +285,8 @@ pub fn render(
         if start < 0 {
             continue;
         }
-        let start_f = gk_mix::ms_to_frames(start, rate);
-        let want = gk_mix::ms_to_frames(e.len_ms.max(1), rate).max(1);
+        let start_f = gk_lang::ms_to_frames(start, rate);
+        let want = gk_lang::ms_to_frames(e.len_ms.max(1), rate).max(1);
         if start_f >= frames {
             continue;
         }
@@ -314,9 +314,9 @@ pub fn render(
                 }
             }
         }
-        let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
+        let at = gk_lang::ms_to_frames(e.place_ms.max(0), rate);
         if let Some(span) = e.fill_ms {
-            let slot_end = gk_mix::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
+            let slot_end = gk_lang::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
             fit_grain_to_slot(&mut grain.samples, ch, slot_end.saturating_sub(at));
         }
         let n = grain.frames();
@@ -371,7 +371,7 @@ pub fn render_window(
     let ch = usize::from(source.channels.max(1));
     let rate = source.sample_rate;
     let frames = source.frames();
-    let end = gk_mix::ms_to_frames(window_ms.max(1), rate).max(1);
+    let end = gk_lang::ms_to_frames(window_ms.max(1), rate).max(1);
     if end > MAX_RENDER_FRAMES {
         return Err(format!(
             "the preview window is too long: {end} frames ({} s at {rate} Hz), past the {MAX_RENDER_FRAMES}-frame limit",
@@ -387,8 +387,8 @@ pub fn render_window(
         if start < 0 {
             continue;
         }
-        let start_f = gk_mix::ms_to_frames(start, rate);
-        let want = gk_mix::ms_to_frames(e.len_ms.max(1), rate).max(1);
+        let start_f = gk_lang::ms_to_frames(start, rate);
+        let want = gk_lang::ms_to_frames(e.len_ms.max(1), rate).max(1);
         if start_f >= frames {
             continue;
         }
@@ -416,9 +416,9 @@ pub fn render_window(
                 }
             }
         }
-        let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
+        let at = gk_lang::ms_to_frames(e.place_ms.max(0), rate);
         if let Some(span) = e.fill_ms {
-            let slot_end = gk_mix::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
+            let slot_end = gk_lang::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
             fit_grain_to_slot(&mut grain.samples, ch, slot_end.saturating_sub(at));
         }
         let n = grain.frames();

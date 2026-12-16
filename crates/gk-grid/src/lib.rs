@@ -1,8 +1,10 @@
-//! Seam 3 of the grainneukeln Rust port: the beat grid that grains snap to.
+//! Seam 3 of the grainneukeln Rust port: the beat grid and beat detection that grains snap to.
 //!
-//! Port of `automixer/utils.py` `beat_grid_floor`. Beats are integer milliseconds; the grid is
-//! the skeleton every grain starts on, so integer subdivisions of it (milestones M2+) must stay
-//! possible. No dependencies, so the crate builds for every delivery target.
+//! The grid is a port of `automixer/utils.py` `beat_grid_floor`: beats are integer milliseconds;
+//! the grid is the skeleton every grain starts on. `beats` runs the M1 beat tracker over decoded
+//! audio. `gk-audio` and `gk-onset` are pure Rust and build for every delivery target.
+
+pub mod beats;
 
 /// Grid period of the floor grid in milliseconds (`beat_grid_floor` default).
 pub const FLOOR_PERIOD_MS: i64 = 500;

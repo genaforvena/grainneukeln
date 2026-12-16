@@ -1,9 +1,9 @@
 # gk language: design draft (L1, rev 4)
 
 Status: draft, revised after oracle's skeptic review (973d480). The operators marked "written in gk-lang" below run
-through `gk -e` and `gk run`; the rest is design. Today's modes
-(`amc m rw|q|poly|lib`) keep working until L2-L3 say otherwise. Decided points are marked **decided**; the
-rest are open and listed at the end.
+through `gk -e`, `gk run` and `gk repl`. The legacy `amc` command line, TUI and cutter were removed on
+2026-12-16; the script language, REPL and browser build are the whole program. Decided points are marked
+**decided**; the rest are open and listed at the end.
 
 ## The model
 
@@ -14,10 +14,7 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 - `reversed`: whether it plays backwards,
 - `speed`: per-grain speed, 1.0 unless `speed` (legacy alias `ss`) or `snap` sets it.
 
-`--dump-grains` logs the first three for `m q`, `m poly` and `m lib` (`place_ms source_ms reversed`,
-main.rs `record_edits`). It does not yet for `rw`: the rw log is `window start_ms length_ms` (main.rs
-`grain_log`), with no reverse column and a window index, not an output time. Changing it to the edit-list
-columns is a log-format change, so it waits for the oracle too (open point 4). `speed` is in memory only
+`--dump-grains` logs the edit list for every script (`place_ms source_ms reversed`). `speed` is in memory only
 until the oracle accepts a log column. Nothing else touches audio.
 
 **L2 renderer rule (decided by porter, 2026-12-09, reversible).** `Edit` (gk-grains) stays three fields
@@ -83,19 +80,13 @@ The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line scr
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement. An OUT ending in `.wav` or `.mp3` keeps that name for the matching file and replaces the extension for the other (`friend.mp3` gives `friend.mp3` and `friend.wav`); any other OUT name gets the two extensions. A missing output folder is created automatically. Add
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. Example:
-`gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** the source is one file (no URL or search string in the script command), and
-the amc commands are still the way to make the release modes. Use the `amc` shorthand in the table below for those.
+`gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** per-stream band ratios and a second source (`source2`); the legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
 
 
-**TUI script entry (decided by porter, 2026-12-11).** The Run panel's fifth Tab stop is a `Script` line: the
-statements to run, with the source and the output folder the session already has. It runs through the same
-evaluator as `gk -e`: `gk-tui` holds the text and the route, and the CLI injects the runner (a `ScriptRunner`,
-the way it injects the amc parser; gk-tui cannot depend on gk-cli). Every dropped statement and every render
-error lands in the Run log, never hidden. A `Script` line that is empty keeps the amc route (the mode's tokens);
-the AMC line, the series spec and the Uxn controls keep working beside it. The REPL (`gk repl SOURCE OUTDIR`)
-is the CLI form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened
+The REPL (`gk repl SOURCE OUTDIR`)
+is the terminal form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened
 folder is never overwritten, and a missing OUTDIR is created) and `--play` (a terminal) auditions each render, replacing the previous preview
 (`:stop` silences it).
 
@@ -206,11 +197,11 @@ name, slot string, `cyc`, `rot` or `acc` leaves the list alone. `pat SPEC rot N`
 cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
 scales each hit by its accent in dB (negative is quieter): the hit's slot index picks the entry, cycled
 over the map, and a library name brings its own map when none is written (`pat bembe`). The accent is a gain
-on the grain, so the `--dump-grains` log is the same with and without it, like `band`. Full reference: docs/PARAMETERS.md:101-109.
+on the grain, so the `--dump-grains` log is the same with and without it, like `band`. Full reference: docs/language.md:101-109.
 A pattern and a placement are capped so an absurd script returns instead of hanging: an additive meter
 summing past 1048576 slots (`pat +9999999999,1`) is not understood, and a `pat` that would place more
 than 65536 slots over the source (`pat x cyc 0.00001`) is refused with a note and the list is unchanged.
-`pat list` (print the pattern library) is an amc command only, not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note. To print the library, run the amc form `gk song.mp3 out/ amc m q pat list`.
+`pat list` is not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note. The pattern names are listed in the pattern section above.
 To get fewer hits (there is no `sparse` operator): use a smaller K in `euclid K N`, a longer cycle for the same
 hits (`pat x... cyc 2` instead of `pat x...`), or `mute` the beats you do not want (`grid 2 | pat tresillo | mute 1`).
 
@@ -274,8 +265,7 @@ crates/gk-lang/tests/band_golden.rs.
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
 Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: to play a pattern twice, write its slots twice in one string, e.g. `pat x..x..x.x..x..x.`, which
-runs; novice finding, no new operator), second source (`source2`), a script form of `lib` (`amc m lib`
-still runs; the script operator is a separate tool, see open questions), output format names, live edits.
+runs; novice finding, no new operator), (removed with the legacy front ends on 2026-12-16; `lib` was never a script operator), second source (`source2`), output format names, live edits.
 Writing one of the cut words (`layer`, `repeat`, `shuffle`, `random`) drops the statement with a note
 saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random`); it does not run as a no-op.
 
@@ -308,13 +298,13 @@ One seed, one RNG stream, drawn in statement order. The same script, the same so
 give the same bytes. With no `seed` statement the seed is 0 (checked: two runs of `gk -e 'grid 2 | pick random'` are
 byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `speed`,
 `snap`, `stretch`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
-draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, PARAMETERS.md:25-26); the
+draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, docs/language.md:25-26); the
 desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).
 
 ## Examples
 
 1. Default automix (today's `amc` with no flags):
-   `slice *1 | grid 2 | pick random` (a grain is one beat, PARAMETERS.md `l`; `/2` is half a beat, not the default)
+   `slice *1 | grid 2 | pick random` (a grain is one beat, docs/language.md `l`; `/2` is half a beat, not the default)
 2. Euclidean tresillo, 8 slots, grains of a quarter beat:
    `slice /4 | grid 1 | euclid 3 8`
 3. Named tresillo cycle on eighth-beat grains (the bot's `tr` preset):
@@ -341,10 +331,10 @@ the first things the bot will be able to send as scripts.
 
 | today | script (sketch) | notes |
 |---|---|---|
-| `amc` (default, `rw`, bot `rw`) | `slice *1 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). `*1` is the real default (`l` is 1 beat, PARAMETERS.md): `slice /2` was wrong here (hash check below). |
+| `amc` (default, `rw`, bot `rw`) | `slice *1 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). `*1` is the real default (`l` is 1 beat, docs/language.md): `slice /2` was wrong here (hash check below). |
 | bot `hs`: `l /2 ss 0.9 s 0.85` | `slice /2 \| grid 2 \| speed 0.9 \| stretch 0.85` | direct (`ss` in the bot flag is written `speed` here). |
-| bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | sketch only: amc's `q` places a grain on every slot (gap fill on by default, `fg`; PARAMETERS.md:84-85), the script only on the hits (measured, below). |
-| bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (PARAMETERS.md:105). |
+| bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | sketch only: amc's `q` places a grain on every slot (gap fill on by default, `fg`; docs/language.md:84-85), the script only on the hits (measured, below). |
+| bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (docs/language.md:105). |
 | `m q ek K en N` | `grid 1 \| euclid K N` | sketch only: amc's cycle is one beat (main.rs:1735) and it fills the rests; `ek`/`en` become `euclid`. |
 | `m q pat NAME` | `grid 1 \| pat NAME` | sketch only: `pat` uses the pattern's own cycle, amc one cycle per beat. Measured: `amc m q pat tresillo` 16 grains 125 ms apart (every slot), the script 6 (the hits); `grid 1 \| pat tresillo cyc 1` 12. |
 | bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4 against 3` | `pr` ratios map to `poly A against B`; `pr` bands (`:low-high`) are not in v1 (see open questions). |
@@ -375,7 +365,7 @@ Second check (porter, 2026-12-12 08:38Z, release gk, seed 7, on `tests/reference
 | q | `m q pat tresillo`: sha256 `d3966a03…`, 366162 bytes | `seed 7 \| grid 1 \| pat tresillo \| snap` | sha256 `bd9a2e08…`, 352844 bytes. |
 | poly | sha256 `11b8f52b…`, 352844 bytes (same bytes three runs) | `seed 7 \| grid 1 \| poly 4 against 3` | sha256 `f4f401e6…`, 372952 bytes: longer than amc's, though the earlier table measured fewer grains (142 against 166). |
 
-Also found: `amc m poly` and `amc m q` write `sample24_rw.wav` (the `_rw` name, as PARAMETERS.md:168-169 says), and their `--dump-grains` log is the `place_ms source_ms reversed` columns while `rw`'s is `window start_ms length_ms`, so a byte comparison is the only check shared by amc and script. The script form needs `seed N` written in the script (`gk -e` has no `--seed` flag; `--seed` is amc only), and `gk -e` takes the source and output as positionals: `gk -e 'SCRIPT' SOURCE OUT.wav`. The `lib` form is decided: it is a separate tool, not a script operator. `lib` clusters measured onsets across the whole source (PARAMETERS.md `m lib`), which the v1 operator set does not express. The Rust port draws its `rv` reverse coin from the `amc` seed (ALGORITHMS.md §7.5; the Python reference's coin was unseeded), so `m lib rv` does promise its bytes from a seed; the reason it stays out is the clustering, not the coin. The `lib` mode stays on the CLI until a `lib` tool exists.
+Also found: `amc m poly` and `amc m q` write `sample24_rw.wav` (the `_rw` name, as docs/language.md:168-169 says), and their `--dump-grains` log is the `place_ms source_ms reversed` columns while `rw`'s is `window start_ms length_ms`, so a byte comparison is the only check shared by amc and script. The script form needs `seed N` written in the script (`gk -e` has no `--seed` flag; `--seed` is amc only), and `gk -e` takes the source and output as positionals: `gk -e 'SCRIPT' SOURCE OUT.wav`. The `lib` form is decided: it is a separate tool, not a script operator. `lib` clusters measured onsets across the whole source (docs/language.md `m lib`), which the v1 operator set does not express. The Rust port draws its `rv` reverse coin from the `amc` seed (ALGORITHMS.md §7.5; the Python reference's coin was unseeded), so `m lib rv` does promise its bytes from a seed; the reason it stays out is the clustering, not the coin. The `lib` mode stays on the CLI until a `lib` tool exists.
 Re-check (porter, 2026-12-12 19:20Z, debug gk at f5cc4de, seed 7, same click fixture): every hash in both tables above reproduces exactly, so the table is not stale: `rw` amc `d82f27d6…` / script `b88b2a52…`, `q pat tresillo` `1bedc02d…` / `468dd754…`, `q ek 3 en 8` `23ab9d3a…` / `e40a4f1e…`, `poly` `1008b3bc…` / `566b4325…`. No row is byte-identical, as the tables say.
 Re-check (porter, 2026-12-13 05:40Z, debug gk from dad0ead, seed 7, same click fixture): unchanged again, so the language work since has not moved parity: `rw` amc `d82f27d6…` / script `b88b2a52…`, `q pat tresillo` `1bedc02d…` / `468dd754…`, `q ek 3 en 8` `23ab9d3a…` / `e40a4f1e…`, `poly` `1008b3bc…` / `566b4325…`.
 Re-check (porter, 2026-12-14 06:51Z, release gk from HEAD 2d12311, seed 7, same click fixture): `rw` amc `d82f27d6…` / script `b88b2a52…` and `poly` amc `1008b3bc…` / script `566b4325…` are unchanged, and the amc `q` hashes are still `1bedc02d…` (`pat tresillo`) and `23ab9d3a…` (`ek 3 en 8`). The `q` script rows moved with the language work since dad0ead: `grid 1 | pat tresillo | snap` is now `e9e046cc…` (was `468dd754…`) and `grid 1 | euclid 3 8 | snap` is now `d1bc3b76…` (was `e40a4f1e…`), both deterministic over two runs. Still no row is byte-identical.
@@ -383,9 +373,9 @@ Re-check (porter, 2026-12-16, release gk from 6e60e05, seed 7, same click fixtur
 Re-check (oracle, 2026-12-16, bundled release gk from 9941ab4, seed 7, same click fixture, two runs): unchanged again — `rw` amc `d82f27d6…` / script `b88b2a52…`, `q pat tresillo` amc `1bedc02d…` / script `e9e046cc…`, `q ek 3 en 8` amc `23ab9d3a…` / script `d1bc3b76…`, `poly` amc `1008b3bc…` / script `566b4325…`. Full sha256: rw `d82f27d689bcbe8984e566e702f672aabb18a884bd88d835af470e06d1bdff6e` / `b88b2a522059c2f15266bac9fdbb2478b3a99896821b58b7a00acd52caad754e`, q pat `1bedc02dd0182d36dc6d746f75b5a64ef9c4ea4c991da5955a6c040ae2207dd3` / `e9e046ccca86c9cd2efd90559d685a5f28ff18f6aed2f97409a8a75e90b2f70a`, q ek `23ab9d3a26ce49ac6999ad692d7893bfacf8610be92dd269d15d93907c53b443` / `d1bc3b762cf6697abbf8d213f5179b84b01a2fec73944aec5ab47a42e6f32786`, poly `1008b3bc5ff54060566b2155eaea61353a56b58d06c15ab8aa3210c35b44da58` / `566b432534e38d7a8b2973c88663131f955a3521c968ab144455c5134774cceb`. Still no row byte-identical.
 These eight hashes are pinned permanently in `crates/gk-cli/tests/lang_mode_pins.rs` (porter, 2026-12-16): if a change moves one, L2 changed behaviour and the oracle re-pins on purpose — the test never edits a hash to pass.
 
-**`lib` is a separate tool, not a script operator** (decided 2026-12-13, above; the reasoning is in the paragraph before
-the re-check lines). So `gk SRC OUT amc m lib sim lk 6` stays the way to run it, scripts do not gain a `lib` operator, and
-the two bot presets (`ls`: `sim lk 6`, `lc`: `con lk 8`) stay amc commands. What the tool's command line looks like is
+**`lib` is not in the script language** (decided 2026-12-13, and the legacy `amc m lib` command was removed
+2026-12-16). Scripts do not gain a `lib` operator; `lib` clustered measured onsets across the whole source,
+which the v1 operator set does not express. What a replacement tool's command line looks like is
 still open; when it is designed, it belongs here next to `gk repl`.
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
@@ -407,9 +397,9 @@ Still open:
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
    q default from the code before the sketch is final.
 4. The `speed` column in `--dump-grains`: **not in v1** (oracle, 2026-12-15). The log keeps three
-   columns (`place_ms source_ms reversed`) for every mode. Reasons: (a) amc's log has no such column,
-   so the edit log is the one text both forms share, and a fourth column would break the diff that
-   parity rows rely on; (b) `speed` and `snap` leave the log unchanged on purpose, like `band`: on the
+   columns (`place_ms source_ms reversed`) for every script. Reasons: (a) the log
+   is a stable three-column text diffed against the committed goldens, and a fourth column would break
+   that diff; (b) `speed` and `snap` leave the log unchanged on purpose, like `band`: on the
    click fixture `grid 2 | pat tresillo` renders 275514 frames and `| speed 0.5` renders 286760 with
    the same log (checked 2026-12-15); (c) `speed` is already a field of the edit list
    (`Edit::speed_milli`), so the operator goldens cover it without a log change. If a future debugging

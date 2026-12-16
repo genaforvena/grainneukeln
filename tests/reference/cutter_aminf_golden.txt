@@ -1,3 +1,0 @@
-Self feed: True
-Self feed: False
-Self feed: True

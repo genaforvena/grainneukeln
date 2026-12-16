@@ -9,6 +9,29 @@
 //! `pick onset` (given the onset list), `pick random` (seeded by `seed`, default 0), `backwards`, `ss`,
 //! `poly`, `mix` and `mirror` are written; the rest are not.
 
+pub mod pattern;
+pub mod quantize;
+
+/// Frames for `ms` at `rate` Hz, floored. The renderer (gk-eval) places every grain with this.
+pub fn ms_to_frames(ms: i64, rate: u32) -> usize {
+    if ms <= 0 {
+        return 0;
+    }
+    ((ms as u128 * rate as u128) / 1000) as usize
+}
+
+/// Length in ms one grain of `length_ms` takes after the per-grain stretch by `speed`, as the
+/// reference measures the chunk: the slot's frames become `round(frames / speed)` (librosa's output
+/// length) and the length is pydub's `round(1000 * frames / rate)`. Unity keeps `length_ms`.
+pub fn stretched_grain_ms(length_ms: i64, rate: u32, speed: f64) -> i64 {
+    if speed == 1.0 {
+        return length_ms;
+    }
+    let frames = ms_to_frames(length_ms, rate) as f64;
+    let out_frames = (frames / speed).round_ties_even();
+    (1000.0 * out_frames / f64::from(rate)).round_ties_even() as i64
+}
+
 /// One grain of an edit list: where it lands on the output, where it is cut from the source, and
 /// whether it plays backwards. This is what `--dump-grains` logs for the grid modes. `source_ms` is
 /// `None` only where no source position is bound yet; placements bind it under the identity source.
@@ -122,9 +145,9 @@ pub fn parse_band(args: &[String]) -> Option<Option<Band>> {
 /// own slot time, so `source_ms` equals the pre-stretch `place_ms`. Degenerate arguments give no
 /// hits (never an error): see gk-mix `euclidean` and `grid_slots`.
 pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
-    let pattern = gk_mix::quantize::euclidean(k, n);
+    let pattern = crate::quantize::euclidean(k, n);
     slot_edits(
-        gk_mix::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, 1.0),
+        crate::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, 1.0),
         grain,
     )
 }
@@ -239,7 +262,7 @@ fn pat_grid(
     grain: Grain,
 ) -> Option<(Vec<Edit>, Cycle)> {
     let (pattern, cycle_beats, accents) =
-        gk_mix::pattern::resolve_pattern(spec, cyc, rot, acc).ok()?;
+        crate::pattern::resolve_pattern(spec, cyc, rot, acc).ok()?;
     let cycle_ms = beat_ms * cycle_beats;
     let slot_ms = cycle_ms / pattern.len() as f64;
     if !(slot_ms.is_finite() && slot_ms > 0.0) || (total_ms / slot_ms).ceil() > PAT_MAX_SLOTS as f64
@@ -247,7 +270,7 @@ fn pat_grid(
         return None;
     }
     let mut edits = slot_edits(
-        gk_mix::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, cycle_beats),
+        crate::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, cycle_beats),
         grain,
     );
     // The accent of a hit is its slot index (cycled over the map), the same index the amc
@@ -296,7 +319,7 @@ fn pat_spec(word: &str) -> &str {
 /// Whether a `pat` statement names a pattern that resolves (the same test `pat_grid` applies).
 fn pat_resolves(args: &[String]) -> bool {
     pat_args(args).is_some_and(|(spec, cyc, rot, acc)| {
-        gk_mix::pattern::resolve_pattern(spec, cyc, rot, acc).is_ok()
+        crate::pattern::resolve_pattern(spec, cyc, rot, acc).is_ok()
     })
 }
 
@@ -1329,7 +1352,7 @@ fn nearest(op: &str) -> Option<&'static str> {
 
 /// The closest library pattern name by edit distance, if it is close enough to be a typo.
 fn nearest_pattern(word: &str) -> Option<&'static str> {
-    gk_mix::pattern::NAMED_PATTERNS
+    crate::pattern::NAMED_PATTERNS
         .iter()
         .map(|p| (p.name, edit_distance(word, p.name)))
         .filter(|(_, d)| *d <= 2)

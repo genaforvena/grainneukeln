@@ -7,7 +7,7 @@ description = "Seam 1 of the grainneukeln Rust port: audio I/O (WAV decode and e
 
 [features]
 # mp3 export (LAME, C). Off by default so a wasm build (gk-web) can depend on this crate without a C
-# toolchain; the native binaries that export mp3 (gk-cli, gk-tui) turn it on in their manifests.
+# toolchain; the native binary that exports mp3 (gk-cli) turns it on in its manifest.
 mp3-encode = ["dep:mp3lame-encoder"]
 
 [dependencies]

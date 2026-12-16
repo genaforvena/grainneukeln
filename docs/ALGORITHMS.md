@@ -3,8 +3,7 @@
 A faithful, code-level reference for how grainneukeln turns a source recording into a new track.
 Every claim here is traceable to the source; citations are `file:line`.
 
-> **Companion docs:** [`PARAMETERS.md`](PARAMETERS.md) is the complete `amc` parameter reference and
-> the cross-mode matrix. The [README](../README.md) is the tour and the philosophy. This file is the
+> **Companion docs:** [`docs/language.md`](language.md) is the complete language and operator reference. The [README](../README.md) is the tour and the philosophy. This file is the
 > machinery.
 
 ---

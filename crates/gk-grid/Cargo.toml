@@ -3,6 +3,8 @@ name = "gk-grid"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "Seam 3 of the grainneukeln Rust port: beat grid and the 500 ms floor grid (pure Rust, no dependencies)."
+description = "Seam 3 of the grainneukeln Rust port: beat detection, beat grid and the 500 ms floor grid."
 
 [dependencies]
+gk-audio = { path = "../gk-audio" }
+gk-onset = { path = "../gk-onset" }

@@ -55,7 +55,7 @@ in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Outpu
 
 ## What it does not do
 
-- No mic, no `amc`-style modes (the script is the only surface). The CLI and TUI remain the
+- No mic; the script is the only surface here. The CLI remains the
   full interfaces.
 - The GitHub Pages build has no grabber endpoint of its own: YouTube links need the page opened
   with `?grabber=<grabber URL>` (a self-hosted grabber) or a direct media URL. Without one the

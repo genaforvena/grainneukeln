@@ -123,7 +123,7 @@ jobs:
         shell: bash
         run: |
           bin=target/${{ matrix.target }}/release/gk
-          # release_smoke.py: exit 0 = all GREEN, 3 = some UNKNOWN (amc m q has no golden), 2 = RED (fails the job).
+          # release_smoke.py: exit 0 = all GREEN, 3 = some UNKNOWN, 2 = RED (fails the job).
           set +e
           python3 -I tests/reference/release_smoke.py "$bin" "$RUNNER_TEMP/smoke"
           rc=$?

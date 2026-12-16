@@ -1,9 +1,5 @@
-//! Library target of gk-cli: the pure amc grammar, shared with the bin and the oracle golden tests.
+//! Library target of gk-cli: the script runner, its audition player and SOURCE resolution, shared by the
+//! `gk` binary and the tests.
 
-pub mod amc;
-pub mod cutter;
-pub use gk_feedback::beats;
-pub mod grind_presets;
 pub mod lang;
-pub mod tui_render;
-pub use gk_feedback::uxn_feedback;
+pub mod source;

@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Legacy surfaces removed (2026-12-16):** the `amc` command line, terminal UI, cutter, phone remote
+  (pult), Uxn control, series sweeps and the crates that served them (`gk-cutter`, `gk-feedback`,
+  `gk-mix`, `gk-pult`, `gk-series`, `gk-tui`, `gk-uxn`, `uxn_ctrl/`) are gone. `gk` is the gk script
+  language (`gk -e`, `gk run`, `gk repl`), the source side (local file, YouTube URL or search, live
+  mic) and the WAV/MP3 export; the browser build remains. Deleted legacy modes name their replacement
+  with exit 2 instead of being parsed as a source and output.
+
 - **gk runs in a browser** (9ff0fd6, b6a2b31): the static `web/` page loads a local WAV, analyses it once,
   evaluates gk scripts in a WebAssembly worker, plays the result, and downloads the WAV, grain log or script.
   Auto-preview renders only the take's start (about 16 beats, clamped to 8-20 s; the script still runs
@@ -42,8 +49,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Odd sources are tested.** 0- and 1-frame WAVs, an 8-bit WAV, ogg/vorbis, ogg/opus, m4a/AAC and a minute of
   silence render under the quantized and library mixers (1f54546, 0c5b13b). The 20-minute mono case renders at full
   length under `q` and `lib` in about 30 s with about 600 MB peak memory on the release build (933b9f7; an ignored test, not run in CI).
-- **Spaced or barred pattern slots parse** (0a6c74b): `x..x.x.. | x.x..x..` works, as in docs/PARAMETERS.md.
-- **`pr` examples quote their `;`** in docs/PARAMETERS.md: unquoted, the shell ends the command at the `;` (`pr '4;3'`).
+- **Spaced or barred pattern slots parse** (0a6c74b): `x..x.x.. | x.x..x..` works, as in docs/language.md.
+- **`pr` examples quote their `;`** in docs/language.md: unquoted, the shell ends the command at the `;` (`pr '4;3'`).
 - **`--list-inputs` on macOS and Windows** names the native input (ae6d68a). The Linux-only capture tests are gated
   off there (826dbe7). Not yet run on a Mac or Windows machine.
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).
@@ -55,7 +62,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).
 - **quoted patterns:** `gk -e 'grid 1 | pat "x..x"'` now equals `pat x..x`; an unresolvable pattern is dropped with a
   note instead of silently (novice #1180/#1188; gk-lang).
-- **env range:** `env` takes 0-50 and refuses other values (docs/PARAMETERS.md); it was never clamped.
+- **env range:** `env` takes 0-50 and refuses other values (docs/language.md); it was never clamped.
 - **An unwritten grain log is named:** when a run writes nothing (a `mute` that removed every grain), `--dump-grains PATH` writes no log, and the message now says `(the grain log PATH was not written)` instead of leaving the path silently absent (novice #2263; test `the_unwritten_grain_log_is_named`).
 - **A slice longer than the source is clamped, not just noted:** `slice 999999999999` on a 24 s file now gives the grains a 24 s length, so the output is the same as a slice that fits; before, the note said "it plays to the source's end" while the grains kept the huge length, and `slice 5000000 | grid 1` took a minute and 1.3 GiB for 24 s of audio (and `slice 999999999999 | grid 1` was refused as "stretch is too small", blaming stretch). Novice #2269; test `slice_longer_than_the_source_says_so_and_keeps_the_bytes`.
 

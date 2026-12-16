@@ -1,425 +1,360 @@
 {
- "version": 1,
- "doc": "Detection duties of the grainneukeln plant (Rust port). Each is a producer, a signal with max_age and a resolver role. Exit codes: 0 GREEN, 2 RED, anything else a failed observation that ages to UNKNOWN. The oracle adds parity and cross-target duties as the port gains something to measure.",
- "duties": [
-  {
-   "name": "dispatch",
-   "builtin": true,
-   "every": 60,
-   "timeout": 30,
-   "max_age": 300,
-   "resolver": "porter",
-   "replaces": [],
-   "covers": "a wake left open (started/unknown) longer than 30 minutes"
-  },
-  {
-   "name": "bot-usage",
-   "command": [
-    "{python}",
-    "{home}/../../gk-bot/bot_data.py",
-    "usage"
-   ],
-   "every": 300,
-   "timeout": 15,
-   "max_age": 660,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "porter",
-   "signal": {
-    "subscribers": [
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "seven UTC calendar days of observed aggregate Telegram bot activity; UNKNOWN when bot data is missing or unreadable or the last recorded successful poll is over 15 minutes old"
-  },
-  {
-   "name": "bot-feedback",
-   "command": [
-    "{python}",
-    "{home}/../../gk-bot/bot_data.py",
-    "feedback"
-   ],
-   "every": 300,
-   "timeout": 15,
-   "max_age": 660,
-   "red_codes": [
-    2
-   ],
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "porter",
-   "signal": {
-    "subscribers": [
-     "porter"
-    ],
-    "wake_on": "change"
-   },
-   "replaces": [],
-   "covers": "Telegram /suggest inbox: RED while review is due, GREEN when empty, UNKNOWN when unreadable; see docs/operations.md for review commands"
-  },
-  {
-   "name": "bot-first-use",
-   "command": ["{python}", "{home}/../checks/bot-first-use.py", "--home", "{home}"],
-   "every": 600,
-   "timeout": 20,
-   "max_age": 1300,
-   "red_codes": [2],
-   "unknown_codes": [3],
-   "resolver": "porter",
-   "signal": {
-    "subscribers": ["porter"],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "recorded synthetic first-use, script edit and exploration sessions; RED for a current STUCK task and UNKNOWN for missing, invalid or five-day-old evidence"
-  },
-  {
-   "name": "disk-floor",
-   "command": [
-    "{python}",
-    "{home}/../checks/disk-floor.py"
-   ],
-   "every": 600,
-   "timeout": 600,
-   "max_age": 1300,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "porter",
-   "signal": {
-    "max_age": 1300,
-    "subscribers": [
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the spare drive under 60 GiB free, or this plant's scratch tree over 20 GiB: the porter builds nothing new and only cleans scratch"
-  },
-  {
-   "name": "push-lag",
-   "command": [
-    "{python}",
-    "{home}/../checks/push-lag.py",
-    "--repo",
-    "{home}/.."
-   ],
-   "every": 600,
-   "timeout": 120,
-   "max_age": 1300,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "porter",
-   "signal": {
-    "max_age": 1300,
-    "subscribers": [
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "local master ahead of origin/master for more than 15 minutes, or diverged: the post-commit push failed or was skipped (reads the live checkout via {home}/.., not the pinned release)"
-  },
-  {
-   "name": "gate",
-   "command": [
-    "/bin/sh",
-    "{home}/../tools/gate.sh",
-    "fast"
-   ],
-   "every": 1800,
-   "timeout": 1500,
-   "max_age": 3700,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "porter",
-   "signal": {
-    "max_age": 3700,
-    "subscribers": [
-     "porter",
-     "oracle"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "fmt, clippy -D warnings, workspace tests or the oracle comparison failing on master HEAD, whoever committed it (reads the live checkout via {home}/.., not the pinned release)"
-  },
-  {
-   "name": "parity",
-   "command": [
-    "{python}",
-    "{home}/../checks/parity.py",
-    "--matrix",
-    "{home}/../docs/parity-matrix.md"
-   ],
-   "every": 1800,
-   "timeout": 60,
-   "max_age": 3700,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "oracle",
-   "signal": {
-    "max_age": 3700,
-    "subscribers": [
-     "oracle",
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "parity-matrix rows not yet verified (exit 2 with the count and each row); a malformed matrix, a missing file or an unknown status is UNKNOWN, never green (reads the live checkout via {home}/.., not the pinned release)"
-  },
-  {
-   "name": "pult-routes",
-   "command": [
-    "{python}",
-    "{home}/../checks/pult-routes.py"
-   ],
-   "every": 1800,
-   "timeout": 300,
-   "max_age": 3700,
-   "unknown_codes": [
-    3
-   ],
-   "red_codes": [
-    2
-   ],
-   "resolver": "oracle",
-   "signal": {
-    "max_age": 3700,
-    "subscribers": [
-     "oracle",
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the Rust --pult HTTP routes (14 cases: state, auth, source, amc, record) differing from the Python golden tests/reference/pult_routes_golden.json; a missing binary is UNKNOWN, never green"
-  },
-  {
-   "name": "ci",
-   "builtin": true,
-   "every": 300,
-   "timeout": 120,
-   "max_age": 900,
-   "resolver": "porter",
-   "replaces": [
-    "ci"
-   ],
-   "covers": "GitHub Actions result (CI and Rust workflows) for the remote commit"
-  },
-  {
-   "name": "signal-coverage",
-   "command": [
-    "{python}",
-    "{home}/../checks/signal-coverage.py",
-    "--home",
-    "{home}"
-   ],
-   "every": 900,
-   "timeout": 120,
-   "max_age": 3600,
-   "red_codes": [
-    2
-   ],
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "porter",
-   "replaces": [],
-   "signal": {
-    "subscribers": [
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "covers": "every registered signal has a live producer, a subscriber that exists as a role, and a response: unmeasured, stale, or unattended-RED signals"
-  },
-  {
-   "name": "repo-tidy",
-   "command": [
-    "{python}",
-    "{home}/../checks/repo-tidy.py",
-    "--repo",
-    "{home}/.."
-   ],
-   "every": 1800,
-   "timeout": 120,
-   "max_age": 3700,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "porter",
-   "replaces": [],
-   "signal": {
-    "max_age": 3700,
-    "subscribers": [
-     "porter",
-     "oracle"
-    ],
-    "wake_on": "state"
-   },
-   "covers": "the repository stays presentable: no tracked file at the root off the allowlist, no untracked root file, no log/profile/backup or file over 5 MB (reads the live checkout via {home}/..)"
-  },
-  {
-   "name": "cross-target",
-   "command": [
-    "{python}",
-    "{home}/../checks/cross-target.py"
-   ],
-   "every": 3600,
-   "timeout": 1500,
-   "max_age": 7300,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "oracle",
-   "signal": {
-    "max_age": 7300,
-    "subscribers": [
-     "oracle",
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the Rust workspace type-checks for Linux musl (x86_64, aarch64), Windows MSVC and macOS (x86_64, aarch64) and Cargo.lock has no C-backed crate; cargo check does not link, so it proves compilation per target, not a linked binary. A missing target std is UNKNOWN, never green (producer: checks/cross-target.py, builds into CARGO_TARGET_DIR)"
-  },
-  {
-   "name": "series-counts",
-   "command": [
-    "{python}",
-    "{home}/../checks/series-counts.py"
-   ],
-   "every": 1800,
-   "timeout": 300,
-   "max_age": 3700,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "oracle",
-   "signal": {
-    "max_age": 3700,
-    "subscribers": [
-     "oracle"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the Rust batch series (amc l/w/s series) writes one file per series value with the value in its name, on a 4 s clip"
-  },
-  {
-   "name": "rust-ci",
-   "command": [
-    "{python}",
-    "{home}/../checks/rust-ci.py",
-    "--limit",
-    "20"
-   ],
-   "every": 900,
-   "timeout": 120,
-   "max_age": 1900,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "oracle",
-   "signal": {
-    "max_age": 1900,
-    "subscribers": [
-     "oracle",
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the latest Rust CI verdict on HEAD from gh: RED when the run concluded failure, UNKNOWN while it is in progress"
-  },
-  {
-   "name": "release-checklist",
-   "command": [
-    "{python}",
-    "{home}/../checks/build-only-release.py"
-   ],
-   "every": 3600,
-   "timeout": 900,
-   "max_age": 7300,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "oracle",
-   "signal": {
-    "max_age": 7300,
-    "subscribers": [
-     "oracle",
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "build-only release checklist (owner #668): the release CLI with an empty PATH renders noise, silence and stereo WAV, writes an MP3 and reads it back. Windows import and macOS floor are always UNKNOWN here (no cross toolchain; cross-target is the authority), so this never reports GREEN on this host"
-  },
-  {
-   "name": "l2-pin",
-   "command": [
-    "{python}",
-    "{home}/../checks/l2-pin.py",
-    "--repo",
-    "{home}/.."
-   ],
-   "every": 1800,
-   "timeout": 600,
-   "max_age": 3700,
-   "unknown_codes": [
-    3
-   ],
-   "resolver": "oracle",
-   "signal": {
-    "max_age": 3700,
-    "subscribers": [
-     "oracle",
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the L2 no-behaviour-change pin: the release gk renders the 12 pinned amc recipes to the golden WAV sha256 in tests/reference/l2_pin_golden.json (RED on any differing recipe; UNKNOWN when no release gk exists or it is older than the last Rust source commit)"
-  },
-  {
-   "name": "release",
-   "command": [
-    "{python}",
-    "{home}/../checks/release.py",
-    "--repo",
-    "{home}/.."
-   ],
-   "every": 600,
-   "timeout": 300,
-   "max_age": 1500,
-   "unknown_codes": [
-    3
-   ],
-   "red_codes": [
-    2
-   ],
-   "resolver": "porter",
-   "signal": {
-    "max_age": 1500,
-    "subscribers": [
-     "porter"
-    ],
-    "wake_on": "state"
-   },
-   "replaces": [],
-   "covers": "the newest GitHub release follows origin/master within six hours; READ ONLY: never creates or moves a tag, starts a workflow or publishes a release"
-  }
- ],
- "retired": [],
- "kept": []
+  "version": 1,
+  "doc": "Detection duties of the grainneukeln plant (Rust port). Each is a producer, a signal with max_age and a resolver role. Exit codes: 0 GREEN, 2 RED, anything else a failed observation that ages to UNKNOWN. The oracle adds parity and cross-target duties as the port gains something to measure.",
+  "duties": [
+    {
+      "name": "dispatch",
+      "builtin": true,
+      "every": 60,
+      "timeout": 30,
+      "max_age": 300,
+      "resolver": "porter",
+      "replaces": [],
+      "covers": "a wake left open (started/unknown) longer than 30 minutes"
+    },
+    {
+      "name": "bot-usage",
+      "command": [
+        "{python}",
+        "{home}/../../gk-bot/bot_data.py",
+        "usage"
+      ],
+      "every": 300,
+      "timeout": 15,
+      "max_age": 660,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "signal": {
+        "subscribers": [
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "seven UTC calendar days of observed aggregate Telegram bot activity; UNKNOWN when bot data is missing or unreadable or the last recorded successful poll is over 15 minutes old"
+    },
+    {
+      "name": "bot-feedback",
+      "command": [
+        "{python}",
+        "{home}/../../gk-bot/bot_data.py",
+        "feedback"
+      ],
+      "every": 300,
+      "timeout": 15,
+      "max_age": 660,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "signal": {
+        "subscribers": [
+          "porter"
+        ],
+        "wake_on": "change"
+      },
+      "replaces": [],
+      "covers": "Telegram /suggest inbox: RED while review is due, GREEN when empty, UNKNOWN when unreadable; see docs/operations.md for review commands"
+    },
+    {
+      "name": "bot-first-use",
+      "command": [
+        "{python}",
+        "{home}/../checks/bot-first-use.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 600,
+      "timeout": 20,
+      "max_age": 1300,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "signal": {
+        "subscribers": [
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "recorded synthetic first-use, script edit and exploration sessions; RED for a current STUCK task and UNKNOWN for missing, invalid or five-day-old evidence"
+    },
+    {
+      "name": "disk-floor",
+      "command": [
+        "{python}",
+        "{home}/../checks/disk-floor.py"
+      ],
+      "every": 600,
+      "timeout": 600,
+      "max_age": 1300,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "signal": {
+        "max_age": 1300,
+        "subscribers": [
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "the spare drive under 60 GiB free, or this plant's scratch tree over 20 GiB: the porter builds nothing new and only cleans scratch"
+    },
+    {
+      "name": "push-lag",
+      "command": [
+        "{python}",
+        "{home}/../checks/push-lag.py",
+        "--repo",
+        "{home}/.."
+      ],
+      "every": 600,
+      "timeout": 120,
+      "max_age": 1300,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "signal": {
+        "max_age": 1300,
+        "subscribers": [
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "local master ahead of origin/master for more than 15 minutes, or diverged: the post-commit push failed or was skipped (reads the live checkout via {home}/.., not the pinned release)"
+    },
+    {
+      "name": "gate",
+      "command": [
+        "/bin/sh",
+        "{home}/../tools/gate.sh",
+        "fast"
+      ],
+      "every": 1800,
+      "timeout": 1500,
+      "max_age": 3700,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "signal": {
+        "max_age": 3700,
+        "subscribers": [
+          "porter",
+          "oracle"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "fmt, clippy -D warnings, workspace tests or the oracle comparison failing on master HEAD, whoever committed it (reads the live checkout via {home}/.., not the pinned release)"
+    },
+    {
+      "name": "parity",
+      "command": [
+        "{python}",
+        "{home}/../checks/parity.py",
+        "--matrix",
+        "{home}/../docs/parity-matrix.md"
+      ],
+      "every": 1800,
+      "timeout": 60,
+      "max_age": 3700,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "oracle",
+      "signal": {
+        "max_age": 3700,
+        "subscribers": [
+          "oracle",
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "parity-matrix rows not yet verified (exit 2 with the count and each row); a malformed matrix, a missing file or an unknown status is UNKNOWN, never green (reads the live checkout via {home}/.., not the pinned release)"
+    },
+    {
+      "name": "ci",
+      "builtin": true,
+      "every": 300,
+      "timeout": 120,
+      "max_age": 900,
+      "resolver": "porter",
+      "replaces": [
+        "ci"
+      ],
+      "covers": "GitHub Actions result (CI and Rust workflows) for the remote commit"
+    },
+    {
+      "name": "signal-coverage",
+      "command": [
+        "{python}",
+        "{home}/../checks/signal-coverage.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 900,
+      "timeout": 120,
+      "max_age": 3600,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "replaces": [],
+      "signal": {
+        "subscribers": [
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "covers": "every registered signal has a live producer, a subscriber that exists as a role, and a response: unmeasured, stale, or unattended-RED signals"
+    },
+    {
+      "name": "repo-tidy",
+      "command": [
+        "{python}",
+        "{home}/../checks/repo-tidy.py",
+        "--repo",
+        "{home}/.."
+      ],
+      "every": 1800,
+      "timeout": 120,
+      "max_age": 3700,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "porter",
+      "replaces": [],
+      "signal": {
+        "max_age": 3700,
+        "subscribers": [
+          "porter",
+          "oracle"
+        ],
+        "wake_on": "state"
+      },
+      "covers": "the repository stays presentable: no tracked file at the root off the allowlist, no untracked root file, no log/profile/backup or file over 5 MB (reads the live checkout via {home}/..)"
+    },
+    {
+      "name": "cross-target",
+      "command": [
+        "{python}",
+        "{home}/../checks/cross-target.py"
+      ],
+      "every": 3600,
+      "timeout": 1500,
+      "max_age": 7300,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "oracle",
+      "signal": {
+        "max_age": 7300,
+        "subscribers": [
+          "oracle",
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "the Rust workspace type-checks for Linux musl (x86_64, aarch64), Windows MSVC and macOS (x86_64, aarch64) and Cargo.lock has no C-backed crate; cargo check does not link, so it proves compilation per target, not a linked binary. A missing target std is UNKNOWN, never green (producer: checks/cross-target.py, builds into CARGO_TARGET_DIR)"
+    },
+    {
+      "name": "rust-ci",
+      "command": [
+        "{python}",
+        "{home}/../checks/rust-ci.py",
+        "--limit",
+        "20"
+      ],
+      "every": 900,
+      "timeout": 120,
+      "max_age": 1900,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "oracle",
+      "signal": {
+        "max_age": 1900,
+        "subscribers": [
+          "oracle",
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "the latest Rust CI verdict on HEAD from gh: RED when the run concluded failure, UNKNOWN while it is in progress"
+    },
+    {
+      "name": "release-checklist",
+      "command": [
+        "{python}",
+        "{home}/../checks/build-only-release.py"
+      ],
+      "every": 3600,
+      "timeout": 900,
+      "max_age": 7300,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "oracle",
+      "signal": {
+        "max_age": 7300,
+        "subscribers": [
+          "oracle",
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "build-only release checklist (owner #668): the release CLI with an empty PATH renders noise, silence and stereo WAV, writes an MP3 and reads it back. Windows import and macOS floor are always UNKNOWN here (no cross toolchain; cross-target is the authority), so this never reports GREEN on this host"
+    },
+    {
+      "name": "release",
+      "command": [
+        "{python}",
+        "{home}/../checks/release.py",
+        "--repo",
+        "{home}/.."
+      ],
+      "every": 600,
+      "timeout": 300,
+      "max_age": 1500,
+      "unknown_codes": [
+        3
+      ],
+      "red_codes": [
+        2
+      ],
+      "resolver": "porter",
+      "signal": {
+        "max_age": 1500,
+        "subscribers": [
+          "porter"
+        ],
+        "wake_on": "state"
+      },
+      "replaces": [],
+      "covers": "the newest GitHub release follows origin/master within six hours; READ ONLY: never creates or moves a tag, starts a workflow or publishes a release"
+    }
+  ],
+  "retired": [],
+  "kept": []
 }
