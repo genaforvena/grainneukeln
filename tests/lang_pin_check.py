@@ -14,6 +14,11 @@ after measuring against the Python reference: max 2 LSB, 0 samples over 4, same 
 ratio (before: 249 LSB). This golden now holds the HEAD bytes for that one recipe; the other ten
 still equal the bee8b62 recording.
 
+One re-pin (oracle, 2026-12-16): fa646a7 (vocoder phase wrap) moved `rw_snap_sw_analogue`
+again (cur-vs-pre max 1 LSB family; vs Python 67af1f9 max 2, 0 over 4, exact frames/RMS).
+See TOLERANCES.md "l2-pin / lang pin re-pin after fa646a7 phase wrap". The other ten recipes
+still equal the bee8b62 recording.
+
 No script analogue exists for the amc pin's band recipes (`c` bands) or `m lib sim|con lk`:
 the language has no band operator and lib is not in v1 (docs/language.md).
 

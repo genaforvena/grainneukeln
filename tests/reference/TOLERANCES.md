@@ -883,3 +883,24 @@ gk at HEAD 5ff8b69: `rw_l_w_ss_long` max 3 LSB, 0 samples over 4, 198432 frames 
 before f393bfa). The pin kept the worse behaviour, so both hashes are re-pinned to HEAD's bytes in
 `tests/reference/l2_pin_golden.json`; the other ten recipes still match c72fa2c. Revert f393bfa and the
 pin goes RED again, which is the point.
+
+## l2-pin / lang pin re-pin after fa646a7 phase wrap (oracle, 2026-12-16)
+
+fa646a7 wraps the accumulated vocoder phase into `[-pi, pi]` before the phasor trig
+(`gk-stretch`). It moved the amc pin's `rw_l_w_ss_long` and `rw_snap_sw`, and the lang pin's
+`rw_snap_sw_analogue` (same euclid-7-16 snap family), off their pinned bytes. Measured before
+re-pinning (release gk at HEAD 9fa3098 vs a pre-wrap build at 70a683d vs the Python reference
+at 67af1f9, repo .venv, librosa 0.11.0, same recipes and seed 7):
+
+- wrap effect cur-vs-pre: `rw_l_w_ss_long` max 3 LSB, 12 samples differ, 0 over 4;
+  `rw_snap_sw` max 1 LSB, 10 samples differ, 0 over 4. Frame counts identical.
+- vs Python: `rw_l_w_ss_long` cur max 3 LSB / 0 over 4 / 123 samples differ, 198432 frames,
+  RMS ratio 1.00000 (pre-wrap identical figures); `rw_snap_sw` cur max 2 / 0 over 4 / 43 differ,
+  178075 frames, ratio 1.00000 (pre-wrap max 2 / 0 / 39 differ).
+
+Both rows stay within the seam-6 bound (<= 4 LSB) against librosa either way; the wrap is not
+closer to Python on `rw_snap_sw` by sample count (43 vs 39 differing samples, max unchanged),
+so this re-pin is not a "closer to Python" claim like f393bfa. It is the accepted fa646a7
+behaviour (same angle, portable phasor) recorded deliberately: the two amc hashes and the one
+lang hash are re-pinned to HEAD bytes; the other ten amc and ten lang recipes are unchanged.
+No tolerance is loosened; reverting fa646a7 makes both pins RED again, which is the point.

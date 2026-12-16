@@ -19,6 +19,13 @@ now max 3 LSB / 0 samples over 4 and max 2 LSB / 0 over 4 (before f393bfa: 249 a
 frame counts and RMS ratio match exactly (198432 frames, 1.00000; 178075 frames, 1.00000). The pin
 kept the worse behaviour; it now holds HEAD's bytes. The other ten recipes still match c72fa2c.
 
+One more re-pin pair (oracle, 2026-12-16): fa646a7 (wrap the accumulated vocoder phase into
+[-pi, pi] before the phasor) moved `rw_l_w_ss_long` and `rw_snap_sw` again. cur-vs-pre-wrap:
+max 3 / 12 samples and max 1 / 10 samples, 0 over 4 either way; vs the Python reference
+(67af1f9) at HEAD both stay max 3 and 2 LSB, 0 over 4, exact frames and RMS ratio 1.00000.
+See TOLERANCES.md "l2-pin / lang pin re-pin after fa646a7 phase wrap". The other ten recipes
+still match c72fa2c.
+
 Usage:
   python3 -I tests/l2_pin_check.py --gk PATH            # compare; exit 0 all equal, 2 any differ, 1 error
   python3 -I tests/l2_pin_check.py --gk PATH --record   # rewrite the golden (only from the pinned gk)

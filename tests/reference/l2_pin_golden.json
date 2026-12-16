@@ -32,7 +32,7 @@
         "ss",
         "2.4"
       ],
-      "sha256": "1483978667a76bec07a14542a09d5cdb301579cce4b8b6897a2879800fe58c16"
+      "sha256": "880ff3aee617e5f35c9ad62c8a3a74e3b0a59edc2c79988227420ccdd37926ea"
     },
     {
       "name": "q_pat_tresillo",
@@ -132,7 +132,7 @@
         "sw",
         "66"
       ],
-      "sha256": "05534075e1240031b3dfa3da3a4243b69ee94d7da85bf3d6f1d2a25c43e4ee17"
+      "sha256": "07faa8273a2633d37730c28ac1c8aa4458388baa645800d0aac16ee2f8530860"
     }
   ]
 }
