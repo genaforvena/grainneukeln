@@ -202,7 +202,14 @@ fn stretch_stream(x: &[f64], rate: f64, length: usize) -> Vec<f64> {
             let mag = (1.0 - alpha) * c0.abs() + alpha * c1.abs();
             // util.phasor: the unit phasor is complex64 (cos/sin of a float32 angle rounded to
             // float32), then scaled by mag with the result cast back to complex64.
-            let (co, si) = (phase[k].cos(), phase[k].sin());
+            // Wrap the accumulated phase into [-pi, pi] before the phasor: cos/sin of a large
+            // argument (~1e5 rad after many frames) go through libm argument reduction, whose
+            // last ULP differs between platforms (measured 2026-12-16: the macos-latest CI pin
+            // for `euclid 3 8 | snap` flipped a few samples vs Linux). The wrapped angle is the
+            // same angle; librosa does not wrap, but at this magnitude both are the same phasor
+            // to f32 rounding on every platform we measured.
+            let wrapped = (f64::from(phase[k]) + PI).rem_euclid(2.0 * PI) - PI;
+            let (co, si) = ((wrapped as f32).cos(), (wrapped as f32).sin());
             col[k] = C {
                 re: (f64::from(co) * mag) as f32 as f64,
                 im: (f64::from(si) * mag) as f32 as f64,

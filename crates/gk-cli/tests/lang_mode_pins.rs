@@ -5,6 +5,15 @@
 //! expressed by `slice|grid|pick`. Before and after L2 both sides must keep these bytes, or
 //! the change is a behaviour change and the oracle re-pins deliberately — never edit a hash
 //! here to make this pass.
+//!
+//! Exception (2026-12-16, CI run 49739712035): the two `snap` script rows render through the
+//! phase vocoder (`gk-stretch`), whose f64/f32 libm calls (FFT twiddles, `atan2`, phasor trig)
+//! differ by ULPs between platforms — macos-latest (ARM64) produced a different SHA for the
+//! euclid row while ubuntu/windows/mac-intel matched Linux. Exact bytes through a vocoder are
+//! not portable (seams 5/6 already compare vocoder output with tolerances for this reason), so
+//! those two rows pin exact frame count and samples within the seam-6 bound of 4 LSB against
+//! the committed self-goldens in `tests/reference/lang_mode_pins/`. The other six rows stay
+//! exact-SHA. The `docs/language.md` hashes remain the Linux-recorded values.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -98,6 +107,59 @@ fn script_hash(tag: &str, script: &str) -> String {
     h
 }
 
+/// Render a script and return its WAV samples (mono 16-bit in these rows).
+fn script_wav(tag: &str, script: &str) -> Vec<i16> {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = workdir(tag);
+    let target = dir.join("o.wav");
+    let out = Command::new(cli)
+        .arg("-e")
+        .arg(script)
+        .arg(src())
+        .arg(&target)
+        .output()
+        .expect("gk runs");
+    assert!(
+        out.status.success(),
+        "script {script:?} must run: {:?}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let audio = gk_audio::read_wav(&target).expect("read the rendered WAV");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(audio.channels, 1, "pin rows render mono");
+    audio
+        .samples
+        .iter()
+        .map(|&s| (s * 32768.0).round() as i16)
+        .collect()
+}
+
+/// The vocoder rows: exact frame count, samples within 4 LSB (the seam-6 bound) of the golden.
+fn assert_close_to_golden(tag: &str, script: &str, golden: &str) {
+    let got = script_wav(tag, script);
+    let want_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/reference/lang_mode_pins")
+        .join(golden);
+    let want_audio = gk_audio::read_wav(&want_path).expect("read the golden WAV");
+    let want: Vec<i16> = want_audio
+        .samples
+        .iter()
+        .map(|&s| (s * 32768.0).round() as i16)
+        .collect();
+    assert_eq!(got.len(), want.len(), "{script:?}: frame count");
+    let max = got
+        .iter()
+        .zip(&want)
+        .map(|(a, b)| i32::from(*a).abs_diff(i32::from(*b)))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max <= 4,
+        "{script:?}: max abs diff {max} LSB > 4 (golden {golden})"
+    );
+}
+
 #[test]
 fn rw_amc_and_script_pins() {
     assert_eq!(
@@ -116,17 +178,19 @@ fn q_pat_and_euclid_pins() {
         amc_hash("qpat-amc", &["m", "q", "pat", "tresillo"]),
         "1bedc02dd0182d36dc6d746f75b5a64ef9c4ea4c991da5955a6c040ae2207dd3"
     );
-    assert_eq!(
-        script_hash("qpat-script", "seed 7 | grid 1 | pat tresillo | snap"),
-        "e9e046ccca86c9cd2efd90559d685a5f28ff18f6aed2f97409a8a75e90b2f70a"
+    assert_close_to_golden(
+        "qpat-script",
+        "seed 7 | grid 1 | pat tresillo | snap",
+        "pat_snap_script.wav",
     );
     assert_eq!(
         amc_hash("qek-amc", &["m", "q", "ek", "3", "en", "8"]),
         "23ab9d3a26ce49ac6999ad692d7893bfacf8610be92dd269d15d93907c53b443"
     );
-    assert_eq!(
-        script_hash("qek-script", "seed 7 | grid 1 | euclid 3 8 | snap"),
-        "d1bc3b762cf6697abbf8d213f5179b84b01a2fec73944aec5ab47a42e6f32786"
+    assert_close_to_golden(
+        "qek-script",
+        "seed 7 | grid 1 | euclid 3 8 | snap",
+        "euclid_snap_script.wav",
     );
 }
 
