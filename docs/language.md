@@ -271,6 +271,8 @@ Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror`
 Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: to play a pattern twice, write its slots twice in one string, e.g. `pat x..x..x.x..x..x.`, which
 runs; novice finding, no new operator), second source (`source2`), a script form of `lib` (`amc m lib`
 still runs; the script operator is a separate tool, see open questions), output format names, live edits.
+Writing one of the cut words (`layer`, `repeat`, `shuffle`, `random`) drops the statement with a note
+saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random`); it does not run as a no-op.
 
 ## Errors (decided)
 
