@@ -134,13 +134,13 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         return ExitCode::from(code as u8);
     }
     // `gk -e 'SCRIPT' SOURCE OUT` and `gk run FILE SOURCE OUT`: the gk script language (docs/language.md).
+    // `--pick N` and `--low-memory` are consumed here; `--dump-grains` stays for lang::run.
     if matches!(words.first().map(String::as_str), Some("-e" | "run")) {
-        let rest: Vec<String> = words
-            .iter()
-            .skip(1)
+        let rest: Vec<String> = script_words(&words[1..])
+            .into_iter()
             .map(|w| w.replace("{pick}", &opts.pick.unwrap_or(1).to_string()))
             .collect();
-        return gk_cli::lang::run(&words[0], &rest);
+        return gk_cli::lang::run(&words[0], &rest, opts.pick);
     }
     // `gk --record [SECONDS] -e 'SCRIPT' OUT.wav`: the take becomes SOURCE and the script runs over it.
     // Checked before the `-e` ordering hint: this command contains `-e` and is not misplaced.
@@ -178,7 +178,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             call.push("--dump-grains".to_string());
             call.push(log.clone());
         }
-        return gk_cli::lang::run(mode, &call);
+        return gk_cli::lang::run(mode, &call, opts.pick);
     }
     // `gk SOURCE OUT -e 'SCRIPT'`: the script goes before the source and output.
     if words.iter().any(|w| w == "-e") {
@@ -187,8 +187,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // `gk repl SOURCE OUTDIR`: one script per line over one source (the same evaluator).
     if words.first().map(String::as_str) == Some("repl") {
-        let rest: Vec<String> = words.iter().skip(1).map(|w| w.to_string()).collect();
-        return gk_cli::lang::repl(&rest);
+        // `--pick` and `--low-memory` are global options parsed above; `--play` stays for the REPL.
+        let rest: Vec<String> = script_words(&words[1..]);
+        return gk_cli::lang::repl(&rest, opts.pick);
     }
     // A plain `gk SOURCE OUT` has nothing to render any more: name the script form.
     if let (Some(src), Some(dest)) = (words.first(), words.get(1)) {
@@ -306,6 +307,28 @@ fn positional_words(words: &[String]) -> Vec<String> {
                 }
             }
             _ if w.starts_with("--") => {}
+            _ => out.push(w.to_string()),
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The words a script command keeps after the global options only this parser owns are removed:
+/// `--pick N`/`--pick=N` (passed to source resolution) and `--low-memory`. `--dump-grains` and
+/// `--play` remain for the language reader.
+fn script_words(words: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i].as_str();
+        match w.split_once('=').map(|(n, _)| n).unwrap_or(w) {
+            "--low-memory" => {}
+            "--pick" => {
+                if !w.contains('=') {
+                    i += 1;
+                }
+            }
             _ => out.push(w.to_string()),
         }
         i += 1;

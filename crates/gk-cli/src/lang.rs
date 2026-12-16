@@ -21,7 +21,7 @@ const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin
 const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script per line; :q leaves, :stop silences the preview; each line writes the next free OUTDIR/NNN.wav)";
 
 /// Entry point for `gk -e ...` and `gk run ...`; `args` are the words after `-e` or `run`.
-pub fn run(mode: &str, args: &[String]) -> ExitCode {
+pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     let usage = if mode == "-e" { USAGE_EXPR } else { USAGE_RUN };
     if args.first().map(String::as_str) == Some("--help")
         || args.first().map(String::as_str) == Some("-h")
@@ -107,7 +107,7 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
         }
     };
     // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
-    let resolved = match crate::source::resolve(src, Path::new(out), None) {
+    let resolved = match crate::source::resolve(src, Path::new(out), pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
@@ -215,7 +215,7 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
 /// `--play` (opt-in; needs a terminal for stdin) auditions each successful render through the platform player
 /// ([`player`]): the previous preview is stopped and the new one starts. `:stop` silences the preview and the
 /// session goes on.
-pub fn repl(args: &[String]) -> ExitCode {
+pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     if args.first().map(String::as_str) == Some("--help")
         || args.first().map(String::as_str) == Some("-h")
     {
@@ -241,7 +241,7 @@ pub fn repl(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     // SOURCE may be a local file, a URL or search text: resolve it once, beside OUTDIR.
-    let resolved = match crate::source::resolve(src, Path::new(outdir), None) {
+    let resolved = match crate::source::resolve(src, Path::new(outdir), pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {

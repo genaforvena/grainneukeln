@@ -31,3 +31,31 @@ fn script_flag_after_positionals_names_the_real_fix() {
         assert!(!err.contains("-- -e"), "{args:?}: {err}");
     }
 }
+
+#[test]
+fn script_commands_accept_global_pick_and_low_memory() {
+    let dir = std::env::temp_dir().join(format!("gk-global-flags-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    for (tag, out) in [
+        ("pick", dir.join("pick.wav")),
+        ("lowmem", dir.join("lowmem.wav")),
+    ] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_gk"));
+        cmd.arg("-e").arg("grid 2").arg(fixture).arg(&out);
+        if tag == "pick" {
+            cmd.args(["--pick", "2"]);
+        } else {
+            cmd.arg("--low-memory");
+        }
+        let run = cmd.output().expect("run the CLI");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{tag}: {err}");
+        assert!(out.is_file(), "{tag}: the render is written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
