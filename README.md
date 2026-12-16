@@ -34,7 +34,7 @@ tar xzf grainneukeln-macos-arm64.tar.gz
 xattr -dr com.apple.quarantine grainneukeln-macos-arm64
 cd grainneukeln-macos-arm64
 chmod +x gk
-./gk song.mp3 out.wav -e 'grid 2'
+./gk -e 'grid 2 | pick random' song.mp3 out.wav
 ```
 
 On Linux do the same without the `xattr` line. On Windows, unzip and run `gk.exe` in a terminal
@@ -66,11 +66,11 @@ backwards 0.3
 gk run tresillo.gk song.mp3 out.wav
 ```
 
-Every run writes two files: a 16-bit WAV and an MP3 (320 kbps at 44.1 kHz and 48 kHz; lower sample
-rates get the MP3 format's highest rate for that rate, so 22.05 kHz renders at 160 kbps). If OUT is an
-existing folder you get `out.wav` and `out.mp3` inside it; if OUT is a name ending in `.wav` or `.mp3`,
-the other file gets the same name with the other extension; any other name gets both extensions.
-A missing output folder is created.
+Every run writes two files: a 16-bit WAV and an MP3 with the same name (320 kbps at 44.1 kHz; a lower
+sample rate gets the MP3 format's highest rate for that rate, so a 22.05 kHz source renders at
+160 kbps). If OUT is an existing folder you get `out.wav` and `out.mp3` inside it; if OUT is a name
+ending in `.wav` or `.mp3`, the other file gets the same name with the other extension; any other name
+gets both extensions. A missing output folder is created.
 
 The same script on the same source always gives the same bytes: with no `seed` statement it uses seed 0.
 For a different take each time, write a different seed: `seed 7 | grid 2 | pick random`.
@@ -112,8 +112,8 @@ Statements fall into four kinds, and they run left to right:
 `backwards` reverses the **sound**; `mirror` reverses the **order of the hits**. To hear the same
 rhythm with every grain backwards, write a bare `backwards`.
 
-`gk song.mp3 out/ amc m q pat list` prints the named pattern library (`tresillo`, `bembe`, aksak meters,
-and more), so you can copy a name into a `pat`.
+The pattern library (`tresillo`, `bembe`, aksak meters and more) is printed by
+`gk song.mp3 out/ amc m q pat list`, so you can copy a name into a `pat`.
 
 The full reference — every argument, its limits and its exact behaviour — is
 [docs/language.md](docs/language.md).
@@ -141,9 +141,9 @@ gk song.mp3 out/ --tui                # preload a source and an output folder
 reaches:
 
 - **Source** (`Ctrl+1`): a file, an `artist - track` search, or the microphone.
-- **Params, Mixer, Bands** (`Ctrl+2/3/4`): the same settings as the command line, live.
-- **Run** (`Ctrl+5`): the Script line takes a gk script (blank means the amc line's settings), plus
-  progress and the run log.
+- **Params, Mixer, Bands** (`Ctrl+2/3/4`): the settings as controls, live.
+- **Run** (`Ctrl+5`): the Script line takes a gk script (blank uses the panel settings), plus progress
+  and the run log.
 - **Uxn ROM control** (`Ctrl+6`): drive the settings from a Uxn sequencer ROM.
 - **Outputs** (`Ctrl+O`): the renders so far, newest first, with play and seek.
 
