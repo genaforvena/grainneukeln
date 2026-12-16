@@ -6,7 +6,7 @@
 The [README](../README.md) is the quick tour. This doc is the longer story: **what the instrument's
 character actually is**, the measured proof of it, the step-by-step pipeline, and the performance
 numbers. If you want the code-level machinery of each mixer, that's [`ALGORITHMS.md`](ALGORITHMS.md);
-if you want every knob, that's [`docs/language.md`](docs/language.md).
+if you want every knob, that's [`language.md`](language.md).
 
 ---
 
