@@ -320,3 +320,15 @@ HEAD release gk and every WAV sha256 equals `tests/reference/gong_grind_render_g
 `python3 -I tests/gong_render_pin_check.py --gk target/release/gk` prints SAME for all 15, exit 0, 9m21s.
 `gong_closed_loop.sh` is still not covered (`tests/gong_closed_loop_check.py` exists with a 1500s
 timeout), so the row stays todo.
+
+Note, oracle 2026-12-16 07:11Z (web mix-as-source, 76d45ea; new Rust surface, no Python parity row):
+independently re-checked in headless Chromium against `web/` served locally. A generated 12 s
+click source (beat 510 ms) with `seed 7 | grid 1 | stretch 0.5` rendered 24 grains / 1.01 MB;
+"Use mix as source" re-analysed it as `mix-6b42b1d6.wav` (24.0 s, beat 999 ms — fresh beat
+detection on the mix, not the source's 510 ms), cleared the output and disabled itself; a second
+full Run over the mix rendered (24 grains, 1.97 MB). With auto-preview on, an edit produced a
+labelled preview and the button returned to disabled (previews stay ineligible). A 4 s generated
+video source showed its picture preview; after Run + use-as-source it became `mix-f8222669.wav`
+(audio-only) and the picture preview, title and timeline were hidden. Code path read first:
+`useMixAsSource` sends `last.wavBlob` through `loadSource` → worker `load`, and `show` sets
+`useSource.disabled = preview`. Node checks `state/operators/examples-explain` all pass.
