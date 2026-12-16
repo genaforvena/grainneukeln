@@ -1173,14 +1173,21 @@ fn main() -> ExitCode {
         }
         if let (Some(dest), true) = (cli.dest_dir.as_ref(), cli.commands.is_empty()) {
             if cli.uxn_ctrl.is_none() {
-                if dest.is_file() || dest.extension().is_some() {
+                let src = cli
+                    .source
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "<SOURCE>".to_string());
+                if dest.is_file() || dest.extension().is_some_and(|e| e == "wav" || e == "mp3") {
                     eprintln!(
-                        "DEST_DIR must be a directory, not a file: {} (give a directory, e.g. out-x/)",
+                        "DEST_DIR must be a directory, not a file: {}. A plain render needs a command: try 'gk {src} <out-dir>/ amc' (default automix into <out-dir>), or a script: 'gk -e 'grid 2 | pick random' {src} {}'",
+                        dest.display(),
                         dest.display()
                     );
                 } else {
                     eprintln!(
-                        "no commands after DEST_DIR {}: add at least one amc command (see README)",
+                        "no commands after DEST_DIR {}: a plain render needs one. Try 'gk {src} {}/ amc' (default automix), or a script: 'gk -e 'grid 2 | pick random' {src} out.wav'",
+                        dest.display(),
                         dest.display()
                     );
                 }
