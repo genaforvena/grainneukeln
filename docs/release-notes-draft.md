@@ -12,8 +12,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   in the URL fragment. Takes keep their script and a SHA-256 prefix of the WAV (314a702). GitHub Pages builds and
   publishes `web/` on pushes that touch it. The page also loads MP3, OGG, FLAC, M4A and opus files and a video
   file's audio track (decoded in the browser; 7c7b9a8, also: a picture preview synced to the grains, a grain
-  timeline, generated examples and a per-segment script explainer); still no mic, URL sources or `amc` shorthand.
-  Long sources consume substantial memory, and the page warns above five minutes.
+  timeline, generated examples and a per-segment script explainer). A link input takes an `http(s)` URL:
+  direct media that permits browser CORS loads in-page, and YouTube or non-CORS hosts go through an
+  optional self-hosted grabber configured with `?grabber=<url>` (2b5fe9b; the repo carries only the
+  client protocol, no yt-dlp/ffmpeg). A direct media response without a `Content-Type` header now loads
+  too (9e06e48), and the picture preview wraps when the take outruns the video clip (62e1c7b).
+  Still no mic or `amc` shorthand. Long sources consume substantial memory, and the page warns above
+  five minutes.
+- **Script output names both files; `fill` is a `grid` argument** (8de7445): `gk -e`/`gk run` prints
+  the WAV and MP3 paths it writes (it writes both). `docs/language.md` says `fill` must follow `grid`
+  on the same statement; a bare `fill` is dropped as an unknown operator.
+- **Nested `mix` and quote handling** (f75c8c4): a dropped statement inside a quoted `mix` is located at
+  its own statement, and `\"`/`\\` unescape correctly inside double-quoted strings. The mode-to-script
+  hashes are now a permanent L2 test (`lang_mode_pins.rs`, 5626bdc).
 
 - **Grain log for every mode.** `--dump-grains` writes the cuts of `m q`, `m poly` and `m lib` as well as the rw
   grains (a57216f). Each line is `place_ms source_ms reversed`. A render with no grains writes an empty log (8d00c3a),
