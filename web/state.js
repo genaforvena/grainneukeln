@@ -66,7 +66,8 @@ export function scriptFromHash(hash) {
 // caller falls through to the grabber or a plain refusal note instead of decoding them.
 export function isDirectMediaType(type) {
   const t = (type || "").split(";")[0].trim().toLowerCase();
-  return t !== "text/html" && t !== "application/json" && !t.startsWith("text/");
+  if (!t) return true; // absent header: some CORS media hosts omit it, bytes still decode
+  return t.startsWith("audio/") || t.startsWith("video/") || t === "application/octet-stream";
 }
 
 // YouTube watch/short links cannot be fetched by a static page (CORS and bot checks): they
@@ -76,8 +77,8 @@ export function isYouTubeUrl(url) {
     const u = new URL(url);
     const host = u.hostname.toLowerCase().replace(/^www\.|^m\./, "");
     if (host === "youtu.be") return true;
-    if (host === "youtube.com" || host === "youtube-nocookie.com") {
-      return u.pathname === "/watch" || u.pathname.startsWith("/shorts/") || u.pathname.startsWith("/live/");
+    if (host === "youtube.com" || host.endsWith(".youtube.com") || host === "youtube-nocookie.com" || host.endsWith(".youtube-nocookie.com")) {
+      return u.pathname === "/watch" || u.pathname.startsWith("/shorts/") || u.pathname.startsWith("/live/") || u.pathname.startsWith("/embed/");
     }
     return false;
   } catch {

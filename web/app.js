@@ -174,6 +174,7 @@ async function loadUrl(raw) {
   }
   clearTimeout(previewTimer); previewTimer = null;
   setStatus(`Fetching ${text} ...`);
+  let directNonMedia = false;
   if (!isYouTubeUrl(text)) {
     try {
       const res = await fetch(text);
@@ -185,13 +186,16 @@ async function loadUrl(raw) {
           await loadSource(new File([blob], name, { type: type || blob.type }));
           return;
         }
+        directNonMedia = true;
       }
     } catch (e) { /* CORS or network: try the grabber below */ }
   }
   if (!GRABBER) {
     setStatus(isYouTubeUrl(text)
       ? "YouTube links need a media grabber: a static browser page cannot download them. Download with gk (or another tool) and drop the file here, or open this page with ?grabber=<grabber URL>."
-      : "Could not fetch this link directly in the browser (CORS or network) and no grabber is configured. Download the media and drop the file here, or open this page with ?grabber=<grabber URL>.");
+      : directNonMedia
+        ? "This link answered with a web page or text, not media. Paste a direct audio/video link, download the media and drop the file here, or open this page with ?grabber=<grabber URL>."
+        : "Could not fetch this link directly in the browser (CORS or network) and no grabber is configured. Download the media and drop the file here, or open this page with ?grabber=<grabber URL>.");
     return;
   }
   try {
@@ -200,10 +204,13 @@ async function loadUrl(raw) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: text }),
     });
-    const type = (res.headers.get("content-type") || "").split(";")[0].trim();
-    if (!res.ok || type === "application/json") {
+    const type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!res.ok || type === "application/json" || !isDirectMediaType(type)) {
       let detail = "";
-      try { const j = await res.json(); detail = j.error || j.message || ""; } catch (e) { detail = await res.text().catch(() => ""); }
+      try {
+        const body = await res.text();
+        try { const j = JSON.parse(body); detail = j.error || j.message || body; } catch (e) { detail = body; }
+      } catch (e) { detail = ""; }
       setStatus(`Could not grab ${text}: ${detail || `grabber answered ${res.status}`}.`);
       return;
     }

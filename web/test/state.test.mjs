@@ -41,7 +41,7 @@ assert.deepEqual(s.loadTakes(storage), [], "broken JSON reads as no takes");
 assert.deepEqual(s.loadTakes(null), [], "no storage reads as no takes");
 
 // URL links: YouTube hosts/forms are routed to the grabber; direct media URLs are not.
-for (const u of ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://youtu.be/jNQXAC9IVRw", "https://m.youtube.com/shorts/abc", "https://youtube.com/live/x"]) {
+for (const u of ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://youtu.be/jNQXAC9IVRw", "https://m.youtube.com/shorts/abc", "https://youtube.com/live/x", "https://music.youtube.com/watch?v=abc", "https://gaming.youtube.com/watch?v=abc", "https://www.youtube.com/embed/abc", "https://www.youtube-nocookie.com/embed/abc"]) {
   assert.equal(s.isYouTubeUrl(u), true, u);
 }
 for (const u of ["https://archive.org/download/testmp3testfile/mpthreetest.mp3", "https://example.test/video.mp4", "not a url", "https://www.youtube.com/feed/subscriptions"]) {
@@ -51,7 +51,7 @@ for (const u of ["https://archive.org/download/testmp3testfile/mpthreetest.mp3",
 for (const t of ["", "audio/wav", "video/mp4", "application/octet-stream", "AUDIO/MPEG", "audio/ogg; codecs=opus"]) {
   assert.equal(s.isDirectMediaType(t), true, JSON.stringify(t));
 }
-for (const t of ["text/html", "text/html; charset=utf-8", "application/json", "text/plain", "TEXT/HTML"]) {
+for (const t of ["text/html", "text/html; charset=utf-8", "application/json", "text/plain", "TEXT/HTML", "image/png", "application/xml", "application/pdf", "application/javascript"]) {
   assert.equal(s.isDirectMediaType(t), false, JSON.stringify(t));
 }
 assert.equal(s.mediaFilename("https://example.test/a/b/song.mp3?x=1"), "song.mp3");
