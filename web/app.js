@@ -179,7 +179,7 @@ async function loadUrl(raw) {
       const res = await fetch(text);
       if (res.ok) {
         const type = (res.headers.get("content-type") || "").split(";")[0].trim();
-        if (type && type !== "text/html" && type !== "application/json" && !type.startsWith("text/")) {
+        if (type !== "text/html" && type !== "application/json" && !type.startsWith("text/")) {
           const blob = await res.blob();
           const name = mediaFilename(text, res.headers.get("x-gk-filename"));
           await loadSource(new File([blob], name, { type: type || blob.type }));
