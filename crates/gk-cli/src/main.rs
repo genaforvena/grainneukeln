@@ -63,6 +63,7 @@ struct Options {
     record_backend: Option<String>,
     list_inputs: bool,
     pick: Option<usize>,
+    dump_grains: Option<String>,
 }
 
 /// The whole command line. `raw` is `std::env::args()`, program name included.
@@ -141,6 +142,44 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             .collect();
         return gk_cli::lang::run(&words[0], &rest);
     }
+    // `gk --record [SECONDS] -e 'SCRIPT' OUT.wav`: the take becomes SOURCE and the script runs over it.
+    // Checked before the `-e` ordering hint: this command contains `-e` and is not misplaced.
+    if let Some(secs) = opts.record {
+        let pos = positional_words(words);
+        let (mode, script, out) = match pos.as_slice() {
+            [m, script, out] if m == "-e" || m == "run" => {
+                (m.as_str(), script.as_str(), out.as_str())
+            }
+            [script, out] => {
+                let mode = if script == "-" || script.ends_with(".gk") {
+                    "run"
+                } else {
+                    "-e"
+                };
+                (mode, script.as_str(), out.as_str())
+            }
+            _ => {
+                eprintln!(
+                    "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav   (the take becomes SOURCE)"
+                );
+                return ExitCode::from(2);
+            }
+        };
+        let take = match record_take(secs, Path::new(out), &opts) {
+            Ok(path) => path,
+            Err(code) => return code,
+        };
+        let mut call = vec![
+            script.to_string(),
+            take.to_string_lossy().into_owned(),
+            out_string(Path::new(out)),
+        ];
+        if let Some(log) = &opts.dump_grains {
+            call.push("--dump-grains".to_string());
+            call.push(log.clone());
+        }
+        return gk_cli::lang::run(mode, &call);
+    }
     // `gk SOURCE OUT -e 'SCRIPT'`: the script goes before the source and output.
     if words.iter().any(|w| w == "-e") {
         eprintln!("the script goes before the source and output: gk -e 'SCRIPT' SOURCE OUT.wav");
@@ -150,32 +189,6 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     if words.first().map(String::as_str) == Some("repl") {
         let rest: Vec<String> = words.iter().skip(1).map(|w| w.to_string()).collect();
         return gk_cli::lang::repl(&rest);
-    }
-    // `gk --record [SECONDS] -e 'SCRIPT' OUT.wav`: the take becomes SOURCE and the script runs over it.
-    if let Some(secs) = opts.record {
-        let (Some(script), Some(out)) = (words.get(1), words.get(2)) else {
-            eprintln!(
-                "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav   (the take becomes SOURCE)"
-            );
-            return ExitCode::from(2);
-        };
-        let mode = if script == "-" || script.ends_with(".gk") {
-            "run"
-        } else {
-            "-e"
-        };
-        let take = match record_take(secs, Path::new(out), &opts) {
-            Ok(path) => path,
-            Err(code) => return code,
-        };
-        return gk_cli::lang::run(
-            mode,
-            &[
-                script.clone(),
-                take.to_string_lossy().into_owned(),
-                out_string(Path::new(out)),
-            ],
-        );
     }
     // A plain `gk SOURCE OUT` has nothing to render any more: name the script form.
     if let (Some(src), Some(dest)) = (words.first(), words.get(1)) {
@@ -200,6 +213,7 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
         record_backend: None,
         list_inputs: false,
         pick: None,
+        dump_grains: None,
     };
     let mut i = 0;
     while i < words.len() {
@@ -243,7 +257,11 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
                 );
             }
             "--dump-grains" => {
-                take(&mut i, "--dump-grains")?;
+                let v = take(&mut i, "--dump-grains")?;
+                if o.dump_grains.is_some() {
+                    return Err("--dump-grains given twice: write one grain log per gk".to_string());
+                }
+                o.dump_grains = Some(v);
             }
             "--seed" => {
                 return Err(
@@ -258,6 +276,41 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
         i += 1;
     }
     Ok(o)
+}
+
+/// The positional words after removing option flags and their values (mirrors `parse_options`).
+fn positional_words(words: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i].as_str();
+        let (name, inline) = match w.split_once('=') {
+            Some((n, _)) => (n, true),
+            None => (w, false),
+        };
+        match name {
+            "--low-memory" | "--play" | "--list-inputs" => {}
+            "--record" => {
+                if !inline
+                    && words
+                        .get(i + 1)
+                        .and_then(|n| n.parse::<f64>().ok())
+                        .is_some()
+                {
+                    i += 1;
+                }
+            }
+            "--record-device" | "--record-backend" | "--pick" | "--dump-grains" => {
+                if !inline {
+                    i += 1;
+                }
+            }
+            _ if w.starts_with("--") => {}
+            _ => out.push(w.to_string()),
+        }
+        i += 1;
+    }
+    out
 }
 
 fn parse_seconds(v: &str) -> Result<f64, String> {
@@ -285,7 +338,14 @@ pub fn which_on_path(binary: &str) -> Option<String> {
 
 /// Record a take from the mic, refuse a silent or too-short one (kept on disk), and return its path.
 fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCode> {
-    let rec_dir = out.join("recordings");
+    let base = if out.is_dir() {
+        out
+    } else {
+        out.parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+    };
+    let rec_dir = base.join("recordings");
     if let Err(e) = fs::create_dir_all(&rec_dir) {
         eprintln!("Record failed: {e}");
         return Err(ExitCode::from(1));

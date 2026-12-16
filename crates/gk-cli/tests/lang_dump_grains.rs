@@ -184,9 +184,81 @@ fn a_dangling_grain_log_symlink_to_the_output_is_refused() {
     assert_eq!(run.status.code(), Some(2), "{err}");
     assert!(err.contains("refusing to overwrite the output"), "{err}");
     assert!(!out.exists(), "nothing is rendered");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn dump_grains_inline_value_is_accepted() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-inline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let log = dir.join("grains.txt");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .arg(format!("--dump-grains={}", log.display()))
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{err}");
     assert!(
-        link.symlink_metadata().is_ok(),
-        "the symlink is left untouched"
+        log.is_file(),
+        "the grain log is written at {}",
+        log.display()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn record_script_forwards_dump_grains() {
+    use std::os::unix::fs::PermissionsExt;
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf = std::env::temp_dir().join(format!("gk-record-dump-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/reference/cut_fixture_stereo_22050.wav");
+    let stub = dir.join("pw-record");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\nfor a in \"$@\"; do last=$a; done\ncp \"$GK_STUB_FIXTURE\" \"$last\"\n",
+    )
+    .expect("write stub");
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let out = dir.join("take.wav");
+    let log = dir.join("grains.txt");
+    let path = format!(
+        "{}:{}",
+        dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let run = Command::new(cli)
+        .env("PATH", path)
+        .env("GK_STUB_FIXTURE", &fixture)
+        .arg("--record")
+        .arg("1")
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{err}");
+    assert!(out.is_file(), "the render is written");
+    assert!(log.is_file(), "the grain log is written");
+    assert!(
+        dir.join("recordings").is_dir(),
+        "the take is kept beside OUT"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

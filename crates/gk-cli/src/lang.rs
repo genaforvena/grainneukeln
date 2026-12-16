@@ -39,12 +39,18 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     let mut positional: Vec<String> = Vec::new();
     let mut words = args.iter();
     while let Some(w) = words.next() {
-        if w == "--dump-grains" {
+        if w == "--dump-grains" || w.starts_with("--dump-grains=") {
             if dump.is_some() {
                 eprintln!("--dump-grains given twice: write one grain log per gk");
                 return ExitCode::from(2);
             }
-            match words.next() {
+            let inline = w.strip_prefix("--dump-grains=").map(str::to_string);
+            let path = match inline {
+                Some(p) if !p.is_empty() => Some(p),
+                Some(_) => None,
+                None => words.next().cloned(),
+            };
+            match path {
                 Some(p) => dump = Some(PathBuf::from(p)),
                 None => {
                     eprintln!("--dump-grains needs a PATH");
@@ -187,6 +193,13 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err((code, msg)) => {
+            let msg = match &dump {
+                Some(d) if msg.contains("(the grain log was not written)") => msg.replace(
+                    "(the grain log was not written)",
+                    &format!("(the grain log {} was not written)", d.display()),
+                ),
+                _ => msg,
+            };
             if !msg.is_empty() {
                 eprintln!("{msg}");
             }
