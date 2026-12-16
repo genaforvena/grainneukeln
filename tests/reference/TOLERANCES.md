@@ -267,6 +267,22 @@ Cases: `tempo_<fixture>_speed1.5` (`change_audioseg_tempo(seg, 1.5)`), `snap_<fi
 - Negative controls: a golden with speed changed (1.5 -> 1.501) must produce RED on frame count or samples;
   a missing golden WAV must produce UNKNOWN.
 
+### L2 lang-mode pin exception for vocoder rows (2026-12-16, oracle-reviewed)
+
+`crates/gk-cli/tests/lang_mode_pins.rs` is a Rust-vs-Rust regression pin (L2 pre-refactor
+baseline), not a Python gate: it does not loosen seam 5 (`max_abs_diff <= 1e-4`) or seam 6
+(`<= 4` LSB) above, which still compare against librosa/pydub goldens and still pass locally
+(`cargo test -p gk-stretch`: 14 unit + 2 seam6 golden cases green after the phase wrap).
+CI run 49739712035 failed only on macos-latest (ARM64): the euclid-snap script SHA differed
+while ubuntu/windows/mac-intel matched Linux — libm argument reduction at accumulated phases
+of ~1e5 rad. The porter wraps the vocoder phase into `[-pi, pi]` before the phasor trig in
+`gk-stretch` (same angle; locally max 1 LSB over 2 samples vs unwrapped) and pins only the two
+snap script rows by exact frame count plus `<= 4` LSB (the existing seam-6 bound) against the
+committed self-goldens in `tests/reference/lang_mode_pins/`. The other six rows stay exact-SHA,
+and the `docs/language.md` hashes stay Linux-recorded. Accepted as stated: exact bytes through
+a phase vocoder are not portable across libm, and 4 LSB is the pre-existing seam-6 bound, not a
+bound invented for this failure. Local re-run: `lang_mode_pins` 3 passed.
+
 ## Seam 7 - band pass (`band_pass_filer` = high-pass at low, then low-pass at high, pydub 0.25)
 
 Golden: `tests/reference/band_pass/` (generator `tests/reference/make_band_pass_reference.py`, pydub 0.25,
