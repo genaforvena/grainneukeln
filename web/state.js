@@ -60,6 +60,15 @@ export function scriptFromHash(hash) {
   return hashScript(script) === m[1] ? script : null;
 }
 
+// Whether a direct-fetched 2xx response body is media we can hand to the decoder, judged by its
+// Content-Type. An absent header is accepted: some CORS media hosts omit it, and the fetched
+// bytes still decode. HTML, JSON and other text bodies are pages or error documents, so the
+// caller falls through to the grabber or a plain refusal note instead of decoding them.
+export function isDirectMediaType(type) {
+  const t = (type || "").split(";")[0].trim().toLowerCase();
+  return t !== "text/html" && t !== "application/json" && !t.startsWith("text/");
+}
+
 // YouTube watch/short links cannot be fetched by a static page (CORS and bot checks): they
 // go to the optional grabber endpoint instead of an in-page fetch.
 export function isYouTubeUrl(url) {

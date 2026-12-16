@@ -1,6 +1,6 @@
 // The page: one source, one script, one worker. The worker owns the wasm module; this file
 // owns the DOM, the saved script and the take history.
-import { hashScript, addTake, loadScript, saveScript, loadTakes, saveTakes, shareLink, scriptFromHash, isYouTubeUrl, mediaFilename } from "./state.js";
+import { hashScript, addTake, loadScript, saveScript, loadTakes, saveTakes, shareLink, scriptFromHash, isYouTubeUrl, isDirectMediaType, mediaFilename } from "./state.js";
 import { generateExample } from "./examples.js";
 import { explainScript } from "./explain.js";
 import { OP_TEXT, DEFAULT_SCRIPT } from "./operators.js";
@@ -179,7 +179,7 @@ async function loadUrl(raw) {
       const res = await fetch(text);
       if (res.ok) {
         const type = (res.headers.get("content-type") || "").split(";")[0].trim();
-        if (type !== "text/html" && type !== "application/json" && !type.startsWith("text/")) {
+        if (isDirectMediaType(type)) {
           const blob = await res.blob();
           const name = mediaFilename(text, res.headers.get("x-gk-filename"));
           await loadSource(new File([blob], name, { type: type || blob.type }));

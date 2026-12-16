@@ -47,6 +47,13 @@ for (const u of ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://youtu.b
 for (const u of ["https://archive.org/download/testmp3testfile/mpthreetest.mp3", "https://example.test/video.mp4", "not a url", "https://www.youtube.com/feed/subscriptions"]) {
   assert.equal(s.isYouTubeUrl(u), false, u);
 }
+// Direct-fetch responses: media is handed to the decoder, web pages/JSON fall through.
+for (const t of ["", "audio/wav", "video/mp4", "application/octet-stream", "AUDIO/MPEG", "audio/ogg; codecs=opus"]) {
+  assert.equal(s.isDirectMediaType(t), true, JSON.stringify(t));
+}
+for (const t of ["text/html", "text/html; charset=utf-8", "application/json", "text/plain", "TEXT/HTML"]) {
+  assert.equal(s.isDirectMediaType(t), false, JSON.stringify(t));
+}
 assert.equal(s.mediaFilename("https://example.test/a/b/song.mp3?x=1"), "song.mp3");
 assert.equal(s.mediaFilename("https://example.test/", "my clip.webm"), "my clip.webm");
 assert.equal(s.mediaFilename("https://example.test/", "../../etc/passwd"), "passwd");
