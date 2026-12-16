@@ -55,6 +55,22 @@ pub fn run_script(
     an: &Analysis,
     dump_wanted: bool,
 ) -> Result<Outcome, (u8, String)> {
+    run_script_window(text, source, an, dump_wanted, None)
+}
+
+/// Render only the first `window_ms` of a script (the web page's auto-preview): the script is
+/// evaluated over the whole source exactly as [`run_script`] does (same grid, seed and draws),
+/// then only edits placed before the window are rendered, into a window-length buffer. A
+/// snippet is a preview of the full take's start — it levels differently (loudness is global)
+/// and ends mid-grain where the full take continues; it is never the full take. `None` renders
+/// the whole take, byte-identical to [`run_script`].
+pub fn run_script_window(
+    text: &str,
+    source: &Audio,
+    an: &Analysis,
+    dump_wanted: bool,
+    window_ms: Option<i64>,
+) -> Result<Outcome, (u8, String)> {
     let Evaluated {
         edits,
         band,
@@ -99,14 +115,38 @@ pub fn run_script(
         full.push_str(&msg);
         return Err((2, full));
     }
-    let mut render_notes = Vec::new();
-    let audio = render(source, &edits, band, &mut render_notes).map_err(|msg| (2, msg))?;
-    notes.extend(render_notes);
-    let grains = edits.len();
+    // A window past the last grain renders the whole take; only grains inside the window are
+    // kept (and reported), so the preview's edit list is the full list filtered by place.
+    let (audio, kept) = match window_ms {
+        None => {
+            let mut render_notes = Vec::new();
+            let audio = render(source, &edits, band, &mut render_notes).map_err(|msg| (2, msg))?;
+            notes.extend(render_notes);
+            (audio, edits.len())
+        }
+        Some(window_ms) if window_ms >= edits.iter().map(|e| e.place_ms).max().unwrap_or(0) => {
+            let mut render_notes = Vec::new();
+            let audio = render(source, &edits, band, &mut render_notes).map_err(|msg| (2, msg))?;
+            notes.extend(render_notes);
+            (audio, edits.len())
+        }
+        Some(window_ms) => {
+            let kept_edits: Vec<Edit> = edits
+                .iter()
+                .filter(|e| e.place_ms < window_ms)
+                .cloned()
+                .collect();
+            let mut render_notes = Vec::new();
+            let audio = render_window(source, &kept_edits, band, window_ms, &mut render_notes)
+                .map_err(|msg| (2, msg))?;
+            notes.extend(render_notes);
+            (audio, kept_edits.len())
+        }
+    };
     Ok(Outcome {
         audio,
         edits,
-        grains,
+        grains: kept,
         notes,
     })
 }
@@ -294,6 +334,105 @@ pub fn render(
         // `end` was planned from this grain's place and length, so `at + n` fits unless speed
         // stretched the grain; the clip keeps that case inside the buffer instead of panicking.
         let n = n.min(end.saturating_sub(at));
+        for f in 0..n {
+            let o = at + f;
+            for c in 0..ch {
+                out[o * ch + c] += grain.samples[f * ch + c];
+            }
+        }
+    }
+    Ok(Audio {
+        samples: out,
+        channels: source.channels,
+        sample_rate: rate,
+    })
+}
+
+/// Play the edits placed before `window_ms` into a window-length buffer: the snippet's audio
+/// is the full render's prefix (grains are shaped exactly as in [`render`], then clipped to
+/// the window). Edits at or past the window are skipped before any sample copy or `speed`
+/// work, so a long source costs a snippet's worth of rendering — the caller has already paid
+/// the full evaluation, which is what keeps the snippet faithful (same grid, seed and draws).
+pub fn render_window(
+    source: &Audio,
+    edits: &[Edit],
+    band: Option<gk_lang::Band>,
+    window_ms: i64,
+    notes: &mut Vec<String>,
+) -> Result<Audio, String> {
+    let ch = usize::from(source.channels.max(1));
+    let rate = source.sample_rate;
+    let frames = source.frames();
+    let end = gk_mix::ms_to_frames(window_ms.max(1), rate).max(1);
+    if end > MAX_RENDER_FRAMES {
+        return Err(format!(
+            "the preview window is too long: {end} frames ({} s at {rate} Hz), past the {MAX_RENDER_FRAMES}-frame limit",
+            end / rate as usize
+        ));
+    }
+    let mut out = vec![0.0f32; end * ch];
+    for e in edits {
+        if e.place_ms >= window_ms {
+            continue;
+        }
+        let start = e.source_ms.unwrap_or(e.place_ms);
+        if start < 0 {
+            continue;
+        }
+        let start_f = gk_mix::ms_to_frames(start, rate);
+        let want = gk_mix::ms_to_frames(e.len_ms.max(1), rate).max(1);
+        if start_f >= frames {
+            continue;
+        }
+        let take = want.min(frames - start_f);
+        let mut grain = Audio {
+            samples: source.samples[start_f * ch..(start_f + take) * ch].to_vec(),
+            channels: source.channels,
+            sample_rate: rate,
+        };
+        if e.speed_milli != 1000 && e.speed_milli > 0 {
+            match gk_stretch::change_tempo(&grain, e.speed_milli as f64 / 1000.0) {
+                Ok(g) => grain = g,
+                Err(msg) => notes.push(format!("speed not applied to a grain: {msg}")),
+            }
+        }
+        let n = grain.frames();
+        if n == 0 {
+            continue;
+        }
+        if e.reversed {
+            let s = &mut grain.samples;
+            for f in 0..n / 2 {
+                for c in 0..ch {
+                    s.swap(f * ch + c, (n - 1 - f) * ch + c);
+                }
+            }
+        }
+        let at = gk_mix::ms_to_frames(e.place_ms.max(0), rate);
+        if let Some(span) = e.fill_ms {
+            let slot_end = gk_mix::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
+            fit_grain_to_slot(&mut grain.samples, ch, slot_end.saturating_sub(at));
+        }
+        let n = grain.frames();
+        if n == 0 {
+            continue;
+        }
+        apply_taper(&mut grain.samples, ch, n, e.env_pct);
+        if e.accent_db != 0.0 {
+            let factor = 10f64.powf(e.accent_db / 20.0) as f32;
+            for sample in &mut grain.samples {
+                *sample *= factor;
+            }
+        }
+        if let Some(b) = band {
+            match gk_filter::band_pass(&grain, b.low, b.high) {
+                Ok(g) => grain = g,
+                Err(msg) => notes.push(format!("band not applied to a grain: {msg}")),
+            }
+        }
+        // The full render clips the same way (`end` there is the planned length); here the
+        // window is the clip, so the copy below is the full render's prefix, sample for sample.
+        let n = grain.frames().min(end.saturating_sub(at));
         for f in 0..n {
             let o = at + f;
             for c in 0..ch {
@@ -548,5 +687,75 @@ mod tests {
         let mut slow = edit(0, 0, 100, false);
         slow.speed_milli = 500;
         assert_eq!(planned_frames(&src, &[slow]), Ok(200));
+    }
+
+    #[test]
+    fn a_windowed_render_is_the_full_renders_prefix_and_skips_later_grains() {
+        // At 1000 Hz, 1 ms = 1 frame. The crossing grain (place 8, len 5) is clipped at the
+        // 10 ms window; the grain at 20 ms never renders.
+        let src = ramp(100);
+        let edits = [
+            edit(0, 10, 3, false),
+            edit(8, 30, 5, false),
+            edit(20, 50, 5, false),
+        ];
+        let mut notes = Vec::new();
+        let full = render(&src, &edits, None, &mut notes).expect("within the limit");
+        let mut notes = Vec::new();
+        let win = render_window(&src, &edits, None, 10, &mut notes).expect("within the limit");
+        assert_eq!(win.frames(), 10, "the window is the buffer length");
+        assert_eq!(
+            win.samples,
+            full.samples[..10],
+            "snippet audio is the full prefix"
+        );
+        // A reversed + tapered crossing grain: shaped first, clipped after, still the prefix.
+        let mut rev = edit(8, 30, 5, true);
+        rev.env_pct = 20;
+        let edits2 = [rev, edit(20, 50, 5, false)];
+        let full2 = render(&src, &edits2, None, &mut Vec::new()).unwrap();
+        let win2 = render_window(&src, &edits2, None, 10, &mut Vec::new()).unwrap();
+        assert_eq!(win2.samples, full2.samples[..10]);
+        // Every placed grain at/after the window is skipped before any speed work: a speed
+        // that would note on the later grain does not touch the snippet.
+        let mut slow = edit(20, 0, 5, false);
+        slow.speed_milli = 1; // change_tempo's edge case: notes if it ever ran
+        let mut notes = Vec::new();
+        let win3 = render_window(&src, &[slow, edit(0, 10, 2, false)], None, 10, &mut notes)
+            .expect("within the limit");
+        assert_eq!(win3.samples[..2], [10.0, 11.0]);
+        assert!(
+            notes.is_empty(),
+            "later grains must not be shaped: {notes:?}"
+        );
+    }
+
+    #[test]
+    fn a_windowed_script_evaluates_the_whole_source_and_reports_kept_grains() {
+        // 20 s ramp at 1000 Hz, beat 500 ms: `grid 1` places a grain per beat over the whole
+        // source; a 4 s window keeps the grains placed before 4000 ms and renders 4000 frames.
+        let src = ramp(20_000);
+        let an = Analysis {
+            total_ms: 20_000.0,
+            beat_ms: 500.0,
+        };
+        let full = run_script("grid 1", &src, &an, false).expect("full runs");
+        let win = run_script_window("grid 1", &src, &an, false, Some(4000)).expect("window runs");
+        assert_eq!(win.edits, full.edits, "evaluation is over the whole source");
+        let kept: Vec<&Edit> = full.edits.iter().filter(|e| e.place_ms < 4000).collect();
+        assert_eq!(win.grains, kept.len(), "grains counts only the window");
+        assert_eq!(win.audio.frames(), 4000);
+        assert_eq!(
+            win.audio.samples,
+            full.audio.samples[..4000],
+            "snippet audio is the full prefix before levelling"
+        );
+        // A window past the last grain renders the whole take.
+        let whole = run_script_window("grid 1", &src, &an, false, Some(999_999)).expect("whole");
+        assert_eq!(whole.audio.samples, full.audio.samples);
+        assert_eq!(whole.grains, full.edits.len());
+        // And `None` is the full take.
+        let none = run_script_window("grid 1", &src, &an, false, None).expect("none");
+        assert_eq!(none.audio.samples, full.audio.samples);
     }
 }

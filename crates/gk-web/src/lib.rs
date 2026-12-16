@@ -41,12 +41,30 @@ impl Session {
     /// Evaluate and render one script; JSON: `{ok, wav (base64), grains, notes, edits}` or
     /// `{ok: false, error, notes}`.
     pub fn eval(&self, script: &str) -> String {
-        match gk_eval::run_script(script, &self.source, &self.analysis, false) {
+        self.eval_window(script, None)
+    }
+
+    /// Render only the start of the take for the page's auto-preview (the owner's 2026-12-16
+    /// request: a full-track render per keystroke pause is slow on a long source). The script
+    /// is still evaluated over the whole source; only the rendering is windowed (see
+    /// `gk_eval::render_window`), so the preview is the full take's first beats, not a take
+    /// of a truncated source. When the whole take fits the window this is the full render.
+    /// JSON as [`Session::eval`], plus `"preview": true` and `"preview_ms"`.
+    pub fn eval_preview(&self, script: &str) -> String {
+        self.eval_window(script, Some(preview_window_ms(&self.analysis)))
+    }
+
+    fn eval_window(&self, script: &str, window_ms: Option<i64>) -> String {
+        match gk_eval::run_script_window(script, &self.source, &self.analysis, false, window_ms) {
             Ok(outcome) => {
                 let wav = wav_bytes(outcome.audio);
+                let preview = window_ms.is_some();
+                // A preview lists only the grains it heard, so the page's timeline and grain
+                // log never claim grains the snippet did not render.
                 let edits: Vec<serde_json::Value> = outcome
                     .edits
                     .iter()
+                    .filter(|e| window_ms.is_none_or(|w| e.place_ms < w))
                     .map(|e| {
                         serde_json::json!({
                             "place_ms": e.place_ms,
@@ -62,6 +80,8 @@ impl Session {
                     "grains": outcome.grains,
                     "notes": outcome.notes,
                     "edits": edits,
+                    "preview": preview,
+                    "preview_ms": window_ms,
                 })
                 .to_string()
             }
@@ -84,6 +104,17 @@ impl Session {
                 .to_string()
             }
         }
+    }
+}
+
+/// The auto-preview window: about 16 beats so a pattern cycle completes, clamped to 8–20 s
+/// (a very fast beat still gives a listenable snippet; a slow one does not render half a
+/// minute per keystroke). No beat (`beat_ms` 0) falls back to a fixed 12 s.
+pub fn preview_window_ms(an: &Analysis) -> i64 {
+    if an.beat_ms > 0.0 && an.beat_ms.is_finite() {
+        ((an.beat_ms * 16.0).round() as i64).clamp(8_000, 20_000)
+    } else {
+        12_000
     }
 }
 
@@ -158,6 +189,14 @@ impl WebGk {
         }
     }
 
+    /// Render only the take's start (the page's auto-preview); JSON as [`Session::eval_preview`].
+    pub fn eval_preview(&self, script: &str) -> String {
+        match &self.session {
+            Some(session) => session.eval_preview(script),
+            None => serde_json::json!({"ok": false, "error": "no source loaded"}).to_string(),
+        }
+    }
+
     /// The language's operator names, for the page's operator panel: JSON array of strings.
     pub fn operators() -> String {
         serde_json::to_string(gk_lang::OPERATORS).expect("a string array serialises")
@@ -217,6 +256,83 @@ mod tests {
             json["error"].as_str().is_some_and(|e| !e.is_empty()),
             "{json}"
         );
+    }
+
+    #[test]
+    fn preview_window_is_16_beats_clamped_with_a_fallback() {
+        let an = |beat_ms| Analysis {
+            total_ms: 60_000.0,
+            beat_ms,
+        };
+        assert_eq!(
+            preview_window_ms(&an(500.0)),
+            8_000,
+            "16 x 500 ms = 8 s, the floor"
+        );
+        assert_eq!(
+            preview_window_ms(&an(750.0)),
+            12_000,
+            "16 beats in the band"
+        );
+        assert_eq!(
+            preview_window_ms(&an(200.0)),
+            8_000,
+            "fast beats clamp up to 8 s"
+        );
+        assert_eq!(
+            preview_window_ms(&an(3000.0)),
+            20_000,
+            "slow beats clamp down to 20 s"
+        );
+        assert_eq!(
+            preview_window_ms(&an(0.0)),
+            12_000,
+            "no beat: fixed fallback"
+        );
+        assert_eq!(
+            preview_window_ms(&an(f64::NAN)),
+            12_000,
+            "non-finite beat: fallback"
+        );
+    }
+
+    #[test]
+    fn preview_edits_are_the_full_edits_inside_the_window_and_bytes_differ() {
+        let session = Session::load(SOURCE.to_vec(), "real_rhythm_100bpm.wav").unwrap();
+        let script = "seed 7 | grid 1 | pat tresillo";
+        let full: serde_json::Value = serde_json::from_str(&session.eval(script)).unwrap();
+        let prev: serde_json::Value = serde_json::from_str(&session.eval_preview(script)).unwrap();
+        assert_eq!(prev["ok"], true, "{prev}");
+        assert_eq!(prev["preview"], true);
+        let window = prev["preview_ms"].as_i64().expect("preview_ms reported");
+        let full_edits = full["edits"].as_array().unwrap();
+        let want: Vec<i64> = full_edits
+            .iter()
+            .map(|e| e["place_ms"].as_i64().unwrap())
+            .filter(|p| *p < window)
+            .collect();
+        let got: Vec<i64> = prev["edits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["place_ms"].as_i64().unwrap())
+            .collect();
+        assert_eq!(
+            got, want,
+            "preview lists exactly the full grains in the window"
+        );
+        assert_eq!(
+            prev["grains"].as_u64().unwrap() as usize,
+            want.len(),
+            "grains counts the window only"
+        );
+        // The short test source may fit the window whole (8 s here is 16 x 500 ms) or not;
+        // when it does not fit, the snippet is a different (shorter) take than the full one.
+        if (want.len() as u64) < full_edits.len() as u64 {
+            assert_ne!(prev["wav"], full["wav"], "a snippet is not the full take");
+        }
+        // Full eval never carries the preview flag, and keeps the CLI bytes (pin test above).
+        assert_eq!(full["preview"], false);
     }
 
     #[test]

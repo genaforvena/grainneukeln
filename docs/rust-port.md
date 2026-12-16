@@ -631,3 +631,24 @@ track in-page (`decodeAudioData` -> WAV16, then the same wasm WAV path); a video
 preview synced to the edit list and a grain timeline (playback only, no muxed export). "An example" generates
 a fresh script each click (`web/examples.js`) and `web/explain.js` explains each script segment. Chromium-
 verified: real mp3/ogg/flac/m4a load, generated example renders, video regression clean, zero console errors.
+
+Update 2026-12-16 (snippet auto-preview, owner feedback via #2594): auto-preview no longer renders the
+whole track per keystroke pause. `gk_eval::run_script_window` / `render_window` evaluate the script over
+the whole source exactly as `run_script` (same grid, seed and draws), then render only edits placed before
+the window into a window-length buffer, clipping a crossing grain; later grains are skipped before any
+sample copy or `change_tempo`. Snippet samples equal the full render's prefix before loudness levelling
+(tests in `gk-eval`, incl. reversed/tapered grains); `run_script_window(.., None)` and a window past the
+last grain are byte-identical to `run_script`. `gk-web` `eval_preview` uses about 16 beats clamped to
+8-20 s (12 s fallback with no beat), returns `preview`/`preview_ms` and window-filtered edits. The page
+labels previews "Preview · first Ns", plays them, but disables WAV/grain downloads and saves no take;
+Run (Ctrl+Enter) still renders the full take byte-identical to the CLI (pin test unchanged).
+Browser proof (180 s wav, beat 511 ms): preview 12 ms / 8 s / 24 grains, downloads off, takes 0; full Run
+141 ms / 180 s, downloads on, takes 1; 0 page errors.
+
+Media grabbing in the web page (owner #2596): a static page cannot run yt-dlp and YouTube/Twitch fetches
+hit CORS/PO-token 403s, so no link is claimed to work in-browser. Decision recorded 2026-12-16: keep
+grabbing in the native CLI/TUI (`gk-youtube`, same PO 403 limit as before) and the bot; the web page
+takes dropped/downloaded files. A future step may add a self-hosted grabber the page calls, but only
+with a real-browser check on a real YouTube link before any claim; direct CORS-permitting URLs alone
+would cover neither YouTube nor Twitch. Snippet preview landed first so a grabbed long source stays
+responsive either way.

@@ -66,7 +66,7 @@ function init() {
   els.auto.addEventListener("change", () => { if (!els.auto.checked) { clearTimeout(previewTimer); previewTimer = null; } });
 function armPreview() {
     clearTimeout(previewTimer);
-    if (els.auto.checked && source) previewTimer = setTimeout(() => { if (els.auto.checked) run(); }, PREVIEW_DELAY_MS);
+    if (els.auto.checked && source) previewTimer = setTimeout(() => { if (els.auto.checked) run(true); }, PREVIEW_DELAY_MS);
   }
   els.script.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); }
@@ -86,7 +86,7 @@ function armPreview() {
     els.script.value = generateExample();
     saveScript(storage, els.script.value);
     updateExplain(null);
-    run();
+    run(true);
   });
   els.share.addEventListener("click", async () => {
     const link = shareLink(location.href.split("#")[0], els.script.value);
@@ -124,7 +124,7 @@ function onWorker(e) {
     setStatus("Source ready. Run the script.");
     if (msg.seconds > 300) noteOnce(`Long source (${Math.round(msg.seconds)} s): the browser holds the decoded audio in memory; a very long source may run out.`);
     updateExplain(last ? lastResult(last) : null);
-    if (els.auto.checked) run();
+    if (els.auto.checked) run(true);
   } else if (msg.type === "rendered") {
     if (msg.id !== jobId) return;
     show(msg);
@@ -255,14 +255,18 @@ function audioBufferToWav16(audio) {
   return bytes.buffer;
 }
 
-function run() {
+// `preview` renders only the take's start (auto-preview, source load, "An example");
+// Run (button/Ctrl+Enter) always renders the full take. A preview is labelled and is
+// never downloadable or saved as a take — it is a snippet, not the take.
+function run(previewArg) {
+  const preview = previewArg === true; // the Run button's click passes an event here; only literal true previews
   clearTimeout(previewTimer);
   previewTimer = null;
   if (!source) { setStatus("Drop a WAV first."); return; }
   els.notes.replaceChildren();
-  setStatus("Rendering...");
+  setStatus(preview ? "Rendering preview..." : "Rendering...");
   jobId++;
-  worker.postMessage({ type: "eval", id: jobId, script: els.script.value });
+  worker.postMessage({ type: "eval", id: jobId, script: els.script.value, preview: !!preview });
 }
 
 async function show(msg) {
@@ -270,23 +274,35 @@ async function show(msg) {
   if (last && last.wavUrl) URL.revokeObjectURL(last.wavUrl);
   const wavUrl = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
   const script = els.script.value;
+  const preview = !!msg.preview;
+  const previewSecs = msg.preview_ms != null ? Math.round(msg.preview_ms / 1000) : null;
   const grainsText = msg.edits
     .map((e) => `${e.place_ms} ${e.source_ms} ${e.reversed ? "reversed" : "forward"}`)
     .join("\n") + "\n";
-  last = { wavUrl, grainsText, script, grains: msg.grains, seconds: msg.seconds, edits: msg.edits || [], takeId: await takeId(wav) };
+  last = { wavUrl, grainsText, script, grains: msg.grains, seconds: msg.seconds, edits: msg.edits || [], takeId: await takeId(wav), preview };
   els.player.src = wavUrl;
   els.player.play().catch(() => {});
   if (source && source.isVideo) { drawTimeline(last.edits, msg.seconds); startPictureSync(); } else { stopPictureSync(); }
-  els.outputInfo.textContent = `${msg.grains} grains, ${(wav.length / 1048576).toFixed(2)} MB WAV, rendered in ${msg.render_ms} ms`;
-  setDownload(els.dlWav, wavUrl, "take.wav");
-  setDownload(els.dlGrains, textUrl(grainsText), "take.grains.txt");
-  setDownload(els.dlGk, textUrl(script + "\n"), "take.gk");
+  els.outputInfo.textContent =
+    `${msg.grains} grains, ${(wav.length / 1048576).toFixed(2)} MB WAV, rendered in ${msg.render_ms} ms` +
+    (preview ? ` — Preview · first ${previewSecs} s of the take (Run renders the whole track)` : "");
+  if (preview) {
+    // A snippet is not a take: no WAV/grain downloads, no history entry (Run does both).
+    for (const el of [els.dlWav, els.dlGrains]) { el.removeAttribute("href"); el.classList.add("disabled"); }
+    setDownload(els.dlGk, textUrl(script + "\n"), "take.gk");
+  } else {
+    setDownload(els.dlWav, wavUrl, "take.wav");
+    setDownload(els.dlGrains, textUrl(grainsText), "take.grains.txt");
+    setDownload(els.dlGk, textUrl(script + "\n"), "take.gk");
+  }
   els.notes.replaceChildren(...(msg.notes || []).map((n) => Object.assign(document.createElement("li"), { textContent: n })));
-  setStatus(`Done: ${hashScript(script)}.`);
+  setStatus(preview ? `Preview: ${hashScript(script)}.` : `Done: ${hashScript(script)}.`);
   updateExplain(lastResult(last));
-  takes = addTake(takes, { script, takeId: last.takeId, grains: msg.grains, seconds: msg.seconds, at: Date.now() });
-  saveTakes(storage, takes);
-  renderTakes();
+  if (!preview) {
+    takes = addTake(takes, { script, takeId: last.takeId, grains: msg.grains, seconds: msg.seconds, at: Date.now() });
+    saveTakes(storage, takes);
+    renderTakes();
+  }
 }
 // Picture preview: while the take audio plays, the video shows the grain being heard.
 // Forward grains play from source_ms; reversed grains step backwards frame by frame

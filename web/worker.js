@@ -17,7 +17,9 @@ self.onmessage = async (e) => {
       reply(result.ok ? "loaded" : "failed", result);
     } else if (msg.type === "eval") {
       const t0 = performance.now();
-      const result = JSON.parse(gk.eval(msg.script));
+      // A preview renders only the take's start (the page's auto-preview on a long source);
+      // Run sends a full eval and gets the CLI's bytes. Both carry the flag back for labelling.
+      const result = JSON.parse(msg.preview ? gk.eval_preview(msg.script) : gk.eval(msg.script));
       result.render_ms = Math.round(performance.now() - t0);
       reply(result.ok ? "rendered" : "failed", result);
     } else if (msg.type === "operators") {

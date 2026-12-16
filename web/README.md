@@ -20,8 +20,14 @@ in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Outpu
   the CLI. A video whose audio track the browser cannot decode is refused with a note.
 - Write a script in the language (`docs/language.md`), join statements with `|` or a
   new line. `seed N` makes a run repeatable.
-- **Run** (Ctrl+Enter) renders; **auto-preview** renders after every source load, "An example", and
-  600 ms after the last script edit (pauses shorter than that coalesce into one render).
+- **Run** (Ctrl+Enter) renders the whole track, byte-identical to the CLI take.
+- **auto-preview** (after every source load, "An example", and 600 ms after the last script edit;
+  pauses shorter than that coalesce into one preview) renders only the take's start — about 16 beats,
+  clamped to 8–20 s — so a long source answers quickly. The script is still evaluated over the whole
+  source (same grid, seed and draws); only the rendering stops at the window, and a grain crossing
+  it is clipped. A preview is labelled "Preview · first Ns", plays in the player, but is **not**
+  downloadable and not saved to Takes — press Run for the full take. Its level differs from the
+  full take's (loudness levelling is global), so judge the shape, not the exact volume.
   Rendering happens in a worker (`worker.js`), so the editor never freezes.
 - The player plays the take; notes from the evaluator (a dropped statement, a refusal)
   appear inline under the script.
