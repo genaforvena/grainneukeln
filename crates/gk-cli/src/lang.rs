@@ -106,6 +106,29 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Never write over the source: `gk -e ... song.mp3 song.wav` would otherwise replace the
+    // source song.mp3 with the render's MP3 beside song.wav.
+    let (wav_path, mp3_path) = output_paths(Path::new(out));
+    for target in [&wav_path, &mp3_path] {
+        if same_file(&resolved, target) {
+            eprintln!(
+                "refusing to overwrite the source {}: OUT {out} would write {}; choose a different output name",
+                resolved.display(),
+                target.display()
+            );
+            return ExitCode::from(2);
+        }
+    }
+    if let Some(d) = &dump {
+        if same_file(&resolved, d) {
+            eprintln!(
+                "refusing to overwrite the source {}: --dump-grains {} is the source; choose another path",
+                resolved.display(),
+                d.display()
+            );
+            return ExitCode::from(2);
+        }
+    }
     let source = match gk_audio::read_source(&resolved) {
         Ok(a) => a,
         Err(e) => {
@@ -216,6 +239,15 @@ pub fn repl(args: &[String]) -> ExitCode {
             continue;
         }
         let out = outdir.join(format!("{next:03}.wav"));
+        if same_file(&resolved, &out) || same_file(&resolved, &out.with_extension("mp3")) {
+            eprintln!(
+                "refusing to overwrite the source {}: {} is the source; move the source or choose another OUTDIR",
+                resolved.display(),
+                out.display()
+            );
+            next += 1;
+            continue;
+        }
         match run_one(text, &source, &an, &out, None) {
             Ok(o) => {
                 for note in &o.notes {
@@ -283,14 +315,38 @@ fn run_script(
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).
 /// An OUT that is an existing directory gets `out.wav` inside it, like the amc form's output dir;
 /// any other OUT is a file name whose extension is replaced (`out.mp3` also writes `out.wav`).
-fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf, (u8, String)> {
-    let wav: PathBuf = if out.is_dir() {
+/// The WAV and MP3 paths an OUT names: a directory gets `out.wav`/`out.mp3` inside it; a
+/// `.wav` name keeps its extension; any other name has its extension replaced.
+fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
+    let wav = if out.is_dir() {
         out.join("out.wav")
     } else if out.extension().is_some_and(|x| x == "wav") {
         out.to_path_buf()
     } else {
         out.with_extension("wav")
     };
+    let mp3 = wav.with_extension("mp3");
+    (wav, mp3)
+}
+
+/// True when two paths name the same file, including through a symlink or a different spelling;
+/// the second path may not exist yet (its parent is canonicalised).
+fn same_file(a: &Path, b: &Path) -> bool {
+    fn norm(p: &Path) -> Option<PathBuf> {
+        if let Ok(c) = fs::canonicalize(p) {
+            return Some(c);
+        }
+        let parent = p
+            .parent()
+            .filter(|x| !x.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        Some(fs::canonicalize(parent).ok()?.join(p.file_name()?))
+    }
+    matches!((norm(a), norm(b)), (Some(x), Some(y)) if x == y)
+}
+
+fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf, (u8, String)> {
+    let (wav, mp3) = output_paths(out);
     for s in audio.samples.iter_mut() {
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
     }
@@ -313,12 +369,11 @@ fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf,
         .map_err(gk_audio::AudioError::Io)
         .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &audio))
         .and_then(|()| {
-            let mp3 = gk_audio::encode_mp3(&audio)?;
-            fs::write(wav.with_extension("mp3"), mp3).map_err(gk_audio::AudioError::Io)
+            let bytes = gk_audio::encode_mp3(&audio)?;
+            fs::write(&mp3, bytes).map_err(gk_audio::AudioError::Io)
         });
     match result {
         Ok(()) => {
-            let mp3 = wav.with_extension("mp3");
             println!(
                 "wrote {} and {} ({grains} grains, {} frames at {} Hz)",
                 wav.display(),

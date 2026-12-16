@@ -1,0 +1,121 @@
+//! A render must never write over its own source: `gk -e 'grid 2' song.mp3 song.wav` writes
+//! song.wav and song.mp3, which would silently replace the source song.mp3.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Mono 16-bit 22050 Hz WAV of `frames` zero samples (44-byte header).
+fn write_silent_wav(path: &Path, frames: u32) {
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    b.resize(44 + data_len as usize, 0);
+    std::fs::write(path, b).expect("write the fixture WAV");
+}
+
+fn gk(args: &[&std::ffi::OsStr]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(args)
+        .output()
+        .expect("the CLI runs")
+}
+
+#[test]
+fn out_naming_the_source_wav_is_refused() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-wav-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("same.wav");
+    write_silent_wav(&src, 44100);
+    let before = std::fs::read(&src).expect("read source");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        src.as_os_str(),
+    ]);
+    let after = std::fs::read(&src).expect("source still there");
+    let err = String::from_utf8_lossy(&run.stderr);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(run.status.code(), Some(2), "refused: {err}");
+    assert!(err.contains("refusing to overwrite the source"), "{err}");
+    assert_eq!(before, after, "the source bytes are untouched");
+}
+
+#[test]
+fn out_with_the_source_mp3_stem_is_refused() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-mp3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let wav = dir.join("song.wav");
+    write_silent_wav(&wav, 44100);
+    // Producing the render writes song.mp3; delete song.wav so only the MP3 is the source.
+    let made = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        wav.as_os_str(),
+        dir.join("seed.wav").as_os_str(),
+    ]);
+    assert!(made.status.success(), "seed render: {made:?}");
+    std::fs::rename(dir.join("seed.wav"), &wav).expect("rename wav");
+    std::fs::rename(dir.join("seed.mp3"), dir.join("song.mp3")).expect("rename mp3");
+    let src = dir.join("song.mp3");
+    let before = std::fs::read(&src).expect("read source");
+    let out = dir.join("song.wav");
+    std::fs::remove_file(&out).expect("remove the intermediate wav");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 4".as_ref(),
+        src.as_os_str(),
+        out.as_os_str(),
+    ]);
+    let after = std::fs::read(&src).expect("source still there");
+    let err = String::from_utf8_lossy(&run.stderr);
+    let out_exists = out.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(run.status.code(), Some(2), "refused: {err}");
+    assert!(err.contains("refusing to overwrite the source"), "{err}");
+    assert_eq!(before, after, "the source MP3 bytes are untouched");
+    assert!(!out_exists, "no partial output was written");
+}
+
+#[test]
+fn dump_grains_naming_the_source_is_refused() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-dump-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let before = std::fs::read(&src).expect("read source");
+    let out = dir.join("out.wav");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        out.as_os_str(),
+        "--dump-grains".as_ref(),
+        src.as_os_str(),
+    ]);
+    let after = std::fs::read(&src).expect("source still there");
+    let err = String::from_utf8_lossy(&run.stderr);
+    let out_exists = out.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(run.status.code(), Some(2), "refused: {err}");
+    assert!(err.contains("refusing to overwrite the source"), "{err}");
+    assert_eq!(before, after, "the source bytes are untouched");
+    assert!(!out_exists, "nothing was rendered");
+}

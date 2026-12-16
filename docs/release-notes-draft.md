@@ -4,6 +4,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A render never overwrites its source:** `gk -e 'grid 2' song.mp3 song.wav` writes `song.wav` and
+  `song.mp3`, which used to replace the source MP3 silently; an OUT, `--dump-grains` path or REPL take
+  that resolves to the source is refused with exit 2 and nothing is written (test
+  `lang_source_overwrite.rs`).
+
 - **Legacy surfaces removed (2026-12-16):** the `amc` command line, terminal UI, cutter, phone remote
   (pult), Uxn control, series sweeps and the crates that served them (`gk-cutter`, `gk-feedback`,
   `gk-mix`, `gk-pult`, `gk-series`, `gk-tui`, `gk-uxn`, `uxn_ctrl/`) are gone. `gk` is the gk script
