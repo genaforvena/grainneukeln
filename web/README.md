@@ -16,7 +16,8 @@ in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Outpu
   being heard (from the edit list: `place_ms`/`source_ms`/`reversed`/`len_ms`), and a
   timeline strip shows one bar per grain — click a bar to hear from there. Forward grains
   play; reversed grains step backwards frame by frame (a video element cannot play in
-  reverse). No muxed video is exported: downloads stay WAV + grain log + script, as in
+  reverse). When the take is longer than the clip, the picture source time wraps and loops
+  through the clip instead of freezing on the last frame. No muxed video is exported: downloads stay WAV + grain log + script, as in
   the CLI. A video whose audio track the browser cannot decode is refused with a note.
 - Write a script in the language (`docs/language.md`), join statements with `|` or a
   new line. `seed N` makes a run repeatable.

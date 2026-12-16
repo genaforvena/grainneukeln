@@ -45,6 +45,9 @@ the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous 
   separator", and the rest of the script runs. Write `grid 2 | pat tresillo`, not `grid 2; pat tresillo`.
 - A `|` inside a double-quoted string does not separate statements. Quote a slot string only when it has a
   space or a `|`: `pat "x..x | x.x."` needs the quotes (one pattern, two bars), `pat x..x..x.` does not.
+- Inside a double-quoted string, `\"` is a literal quote and `\\` a literal backslash; both the outer script
+  and the quoted argument of `mix` use this escaping, so `mix "grid 1 | mix \"pat bembe\""` stays one script
+  and the inner mix is refused as a nested mix rather than split at the quote (f75c8c4).
 - Inside a quoted slot string every character is a slot, so `#` there is a hit, not a comment:
   `pat "x#x#"` is four hits, while `pat x..x # x..x` is the pattern `x..x` followed by a comment.
   Hits are `x X 1 # o`, rests `. - _ 0`; spaces are ignored inside the string.

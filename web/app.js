@@ -340,14 +340,18 @@ function startPictureSync() {
     markLive(live ? live.place_ms : null);
     if (!live || live.source_ms == null) { if (!els.preview.paused) els.preview.pause(); return; }
     const offsetMs = tMs - live.place_ms;
-    const targetMs = live.reversed ? live.source_ms + (live.len_ms || 0) - offsetMs : live.source_ms + offsetMs;
+    const rawMs = live.reversed ? live.source_ms + (live.len_ms || 0) - offsetMs : live.source_ms + offsetMs;
     const dur = els.preview.duration;
-    if (Number.isFinite(dur) && dur > 0 && targetMs / 1000 >= dur - 0.05) {
-      // The take outruns the clip: loop the picture so it does not freeze on its last frame.
-      els.preview.currentTime = 0;
-      if (!els.preview.paused) { /* keep playing from the loop point */ }
+    // The take can outrun the clip (repeat/stretch): wrap the source time so the picture
+    // keeps moving through the clip instead of freezing on its last frame. Before metadata
+    // loads (`dur` NaN) the unwrapped target is the best estimate.
+    let target = rawMs / 1000;
+    if (Number.isFinite(dur) && dur > 0) {
+      target = ((target % dur) + dur) % dur;
+      target = Math.min(target, Math.max(0, dur - 0.05));
+    } else {
+      target = Math.max(0, target);
     }
-    const target = Math.max(0, Math.min(Number.isFinite(dur) && dur > 0 ? dur - 0.05 : targetMs / 1000, targetMs / 1000));
     if (live.reversed) {
       if (!els.preview.paused) els.preview.pause();
       if (Math.abs(els.preview.currentTime - target) > 0.04) els.preview.currentTime = target;
