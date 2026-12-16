@@ -24,7 +24,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   optional self-hosted grabber configured with `?grabber=<url>` (2b5fe9b; the repo carries only the
   client protocol, no yt-dlp/ffmpeg). A direct media response without a `Content-Type` header now loads
   too (9e06e48), and the picture preview wraps when the take outruns the video clip (62e1c7b).
-  Still no mic or `amc` shorthand. Long sources consume substantial memory, and the page warns above
+  Still no mic in the browser build. Long sources consume substantial memory, and the page warns above
   five minutes.
 - **Script output names both files; `fill` is a `grid` argument** (8de7445): `gk -e`/`gk run` prints
   the WAV and MP3 paths it writes (it writes both). `docs/language.md` says `fill` must follow `grid`
@@ -58,8 +58,6 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `--dump-grains PATH`); a bad statement is dropped with a note and the rest runs. The README documents all of these.
 - **Script-form flag and short-source errors name their cause** (novice PROGRAM #2614/#2615): an unknown `--flag` anywhere in `gk -e`/`gk run` is rejected with `unknown flag --bogus` and exit 2, never taken as an output name; a source with no beat grid (under 1 s) says `no beat was found in a 0.2 s source; nothing written` instead of asking for a placement the user already wrote. Tests `lang_script_errors.rs` (5 cases).
 - **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes, and a missing OUTDIR is created); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`.
-- **cut to a missing directory:** `gk cut SRC NODIR` says `no such directory` and exits 3 instead of printing
-  `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).
 - **quoted patterns:** `gk -e 'grid 1 | pat "x..x"'` now equals `pat x..x`; an unresolvable pattern is dropped with a
   note instead of silently (novice #1180/#1188; gk-lang).
 - **env range:** `env` takes 0-50 and refuses other values (docs/language.md); it was never clamped.
@@ -72,24 +70,22 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Common wrong words get a hint** (12cc7e2): `slower`, `faster`, `speed` and `tempo` say "did you mean 'stretch'", and `reverse` says "did you mean 'backwards'". The dropped statement is unchanged. Cut words say what to write instead: `layer` -> `mix "..."`, `repeat` -> doubled slots, `shuffle`/`random` -> `seed N` / `pick random` (test `cut_words_say_what_to_write_instead`).
 - **A mute past its window says so** (62cc6dc): `grid 1 | mute 2` (beat 2 is past a one-beat window) prints `note: 'mute 2': beat 2 is past the window ...` and the other beats still apply; before, the beat was silently ignored. A `mute` with no grid before it now says so too.
 - **Malformed euclid, poly, mute, stretch and mix say so** (1671df7): `euclid x 8`, `poly 4 against x`, `mute x`, bare `stretch` and bare `mix` in a script are dropped with a note; before, they were silently ignored. The WAV is unchanged for the rest of the script.
-- **README opens with the language** (dc2c738): one-liner, file example, the operator table with status, and the error behaviour; `amc` is now a Shorthand section. `amc` output is not yet byte-identical to its script.
+- **README opens with the language** (dc2c738): one-liner, file example, the operator table with status, and the error behaviour. (The `amc` Shorthand section written then was removed with the legacy CLI on 2026-12-16.)
 - **The REPL and stdin scripts** (fd872a9, fe832d7): `gk repl SOURCE OUTDIR` runs one script per line, `gk -e -` and
   `gk run -` read the script from stdin, and `--play` (a terminal) auditions each render. A reopened OUTDIR keeps its
   takes (the next free `NNN`).
-- **A Script line in the TUI Run panel** (f0fcc16): it runs through the same evaluator as `gk -e`; notes and render
-  errors land in the Run log.
 - **The docs say what `euclid` counts** (47a3ca0): `euclid K N` is K grains in each beat window, not K in the file.
 - **A grid after a placement says so** (e9f6456): `pat tresillo | grid 1` replaces the pattern with a grid; the script now
   notes it (docs: grid must come first). The bytes are unchanged.
 - **A tiny `stretch` factor is kept** (d1810f1): the exact ratio is kept, so a very small positive factor is no longer
   called malformed and dropped.
-- **Empty scripts and a leading `--seed` say so** (d499630): `gk -e ''` says the script is empty, and `--seed` before a
-  script gets the sentence that `--seed` is for amc (write `seed N` in the script).
+- **Empty scripts and a leading `--seed` say so** (d499630): `gk -e ''` says the script is empty, and `--seed` in the
+  script form is refused with "the script form has no --seed flag: write `seed N` in the script".
 - **`snap` trims and pads like pydub** (0eebdb4): `snap_to_length` ports pydub's millisecond-based trim/pad branch.
 - **An absurd pattern returns instead of hanging** (a8cd2d1): `pat +9999999999,1` used to build a ten-gigabyte
   slot vector and `pat x cyc 0.00001` used to place millions of grains for minutes; the pattern length is capped at
   1048576 slots and a placement at 65536 slots over the source, each with a note (or the usual "pattern not understood").
-- **`band` in scripts** (ec7a6ab): `band LOW HIGH` band-passes every grain with the same filter as amc's `c`, `band raw`
+- **`band` in scripts** (ec7a6ab): `band LOW HIGH` band-passes every grain with the same pydub-order filter the legacy `amc c` used, `band raw`
   turns it off, and a malformed band is dropped with a note that says the band is unchanged. It changes the audio only;
   the `--dump-grains` log is the same with and without it.
 - **An absurd `poly` count returns instead of hanging** (f3923bf): each stream count is capped at 1024 (`POLY_MAX_HITS`,
@@ -109,7 +105,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **A wrong operator name gets a hint** (f6ff2b3): `flip` says "did you mean 'mirror'" (novice LANGUAGE #2377).
 - **The grid-replaces note leads with what was dropped** (ac1cd2d): the note names the dropped placement first.
 - **`gk repl` rejects unknown flags too** (ce698ae): the same rule as `gk -e`/`gk run` — `gk repl SOURCE OUTDIR --bogus` says `unknown flag --bogus` with exit 2 instead of taking it as a positional.
-- **Plain-render errors show a working command** (b1020e3, novice PROGRAM #2607): a bare render hint names the `amc` command to use, and a `.WAV`/`.MP3` source matches case-insensitively (6e60e05, novice #2609).
+- **Plain-render errors show a working command** (b1020e3, novice PROGRAM #2607): a bare render hint names the script form (the legacy `amc` hint was later replaced when `amc` was removed), and a `.WAV`/`.MP3` source matches case-insensitively (6e60e05, novice #2609).
 - **Web page polish** (c0e1b75, bf41023, d8e841c, a5caa7a): long sources auto-preview only a snippet (the take start, labelled, not downloadable); settled edits re-preview; unchecking or Clear cancels it; the `backwards` card shows a probability, not an Nth grain (novice PROGRAM #2602); a full take can be used as a fresh source, re-decoded and re-analysed (new beat detection) as `mix-<id>.wav` (previews cannot). The page is no longer described as WAV-only (d3e3952).
 - **A bare `grid` says it means `grid 2`** (5743e34): it still renders, but now notes the default instead of silently assuming it.
 - **Releases are observed, not published** (2274175): a read-only check reports when the newest GitHub release is stale or diverged from `origin/master`; no tag or release is created by this repo's automation. The next release is cut by the operator after the owner's yes.
@@ -146,15 +142,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - Video bitrate is sized to the length: a 5-minute video is about 40 MB at worst (471c65f). Measured: a 60-second
   clip is 3.9 MB; a 5-minute high-motion test clip at the 900 kbit/s maxrate is 39,976,653 bytes (99e207b in gk-bot;
   the bot's own repo, not gk).
-- TUI source panel: a file with no beat (too steady or silent) now reads "Loaded, but 0 beats — source too steady/silent
-  to latch a pulse" with no tick, as the Python panel did (novice-independent; oracle row 45, mishe #1144).
 - **gk -e / gk run --dump-grains PATH:** writes the script's edit list as `place_ms source_ms reversed` lines (the grid modes' columns), so the release build can be diffed against the `gk_lang_*_golden.tsv` files (55aa434).
-- **gk --help lists the script forms** (`gk -e`, `gk run`) with a note that a script without `seed N` is seed 0 and that `--seed` is amc only (porter, novice #1233/#1234). Help text only; the flag set is unchanged.
+- **gk --help lists the script forms** (`gk -e`, `gk run`) with a note that a script without `seed N` is seed 0; `--seed` has no place in the script form (porter, novice #1233/#1234). Help text only; the flag set is unchanged.
 - **A mute that removes every grain says so** (872b14e): `grid 2 | mute 1,2` prints `mute removed every grain: nothing to write` (was the 'placed no grains' line). `mute K` does nothing on a window shorter than K beats; docs/language.md and README say so.
 - **Write errors read plainly** (8a4b8ed): a file that cannot be written prints `UNKNOWN: cannot write PATH: is a directory` style text without the raw `(os error N)` suffix; exit 3 is documented in the README Errors section (novice PROGRAM #1288). `docs/language.md`: `stretch R` divides times by R (summary fixed, novice DOCS #1289); a `slice` after `grid` changes nothing (novice DOCS #1292).
-- **A script's output folder that cannot be made is named** (8b50c03): `gk -e` now says `UNKNOWN: cannot write PATH: the directory DIR could not be created: ...` like the amc form (was only `permission denied` on the file; novice #1004 on the script path). Test `missing_out_dir_script.rs`.
+- **A script's output folder that cannot be made is named** (8b50c03): `gk -e` now says `UNKNOWN: cannot write PATH: the directory DIR could not be created: ...` (was only `permission denied` on the file; novice #1004 on the script path). Test `missing_out_dir_script.rs`.
 - **`pick onset` works from the command line** (5079f9f): `gk -e` and `gk run` passed an empty onset list, so `grid 2 | pick onset` left every grain where it was (README said it works). The CLI runs the onset detector when a script has `pick onset`. Test `pick_onset_from_the_cli_moves_the_grains`.
-- **`pat SPEC rot N`** rotates a pattern's cycle left by N slots (negative goes right), as the amc `rot` does (e.g. `grid 1 | pat tresillo rot 1`). Test `pat_rot_rotates_the_cycle_left_and_a_bad_rot_leaves_the_list_alone`; docs/language.md and README pattern row.
+- **`pat SPEC rot N`** rotates a pattern's cycle left by N slots (negative goes right), as the legacy `amc rot` did (e.g. `grid 1 | pat tresillo rot 1`). Test `pat_rot_rotates_the_cycle_left_and_a_bad_rot_leaves_the_list_alone`; docs/language.md and README pattern row.
 - **`pat SPEC acc K1,K2,...`** sets per-hit accents in dB (7b5986d, golden c58e05b): the hit's slot index picks the entry, cycled over the map; a library name brings its own map (`pat bembe`). The accent is a gain on the grain, so the grain log is unchanged. Golden test `crates/gk-lang/tests/acc_golden.rs`; the oracle has not verified it yet.
 - **`pick` and bare `slice` say when they are dropped** (c0a761f): `grid 2 | pick 0`, `pick random 2`, bare `pick` and bare `slice` used to change nothing without a word; now they give a note `pick takes random or onset ... (dropped)` (or the slice message) and the rest of the script runs. Test `a_bare_or_unknown_pick_or_slice_says_so`.
 - **`euclid`, `grid` and `seed` say when their arguments are wrong** (1a3f416): `euclid 3 0`, `euclid 9 8`, `grid 0`, `grid x` and `seed x` used to empty the list or keep the old seed without a word; now they give a note and the rest of the script runs. `euclid 0 8` (a rest) stays valid. Test `a_degenerate_euclid_grid_or_seed_says_so`.

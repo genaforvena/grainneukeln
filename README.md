@@ -2,8 +2,8 @@
 
 gk takes a piece of audio you already have — a song, a field recording, a voice memo — finds its beat
 (or invents one), cuts it into tiny pieces called **grains**, and stitches them back together into a
-new track that keeps the original's pulse. You steer the result with a short scripting language, or
-from a terminal UI if you prefer buttons.
+new track that keeps the original's pulse. You steer the result with a short scripting language,
+or in a browser tab.
 
 It is one program with no runtime, no Python and no ffmpeg: download it, run it.
 
