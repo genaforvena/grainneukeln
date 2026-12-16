@@ -1675,6 +1675,12 @@ mod tests {
         assert!(!late.notes[0].contains("(dropped)"));
         assert!(parse("grid 1 | pat tresillo").notes.is_empty());
         assert!(parse("grid 1 | grid 2 | pat tresillo").notes.is_empty());
+        // A transform between two grids is also silent, like grid | grid: the later grid replaces
+        // the whole list, so `grid 2 | pick onset | grid 3` is identical to `grid 3`.
+        assert!(parse("grid 2 | pick onset | grid 3")
+            .notes
+            .iter()
+            .all(|n| !n.contains("grid replaces")));
         // A dropped pattern placed nothing, so a grid after it has nothing to replace.
         assert!(parse("pat nosuchpattern | grid 1")
             .notes

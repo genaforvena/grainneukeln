@@ -103,7 +103,9 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   A `grid` after another placement replaces its grains and reports that in a note that starts with
   `your pattern was dropped`.
   A later `grid` also replaces an earlier `grid` silently (no note: both are `grid`): `grid 2 | grid 4` is
-  byte-identical to `grid 4` (checked on the 120 BPM click: sha256 6d838efe…, 6 grains).
+  byte-identical to `grid 4` (checked on the 120 BPM click: sha256 6d838efe…, 6 grains). Transforms in
+  between do not change that: `grid 2 | pick onset | grid 3` is also silent and its grain log is
+  byte-identical to `grid 3` (checked: sha256 28858018…, 5 grains on `real_rhythm_100bpm.wav`).
 - **Placements** (`euclid`, `pat`) replace the list with grains on the pattern's slots. Their cycle is their
   own, not the grid's: `pat` uses the pattern's cycle (tresillo: 2 beats, `x...`: 1 beat); `cyc C` sets it in
   beats, so it only changes a pattern whose own cycle differs (`pat tresillo cyc 2` changes nothing, it is
