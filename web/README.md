@@ -34,6 +34,10 @@ in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Outpu
 - Download the WAV, the grain log (`place_ms source_ms reversed`), or the script.
   Takes are kept (script + the WAV's SHA-256 prefix) and can be reloaded; the script is saved in
   `localStorage`.
+- **Use mix as source** takes the current full take's WAV (named `mix-<id>.wav`), decodes it and
+  analyses it again as a fresh source: beat detection runs on the mix itself, as if it were a
+  brand-new file. The mix source is audio-only (a video picture preview belongs to the original
+  source). A preview is a snippet and cannot become the source; only a full Run can.
 - **Share link** puts the script in the URL fragment (never sent to a server).
 
 ## What it does not do

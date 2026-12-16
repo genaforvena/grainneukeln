@@ -652,3 +652,12 @@ takes dropped/downloaded files. A future step may add a self-hosted grabber the 
 with a real-browser check on a real YouTube link before any claim; direct CORS-permitting URLs alone
 would cover neither YouTube nor Twitch. Snippet preview landed first so a grabbed long source stays
 responsive either way.
+
+Update 2026-12-16 (owner feedback via operator, web mix-as-source): after a full Run, the page's
+"Use mix as source" button sends the rendered WAV bytes through the worker's `load` again, so
+`gk_eval::analyse` performs fresh beat detection on the mix as a new audio-only source named
+`mix-<takeId>.wav`. Previews stay source-ineligible (they are not full takes and have no download).
+The original source's analysis is never reused; the source line shows the mix's own duration and
+beat ms. Chromium check: a 12 s click source (beat 499 ms) rendered with `seed 7 | grid 1 | stretch 0.5`
+became `mix-aa3a9593.wav` at 24.5 s and beat 998 ms; a full Run over the mix rendered, and a preview
+disabled the control. A 4 s video source became `mix-2300491e.wav` and turned the picture preview off.

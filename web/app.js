@@ -11,7 +11,7 @@ const els = {
   run: $("run"), auto: $("auto"), example: $("example"), share: $("share"), clear: $("clear"),
   status: $("status"), notes: $("notes"), player: $("player"), preview: $("preview"),
   previewTitle: $("preview-title"), timeline: $("timeline"), explain: $("explain"),
-  dlWav: $("dl-wav"), dlGrains: $("dl-grains"), dlGk: $("dl-gk"), outputInfo: $("output-info"),
+  dlWav: $("dl-wav"), dlGrains: $("dl-grains"), dlGk: $("dl-gk"), useSource: $("use-source"), outputInfo: $("output-info"),
   takes: $("takes"), operators: $("operators"),
 };
 
@@ -19,7 +19,7 @@ const storage = (() => { try { return window.localStorage; } catch (e) { return 
 const worker = new Worker("worker.js", { type: "module" });
 let source = null;       // {name, videoUrl|null, isVideo}
 let takes = loadTakes(storage);
-let last = null;        // {wavUrl, grainsText, script, takeId, grains, seconds, edits}
+let last = null;        // {wavUrl, wavBlob, grainsText, script, takeId, grains, seconds, edits, preview}
 let sourceBeatMs = null;
 let jobId = 0;
 let sourceJob = 0;
@@ -51,6 +51,7 @@ function armPreview() {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); }
   });
   els.run.addEventListener("click", run);
+  els.useSource.addEventListener("click", useMixAsSource);
   els.drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); els.file.click(); } });
   els.file.addEventListener("change", () => els.file.files[0] && loadSource(els.file.files[0]));
   ["dragenter", "dragover"].forEach((t) => els.drop.addEventListener(t, (e) => { e.preventDefault(); els.drop.classList.add("over"); }));
@@ -149,6 +150,7 @@ function clearOutput() {
   stopPictureSync();
   els.timeline.replaceChildren();
   for (const el of [els.dlWav, els.dlGrains, els.dlGk]) { el.removeAttribute("href"); el.classList.add("disabled"); }
+  els.useSource.disabled = true;
 }
 
 async function loadSource(file) {
@@ -251,20 +253,22 @@ function run(previewArg) {
 async function show(msg) {
   const wav = base64ToBytes(msg.wav);
   if (last && last.wavUrl) URL.revokeObjectURL(last.wavUrl);
-  const wavUrl = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+  const wavBlob = new Blob([wav], { type: "audio/wav" });
+  const wavUrl = URL.createObjectURL(wavBlob);
   const script = els.script.value;
   const preview = !!msg.preview;
   const previewSecs = msg.preview_ms != null ? Math.round(msg.preview_ms / 1000) : null;
   const grainsText = msg.edits
     .map((e) => `${e.place_ms} ${e.source_ms} ${e.reversed ? "reversed" : "forward"}`)
     .join("\n") + "\n";
-  last = { wavUrl, grainsText, script, grains: msg.grains, seconds: msg.seconds, edits: msg.edits || [], takeId: await takeId(wav), preview };
+  last = { wavUrl, wavBlob, grainsText, script, grains: msg.grains, seconds: msg.seconds, edits: msg.edits || [], takeId: await takeId(wav), preview };
   els.player.src = wavUrl;
   els.player.play().catch(() => {});
   if (source && source.isVideo) { drawTimeline(last.edits, msg.seconds); startPictureSync(); } else { stopPictureSync(); }
   els.outputInfo.textContent =
     `${msg.grains} grains, ${(wav.length / 1048576).toFixed(2)} MB WAV, rendered in ${msg.render_ms} ms` +
     (preview ? ` — Preview · first ${previewSecs} s of the take (Run renders the whole track)` : "");
+  els.useSource.disabled = preview;
   if (preview) {
     // A snippet is not a take: no WAV/grain downloads, no history entry (Run does both).
     for (const el of [els.dlWav, els.dlGrains]) { el.removeAttribute("href"); el.classList.add("disabled"); }
@@ -283,6 +287,22 @@ async function show(msg) {
     renderTakes();
   }
 }
+
+// Take the current full take's WAV and decode + analyse it again as a fresh source.
+// loadSource sends the bytes to the worker's `load`, so beat detection runs on the mix
+// itself, not on the original source's analysis. A preview is only a snippet and cannot
+// become the source.
+function useMixAsSource() {
+  if (!last || last.preview) return;
+  const name = `mix-${last.takeId.slice(0, 8)}.wav`;
+  const file = new File([last.wavBlob], name, { type: "audio/wav" });
+  clearTimeout(previewTimer);
+  previewTimer = null;
+  clearOutput();
+  setStatus("Analysing mix as a new source...");
+  loadSource(file);
+}
+
 // Picture preview: while the take audio plays, the video shows the grain being heard.
 // Forward grains play from source_ms; reversed grains step backwards frame by frame
 // (throttled) — a video element cannot play backwards, so the seek does the work.
