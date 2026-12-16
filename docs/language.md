@@ -296,8 +296,9 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
   nothing is written (`refusing to overwrite the source ...`): `gk -e 'grid 2' song.mp3 song.wav`
   would write `song.wav` and `song.mp3`, replacing the source MP3. A `--dump-grains` path that names
   the render's own WAV or MP3 output is refused the same way (`refusing to overwrite the output ...`),
-  instead of being silently replaced by the audio. The REPL skips a take number
-  that collides with the source.
+  instead of being silently replaced by the audio. With `gk run FILE`, an OUT or `--dump-grains` that
+  names FILE is refused with `refusing to overwrite the script ...`, and nothing is written. The REPL
+  skips a take number that collides with the source.
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
   hide it. The note never carries user content to a log.
 

@@ -106,6 +106,12 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // `gk run FILE` reads a script file; a render or grain log must not replace it either.
+    let script_file = if mode == "run" && text_arg != "-" {
+        Some(Path::new(text_arg))
+    } else {
+        None
+    };
     // Never write over the source: `gk -e ... song.mp3 song.wav` would otherwise replace the
     // source song.mp3 with the render's MP3 beside song.wav.
     let (wav_path, mp3_path) = output_paths(Path::new(out));
@@ -119,6 +125,18 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     }
+    if let Some(s) = script_file {
+        for target in [&wav_path, &mp3_path] {
+            if same_file(s, target) {
+                eprintln!(
+                    "refusing to overwrite the script {}: OUT {out} would write {}; choose a different output name",
+                    s.display(),
+                    target.display()
+                );
+                return ExitCode::from(2);
+            }
+        }
+    }
     if let Some(d) = &dump {
         if same_file(&resolved, d) {
             eprintln!(
@@ -127,6 +145,16 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
                 d.display()
             );
             return ExitCode::from(2);
+        }
+        if let Some(s) = script_file {
+            if same_file(s, d) {
+                eprintln!(
+                    "refusing to overwrite the script {}: --dump-grains {} is the script; choose another path",
+                    s.display(),
+                    d.display()
+                );
+                return ExitCode::from(2);
+            }
         }
         for target in [&wav_path, &mp3_path] {
             if same_file(target, d) {

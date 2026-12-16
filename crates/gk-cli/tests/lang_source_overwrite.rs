@@ -152,3 +152,66 @@ fn dump_grains_naming_the_source_is_refused() {
     assert_eq!(before, after, "the source bytes are untouched");
     assert!(!out_exists, "nothing was rendered");
 }
+
+#[test]
+fn dump_grains_naming_the_script_is_refused() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-dump-script-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let script = dir.join("script.gk");
+    let text = b"grid 2\n";
+    std::fs::write(&script, text).expect("write script");
+    let out = dir.join("out.wav");
+    let run = gk(&[
+        "run".as_ref(),
+        script.as_os_str(),
+        src.as_os_str(),
+        out.as_os_str(),
+        "--dump-grains".as_ref(),
+        script.as_os_str(),
+    ]);
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "refused: {err}");
+    assert!(err.contains("refusing to overwrite the script"), "{err}");
+    assert!(err.contains("--dump-grains"), "{err}");
+    assert_eq!(std::fs::read(&script).expect("script still there"), text);
+    assert!(!out.exists(), "nothing was rendered");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn out_naming_the_script_is_refused() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-script-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let text = b"grid 2\n";
+    // A script file whose name is the WAV or the MP3 sibling the OUT would write.
+    for script_name in ["take.wav", "take.mp3"] {
+        let script = dir.join(script_name);
+        std::fs::write(&script, text).expect("write script");
+        let out = dir.join("take.wav");
+        let run = gk(&[
+            "run".as_ref(),
+            script.as_os_str(),
+            src.as_os_str(),
+            out.as_os_str(),
+        ]);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "{script_name} refused: {err}");
+        assert!(err.contains("refusing to overwrite the script"), "{err}");
+        assert_eq!(
+            std::fs::read(&script).expect("script still there"),
+            text,
+            "{script_name} bytes are untouched"
+        );
+        assert!(!dir.join("take.wav").exists() || script_name == "take.wav");
+        let _ = std::fs::remove_file(&script);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

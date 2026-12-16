@@ -6,9 +6,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 - **A render never overwrites its source:** `gk -e 'grid 2' song.mp3 song.wav` writes `song.wav` and
   `song.mp3`, which used to replace the source MP3 silently; an OUT, `--dump-grains` path or REPL take
-  that resolves to the source is refused with exit 2 and nothing is written (test
-  `lang_source_overwrite.rs`). A `--dump-grains` path that names the render's own WAV or MP3 output is
-  refused the same way; before, the grain log was written and then silently replaced by the audio.
+  that resolves to the source, or with `gk run` to the script file, is refused with exit 2 and
+  nothing is written (tests `lang_source_overwrite.rs`). A `--dump-grains` path that names the
+  render's own WAV or MP3 output is refused the same way; before, the grain log was written and
+  then silently replaced by the audio (or replaced the script file).
 
 - **Legacy surfaces removed (2026-12-16):** the `amc` command line, terminal UI, cutter, phone remote
   (pult), Uxn control, series sweeps and the crates that served them (`gk-cutter`, `gk-feedback`,
