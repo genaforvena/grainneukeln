@@ -78,12 +78,17 @@ fn run_repl(cli: &Path, extra: &[&str], src: &Path, outdir: &Path, input: &[u8])
         .stderr(Stdio::piped())
         .spawn()
         .expect("the CLI runs");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(input)
-        .expect("write the session");
+    // The CLI may reject a flag or --play and exit before reading stdin, so the pipe can close
+    // under us; BrokenPipe is expected then, not a test failure.
+    let mut stdin = child.stdin.take().expect("stdin");
+    if let Err(e) = stdin.write_all(input) {
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::BrokenPipe,
+            "write the session: {e}"
+        );
+    }
+    drop(stdin);
     let run = child.wait_with_output().expect("the session ends");
     (
         run.status.success(),
