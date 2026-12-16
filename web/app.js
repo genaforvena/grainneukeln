@@ -56,9 +56,13 @@ function init() {
   renderTakes();
   els.script.addEventListener("input", () => {
     saveScript(storage, els.script.value);
-    clearTimeout(previewTimer);
-    if (els.auto.checked && source) previewTimer = setTimeout(run, PREVIEW_DELAY_MS);
+    armPreview();
   });
+  els.auto.addEventListener("change", () => { if (!els.auto.checked) { clearTimeout(previewTimer); previewTimer = null; } });
+function armPreview() {
+    clearTimeout(previewTimer);
+    if (els.auto.checked && source) previewTimer = setTimeout(() => { if (els.auto.checked) run(); }, PREVIEW_DELAY_MS);
+  }
   els.script.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); }
   });
@@ -88,6 +92,7 @@ function init() {
     }
   });
   els.clear.addEventListener("click", () => {
+    clearTimeout(previewTimer); previewTimer = null;
     els.script.value = "";
     saveScript(storage, "");
     setStatus("");
