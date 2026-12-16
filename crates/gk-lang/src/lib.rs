@@ -512,12 +512,23 @@ fn run(
             }
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
-                    // The inner script's own notes (a dropped statement) are not the outer script's
-                    // parse notes: carry them too, or `mix "grid 1 | bogus 3"` drops silently.
-                    notes.extend(sub.notes.iter().cloned());
+                    // The inner script's own notes (a dropped statement) say `(statement N)` with the
+                    // inner numbering; prefix the outer mix's position or the note points at the
+                    // wrong outer statement (novice PROGRAM #2630: inner 'bogus 3' statement 2, outer
+                    // mix is statement 3). Notes raised while evaluating the inner script get the
+                    // same prefix, so every inner note is located the same way.
+                    notes.extend(
+                        sub.notes
+                            .iter()
+                            .map(|n| format!("statement {}'s inner mix: {n}", i + 1)),
+                    );
+                    let before = notes.len();
                     list.extend(run(
                         &sub, beat_ms, total_ms, onsets, seed_value, mix, notes,
                     ));
+                    for note in &mut notes[before..] {
+                        *note = format!("statement {}'s inner mix: {note}", i + 1);
+                    }
                 }
             }
             "slice" => {
@@ -727,7 +738,7 @@ fn run(
 fn mix_script(args: &[String]) -> Option<Script> {
     let [word] = args else { return None };
     let inner = word.strip_prefix('"')?.strip_suffix('"')?;
-    let sub = parse(inner);
+    let sub = parse(&display_text(inner));
     if sub.statements.iter().any(|s| s.op == "mix") {
         return None;
     }
@@ -943,7 +954,17 @@ pub fn split_statements(src: &str) -> Vec<(usize, String)> {
         let line_no = idx + 1;
         let mut cur = String::new();
         let mut in_quotes = false;
-        for ch in raw_line.chars() {
+        let mut chars = raw_line.chars();
+        while let Some(ch) = chars.next() {
+            // Inside quotes, `\"` and `\\` are an escaped character, not the closing quote:
+            // `mix "a | mix \"b | c\""` must stay one quoted script (novice PROGRAM #2630).
+            if in_quotes && ch == '\\' {
+                cur.push(ch);
+                if let Some(next) = chars.next() {
+                    cur.push(next);
+                }
+                continue;
+            }
             match ch {
                 '#' if !in_quotes => break,
                 '"' => {
@@ -982,7 +1003,15 @@ pub fn words(stmt: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut cur = String::new();
     let mut in_quotes = false;
-    for ch in stmt.chars() {
+    let mut chars = stmt.chars();
+    while let Some(ch) = chars.next() {
+        if in_quotes && ch == '\\' {
+            cur.push(ch);
+            if let Some(next) = chars.next() {
+                cur.push(next);
+            }
+            continue;
+        }
         match ch {
             '"' => {
                 in_quotes = !in_quotes;
@@ -1000,6 +1029,42 @@ pub fn words(stmt: &str) -> Vec<String> {
         words.push(cur);
     }
     words
+}
+
+/// The statement as the writer typed it, for notes: `\"` inside a quoted mix script is
+/// quoting syntax, not two characters, so print `"` (novice PROGRAM #2630: the note showed
+/// `mix \"pat bembe\"`, which is not what was typed).
+fn display_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some(n @ ('"' | '\\')) => out.push(n),
+                Some(n) => {
+                    out.push('\\');
+                    out.push(n);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The first `mix` statement inside a `mix "SCRIPT"` argument, as `(inner statement number,
+/// text as written)`: the nested-mix note names that inner statement, not the outer mix
+/// (novice PROGRAM #2630). `None` when the argument is not one quoted script or holds no mix.
+fn nested_inner_mix(args: &[String]) -> Option<(usize, String)> {
+    let [word] = args else { return None };
+    let inner = display_text(word.strip_prefix('"')?.strip_suffix('"')?);
+    split_statements(&inner)
+        .iter()
+        .enumerate()
+        .find(|(_, (_, text))| words(text).first().is_some_and(|w| w == "mix"))
+        .map(|(i, (_, text))| (i + 1, display_text(text.trim())))
 }
 
 /// Parse a whole script. Never fails: a statement that cannot be named is dropped with a note.
@@ -1087,7 +1152,16 @@ pub fn parse(src: &str) -> Script {
             }
             if let Some(problem) = bad_arguments(&op, &parts) {
                 // These statements used to be dropped without a word; say what was dropped and what stayed.
-                let written = text.trim();
+                // A nested mix is refused for its inner statement, which is named inside the problem:
+                // the outer `mix` text would point at the wrong statement (novice PROGRAM #2630).
+                let written = display_text(text.trim());
+                if let Some((inner_no, inner)) = nested_inner_mix(&parts) {
+                    script.notes.push(format!(
+                        "'{inner}' (statement {}'s inner mix, inner statement {inner_no}): {problem} (dropped)",
+                        index + 1
+                    ));
+                    continue;
+                }
                 let at = if is_file {
                     format!("'{written}' (statement {}, line {line})", index + 1)
                 } else {
@@ -1193,14 +1267,11 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             "stretch takes one positive ratio (e.g. stretch 0.5 or stretch 2); the length is unchanged"
                 .into(),
         ),
-        "mix" if mix_script(args).is_none() => Some(match args {
-            // The outer mix is fine; the quoted script holds another one. Name the inner statement,
-            // or the note reads as if the writer's own outer mix were the malformed part
-            // (novice PROGRAM #2271).
-            [_, ..] if args.iter().any(|word| word.trim_matches('"').contains("mix")) => {
-                "the script inside mix contains another mix; a mix cannot be nested (write the inner part without mix, e.g. grid 1 | pat bembe); the list is unchanged".to_string()
-            }
-            _ => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
+        "mix" if mix_script(args).is_none() => Some(match nested_inner_mix(args) {
+            // The outer mix is fine; the quoted script holds another one. The note names the inner
+            // statement (see the call site), or it reads as if the outer mix were malformed.
+            Some(_) => "the script inside mix contains another mix; a mix cannot be nested (write the inner part without mix, e.g. grid 1 | pat bembe); the list is unchanged".to_string(),
+            None => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
         }),
         "band" if parse_band(args).is_none() => Some(
             "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged"
@@ -1705,14 +1776,13 @@ mod tests {
             ),
             grid
         );
-        // A nested mix is named as the inner one: the outer statement is valid (novice PROGRAM #2271).
-        let nested = parse("grid 1 | mix \"mix \\\"pat x...\\\"\"");
+        // A nested mix is named as the inner one, unescaped, not as the outer statement
+        // (novice PROGRAM #2271, #2630: the note pointed at the outer mix and showed \").
+        let nested = parse("grid 2 | mix \"pat tresillo | mix \\\"pat bembe\\\"\"");
         assert_eq!(nested.notes.len(), 1, "{:?}", nested.notes);
-        assert!(
-            nested.notes[0].contains("the script inside mix contains another mix")
-                && !nested.notes[0].contains("mix takes one quoted script"),
-            "{}",
-            nested.notes[0]
+        assert_eq!(
+            nested.notes[0],
+            "'mix \"pat bembe\"' (statement 2's inner mix, inner statement 2): the script inside mix contains another mix; a mix cannot be nested (write the inner part without mix, e.g. grid 1 | pat bembe); the list is unchanged (dropped)"
         );
         assert_eq!(evaluate(&parse("grid 1 | mix pat"), 500.0, 2000.0), grid);
         assert_eq!(
@@ -1731,9 +1801,21 @@ mod tests {
             2000.0,
             &[],
         );
+        // Inner numbering is kept, but located under the outer mix (statement 2 here,
+        // statement 3 in the novice's `grid 2 | pick random | mix ...`; PROGRAM #2630).
         assert_eq!(
             notes,
-            ["'bogus 3' (statement 2): unknown operator 'bogus' (dropped)"]
+            ["statement 2's inner mix: 'bogus 3' (statement 2): unknown operator 'bogus' (dropped)"]
+        );
+        let ((_, notes), _) = evaluate_with_band(
+            &parse("grid 2 | pick random | mix \"grid 1 | bogus 3\""),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert_eq!(
+            notes,
+            ["statement 3's inner mix: 'bogus 3' (statement 2): unknown operator 'bogus' (dropped)"]
         );
         // A malformed argument inside the mix says so too, and the outer list is still the grid's.
         let ((list, notes), _) = evaluate_with_band(
@@ -1749,7 +1831,7 @@ mod tests {
         assert_eq!(
             notes,
             [
-                "'speed 0' (statement 2): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)"
+                "statement 2's inner mix: 'speed 0' (statement 2): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)"
             ]
         );
     }
