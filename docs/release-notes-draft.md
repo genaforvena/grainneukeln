@@ -11,6 +11,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   render's own WAV or MP3 output is refused the same way; before, the grain log was written and
   then silently replaced by the audio (or replaced the script file).
 
+- **Grain log paths:** `gk -e`/`gk run --dump-grains PATH` creates a missing folder for PATH and
+  reports a write failure in plain words (no raw `(os error N)`); a second `--dump-grains` in one
+  command is refused with exit 2 instead of silently keeping the last path (tests
+  `lang_dump_grains.rs`).
+
 - **Legacy surfaces removed (2026-12-16):** the `amc` command line, terminal UI, cutter, phone remote
   (pult), Uxn control, series sweeps and the crates that served them (`gk-cutter`, `gk-feedback`,
   `gk-mix`, `gk-pult`, `gk-series`, `gk-tui`, `gk-uxn`, `uxn_ctrl/`) are gone. `gk` is the gk script
@@ -40,11 +45,6 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   its own statement, and `\"`/`\\` unescape correctly inside double-quoted strings. The mode-to-script
   hashes are now a permanent L2 test (`lang_mode_pins.rs`, 5626bdc).
 
-- **Grain log for every mode.** `--dump-grains` writes the cuts of `m q`, `m poly` and `m lib` as well as the rw
-  grains (a57216f). Each line is `place_ms source_ms reversed`. A render with no grains writes an empty log (8d00c3a),
-  and a rw log is no longer overwritten by the output step (e026aa9).
-- **Reverse draws are recorded.** The `m lib` log records the real reverse draw (adb6049, d523bcc). The README and
-  parity row 28 say what the log holds (b13af06, 605bf50).
 - **Odd WAV headers decode.** A WAV with an odd-sized chunk before `data` (a pad byte the reader did not skip) now
   decodes (4025644).
 - **Multichannel MP3 input.** More than two channels are downmixed to stereo with ffmpeg's gains, the normalised
@@ -71,7 +71,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **An unwritten grain log is named:** when a run writes nothing (a `mute` that removed every grain), `--dump-grains PATH` writes no log, and the message now says `(the grain log PATH was not written)` instead of leaving the path silently absent (novice #2263; test `the_unwritten_grain_log_is_named`).
 - **A slice longer than the source is clamped, not just noted:** `slice 999999999999` on a 24 s file now gives the grains a 24 s length, so the output is the same as a slice that fits; before, the note said "it plays to the source's end" while the grains kept the huge length, and `slice 5000000 | grid 1` took a minute and 1.3 GiB for 24 s of audio (and `slice 999999999999 | grid 1` was refused as "stretch is too small", blaming stretch). Novice #2269; test `slice_longer_than_the_source_says_so_and_keeps_the_bytes`.
 
-- **A final hit inside a partial slot is kept** (cb3c365): `pat xxxx` or `euclid` over a source whose length is not a whole number of slots lost its last hit (4.1 s source: 32 grains, now 33). `m q` keeps the Python program's count; the two can differ by one grain.
+- **A final hit inside a partial slot is kept** (cb3c365): `pat xxxx` or `euclid` over a source whose length is not a whole number of slots lost its last hit (4.1 s source: 32 grains, now 33).
 - **Bad arguments say so** (6abc6a2): `backwards 2`, `ss 0` and `mirror 3` are dropped with a note that says what stayed the same; before, they were silently ignored. The WAV is unchanged.
 - **Malformed slice says so** (c459cd0): `slice 250%`, `slice 0` and `slice 250 env 200` are dropped with a note; the slice length stays as it was. Before, they were silently ignored.
 - **Common wrong words get a hint** (12cc7e2): `slower`, `faster`, `speed` and `tempo` say "did you mean 'stretch'", and `reverse` says "did you mean 'backwards'". The dropped statement is unchanged. Cut words say what to write instead: `layer` -> `mix "..."`, `repeat` -> doubled slots, `shuffle`/`random` -> `seed N` / `pick random` (test `cut_words_say_what_to_write_instead`).
@@ -126,17 +126,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Parity:** 10 of 141 rows in `docs/parity-matrix.md` are not verified (2026-12-13 18:15Z parity signal):
   Uxn panel (65), pattern-run output file name (88, an owner decision), the Sasha Vnov / Obscura / Gong / yyCZ /
   YouTube / World / Ethnic grind batches (236, 238-243) and release binaries per target (255).
-- **stretch (`lib_s`):** the librosa 0.11 complex rounding is matched (ba27c38), but the oracle still reports the
-  fresh golden 5 LSB off (76e5ef1, 0171244). Open.
-- **Frame count, settled as reference behaviour:** a 16000-frame source at 8000 Hz with `amc m q` writes 16992 frames
+- **Frame count, settled as reference behaviour:** a 16000-frame source at 8000 Hz writes 16992 frames
   (2.124 s). The Python reference (python-final 77cd1b0) gives the same ~124 ms tail past the 2.0 s end, in its
   11025 Hz units (057b3cb). Not a bug.
-- **Long sources (issue #986):** `m q` holds the whole source and the whole render in memory, so memory and time grow
-  with the source length. Measured on HEAD 9ca2e48, `m q pat bell6 snap s 0.95 env 12 seed 1833`:
-  5 min of the ethiopian clip took 35 s and 634 MB peak RSS; 10 min took 69 s and 1.26 GB. That is about 125 MB and
-  7 s per source minute, so a 61-minute source needs about 7.7 GB and roughly 7 minutes on one core. Snap is not the
-  cause (the no-snap run stalls too). Until the mix streams, keep sources under about 40 minutes on the 5 GiB plant.
-  The bot already trims sources to 25 minutes.
+- **Long sources (issue #986):** the renderer holds the whole source and the whole render in memory, so time
+  and memory grow with the source length. Keep sources modest on the 5 GiB plant; the bot already trims
+  sources to 25 minutes.
 - **Missing output directory:** when the output's directory cannot be created, the error names that directory
   (`cannot write OUT: the directory DIR could not be created: permission denied`) instead of blaming the file
   (a51e852, 8b50c03). A missing directory that can be created is still created as before.
@@ -163,8 +158,6 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   listed beat of the window the last placement set (`pat` keeps its own cycle), so a hit between beats stays
   (`grid 1 | pat xxxxxxxx | mute 1`: 189 grains become 165 on a 120 BPM click); a one-hit-per-beat pattern
   (`pat x.......`) is emptied by `mute 1` (`mute removed every grain: nothing to write`), not one beat.
-- **The mode-to-script table is measured** (60be98c): `rw`, `q` and `poly` compared against their scripts by grain
-  count and sha256; where they differ (amc's `fg` fill, its default slice, the 8-slot-per-beat offset) the table says why.
 - **A mute that removed nothing says so** (690d835): `grid 2 | pat tresillo | mute 2` and `grid 2 | mute 2` printed
   nothing when no grain started on that beat; they now say `'mute 2': no grain starts on that beat, so nothing was
   removed (the window has beats 1 to 2; a hit between beats stays)`. docs/language.md `speed R` now says it slows only

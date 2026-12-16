@@ -40,6 +40,10 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
     let mut words = args.iter();
     while let Some(w) = words.next() {
         if w == "--dump-grains" {
+            if dump.is_some() {
+                eprintln!("--dump-grains given twice: write one grain log per gk");
+                return ExitCode::from(2);
+            }
             match words.next() {
                 Some(p) => dump = Some(PathBuf::from(p)),
                 None => {
@@ -335,10 +339,27 @@ fn run_script(
 ) -> Result<Outcome, (u8, String)> {
     let o = gk_eval::run_script(text, source, an, dump.is_some())?;
     if let Some(path) = dump {
+        if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if let Err(e) = fs::create_dir_all(dir) {
+                return Err((
+                    3,
+                    format!(
+                        "UNKNOWN: cannot write grain log {}: the directory {} could not be created: {}",
+                        path.display(),
+                        dir.display(),
+                        gk_audio::plain_io(&e)
+                    ),
+                ));
+            }
+        }
         if let Err(e) = fs::write(path, gk_eval::grain_log(&o.edits)) {
             return Err((
                 3,
-                format!("UNKNOWN: cannot write grain log {}: {e}", path.display()),
+                format!(
+                    "UNKNOWN: cannot write grain log {}: {}",
+                    path.display(),
+                    gk_audio::plain_io(&e)
+                ),
             ));
         }
     }

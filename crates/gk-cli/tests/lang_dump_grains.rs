@@ -92,3 +92,68 @@ fn backwards_dump_marks_every_grain_reversed() {
         assert!(l.ends_with(" 1"), "every grain is reversed: {l}");
     }
 }
+
+#[test]
+fn a_missing_grain_log_folder_is_created() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-mkdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let log = dir.join("logs").join("new").join("grains.txt");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert!(
+        run.status.success(),
+        "the grain log folder must be created: {:?}\n{}",
+        run.status,
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        log.is_file(),
+        "the grain log is written at {}",
+        log.display()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_second_dump_grains_flag_is_refused() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-twice-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let a = dir.join("a.txt");
+    let b = dir.join("b.txt");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&a)
+        .arg("--dump-grains")
+        .arg(&b)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "{err}");
+    assert!(err.contains("--dump-grains given twice"), "{err}");
+    assert!(!a.exists() && !b.exists(), "no grain log is written");
+    assert!(!out.exists(), "nothing is rendered");
+    let _ = std::fs::remove_dir_all(&dir);
+}

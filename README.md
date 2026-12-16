@@ -70,7 +70,8 @@ Every run writes two files: a 16-bit WAV and an MP3 with the same name (320 kbps
 sample rate gets the MP3 format's highest rate for that rate, so a 22.05 kHz source renders at
 160 kbps). If OUT is an existing folder you get `out.wav` and `out.mp3` inside it; if OUT is a name
 ending in `.wav` or `.mp3`, the other file gets the same name with the other extension; any other name
-gets both extensions. A missing output folder is created. An OUT or `--dump-grains` path that names the
+gets both extensions. A missing output folder is created, and so is a missing folder for a
+`--dump-grains` log. An OUT or `--dump-grains` path that names the
 source file (including `gk -e 'grid 2' song.mp3 song.wav`, whose `song.mp3` output would replace the
 source), a `gk run` script file, or a `--dump-grains` path that names the render's WAV or MP3
 output, is refused with exit 2 and nothing is written.

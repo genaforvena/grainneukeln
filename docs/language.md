@@ -79,7 +79,9 @@ the fills' own: they follow `stretch`, so that output is exactly the filled time
 The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line script and `gk run FILE SOURCE OUT.wav`
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement. An OUT ending in `.wav` or `.mp3` keeps that name for the matching file and replaces the extension for the other (`friend.mp3` gives `friend.mp3` and `friend.wav`); any other OUT name gets the two extensions. A missing output folder is created automatically. Add
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
-which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. Example:
+which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
+for the grain log is created, and a second `--dump-grains` in one command is refused with exit 2 (one log per run).
+Example:
 `gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** per-stream band ratios and a second source (`source2`); the legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
