@@ -96,6 +96,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **A bare `grid` says it means `grid 2`** (5743e34): it still renders, but now notes the default instead of silently assuming it.
 - **Releases are observed, not published** (2274175): a read-only check reports when the newest GitHub release is stale or diverged from `origin/master`; no tag or release is created by this repo's automation. The next release is cut by the operator after the owner's yes.
 - **Mode-to-script table re-checked by hash** (bfdacd5, 2026-12-16, release 6e60e05): `rw`, `q` and `poly` scripts compared again; the table in `docs/language.md` states where they differ and why.
+- **Phase vocoder is pinned within 4 LSB on every platform** (fa646a7): the accumulated phase is wrapped into [-pi, pi] before the phasor, so macOS ARM trig rounding no longer shifts a `snap` script render; the two snap rows of the mode-to-script pins compare frame count plus <=4 LSB against self-goldens (oracle accepted, 1fbfbd1).
 
 ## What does not work yet
 
