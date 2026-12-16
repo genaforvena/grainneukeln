@@ -136,6 +136,11 @@ pub fn repl(args: &[String]) -> ExitCode {
         Some("--play") => (true, &args[1..]),
         _ => (false, args),
     };
+    if args.iter().any(|w| w.starts_with("--")) {
+        let w = args.iter().find(|w| w.starts_with("--")).expect("checked");
+        eprintln!("unknown flag {w}\n{USAGE_REPL}");
+        return ExitCode::from(2);
+    }
     let [src, outdir] = args else {
         eprintln!("{USAGE_REPL}");
         return ExitCode::from(2);

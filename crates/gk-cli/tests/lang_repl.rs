@@ -157,3 +157,19 @@ fn a_missing_outdir_is_created() {
         "the first take is written into the new OUTDIR: {stderr}"
     );
 }
+
+#[test]
+fn an_unknown_flag_is_rejected_before_the_source_is_read() {
+    // Same rule as the script forms (novice #2614): `gk repl SRC OUT --bogus` must not
+    // be taken as a path; it is refused with exit 2 before any session starts.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-flag-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let (ok, stderr) = run_repl(cli, &["--bogus"], &src, &dir.join("out"), b"grid 2\n");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!ok, "an unknown repl flag is refused: {stderr}");
+    assert!(stderr.contains("unknown flag --bogus"), "{stderr}");
+}
