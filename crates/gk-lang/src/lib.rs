@@ -486,15 +486,27 @@ fn run(
                     rng = v;
                     seed_value = v;
                     // A seed with no operator after it changes no take: a beginner reads `seed 7` as "use
-                    // seed 7 here", so say where it has to go.
+                    // seed 7 here", so say where it has to go. But only blame ordering when an operator
+                    // actually precedes it: `seed 7` alone is already at the start, and "move it to the
+                    // start" would strand the newcomer (novice PROGRAM #2621).
                     let placed_after = script.statements[i + 1..]
                         .iter()
                         .any(|t| OPERATORS.contains(&t.op.as_str()));
                     if !placed_after {
-                        notes.push(format!(
-                            "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
-                            i + 1
-                        ));
+                        let placed_before = script.statements[..i]
+                            .iter()
+                            .any(|t| OPERATORS.contains(&t.op.as_str()));
+                        if placed_before {
+                            notes.push(format!(
+                                "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
+                                i + 1
+                            ));
+                        } else {
+                            notes.push(format!(
+                                "'seed {v}' (statement {}) changes nothing on its own: no operator follows it; add a placing operator after it, e.g. 'seed {v} | grid 1'",
+                                i + 1
+                            ));
+                        }
                     }
                 }
             }
@@ -2401,6 +2413,28 @@ mod tests {
         let (_, quiet) =
             evaluate_with_notes(&parse("seed 7 | grid 2 | pick random"), 500.0, 4000.0, &[]);
         assert!(quiet.is_empty(), "{quiet:?}");
+        // Alone (statement 1, nothing before it) it must not blame ordering or tell the user to
+        // move it to the start it is already at; the problem is there is no placing operator
+        // after it (novice PROGRAM #2621).
+        let (_, alone) = evaluate_with_notes(&parse("seed 7"), 500.0, 4000.0, &[]);
+        assert_eq!(alone.len(), 1, "{alone:?}");
+        assert!(alone[0].contains("changes nothing on its own"), "{alone:?}");
+        assert!(
+            !alone[0].contains("comes after every operator"),
+            "{alone:?}"
+        );
+        assert!(!alone[0].contains("move it to the start"), "{alone:?}");
+        // A later statement that is only settings also leaves it with no operator after it.
+        let (_, settings_only) = evaluate_with_notes(&parse("seed 7 | seed 9"), 500.0, 4000.0, &[]);
+        assert_eq!(settings_only.len(), 2, "{settings_only:?}");
+        assert!(
+            settings_only[0].contains("changes nothing on its own"),
+            "{settings_only:?}"
+        );
+        assert!(
+            !settings_only[0].contains("comes after every operator"),
+            "{settings_only:?}"
+        );
     }
 
     #[test]
