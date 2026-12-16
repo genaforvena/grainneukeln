@@ -95,6 +95,31 @@ fn a_bare_dest_dir_shows_the_working_forms() {
 }
 
 #[test]
+fn an_uppercase_file_dest_still_shows_the_file_hint() {
+    // Novice #2609: `T01.WAV` (no such file) fell to the no-commands clause because the
+    // extension check was case-sensitive; it must take the file branch like `t01.wav`.
+    let base: PathBuf =
+        std::env::temp_dir().join(format!("gk-plain-hints-upper-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp dir");
+    let src = base.join("sample.wav");
+    write_silent_wav(&src, 44100);
+    let dest = base.join("T01.WAV");
+    let out = run(&[&src, &dest]);
+    assert_eq!(out.status.code(), Some(2), "run: {out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("DEST_DIR must be a directory, not a file"),
+        "uppercase .WAV takes the file clause: {stderr}"
+    );
+    assert!(
+        stderr.contains("T01.WAV"),
+        "script form keeps the user's out name: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn the_hinted_amc_form_actually_renders() {
     let base: PathBuf =
         std::env::temp_dir().join(format!("gk-plain-hints-render-{}", std::process::id()));

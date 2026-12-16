@@ -1178,7 +1178,11 @@ fn main() -> ExitCode {
                     .as_ref()
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "<SOURCE>".to_string());
-                if dest.is_file() || dest.extension().is_some_and(|e| e == "wav" || e == "mp3") {
+                if dest.is_file()
+                    || dest.extension().is_some_and(|e| {
+                        e.eq_ignore_ascii_case("wav") || e.eq_ignore_ascii_case("mp3")
+                    })
+                {
                     eprintln!(
                         "DEST_DIR must be a directory, not a file: {}. A plain render needs a command: try 'gk {src} <out-dir>/ amc' (default automix into <out-dir>), or a script: 'gk -e 'grid 2 | pick random' {src} {}'",
                         dest.display(),
