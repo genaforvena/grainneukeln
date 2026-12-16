@@ -2,9 +2,9 @@
 
 The same instrument as `gk`, built as a wasm module (`crates/gk-web`) and driven by
 this static page. It decodes one source, analyses it once, and renders gk scripts in
-memory: no file I/O, no server-side processing. WAV in, WAV out; other audio formats
-(MP3, OGG, FLAC, M4A, opus — where the browser can decode them) and a video file's
-audio track are decoded in the page (`decodeAudioData`) and become the source.
+memory: no file I/O, no server-side processing. WAV reaches the worker unchanged; other audio formats
+(MP3, OGG, FLAC, M4A, opus — where the browser can decode them) and a video file's audio track are decoded
+in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Output is WAV.
 
 ## What v1 does
 
@@ -53,7 +53,11 @@ any static server to run it locally (`python3 -m http.server` in `web/`).
 ## Files
 
 - `index.html`, `style.css`: the page.
-- `app.js`: the DOM, the saved script and the take history.
+- `app.js`: the DOM, the saved script and the take history; in-page decode of non-WAV audio/video,
+  picture preview, grain timeline.
+- `examples.js`: generates a fresh valid example script each click.
+- `explain.js`: the per-segment "How this script works" panel (unknown operators called out as dropped).
 - `worker.js`: owns the wasm module and renders off the main thread.
 - `state.js`: share link, take history and saved script (tested in node).
 - `pkg/`: the generated wasm-bindgen glue (built, gitignored).
+- `test/`: node checks (`state.test.mjs`, `examples-explain.test.mjs`).

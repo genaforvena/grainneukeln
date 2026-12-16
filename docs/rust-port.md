@@ -625,3 +625,9 @@ Measured 2026-12-15 in node 20 (wasm-bindgen 0.2.130 glue, release wasm 2.0 MB a
 load 14.5 s, render 1.3 s, peak RSS 532 MB. The CLI on the same 3-minute source: 9.2 s, 171 MB.
 Wasm is slower because wasm32-unknown-unknown has no threads and the module is single-threaded;
 memory is the browser budget risk, so the page warns on long sources.
+
+Update 2026-12-16 (7c7b9a8): the page decodes non-WAV audio (MP3/OGG/FLAC/M4A/opus) and a video file's audio
+track in-page (`decodeAudioData` -> WAV16, then the same wasm WAV path); a video source also gets a picture
+preview synced to the edit list and a grain timeline (playback only, no muxed export). "An example" generates
+a fresh script each click (`web/examples.js`) and `web/explain.js` explains each script segment. Chromium-
+verified: real mp3/ogg/flac/m4a load, generated example renders, video regression clean, zero console errors.
