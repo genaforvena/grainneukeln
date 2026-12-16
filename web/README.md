@@ -54,7 +54,9 @@ publishes `web/` to GitHub Pages on every push that touches it; serve the folder
 any static server to run it locally (`python3 -m http.server` in `web/`).
 
 `web/test/state.test.mjs` checks the page's state helpers in node:
-`node web/test/state.test.mjs`.
+`node web/test/state.test.mjs`. `web/test/operators.test.mjs` checks that the
+operator cards and the default script show only arguments gk accepts (e.g.
+`backwards` takes a probability 0..1, not an Nth grain).
 
 ## Files
 
@@ -63,7 +65,8 @@ any static server to run it locally (`python3 -m http.server` in `web/`).
   picture preview, grain timeline.
 - `examples.js`: generates a fresh valid example script each click.
 - `explain.js`: the per-segment "How this script works" panel (unknown operators called out as dropped).
+- `operators.js`: the operator-card text and default script (checked in node, so a card example cannot teach a dropped form).
 - `worker.js`: owns the wasm module and renders off the main thread.
 - `state.js`: share link, take history and saved script (tested in node).
 - `pkg/`: the generated wasm-bindgen glue (built, gitignored).
-- `test/`: node checks (`state.test.mjs`, `examples-explain.test.mjs`).
+- `test/`: node checks (`state.test.mjs`, `examples-explain.test.mjs`, `operators.test.mjs`).
