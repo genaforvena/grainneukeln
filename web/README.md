@@ -9,7 +9,8 @@ memory: no file I/O, no MP3, WAV only.
 - Drop or choose a WAV (16, 24, 32-bit float; mono or stereo).
 - Write a script in the language (`docs/language.md`), join statements with `|` or a
   new line. `seed N` makes a run repeatable.
-- **Run** (Ctrl+Enter) renders; **auto-preview** renders after every source load and "An example".
+- **Run** (Ctrl+Enter) renders; **auto-preview** renders after every source load, "An example", and
+  600 ms after the last script edit (pauses shorter than that coalesce into one render).
   Rendering happens in a worker (`worker.js`), so the editor never freezes.
 - The player plays the take; notes from the evaluator (a dropped statement, a refusal)
   appear inline under the script.

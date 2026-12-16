@@ -44,6 +44,8 @@ let takes = loadTakes(storage);
 let last = null;        // {wavUrl, grainsText, script, takeId, grains, seconds}
 let jobId = 0;
 let sourceJob = 0;
+let previewTimer = null;
+const PREVIEW_DELAY_MS = 600;
 
 init();
 
@@ -52,7 +54,11 @@ function init() {
   els.script.value = fromLink != null ? fromLink : loadScript(storage, EXAMPLES[0]);
   if (fromLink != null) saveScript(storage, fromLink);
   renderTakes();
-  els.script.addEventListener("input", () => saveScript(storage, els.script.value));
+  els.script.addEventListener("input", () => {
+    saveScript(storage, els.script.value);
+    clearTimeout(previewTimer);
+    if (els.auto.checked && source) previewTimer = setTimeout(run, PREVIEW_DELAY_MS);
+  });
   els.script.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); }
   });
@@ -134,6 +140,8 @@ function loadSource(file) {
 }
 
 function run() {
+  clearTimeout(previewTimer);
+  previewTimer = null;
   if (!source) { setStatus("Drop a WAV first."); return; }
   els.notes.replaceChildren();
   setStatus("Rendering...");

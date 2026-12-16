@@ -1,8 +1,15 @@
-# Release notes draft: what is new since rust-rc4
+# Release notes draft: what is new since rust-rc5
 
 Draft for the owner to decide on. Nothing here is published or tagged. Each line names its evidence.
 
-## New since rust-rc4
+## New since rust-rc5
+
+- **gk runs in a browser** (9ff0fd6, b6a2b31): the static `web/` page loads a local WAV, analyses it once,
+  evaluates gk scripts in a WebAssembly worker, plays the result, and downloads the WAV, grain log or script.
+  Auto-preview renders after source/example load and after debounced typing; share links carry only the script
+  in the URL fragment. Takes keep their script and a SHA-256 prefix of the WAV (314a702). GitHub Pages builds and
+  publishes `web/` on pushes that touch it. Browser v1 is WAV-only (no MP3, mic, URL sources or `amc` shorthand);
+  long sources consume substantial memory, and the page warns above five minutes.
 
 - **Grain log for every mode.** `--dump-grains` writes the cuts of `m q`, `m poly` and `m lib` as well as the rw
   grains (a57216f). Each line is `place_ms source_ms reversed`. A render with no grains writes an empty log (8d00c3a),
