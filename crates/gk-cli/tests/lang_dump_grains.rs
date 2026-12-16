@@ -157,3 +157,36 @@ fn a_second_dump_grains_flag_is_refused() {
     assert!(!out.exists(), "nothing is rendered");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_grain_log_symlink_to_the_output_is_refused() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-dangling-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let link = dir.join("link.txt");
+    std::os::unix::fs::symlink("out.wav", &link).expect("symlink");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&link)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "{err}");
+    assert!(err.contains("refusing to overwrite the output"), "{err}");
+    assert!(!out.exists(), "nothing is rendered");
+    assert!(
+        link.symlink_metadata().is_ok(),
+        "the symlink is left untouched"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

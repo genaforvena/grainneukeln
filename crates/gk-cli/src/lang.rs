@@ -389,19 +389,30 @@ fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
 }
 
 /// True when two paths name the same file, including through a symlink or a different spelling;
-/// the second path may not exist yet (its parent is canonicalised).
+/// a path may not exist yet (its parent is canonicalised) and may be a dangling symlink whose
+/// target is the other path (followed component by component up to a fixed depth).
 fn same_file(a: &Path, b: &Path) -> bool {
-    fn norm(p: &Path) -> Option<PathBuf> {
+    fn norm(p: &Path, depth: u8) -> Option<PathBuf> {
         if let Ok(c) = fs::canonicalize(p) {
             return Some(c);
+        }
+        if depth > 40 {
+            return None;
         }
         let parent = p
             .parent()
             .filter(|x| !x.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        Some(fs::canonicalize(parent).ok()?.join(p.file_name()?))
+        let parent = fs::canonicalize(parent).ok()?;
+        let name = p.file_name()?;
+        let joined = parent.join(name);
+        match fs::read_link(&joined) {
+            Ok(target) if target.is_absolute() => norm(&target, depth + 1),
+            Ok(target) => norm(&parent.join(target), depth + 1),
+            Err(_) => Some(joined),
+        }
     }
-    matches!((norm(a), norm(b)), (Some(x), Some(y)) if x == y)
+    matches!((norm(a, 0), norm(b, 0)), (Some(x), Some(y)) if x == y)
 }
 
 fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf, (u8, String)> {
