@@ -291,6 +291,7 @@ still runs; the script operator is a separate tool, see open questions), output 
 
 - A failure that needs the source (unreadable file, unsupported format, no beat grid) **fails the whole
   script**. A dropped source gives silent wrong output.
+- A source with no beat interval (under the 1 s floor grid, or an empty beat list) says so instead of asking for a placement: `no beat was found in a 0.2 s source; nothing written` (novice PROGRAM #2615). An unknown `--flag` anywhere in the script form is rejected with `unknown flag --bogus` and exit 2, never taken as an output name (novice PROGRAM #2614).
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
   hide it. The note never carries user content to a log.
 
@@ -356,7 +357,7 @@ The `amc` default is not the sketch's length: on `tests/reference/seam2_click_12
 | mode | amc (`--seed 7`) | script | result |
 |---|---|---|---|
 | rw | sha256 `d82f27d6…`, 213655 frames, 19 grains; log is `window start_ms length_ms` (`0 1532 510`) | `seed 7 \| slice *1 \| grid 2 \| pick random` | sha256 `b88b2a52…`, 264600 frames, 12 grains. `slice /2` gives `c79a3a94…` with the same 12 grains and frames, so `slice` changes bytes even when it changes neither. |
-| q | `m q pat tresillo`: sha256 `1bedc02d…`, 270244 frames, 94 grains, places 0, 128, 255 (two slots per hit); `m q ek 3 en 8`: sha256 `23ab9d3a…`, 267422 frames, 188 grains | `seed 7 \| grid 1 \| pat tresillo \| snap`; `seed 7 \| grid 1 \| euclid 3 8 \| snap` | sha256 `468dd754…` (36 grains, places 0, 383, 765) and `e40a4f1e…` (71 grains, places 0, 191, 383). amc tiles one cycle per beat and fills the rests (`fg`), the script places only the hits, and `pat` uses its own 2-beat cycle. |
+| q | `m q pat tresillo`: sha256 `1bedc02d…`, 270244 frames, 94 grains, places 0, 128, 255 (two slots per hit); `m q ek 3 en 8`: sha256 `23ab9d3a…`, 267422 frames, 188 grains | `seed 7 \| grid 1 \| pat tresillo \| snap`; `seed 7 \| grid 1 \| euclid 3 8 \| snap` | At the 2026-12-12 check: sha256 `468dd754…` (36 grains, places 0, 383, 765) and `e40a4f1e…` (71 grains, places 0, 191, 383) — **superseded**: current script hashes are `e9e046cc…` and `d1bc3b76…` (re-checks below, 2026-12-14/16; the 12-12 values are kept only as the history of that check). amc tiles one cycle per beat and fills the rests (`fg`), the script places only the hits, and `pat` uses its own 2-beat cycle. |
 | poly | sha256 `1008b3bc…`, 264600 frames, 166 grains; first source times 5525 and 11050 ms | `seed 7 \| grid 1 \| poly 4 against 3` | sha256 `566b4325…`, 275514 frames, 142 grains; first grains at source 0 and 128. Default `pr` is `4;3`, but amc's draw order differs (Determinism). |
 
 Second check (porter, 2026-12-12 08:38Z, release gk, seed 7, on `tests/reference/hallucination/real_rhythm_100bpm.wav`): still no byte-identical row, and the lengths differ too.

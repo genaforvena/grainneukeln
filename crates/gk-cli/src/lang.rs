@@ -51,6 +51,11 @@ pub fn run(mode: &str, args: &[String]) -> ExitCode {
                 "the script form has no --seed flag: write `seed N` in the script, e.g. `gk -e 'seed 7 | grid 2 | pick random' SOURCE OUT.wav`"
             );
             return ExitCode::from(2);
+        } else if w.starts_with("--") {
+            // An unknown `--word` is never a file name here (novice PROGRAM #2614:
+            // `gk -e 'grid 2' sample.wav --bogus` silently wrote `--bogus.wav`).
+            eprintln!("unknown flag {w}\n{usage}");
+            return ExitCode::from(2);
         } else {
             positional.push(w.clone());
         }

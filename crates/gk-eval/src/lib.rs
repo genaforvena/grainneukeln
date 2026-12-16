@@ -98,6 +98,14 @@ pub fn run_script_window(
             && !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, &onsets).is_empty()
         {
             "mute removed every grain: nothing to write".to_string()
+        } else if !(beat_ms.is_finite() && beat_ms > 0.0) {
+            // No beat interval (a source under the floor grid's 1 s, novice PROGRAM #2615):
+            // every placement came out empty, so blaming a missing placement the user
+            // already wrote (`grid 2`) is wrong — name the missing beat instead.
+            format!(
+                "no beat was found in a {:.1} s source; nothing written",
+                total_ms / 1000.0
+            )
         } else {
             "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
                 .to_string()

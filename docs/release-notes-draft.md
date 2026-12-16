@@ -38,6 +38,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Oracle rows verified:** 59 (no-source crash record) and 75 (pattern-render goldens) (ed251a3, e66ad1a).
 - **gk run FILE SOURCE OUT.wav:** the gk language runs from the binary (`gk -e 'script'`, `gk run FILE`, `gk repl`,
   `--dump-grains PATH`); a bad statement is dropped with a note and the rest runs. The README documents all of these.
+- **Script-form flag and short-source errors name their cause** (novice PROGRAM #2614/#2615): an unknown `--flag` anywhere in `gk -e`/`gk run` is rejected with `unknown flag --bogus` and exit 2, never taken as an output name; a source with no beat grid (under 1 s) says `no beat was found in a 0.2 s source; nothing written` instead of asking for a placement the user already wrote. Tests `lang_script_errors.rs` (5 cases).
 - **gk repl SOURCE OUTDIR:** a line-by-line session over one source. Each script renders the next free `OUTDIR/NNN.wav` (a reopened folder keeps its earlier takes, and a missing OUTDIR is created); a bad line prints its note and the session goes on; `:q` leaves. `--play` (a terminal) auditions each render through the platform player, replacing the previous preview; `:stop` silences it. `gk -e -` and `gk run -` read the script from stdin. Test `lang_repl.rs`.
 - **cut to a missing directory:** `gk cut SRC NODIR` says `no such directory` and exits 3 instead of printing
   `Io(Os { ... })` and exiting 0 (novice #1184/#1189; cutter.rs, test cut_to_a_missing_directory).

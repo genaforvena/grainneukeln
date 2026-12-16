@@ -63,3 +63,43 @@ fn second_e_says_one_script_per_gk() {
     assert!(err.contains("one script per gk"), "{err}");
     assert!(!err.contains("usage:"), "{err}");
 }
+
+#[test]
+fn unknown_flag_after_out_is_rejected_not_written() {
+    // Novice PROGRAM #2614: `--bogus` after OUT was silently taken as the output name
+    // (`--bogus.wav`, exit 0) instead of the amc form's unknown-flag rejection.
+    let (code, err) = run("bogus-after-out", &["-e", "grid 2", "--bogus"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("unknown flag --bogus"), "{err}");
+}
+
+#[test]
+fn unknown_flag_before_source_is_rejected() {
+    let (code, err) = run("bogus-first", &["-e", "grid 2", "--nope"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("unknown flag --nope"), "{err}");
+}
+
+#[test]
+fn a_short_source_names_the_missing_beat_not_a_missing_placement() {
+    // Novice PROGRAM #2615: 0.2 s source with `grid 2` said "add a placement" though
+    // one was written; the floor grid is empty under 1 s, so no beat interval exists.
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-short-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("short02.wav");
+    write_silent_wav(&src, 4410); // 0.2 s at 22050 Hz
+    let out = dir.join("out.wav");
+    let done = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "grid 2"])
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&done.stderr).into_owned();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(done.status.code(), Some(2), "{err}");
+    assert!(err.contains("no beat was found in a 0.2 s source"), "{err}");
+    assert!(!err.contains("add a placement"), "{err}");
+}
