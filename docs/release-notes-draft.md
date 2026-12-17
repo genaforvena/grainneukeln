@@ -46,12 +46,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (`pat x.x. cyc 0.006` at a 500 ms beat, 0.75 ms per slot) or slots rounding across a boundary,
   `place_ms / slot_ms` after millisecond rounding selected the neighboring accent entry, so hits
   meant to be unaccented were scaled by -9 dB (or the reverse). The slot index now comes from the
-  unrounded grid, as the amc `render_q_edits` read it. It is also taken modulo the pattern length
-  first, so a map whose length does not divide the pattern length no longer drifts across cycles
-  (`pat x.x. acc 0,-9,-3` gives 0,-3 every cycle). Unit tests
+  unrounded grid, as the amc `render_q_edits` read it. The accent map is expanded over the
+  pattern's slots before lookup, as the Python `resolve_pattern` did (oracle #2717 confirmed the
+  modulo keying is a no-op: the map is cycled to the pattern length first); docs/language.md spells
+  out the slot-modulo rule (`pat tresillo acc 0,-6,-12` is a no-op because its hits are slots 0,
+  3, 6). Unit tests
   `pat_acc_uses_the_unrounded_slot_index_even_when_slots_are_sub_millisecond` and
-  `pat_acc_sets_each_hit_accent_by_slot_and_rotates_with_the_pattern`; docs/language.md spells out
-  the slot-modulo rule (`pat tresillo acc 0,-6,-12` is a no-op because its hits are slots 0, 3, 6).
+  `pat_acc_sets_each_hit_accent_by_slot_and_rotates_with_the_pattern`.
 
 - **`gain R` scales a placed grain's level** (oracle #2704/#2705): the 15th script operator sets a
   linear amplitude factor (> 0) on the grains already placed, last wins (`grid 1 | pat tresillo |
@@ -208,6 +209,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **`--dump-grains` keeps three columns** (15d8f14): the oracle settled open question 4 — no speed column; `speed` and `snap` leave the log unchanged on purpose, as `band` does.
 - **The render summary counts grains in English** (test `render_summary.rs`): `gk -e 'grid 100000000' src.wav out.wav` printed `(1 grains, ...)`; it now prints `(1 grain, ...)` and keeps `N grains` for several (novice PROGRAM #2689). The stretch pile-up note likewise says `1 grain now starts` instead of `1 grain(s) ... start`.
 - **A replaced grid no longer leaves a stale grain count** (novice PROGRAM #2702): `gk -e 'grid 999999999999 | pat tresillo'` printed a note saying `1 grain` beside the real count from `pat`; the grid note is now dropped when a later placement replaces the list (test `a_grid_window_longer_than_the_source_says_so`).
+- **A clamped `slice` after the last placement says only that it is out of order** (novice PROGRAM #2718): `grid 1 | pat tresillo | slice 999999999` printed both "slice is longer than the source ... it plays to the source's end" and "comes after grid, so it does not change grid's grains". When no placement follows the slice, only the position note is printed; a malformed slice's note also adds `put slice before grid so it sets the grain length`. Test `slice_longer_than_the_source_says_so_and_keeps_the_bytes` and `a_bare_or_unknown_pick_or_slice_says_so`.
 
 ## What does not work yet
 

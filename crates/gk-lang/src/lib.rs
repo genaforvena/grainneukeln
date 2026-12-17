@@ -694,6 +694,9 @@ fn run(
                 let placement_before = script.statements[..i]
                     .iter()
                     .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
+                let placement_after = script.statements[i + 1..]
+                    .iter()
+                    .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
                 if let Some((mut g, length)) = parse_slice_length(&s.args, unit) {
                     // A grain longer than the source plays to the source's end: clamp it here, so
                     // the note is true and nothing downstream plans a buffer past the source for
@@ -704,7 +707,10 @@ fn run(
                     // Round up: at 44100 Hz a 20.5 ms source is 904 frames and a 20 ms grain is 882,
                     // so the truncated length would cut the source's last frame.
                     g.len_ms = g.len_ms.min(total_ms.ceil() as i64).max(1);
-                    if clamped {
+                    // A clamped slice after the last placement reaches no grain: printing "it plays
+                    // to the source's end" beside "it does not change grid's grains" contradicts
+                    // itself (novice PROGRAM #2718). Say only the position note.
+                    if clamped && (!placement_before || placement_after) {
                         notes.push(format!(
                             "'slice {}': slice is longer than the source ({} ms); it plays to the source's end",
                             s.args.join(" "),
@@ -1572,7 +1578,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         // Validity does not depend on the beat (only /N and *N scale with it), so any beat will do.
         // A bare `slice` used to be a silent no-op too.
         "slice" if parse_slice(args, 1000.0).is_none() => Some(
-            "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT (slice 250 env 8); the slice is unchanged"
+            "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT (slice 250 env 8); put slice before grid so it sets the grain length; the slice is unchanged"
                 .into(),
         ),
         // The evaluator reads hits and steps as two integers; anything else used to be a silent no-op.
@@ -3089,6 +3095,11 @@ mod tests {
         assert!(s.notes[1].starts_with("'pick 0' (statement 3): pick takes random or onset"));
         assert!(s.notes[2].starts_with("'pick random 2' (statement 4): pick takes random or onset"));
         assert!(s.notes[3].starts_with("'slice' (statement 5): slice takes a length"));
+        assert!(
+            s.notes[3].contains("put slice before grid"),
+            "{:?}",
+            s.notes[3]
+        );
         assert!(parse("grid 1 | pick random | pick onset").notes.is_empty());
     }
 
@@ -3349,6 +3360,18 @@ mod tests {
             n[0],
             "'slice 999999999999': slice is longer than the source (2000 ms); it plays to the source's end"
         );
+        // A clamped slice after the last placement reaches no grain: print only the position
+        // note, not "it plays to the source's end" beside "it does not change grid's grains"
+        // (novice PROGRAM #2718). A placement after the slice does consume it, so both stay.
+        let after = run_notes("grid 1 | pat tresillo | slice 999999999");
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert!(
+            after[0].contains("'slice 999999999' (statement 3) comes after grid"),
+            "{after:?}"
+        );
+        assert!(!after[0].contains("longer than the source"), "{after:?}");
+        let later = run_notes("grid 1 | slice 999999999 | grid 2");
+        assert_eq!(later.len(), 2, "{later:?}");
         // A slice that fits, or exactly the source, says nothing.
         assert!(run_notes("slice 2000 | grid 2").is_empty());
         assert!(run_notes("slice 250 | grid 2").is_empty());
