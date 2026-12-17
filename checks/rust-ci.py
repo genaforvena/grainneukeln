@@ -7,8 +7,10 @@ was verified on has a green Rust run, or the wall states why not.
 
 Exit status:
   0  the newest Rust run for the commit completed with conclusion `success`   (GREEN)
-  2  the newest Rust run for the commit completed with any other conclusion    (RED)
-  3  undecidable: no run for the commit yet, run still in progress, `gh` missing or failing (UNKNOWN)
+  2  the newest Rust run for the commit completed with any other conclusion where at least one
+     step actually ran (RED)
+  3  undecidable: no run for the commit yet, run still in progress, only jobs cancelled before
+     any step ran (hosted runner never acquired), `gh` missing or failing (UNKNOWN)
 """
 from __future__ import annotations
 
@@ -72,6 +74,29 @@ def runs(sha: str, per_page: int) -> list[dict]:
     ]
 
 
+def infra_cancelled_jobs(run_id: int) -> list[str] | None:
+    """Job names if the run's only non-success jobs were cancelled before any step ran.
+
+    GitHub leaves a hosted-runner capacity timeout as `conclusion: cancelled` with no runner and
+    zero steps; the run itself then reports `failure`. No check executed, so that is not a code
+    verdict. Returns None when any non-success job actually ran (a real failure) or the query fails.
+    """
+    try:
+        out = subprocess.run(
+            ["gh", "api", f"repos/{repo_slug()}/actions/runs/{run_id}/jobs?per_page=100"],
+            capture_output=True, text=True, check=True,
+        )
+        rows = json.loads(out.stdout or "{}").get("jobs") or []
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
+    bad = [j for j in rows if j.get("conclusion") not in ("success", "skipped")]
+    if not bad:
+        return None
+    if all(j.get("conclusion") == "cancelled" and not (j.get("steps") or []) for j in bad):
+        return [str(j.get("name")) for j in bad]
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("rev", nargs="?", default="HEAD", help="commit to check (default HEAD)")
@@ -110,6 +135,14 @@ def main() -> int:
     if conclusion == "success":
         print(f"GREEN rust-ci: Rust run {newest.get('databaseId')} for {sha[:7]} succeeded")
         return 0
+    infra = infra_cancelled_jobs(int(newest.get("databaseId")))
+    if infra is not None:
+        print(
+            f"UNKNOWN rust-ci: Rust run {newest.get('databaseId')} for {sha[:7]} concluded {conclusion} "
+            f"with no step executed ({', '.join(infra)}; hosted runner never acquired); "
+            f"rerun: gh run rerun {newest.get('databaseId')} --failed"
+        )
+        return 3
     print(f"RED rust-ci: Rust run {newest.get('databaseId')} for {sha[:7]} concluded {conclusion}: {newest.get('url')}")
     return 2
 
