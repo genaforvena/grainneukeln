@@ -267,9 +267,12 @@ pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) ->
     for &c in counts {
         let per_hit = l / c;
         for cycle in 0..num_cycles {
-            let base = cycle as f64 * l as f64;
             for j in 0..c {
-                let t = (base + (j * per_hit) as f64) * slot_ms;
+                // Canonical slot time: a stream's beat start (j = 0) is exactly `cycle * beat_ms`,
+                // the same product `grid` uses, not `cycle * l * (beat_ms / l)` which drifts by
+                // a millisecond at .5-ms ties.
+                let at = cycle as f64 + (j * per_hit) as f64 / l as f64;
+                let t = at * beat_ms;
                 if t < total_ms - 1e-9 {
                     if slots.len() == PAT_MAX_SLOTS {
                         return None;
@@ -478,8 +481,11 @@ fn filled_grid(
     }
     let edits = (0..count as usize)
         .filter_map(|index| {
-            let place_ms = (index as f64 * slot_ms).round() as i64;
-            let end_ms = ((index + 1) as f64 * slot_ms).min(total_ms).round() as i64;
+            let place_ms =
+                crate::quantize::slot_time_ms(window_ms, per_window, index as f64).round() as i64;
+            let end_ms = crate::quantize::slot_time_ms(window_ms, per_window, (index + 1) as f64)
+                .min(total_ms)
+                .round() as i64;
             (end_ms > place_ms).then_some(Edit {
                 place_ms,
                 source_ms: Some(place_ms),
@@ -1116,11 +1122,13 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
         return;
     }
     let n = n as i64;
-    let period = n as f64 * cycle.slot_ms;
+    let period = cycle.cycle_ms;
     if !(period.is_finite() && period > 0.0) {
         return;
     }
-    let first_ms = |k: i64| (k.saturating_mul(n) as f64 * cycle.slot_ms).round() as i64;
+    let first_ms = |k: i64| {
+        crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64).round() as i64
+    };
     // A beat offset in slot units. When the beat sits on a slot, the placement's slot index is an
     // exact integer; use that so the product is the same single multiplication the placement made.
     let beat_slots: Vec<f64> = beats
@@ -1146,7 +1154,7 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
             k += 1;
         }
         !beat_slots.iter().any(|&j| {
-            let t = (k.saturating_mul(n) as f64 + j) * cycle.slot_ms;
+            let t = crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64 + j);
             t.round() as i64 == place
         })
     });
@@ -1175,11 +1183,13 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
         return;
     }
     let n = n as i64;
-    let period = n as f64 * c.slot_ms;
+    let period = c.cycle_ms;
     if n == 0 || !(period.is_finite() && period > 0.0) {
         return;
     }
-    let first_ms = |k: i64| (k.saturating_mul(n) as f64 * c.slot_ms).round() as i64;
+    let first_ms = |k: i64| {
+        crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64).round() as i64
+    };
     let mut kept = Vec::with_capacity(list.len());
     for mut e in list.drain(..) {
         let place_in = e.place_ms;
@@ -1211,7 +1221,9 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
             kept.push(e);
             continue;
         }
-        let last = (((k + 1).saturating_mul(n) - 1) as f64 * c.slot_ms).round() as i64;
+        let last =
+            crate::quantize::slot_time_ms(period, n as f64, ((k + 1).saturating_mul(n) - 1) as f64)
+                .round() as i64;
         let last_offset = last - br;
         let raw = last_offset - (place_in - br);
         let wraps = raw.div_euclid(width);
@@ -1223,9 +1235,11 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
         //
         // The unrounded reflection for the source-end rule: a reflection at or past the source
         // end is dropped (placements only place hits before the end).
-        let base_unrounded = (k.saturating_mul(n) as f64) * c.slot_ms;
-        let reflected =
-            2.0 * base_unrounded + (n - 1) as f64 * c.slot_ms - t - wraps as f64 * period;
+        let base_unrounded =
+            crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64);
+        let last_unrounded =
+            crate::quantize::slot_time_ms(period, n as f64, ((k + 1).saturating_mul(n) - 1) as f64);
+        let reflected = base_unrounded + last_unrounded - t - wraps as f64 * period;
         if reflected >= total_ms {
             continue;
         }
@@ -2524,9 +2538,10 @@ mod tests {
 
     #[test]
     fn poly_cycle_starts_match_grid_beats_on_a_fractional_beat() {
-        // 604.3 ms beat: at beat 35, 35 * 604.3 = 21150.5 rounds to 21151, while adding 604.3
-        // thirty-five times gave 21150.499999999985 -> 21150. Cycle starts come from the integer
-        // beat index (the slot grid placements use), not from a repeated float sum.
+        // 604.3 ms beat: 5 * 604.3 = 3021.5 and 35 * 604.3 = 21150.5 round up (3022, 21151).
+        // Slot grids used to compute `60 * (604.3 / 12)` = 3021.4999999999995 -> 3021 and
+        // `35 * 12 * (604.3 / 12)` = 21150.499999999996 -> 21150, so poly/euclid/pat beats
+        // moved a millisecond from `grid 1`. Slot times are now `(index / slots) * cycle`.
         let total = 40.0 * 604.3;
         let places = |s: &str| -> Vec<i64> {
             evaluate(&parse(s), 604.3, total)
@@ -2535,12 +2550,27 @@ mod tests {
                 .collect()
         };
         let grid = places("grid 1");
-        let poly = places("poly 1 against 1");
-        assert_eq!(poly, grid);
-        assert!(poly.contains(&21151), "{poly:?}");
-        // The merged streams use the same lcm slot grid that `mute` matches beat 1 against:
-        // beat 5's start is 5 * 12 * (604.3 / 12) = 3021.4999999999995 -> 3021, not 3022 from
-        // the drift, so `mute 1` removes every one of the 40 beat starts.
+        assert_eq!(grid[5], 3022);
+        assert_eq!(grid[15], 9065);
+        assert_eq!(grid[35], 21151);
+        for script in [
+            "poly 1 against 1",
+            "poly 4 against 3",
+            "poly 3 against 5",
+            "euclid 3 12",
+            "pat xxxxxx",
+            "pat xxxxxxxx cyc 2",
+        ] {
+            let hits = places(script);
+            for (beat, &at) in grid.iter().enumerate() {
+                assert!(
+                    hits.contains(&at),
+                    "{script}: beat {} missing {at} ({hits:?})",
+                    beat + 1
+                );
+            }
+        }
+        // `mute 1` matches the same canonical beat slots, so it removes all 40 beat starts.
         let full = places("poly 4 against 3");
         let muted = places("poly 4 against 3 | mute 1");
         assert_eq!(

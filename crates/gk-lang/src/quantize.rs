@@ -79,6 +79,16 @@ pub fn grid_slots_started_before_end(
         .collect()
 }
 
+/// Time (ms) of slot `index` on a grid of `slots` equal slots spanning `cycle_ms`.
+///
+/// Computed as `(index / slots) * cycle_ms`, not `index * (cycle_ms / slots)`. An exact integer
+/// number of beats then stays on the beat's own multiplication (`k * beat_ms`) and a .5-ms tie
+/// rounds the same way `grid` and `pat` do: on a 604.3 ms beat the 5th beat is `5 * 604.3 =
+/// 3021.5 -> 3022`, while `60 * (604.3 / 12)` was `3021.4999999999995 -> 3021`.
+pub fn slot_time_ms(cycle_ms: f64, slots: f64, index: f64) -> f64 {
+    (index / slots) * cycle_ms
+}
+
 /// As [`grid_slots_started_before_end`], keeping each hit's slot index in the unrounded grid: callers
 /// that key something (an accent map) by slot index cannot recover it from the rounded millisecond
 /// once the slot is shorter than a millisecond or rounds across a boundary.
@@ -93,14 +103,15 @@ pub fn grid_hit_slots_started_before_end(
     }
     let cycle_beats = if cycle_beats <= 0.0 { 1.0 } else { cycle_beats };
     let n = pattern.len();
-    let slot_ms = beat_period * cycle_beats / n as f64;
+    let cycle_ms = beat_period * cycle_beats;
+    let slot_ms = cycle_ms / n as f64;
     if slot_ms <= 0.0 {
         return Vec::new();
     }
     let num_slots = (total_ms / slot_ms - 1e-9).ceil().max(0.0) as usize;
     (0..num_slots)
         .filter(|i| pattern[i % n] != 0)
-        .map(|i| (i, i as f64 * slot_ms))
+        .map(|i| (i, slot_time_ms(cycle_ms, n as f64, i as f64)))
         .collect()
 }
 

@@ -4,13 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
-- **`poly` placements no longer drift on a fractional beat:** `poly_places` accumulated each beat
-  with repeated `start += beat_ms`, so on a 604.3 ms beat 35 cycles gave `21150.499999999985`
-  (rounding to 21150) where `35 * 604.3` is `21150.5` (21151), 40 additions stayed just under the
-  source end and placed a grain at 24172 ms, and `mute 1` missed the differently rounded beat start.
-  It now places streams on the beat's lcm slot grid (`index * beat_ms / lcm`), the same
-  multiplication `mirror` and `mute` use; `poly 4 against 3 | mute 1` removes all 40 beat starts
-  and a cycle at the source end is not placed. Unit test
+- **Slot grids round beat starts like `grid` on a fractional beat (`poly`, `euclid`, `pat`, `grid N fill`):**
+  `poly_places` accumulated each beat with repeated `start += beat_ms`, so on a 604.3 ms beat 35
+  cycles gave `21150.499999999985` (rounding to 21150) where `35 * 604.3` is `21150.5` (21151), 40
+  additions stayed just under the source end and placed a grain at 24172 ms, and `mute 1` missed the
+  differently rounded beat start. Multiplying `index * (beat_ms / lcm)` then still gave
+  `60 * (604.3 / 12) = 3021.4999999999995 -> 3021` where `5 * 604.3 = 3021.5 -> 3022`, and
+  `euclid 3 12` / `pat xxxxxx` had the same mismatch. All slot grids now compute slot `i` of `n`
+  over `cycle_ms` as `(i / n) * cycle_ms` (quantize `slot_time_ms`), as `mute` and `mirror` do, so
+  every beat start matches `grid 1` (`k * beat_ms`) and `poly 4 against 3 | mute 1` removes all 40
+  beat starts; a cycle at the source end is not placed. Unit test
   `poly_cycle_starts_match_grid_beats_on_a_fractional_beat`; `docs/language.md` says so.
 
 - **A silent grain at the source's end no longer appends trailing silence:** a fractional-cycle

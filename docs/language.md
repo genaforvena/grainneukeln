@@ -143,6 +143,11 @@ Identity source means `src_ms` equals the grain's own slot time in the source, u
 
 Edit times are whole milliseconds (i64). Rounding happens once per placement, before `stretch`, half a
 millisecond away from zero: the hit at slot 3 is 187.5 ms, stored as 188. So the placements are 0, 188 and 375 ms.
+A slot grid computes slot `i` of `n` over `cycle_ms` as `(i / n) * cycle_ms`, not `i * (cycle_ms / n)`:
+an exact beat start then stays on `k * beat_ms`, the product `grid` uses, and rounds the same way at a
+.5-ms tie. On a 604.3 ms beat, 5 beats is `5 * 604.3 = 3021.5 -> 3022`, while
+`60 * (604.3 / 12)` was `3021.4999999999995 -> 3021`; `euclid`, `pat`, `poly`, `grid N fill`, `mute`
+and `mirror` all use the canonical form.
 Then `stretch 0.5` doubles each `out_ms` (0, 376, 750). `src_ms` is not stretched: it stays 188 and 375.
 No random numbers are drawn, so no seed is needed.
 The numbers above are for a 500 ms beat. On the committed click fixture
@@ -231,9 +236,11 @@ kind of cost cap as `euclid`'s 1024 steps) and a statement takes at most 64 stre
 count or more streams is dropped with a note naming the limit. The merged placement is also capped at 65536 placed
 slots over the source (counting every stream before equal times are merged): a long source with dense streams is
 refused with a note and the list is unchanged, instead of allocating hundreds of millions of grains.
-The merged streams sit on the beat's lcm slot grid (`index * beat / lcm`), the same grid `mirror` and `mute` use,
-so on a fractional beat (e.g. 604.3 ms) beat starts and hits round the same way instead of drifting by a millisecond
-from repeated beat additions; a cycle at the exact source end is not placed.
+The merged streams sit on the beat's lcm slot grid, computing slot `index` as `(index / lcm) * beat` (the
+canonical slot form above), the same grid `mirror` and `mute` use, so on a fractional beat (e.g. 604.3 ms)
+a stream's beat starts equal `grid 1` (`k * beat`) and hits round the same way instead of drifting by a
+millisecond from repeated beat additions or from `index * (beat / lcm)`; a cycle at the exact source end is
+not placed.
 
 **`mute K,K …`** removes the grains that start on the listed 1-based beats of each window; the rest of the rhythm stays.
 Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. Status: written in gk-lang (golden:
