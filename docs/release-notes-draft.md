@@ -11,7 +11,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `pat x... cyc 1.001 | mute 1` kept 6 of 16 cycle-start hits; both now remove them all.
   Unit test `mute_matches_rounded_beat_times_on_a_fractional_cycle`; docs/language.md says so.
 
-- **`mirror` never lands a grain before 0 ms:** it reflects within the rounded cycle and wraps
+- **`mirror` never lands a grain before 0 ms and never past the source end:** it reflects within the rounded cycle and wraps
   past the cycle's start, so a grain mixed from a layer with a different cycle
   (`grid 1 | mix "pat xx..x... cyc 4" | mirror`) no longer logs a negative `place_ms` that the
   renderer clamps to 0, and a cycle-boundary grain rounded down by up to 0.5 ms mirrors inside
@@ -20,6 +20,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   render (6320 ms on a 6 s source) and drift on the second `mirror`; they now wrap inside their
   cycle, so mirror twice returns the original list and the length is kept. Unit test
   `mirror_dense_slots_stay_inside_their_cycle_and_double_back`; docs/language.md says so.
+  A reflection that lands at or past the source end is now dropped (the same rule placements
+  use; a filled grain's fill is clipped there), so a partial last cycle no longer extends the
+  render: `pat tresillo | mirror` on 12 s at a 510 ms beat moved a hit to 12113 ms and wrote
+  278336 frames (unmirrored 275514); it now ends at 11730 ms and writes 269891 frames, and
+  `slice 300 | grid 2 fill | mirror` keeps every fill inside 12000 ms (264600 frames). Unit
+  test `mirror_drops_reflections_past_the_source_end_and_clips_fill`.
 
 - **`gain R` scales a placed grain's level** (oracle #2704/#2705): the 15th script operator sets a
   linear amplitude factor (> 0) on the grains already placed, last wins (`grid 1 | pat tresillo |

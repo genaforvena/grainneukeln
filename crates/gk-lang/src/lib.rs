@@ -892,7 +892,7 @@ fn run(
                 )),
                 _ => {}
             },
-            "mirror" if s.args.is_empty() => mirror(&mut list, cycle),
+            "mirror" if s.args.is_empty() => mirror(&mut list, cycle, total_ms),
             "snap" if s.args.is_empty() => snap(&mut list, cycle),
             "ss" | "speed" => {
                 if let Some(r) = parse_ratio(&s.args) {
@@ -1101,12 +1101,20 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
 /// to slot `cycle - slot - o`, so `x..x..x.` (hits 0, 3, 6 of 8) becomes `.x..x..x`. Grain
 /// directions and source times are kept: only where the hits land changes. No cycle (no grid,
 /// euclid, poly or pat yet) leaves the list alone.
-fn mirror(list: &mut [Edit], cycle: Option<Cycle>) {
+///
+/// A reflection that lands at or past `total_ms` is dropped, the same rule placements use (only
+/// hits starting before the source's end are placed). Without it a partial last cycle reflected
+/// hits past the source's end (`pat tresillo | mirror` on 12 s at a 510 ms beat moved a hit to
+/// 12113 ms and extended the render). A filled grain whose reflection moves its end past the
+/// source end has its fill clipped there for the same reason.
+fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
     let Some(c) = cycle else { return };
     if !(c.cycle_ms.is_finite() && c.cycle_ms > 0.0 && c.slot_ms > 0.0) {
         return;
     }
-    for e in list.iter_mut() {
+    let cap_end = total_ms.round() as i64;
+    let mut kept = Vec::with_capacity(list.len());
+    for mut e in list.drain(..) {
         let t = e.place_ms as f64;
         // Placements are rounded to whole ms, so a grain at a cycle boundary can sit up to 0.5 ms
         // below it (beat 604.3: cycle 2417.2 ms, a hit at 2417). Flooring `t / cycle` put that
@@ -1136,8 +1144,22 @@ fn mirror(list: &mut [Edit], cycle: Option<Cycle>) {
             mirrored -= c.cycle_ms;
             place = (base + mirrored).round() as i64;
         }
+        if base + mirrored >= total_ms {
+            continue;
+        }
+        if let Some(span) = e.fill_ms {
+            let clipped = cap_end.saturating_sub(place);
+            if clipped <= 0 {
+                continue;
+            }
+            if place.saturating_add(span) > cap_end {
+                e.fill_ms = Some(clipped.min(span));
+            }
+        }
         e.place_ms = place;
+        kept.push(e);
     }
+    *list = kept;
     list.sort_by_key(|e| e.place_ms);
 }
 
@@ -3358,11 +3380,16 @@ mod tests {
         // euclid 1000 1000 at a 395 ms beat has a 0.395 ms slot. A hit at a cycle start used to
         // reflect to cycle - slot, round up to the next cycle's start, extend the list past the
         // source, and drift another cycle on the second mirror.
-        let original = evaluate(&parse("euclid 1000 1000"), 395.0, 2000.0);
-        let once = evaluate(&parse("euclid 1000 1000 | mirror"), 395.0, 2000.0);
-        let twice = evaluate(&parse("euclid 1000 1000 | mirror | mirror"), 395.0, 2000.0);
-        let last_cycle_end = (6.0 * 395.0_f64).round() as i64;
-        assert!(once.iter().all(|e| e.place_ms < last_cycle_end), "{once:?}");
+        // Six whole cycles (2370 ms): a partial last cycle would drop reflections past the end.
+        let total = 6.0 * 395.0_f64;
+        let original = evaluate(&parse("euclid 1000 1000"), 395.0, total);
+        let once = evaluate(&parse("euclid 1000 1000 | mirror"), 395.0, total);
+        let twice = evaluate(&parse("euclid 1000 1000 | mirror | mirror"), 395.0, total);
+        let last_cycle_end = total.round() as i64;
+        assert!(
+            once.iter().all(|e| e.place_ms <= last_cycle_end),
+            "{once:?}"
+        );
         assert_eq!(once.len(), original.len());
         assert_eq!(twice, original);
     }
@@ -3370,14 +3397,39 @@ mod tests {
     #[test]
     fn mirror_twice_is_the_list_back_at_a_fractional_beat() {
         for beat in [500.0, 603.9, 604.3] {
-            let back = evaluate(&parse("pat tresillo cyc 4 | mirror | mirror"), beat, 4000.0);
-            let original = evaluate(&parse("pat tresillo cyc 4"), beat, 4000.0);
+            // Two complete cycles: the last cycle must not be cut off, or a reflection past the
+            // source end is dropped (see mirror_drops_reflections_past_the_source_end).
+            let total = 8.0 * beat;
+            let back = evaluate(&parse("pat tresillo cyc 4 | mirror | mirror"), beat, total);
+            let original = evaluate(&parse("pat tresillo cyc 4"), beat, total);
             assert_eq!(back, original, "beat {beat}");
-            let once = evaluate(&parse("pat tresillo cyc 4 | mirror"), beat, 4000.0);
+            let once = evaluate(&parse("pat tresillo cyc 4 | mirror"), beat, total);
             assert!(
                 once.iter().all(|e| e.place_ms >= 0),
                 "beat {beat}: {once:?}"
             );
         }
+    }
+
+    #[test]
+    fn mirror_drops_reflections_past_the_source_end_and_clips_fill() {
+        // 12 s at a 510 ms beat ends 780 ms into a 1020 ms tresillo cycle: the cycle's slot-0 hit
+        // at 11220 ms reflects to 12113 ms, past the source, and used to extend the render.
+        let original = evaluate(&parse("pat tresillo"), 510.0, 12000.0);
+        let mirrored = evaluate(&parse("pat tresillo | mirror"), 510.0, 12000.0);
+        assert_eq!(original.len(), 36);
+        assert!(mirrored.iter().all(|e| e.place_ms < 12000), "{mirrored:?}");
+        assert!(!mirrored.iter().any(|e| e.place_ms == 12113));
+        // A filled grid reflects slots the same way and keeps every fill inside the source.
+        let filled = evaluate(&parse("slice 300 | grid 2 fill | mirror"), 510.0, 11800.0);
+        assert!(!filled.is_empty());
+        for e in &filled {
+            assert!(e.place_ms < 11800, "{e:?}");
+            let span = e.fill_ms.expect("filled grain");
+            assert!(span > 0 && e.place_ms + span <= 11800, "{e:?}");
+        }
+        assert!(filled
+            .iter()
+            .any(|e| e.place_ms == 11730 && e.fill_ms == Some(70)));
     }
 }
