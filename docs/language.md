@@ -203,8 +203,11 @@ the same one hit per cycle (14 grains each on `real_rhythm_100bpm.wav`), and den
 `pat x... cyc 2` is half as dense (7 grains), not from writing more dots. `pat SPEC cyc C` sets the cycle in beats: it only changes a pattern whose own cycle differs from C (tresillo is already 2 beats, so `pat tresillo cyc 2` changes nothing; `x...` is 1 beat, so `cyc 2` halves it). `grid 1 | pat tresillo cyc 1` is the 1-beat form. Replaces the list; a malformed
 name, slot string, `cyc`, `rot` or `acc` leaves the list alone. `pat SPEC rot N` rotates the
 cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
-scales each hit by its accent in dB (negative is quieter): the hit's slot index in its cycle (before millisecond rounding) picks the entry, cycled
-over the map, and a library name brings its own map when none is written (`pat bembe`). The accent is a gain
+scales each hit by its accent in dB (negative is quieter): the map is expanded over the
+cycle's slots first (slot k takes map entry K[k mod map_len]), then each hit takes its own slot's
+entry, before millisecond rounding. So a map whose length divides every hit's slot spacing can be a
+no-op: `pat tresillo` hits slots 0, 3 and 6 of 8, so `acc 0,-6,-12` picks entry 0 for all three
+(same bytes as no acc; `acc 0,-6` alternates 0 and -6). A library name brings its own map when none is written (`pat bembe`). The accent is a gain
 on the grain, so the `--dump-grains` log is the same with and without it, like `band`. Full reference: docs/language.md:101-109.
 A pattern and a placement are capped so an absurd script returns instead of hanging: an additive meter
 summing past 1048576 slots (`pat +9999999999,1`) is not understood, and a `pat` that would place more

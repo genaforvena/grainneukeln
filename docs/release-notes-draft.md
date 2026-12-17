@@ -46,8 +46,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (`pat x.x. cyc 0.006` at a 500 ms beat, 0.75 ms per slot) or slots rounding across a boundary,
   `place_ms / slot_ms` after millisecond rounding selected the neighboring accent entry, so hits
   meant to be unaccented were scaled by -9 dB (or the reverse). The slot index now comes from the
-  unrounded grid, as the amc `render_q_edits` read it. Unit test
-  `pat_acc_uses_the_unrounded_slot_index_even_when_slots_are_sub_millisecond`.
+  unrounded grid, as the amc `render_q_edits` read it. It is also taken modulo the pattern length
+  first, so a map whose length does not divide the pattern length no longer drifts across cycles
+  (`pat x.x. acc 0,-9,-3` gives 0,-3 every cycle). Unit tests
+  `pat_acc_uses_the_unrounded_slot_index_even_when_slots_are_sub_millisecond` and
+  `pat_acc_sets_each_hit_accent_by_slot_and_rotates_with_the_pattern`; docs/language.md spells out
+  the slot-modulo rule (`pat tresillo acc 0,-6,-12` is a no-op because its hits are slots 0, 3, 6).
 
 - **`gain R` scales a placed grain's level** (oracle #2704/#2705): the 15th script operator sets a
   linear amplitude factor (> 0) on the grains already placed, last wins (`grid 1 | pat tresillo |
