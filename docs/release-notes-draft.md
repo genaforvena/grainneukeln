@@ -11,6 +11,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `pat x... cyc 1.001 | mute 1` kept 6 of 16 cycle-start hits; both now remove them all.
   Unit test `mute_matches_rounded_beat_times_on_a_fractional_cycle`; docs/language.md says so.
 
+- **`mirror` reflects fractional-length cycles on their rounded slot endpoints:** with a cycle whose
+  slots round unevenly (`pat x.x. cyc 0.333` at a 500 ms beat, or `cyc 1.001`), the reflection of a
+  rounded offset drifted 1 ms on the second `mirror`, and a cycle-start hit rounded down at a .5-ms
+  boundary landed in the previous cycle (`cyc 1.001`: 500 → 667 on the second mirror). It now works
+  in the integer slot-offset domain between each cycle's rounded first and last slot, so mirror twice
+  is the original list for any fractional cycle. Unit test
+  `mirror_twice_is_the_list_back_for_fractional_cycles`; the lang pin is still 11/11 SAME.
+
 - **`mirror` never lands a grain before 0 ms and never past the source end:** it reflects within the rounded cycle and wraps
   past the cycle's start, so a grain mixed from a layer with a different cycle
   (`grid 1 | mix "pat xx..x... cyc 4" | mirror`) no longer logs a negative `place_ms` that the

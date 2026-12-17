@@ -1123,38 +1123,65 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
         return;
     }
     let cap_end = total_ms.round() as i64;
+    // The cycle is `n` slots; recover `n` so the rounded cycle boundaries and the last slot
+    // match the slot times the placements actually used (`i * slot_ms`, i = 0, 1, ...).
+    let n = (c.cycle_ms / c.slot_ms).round();
+    if !n.is_finite() || n < 1.0 {
+        return;
+    }
+    let n = n as i64;
+    let period = n as f64 * c.slot_ms;
+    if n == 0 || !(period.is_finite() && period > 0.0) {
+        return;
+    }
+    let first_ms = |k: i64| (k.saturating_mul(n) as f64 * c.slot_ms).round() as i64;
     let mut kept = Vec::with_capacity(list.len());
     for mut e in list.drain(..) {
-        let t = e.place_ms as f64;
-        // Placements are rounded to whole ms, so a grain at a cycle boundary can sit up to 0.5 ms
-        // below it (beat 604.3: cycle 2417.2 ms, a hit at 2417). Flooring `t / cycle` put that
-        // grain at the previous cycle's end and mirror moved it to a negative time; the cycle index
-        // is the rounded boundary instead.
-        let base = ((t + 0.5) / c.cycle_ms).floor() * c.cycle_ms;
-        let offset = t - base;
-        // A `mix` layer can add grains whose own cycle differs from the list's cycle (the last
-        // placement's), so a grain's offset can pass the cycle's last slot. Reflecting past the
-        // cycle start put it before 0 ms (`grid 1 | mix "pat xx..x... cyc 4" | mirror` logged
-        // `-302 ...`, which the renderer silently clamped to 0): reflect within the cycle so the
-        // slot mapping is unchanged for every hit on the grid and mirror stays an involution.
-        let d = c.cycle_ms - c.slot_ms - offset;
-        let mut mirrored = if d < 0.0 && d > -0.51 {
-            0.0
-        } else {
-            d.rem_euclid(c.cycle_ms)
-        };
-        // With dense slots (`euclid 1000 1000` at a 395 ms beat has a 0.395 ms slot) the
-        // reflection of a cycle-start hit lands at cycle - slot, which rounds up to the next
-        // cycle's first millisecond. Without wrapping it left its cycle, extended the render
-        // (`... | mirror` reached 6320 ms on a 6 s source) and mirror twice drifted a cycle
-        // further. Wrap the rounded result into the same cycle; dense cycle-start hits already
-        // collide there with the rounded last slot, so they stay put and mirror is an involution.
-        let mut place = (base + mirrored).round() as i64;
-        if place >= (base + c.cycle_ms).round() as i64 {
-            mirrored -= c.cycle_ms;
-            place = (base + mirrored).round() as i64;
+        let place_in = e.place_ms;
+        let t = place_in as f64;
+        // The cycle interval in whole ms is [round(k*n*slot), round((k+1)*n*slot)): the rounded
+        // boundaries the placements use. A fractional cycle (e.g. 131.535 ms) rounded each slot
+        // differently, so recovering the cycle from `place_ms / cycle` and reflecting a rounded
+        // offset drifted by a millisecond on the second mirror (and on a .5-ms boundary sent a
+        // cycle-start hit into the previous cycle). Work in the integer slot-offset domain:
+        // reflect `u` to `U - u` modulo the cycle width, where `U` is the rounded offset of the
+        // cycle's last slot. That is an exact involution for any fractional cycle.
+        let mut k = ((t + 0.5) / period).floor().max(0.0) as i64;
+        let mut br = first_ms(k);
+        let mut er = first_ms(k + 1);
+        while k > 0 && br > place_in {
+            k -= 1;
+            br = first_ms(k);
+            er = first_ms(k + 1);
         }
-        if base + mirrored >= total_ms {
+        while er <= place_in {
+            k += 1;
+            br = first_ms(k);
+            er = first_ms(k + 1);
+        }
+        let width = er - br;
+        if width <= 0 {
+            // Sub-millisecond cycles can have both rounded boundaries on the same ms; leave
+            // the grain alone instead of wrapping by a zero width.
+            kept.push(e);
+            continue;
+        }
+        let last = (((k + 1).saturating_mul(n) - 1) as f64 * c.slot_ms).round() as i64;
+        let last_offset = last - br;
+        let raw = last_offset - (place_in - br);
+        let wraps = raw.div_euclid(width);
+        let y_off = raw.rem_euclid(width);
+        let place = br + y_off;
+        // A `mix` layer can add grains whose own cycle differs from the list's cycle (the last
+        // placement's), so a grain's offset can pass the cycle's last slot. Wrapping it modulo
+        // the cycle reflects it within the cycle instead of before 0 ms or past the end.
+        //
+        // The unrounded reflection for the source-end rule: a reflection at or past the source
+        // end is dropped (placements only place hits before the end).
+        let base_unrounded = (k.saturating_mul(n) as f64) * c.slot_ms;
+        let reflected =
+            2.0 * base_unrounded + (n - 1) as f64 * c.slot_ms - t - wraps as f64 * period;
+        if reflected >= total_ms {
             continue;
         }
         if let Some(span) = e.fill_ms {
@@ -3442,6 +3469,26 @@ mod tests {
             assert!(
                 once.iter().all(|e| e.place_ms >= 0),
                 "beat {beat}: {once:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mirror_twice_is_the_list_back_for_fractional_cycles() {
+        // Cycles whose slots round non-uniformly (166.5 ms, 500.5 ms, 197.5 ms at the beat):
+        // a cycle-start hit rounded down (or a .5-ms boundary) used to land in the previous
+        // cycle on the second mirror or drift 1 ms per mirror.
+        for (beat, cyc) in [(500.0, 0.333), (500.0, 1.001), (395.0, 0.5)] {
+            let total = 4.0 * beat * cyc;
+            let script = parse(&format!("pat x.x. cyc {cyc} | mirror | mirror"));
+            let back = evaluate(&script, beat, total);
+            let original = evaluate(&parse(&format!("pat x.x. cyc {cyc}")), beat, total);
+            assert_eq!(back, original, "beat {beat}, cyc {cyc}");
+            let once = evaluate(&parse(&format!("pat x.x. cyc {cyc} | mirror")), beat, total);
+            assert_eq!(once.len(), original.len(), "beat {beat}, cyc {cyc}");
+            assert!(
+                once.iter().all(|e| e.place_ms >= 0),
+                "beat {beat}, cyc {cyc}"
             );
         }
     }
