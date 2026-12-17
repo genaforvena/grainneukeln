@@ -103,3 +103,17 @@ fn a_short_source_names_the_missing_beat_not_a_missing_placement() {
     assert!(err.contains("no beat was found in a 0.2 s source"), "{err}");
     assert!(!err.contains("add a placement"), "{err}");
 }
+#[test]
+fn a_collapsing_stretch_alone_is_named_before_the_missing_placement() {
+    // Novice PROGRAM #2677: `stretch 10000` alone said only "placed no grains" although the
+    // factor collapses every start time in the 2 s source to 0 ms.
+    let (code, err) = run("stretch-collapse", &["-e", "stretch 10000"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("stretch 10000"), "{err}");
+    assert!(err.contains("pile up"), "{err}");
+    assert!(err.contains("placed no grains"), "{err}");
+    // A moderate factor alone still gets only the missing-placement refusal.
+    let (code, calm) = run("stretch-calm", &["-e", "stretch 0.5"]);
+    assert_eq!(code, Some(2), "{calm}");
+    assert!(!calm.contains("stretch 0.5"), "{calm}");
+}

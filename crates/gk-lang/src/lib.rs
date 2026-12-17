@@ -465,6 +465,15 @@ pub fn evaluate_with_band(
             "stretch {}: {piled} grain(s) now start at 0 ms; the grains pile up (a smaller factor keeps them apart)",
             mix.stretch
         ));
+    } else if list.is_empty() && total_ms > 0.0 && (total_ms / mix.stretch).round() as i64 == 0 {
+        // No placement (or no grains): the pile-up count above has nothing to count, but the
+        // factor still collapses every possible start time in this source to 0 ms, so name it
+        // instead of showing only the missing-placement refusal (novice PROGRAM #2677).
+        notes.push(format!(
+            "stretch {}: every start time in this {} ms source lands on 0 ms; the grains pile up (a smaller factor keeps them apart)",
+            mix.stretch,
+            total_ms.floor() as i64
+        ));
     }
     ((list, notes), mix.band)
 }
@@ -1717,6 +1726,23 @@ mod tests {
             &[],
         );
         assert!(calm.is_empty(), "{calm:?}");
+    }
+
+    #[test]
+    fn a_stretch_that_would_pile_every_grain_names_itself_without_a_placement() {
+        // Novice PROGRAM #2677: `stretch 10000` alone used to show only the missing-placement
+        // refusal, with no word about the factor.
+        let (list, notes) = evaluate_with_notes(&parse("stretch 10000"), 500.0, 2000.0, &[]);
+        assert!(list.is_empty());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("stretch 10000"), "{notes:?}");
+        assert!(notes[0].contains("pile up"), "{notes:?}");
+        // A moderate factor alone is just a missing placement, not a suspect stretch.
+        let (_, calm) = evaluate_with_notes(&parse("stretch 0.5"), 500.0, 2000.0, &[]);
+        assert!(calm.is_empty(), "{calm:?}");
+        // A factor that leaves some of a long source apart is not flagged here either.
+        let (_, long) = evaluate_with_notes(&parse("stretch 0.5"), 500.0, 24_000.0, &[]);
+        assert!(long.is_empty(), "{long:?}");
     }
 
     #[test]

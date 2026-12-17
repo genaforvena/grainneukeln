@@ -253,7 +253,9 @@ A factor so small that the planned output passes 2^29 frames (about 3.4 h at 44.
 with both numbers (`stretch is too small: the last grain ends at N frames (M s at R Hz), past the
 536870912-frame limit`): the buffer and the MP3 encode beside it would not finish.
 A factor so large that grains that started after 0 ms land on 0 ms gives a note (`stretch 999999999`
-piles every grain at 0 ms): the grains pile up, and gk says so. Status: written in gk-lang: each start
+piles every grain at 0 ms): the grains pile up, and gk says so. A factor that would send every start
+time in the source to 0 ms gives the same pile-up note even with no placement (`stretch 10000` on a
+2 s source), naming the factor before the missing-placement refusal. Status: written in gk-lang: each start
 time is divided by R once, after rounding. Several stretches multiply. Open: whether a stretched grain
 should also play longer (L2 question).
 
