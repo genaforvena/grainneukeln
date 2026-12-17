@@ -904,6 +904,12 @@ fn run(
                 };
                 if let Some(p) = p {
                     backwards(&mut list, &mut rng, p);
+                    // A bare `backwards` is the usual way someone asks for "the same rhythm
+                    // backwards": the sound reverses but the hits keep their order (novice
+                    // LANGUAGE #2730). Say which operator moves the hits, without changing bytes.
+                    if s.args.is_empty() && list.len() > 1 {
+                        notes.push("'backwards' reverses each grain's sound, not the order of hits; write 'mirror' to reverse the order of hits".to_string());
+                    }
                 }
             }
             "mute" => match (cycle, mute_beats(&s.args)) {
@@ -2800,6 +2806,33 @@ mod tests {
         assert!(!flags.is_empty());
         assert!(flags.iter().all(|r| *r));
         assert_eq!(flags, reversed_flags("grid 1 | backwards 1"));
+    }
+
+    #[test]
+    fn bare_backwards_points_at_mirror_without_changing_the_list() {
+        let (edited, notes) = evaluate_with_notes(&parse("grid 2 | backwards"), 500.0, 2000.0, &[]);
+        assert!(edited.iter().all(|e| e.reversed));
+        assert_eq!(
+            edited,
+            evaluate(&parse("grid 2 | backwards"), 500.0, 2000.0)
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("reverses each grain's sound")
+                    && n.contains("write 'mirror' to reverse the order of hits")),
+            "{notes:?}"
+        );
+        // `backwards P` names its probability and a one-grain list has no order to mirror.
+        let (_, quiet) = evaluate_with_notes(&parse("grid 2 | backwards 0.5"), 500.0, 2000.0, &[]);
+        assert!(quiet.is_empty(), "{quiet:?}");
+        let (one, one_notes) =
+            evaluate_with_notes(&parse("grid 2 | backwards"), 500.0, 1000.0, &[]);
+        assert_eq!(one.len(), 1);
+        assert!(
+            !one_notes.iter().any(|n| n.contains("backwards")),
+            "{one_notes:?}"
+        );
     }
 
     #[test]

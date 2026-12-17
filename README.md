@@ -120,7 +120,8 @@ Statements fall into four kinds, and they run left to right:
 | `band LOW HIGH` | keep only frequencies between LOW and HIGH Hz; `band raw` turns it off | `band 300 4000` |
 
 `backwards` reverses the **sound**; `mirror` reverses the **order of the hits**. To hear the same
-rhythm with every grain backwards, write a bare `backwards`.
+rhythm with every grain backwards, write a bare `backwards`; it prints a reminder pointing at
+`mirror`, because the two names are easy to swap.
 
 The pattern library (`tresillo`, `bembe`, aksak meters and more) is documented in
 [docs/language.md](docs/language.md), so you can copy a name into a `pat`.

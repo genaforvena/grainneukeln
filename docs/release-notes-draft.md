@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Bare `backwards` says it reverses the sound, not the order of hits** (novice LANGUAGE #2730): `grid 2 | backwards` now prints `'backwards' reverses each grain's sound, not the order of hits; write 'mirror' to reverse the order of hits` and writes the same bytes. `backwards P` and a one-grain list stay silent. Test `bare_backwards_points_at_mirror_without_changing_the_list`; README and docs/language.md say so.
+
 - **A path-like SOURCE is a file, never a YouTube search** (novice PROGRAM #2722): `notes.txt` and
   `nosuch.txt` used to print `Searching YouTube for "notes.txt"…` and start a download. An existing
   path, a path prefix (`./`, `/`, `~/`), a trailing slash, or a last component with any extension
