@@ -400,13 +400,14 @@ fn pat_args(args: &[String]) -> Option<(&str, Option<f64>, i64, Option<String>)>
             "acc" if acc.is_none() => {
                 // `acc 3, -3` splits on the space after the comma; take following words up to
                 // the next option and let `parse_accents` decide whether the list is valid.
-                let mut map = words.next()?.clone();
+                // A quoted list (`acc "0, -6"`) is one word and means the same as the bare form.
+                let mut map = unquote_word(words.next()?).to_string();
                 while words
                     .peek()
                     .is_some_and(|w| !matches!(w.as_str(), "cyc" | "rot" | "acc"))
                 {
                     map.push(' ');
-                    map.push_str(words.next().unwrap());
+                    map.push_str(unquote_word(words.next().unwrap()));
                 }
                 acc = Some(map);
             }
@@ -419,6 +420,11 @@ fn pat_args(args: &[String]) -> Option<(&str, Option<f64>, i64, Option<String>)>
 /// A slot string may be written quoted (`pat "x..x"`, as the docs show) or bare; `words` keeps the
 /// quotes, so take them off here. Quoted and bare forms mean the same pattern.
 fn pat_spec(word: &str) -> &str {
+    unquote_word(word)
+}
+
+/// Strip one pair of surrounding double quotes that `words` kept (`"x..x"`, `"0, -6"`).
+fn unquote_word(word: &str) -> &str {
     word.strip_prefix('"')
         .and_then(|w| w.strip_suffix('"'))
         .unwrap_or(word)
@@ -2146,6 +2152,14 @@ mod tests {
         assert!(spaced.notes.is_empty(), "{:?}", spaced.notes);
         assert_eq!(
             evaluate(&spaced, 500.0, 2000.0),
+            evaluate(&parse("grid 1 | pat tresillo acc 3,-3"), 500.0, 2000.0)
+        );
+        // A quoted list is one word and means the same as the bare form (novice confusion with
+        // `pat "x..x"`; `acc "0, -6"` must not fail on the quote characters).
+        let quoted = parse("grid 1 | pat tresillo acc \"3, -3\"");
+        assert!(quoted.notes.is_empty(), "{:?}", quoted.notes);
+        assert_eq!(
+            evaluate(&quoted, 500.0, 2000.0),
             evaluate(&parse("grid 1 | pat tresillo acc 3,-3"), 500.0, 2000.0)
         );
         // An option after a spaced acc list is still parsed as an option.
