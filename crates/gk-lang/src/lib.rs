@@ -248,8 +248,8 @@ pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) ->
     if !(beat_ms.is_finite() && beat_ms > 0.0) || !(total_ms.is_finite() && total_ms > 0.0) {
         return Some(Vec::new());
     }
-    // Place each stream on the cycle's slot grid (`idx * slot_ms`, where the cycle is one beat
-    // divided into the streams' lcm), the same multiplication `mirror` and `mute` use. Counting
+    // Place each stream on the cycle's slot grid: slot `index` is the canonical beat-domain
+    // `(index * beats / lcm) * beat_ms` used by `mirror`, `mute`, `pat` and `grid`. Counting
     // beats by repeated `start += beat_ms` drifted: on a 604.3 ms beat, 35 additions gave
     // 21150.499999999985 (rounding to 21150) where 35 * 604.3 is 21150.5 (21151), and 40
     // additions stayed just under the source end and placed a grain at 24172 ms.
@@ -268,11 +268,11 @@ pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) ->
         let per_hit = l / c;
         for cycle in 0..num_cycles {
             for j in 0..c {
-                // Canonical slot time: a stream's beat start (j = 0) is exactly `cycle * beat_ms`,
-                // the same product `grid` uses, not `cycle * l * (beat_ms / l)` which drifts by
-                // a millisecond at .5-ms ties.
-                let at = cycle as f64 + (j * per_hit) as f64 / l as f64;
-                let t = at * beat_ms;
+                // A stream's beat start (j = 0) is exactly `cycle * beat_ms`, the same product
+                // `grid` uses, and an off-beat slot is `(index / lcm) * beat_ms` (not
+                // `(cycle + j * per_hit / lcm) * beat_ms`, which drifts at .5-ms ties).
+                let index = cycle as i128 * l as i128 + (j * per_hit) as i128;
+                let t = crate::quantize::slot_time_beats_ms(beat_ms, 1.0, l as f64, index as f64);
                 if t < total_ms - 1e-9 {
                     if slots.len() == PAT_MAX_SLOTS {
                         return None;
@@ -2659,6 +2659,17 @@ mod tests {
         assert_eq!(places("grid 5")[5], grid[25]);
         let muted = places("pat \"....x.......\" cyc 3 | mute 2");
         assert!(muted.is_empty(), "beat 25 not muted: {muted:?}");
+    }
+
+    #[test]
+    fn poly_off_beat_ties_match_the_canonical_beat_slot_form() {
+        // Beat 1002.9 ms, lcm 12: stream 3's third hit of cycle 1 is slot 20, so
+        // (20 / 12) * 1002.9 = 1671.5 -> 1672. The old `(1 + 8/12) * 1002.9` gave
+        // 1671.4999999999998 -> 1671, one millisecond off the mirror/mute grid.
+        let edits = evaluate(&parse("poly 3 against 4"), 1002.9, 2005.8);
+        let places: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        assert!(places.contains(&1672), "{places:?}");
+        assert!(!places.contains(&1671), "{places:?}");
     }
 
     #[test]

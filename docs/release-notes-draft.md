@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`poly` off-beat slots round like `mirror` and `mute`:** `poly_places` computed a stream hit as
+  `(cycle + j * per_hit / lcm) * beat_ms`, which drifts from the canonical `(index / lcm) * beat_ms`
+  used by `mirror`, `mute`, `pat` and `grid`. On a 1002.9 ms beat, `poly 3 against 4` placed slot 20
+  at `1.6666666666666665 * 1002.9 = 1671.4999999999998 -> 1671` where `(20 / 12) * 1002.9 = 1671.5
+  -> 1672`. It now builds the integer slot index and calls `slot_time_beats_ms`. Unit test
+  `poly_off_beat_ties_match_the_canonical_beat_slot_form`.
+
 - **`mirror` keeps filled slots contiguous when rounded slot widths differ:** a filled grain used to
   carry its old fill to the reflected point (`last - offset`), which on a 510 ms beat with
   `slice 32 | grid 1 fill` (16 slots, rounded widths alternating 32/31 ms) landed off the slot grid
