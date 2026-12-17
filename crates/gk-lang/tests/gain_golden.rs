@@ -1,69 +1,108 @@
-//! Golden edit gains for the `gain` operator (tests/reference/gk_lang_gain_golden.tsv,
-//! written from the docs/language.md v1 rule, not from gk-lang): `gain R` sets the linear
-//! amplitude factor of the grains already placed, last gain wins, a malformed gain is dropped
-//! with the list unchanged, and a gain inside `mix "..."` changes only the inner grains.
+//! Golden per-grain gains for the `gain R` operator (tests/reference/gk_lang_gain_golden.tsv,
+//! written by tests/reference/make_gk_lang_gain_reference.py from the rule in docs/language.md,
+//! not from gk-lang): setter last wins, invalid gain leaves the list unchanged, an inner `mix`
+//! gain scales only that layer, a gain after `mix` scales all grains, and `gain` before a
+//! placement in a quoted script is a no-op.
 
 use gk_lang::{evaluate, parse};
 
-fn cases(text: &str) -> Vec<(&str, Vec<(i64, f64)>)> {
-    let mut cases: Vec<(&str, Vec<(i64, f64)>)> = Vec::new();
-    for line in text
+const GOLDEN: &str = include_str!("../../../tests/reference/gk_lang_gain_golden.tsv");
+
+#[test]
+fn gain_matches_the_reference_golden() {
+    let rows: Vec<(&str, i64, f64)> = GOLDEN
         .lines()
         .filter(|l| !l.starts_with('#') && !l.is_empty())
-    {
-        let mut cols = line.split('\t');
-        let script = cols.next().expect("script");
-        let place: i64 = cols.next().expect("place_ms").parse().unwrap();
-        let gain: f64 = cols.next().expect("gain").parse().unwrap();
-        match cases.last_mut() {
-            Some((last, rows)) if *last == script => rows.push((place, gain)),
-            _ => cases.push((script, vec![(place, gain)])),
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            assert_eq!(f.len(), 3, "three columns: {l}");
+            (f[0], f[1].parse().unwrap(), f[2].parse().unwrap())
+        })
+        .collect();
+    let scripts: Vec<&str> = {
+        let mut seen: Vec<&str> = Vec::new();
+        for (script, _, _) in &rows {
+            if !seen.contains(script) {
+                seen.push(script);
+            }
         }
-    }
-    cases
-}
-
-#[test]
-fn gain_edit_list_matches_the_reference_golden() {
-    let cases = cases(include_str!(
-        "../../../tests/reference/gk_lang_gain_golden.tsv"
-    ));
-    assert_eq!(cases.len(), 7);
-    for (script, want) in cases {
+        seen
+    };
+    assert_eq!(scripts.len(), 7, "golden scripts");
+    let mut checked = 0;
+    for script in scripts {
         let got = evaluate(&parse(script), 500.0, 2000.0);
-        assert_eq!(got.len(), want.len(), "grain count for {script}");
-        for (e, (place, gain)) in got.iter().zip(&want) {
-            assert_eq!((e.place_ms, e.gain), (*place, *gain), "{script}");
+        let want: Vec<&(&str, i64, f64)> = rows.iter().filter(|r| r.0 == script).collect();
+        assert_eq!(got.len(), want.len(), "grain count for `{script}`");
+        for (e, (_, place, gain)) in got.iter().zip(want) {
+            assert_eq!((e.place_ms, e.gain), (*place, *gain), "`{script}`");
+            checked += 1;
         }
+    }
+    assert_eq!(checked, 63, "golden rows read");
+}
+
+#[test]
+fn gain_moves_no_other_field_of_the_list() {
+    // The documented property: gain is only a per-grain level, so the edits are the same as the
+    // plain tresillo apart from `gain`.
+    let plain = evaluate(&parse("grid 1 | pat tresillo"), 500.0, 2000.0);
+    let gained = evaluate(&parse("grid 1 | pat tresillo | gain 0.5"), 500.0, 2000.0);
+    assert_eq!(plain.len(), gained.len());
+    for (p, g) in plain.iter().zip(&gained) {
+        assert_eq!(
+            (
+                p.place_ms,
+                p.source_ms,
+                p.reversed,
+                p.len_ms,
+                p.env_pct,
+                p.fill_ms,
+                p.speed_milli,
+                p.accent_db,
+            ),
+            (
+                g.place_ms,
+                g.source_ms,
+                g.reversed,
+                g.len_ms,
+                g.env_pct,
+                g.fill_ms,
+                g.speed_milli,
+                g.accent_db,
+            )
+        );
+        assert_eq!(p.gain, 1.0);
+        assert_eq!(g.gain, 0.5);
     }
 }
 
 #[test]
-fn malformed_gain_is_dropped_with_a_note_and_the_gains_stay() {
-    let base = evaluate(&parse("grid 1 | pat tresillo | gain 0.5"), 500.0, 2000.0);
-    assert!(base.iter().all(|e| e.gain == 0.5));
+fn an_invalid_gain_is_dropped_with_a_note_and_the_list_is_unchanged() {
+    let base = evaluate(&parse("grid 1 | pat tresillo"), 500.0, 2000.0);
     for bad in [
         "gain 0",
-        "gain -2",
+        "gain -1",
+        "gain 0.5 0.5",
         "gain",
         "gain x",
-        "gain 0.5 1",
         "gain inf",
         "gain NaN",
     ] {
-        let src = format!("grid 1 | pat tresillo | gain 0.5 | {bad}");
-        let script = parse(&src);
+        let script = format!("grid 1 | pat tresillo | {bad}");
+        let parsed = parse(&script);
         assert_eq!(
-            script.notes.len(),
+            parsed.notes.len(),
             1,
-            "no note for {src}: {:?}",
-            script.notes
+            "no note for `{script}`: {:?}",
+            parsed.notes
         );
-        assert!(script.notes[0].contains("(dropped)"), "{:?}", script.notes);
-        let got = evaluate(&script, 500.0, 2000.0);
-        assert_eq!(got.len(), base.len());
-        for (g, b) in got.iter().zip(&base) {
-            assert_eq!((g.place_ms, g.gain), (b.place_ms, b.gain), "{src}");
-        }
+        assert!(
+            parsed.notes[0].contains("(dropped)"),
+            "not dropped for `{script}`: {:?}",
+            parsed.notes
+        );
+        let got = evaluate(&parsed, 500.0, 2000.0);
+        assert_eq!(got, base, "`{script}` must leave the list unchanged");
     }
 }
