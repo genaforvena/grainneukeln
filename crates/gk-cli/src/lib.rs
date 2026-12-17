@@ -2,4 +2,5 @@
 //! `gk` binary and the tests.
 
 pub mod lang;
+pub mod lib_cmd;
 pub mod source;

@@ -277,6 +277,12 @@ dependencies = [
  "gk-audio",
  "gk-capture",
  "gk-eval",
+ "gk-filter",
+ "gk-grains",
+ "gk-grid",
+ "gk-mix",
+ "gk-onset",
+ "gk-stretch",
  "gk-youtube",
  "sha2",
 ]
@@ -320,6 +326,19 @@ dependencies = [
 name = "gk-lang"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "gk-mix"
+version = "0.0.1"
+dependencies = [
+ "gk-audio",
+ "gk-filter",
+ "gk-grains",
+ "gk-grid",
+ "gk-onset",
+ "gk-stretch",
  "serde_json",
 ]
 

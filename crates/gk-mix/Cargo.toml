@@ -1,0 +1,17 @@
+[package]
+name = "gk-mix"
+version = "0.0.1"
+edition = "2021"
+license = "CC0-1.0"
+description = "The gk library mixer: measured grain axes, cluster walk and grain-slot rendering for `gk lib`."
+
+[dependencies]
+gk-audio = { path = "../gk-audio" }
+gk-filter = { path = "../gk-filter" }
+gk-grains = { path = "../gk-grains" }
+gk-onset = { path = "../gk-onset" }
+gk-stretch = { path = "../gk-stretch" }
+
+[dev-dependencies]
+serde_json = "1"
+gk-grid = { path = "../gk-grid" }

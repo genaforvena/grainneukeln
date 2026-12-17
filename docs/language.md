@@ -392,11 +392,16 @@ These eight hashes are pinned permanently in `crates/gk-cli/tests/lang_mode_pins
 2026-12-16). Scripts do not gain a `lib` operator; `lib` clustered measured onsets across the whole source,
 which the v1 operator set does not express. It becomes a separate tool, `gk lib`, next to `gk repl`.
 The command line below was reviewed by oracle (2026-12-17: whole-track `--tempo`, repeated `--band`, and
-the six behavioural pins below); it is not implemented yet (the Rust library mixer went with the amc
-front ends; the goldens remain in `tests/reference/lib_*.json`). The oracle's independent CLI check is
-`python3 tests/reference/compare_lib_goldens.py --gk PATH`: it renders the five CLI-level m1/stereo
-goldens and compares frames, exact int16 samples, head and full sha; the axis/cluster golden needs the
-in-crate measurement test:
+the six behavioural pins below) and implemented in `crates/gk-cli/src/lib_cmd.rs` with the mixer
+restored in `crates/gk-mix` (the `lib` goldens remain in `tests/reference/lib_*.json`). The oracle's
+independent CLI check is `python3 tests/reference/compare_lib_goldens.py --gk PATH`: it renders the
+five CLI-level m1/stereo goldens and compares frames, exact int16 samples, head and full sha; the
+axis/cluster golden needs the in-crate measurement test. Known mismatch in that check (porter,
+2026-12-17): the four mono m1 goldens are raw `AutoMixerRunner` output (un-levelled, peak about
+-20 dBFS; `crates/gk-mix/tests/lib_render_goldens.rs` matches them exactly from the raw render), while
+the stereo golden and `gk lib`'s WAV are levelled by `normalize_loudness` like `gk -e` (stereo golden
+RMS -16.0 dBFS); the mono CLI output therefore differs from those goldens by the levelling gain and
+the oracle check needs the goldens levelled or the CLI raw:
 
 ```
 gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
@@ -477,7 +482,8 @@ Still open:
 
 1. `lib` mode (bot `ls`/`lc`): a separate `gk lib` tool, not a script operator (decided 2026-12-13; the
    command line above was reviewed by oracle 2026-12-17: `--tempo` is the whole-track stage, `--band`
-   repeats). Open: the implementation and its verification against `tests/reference/lib_*.json`.
+   repeats). Implemented in `crates/gk-cli/src/lib_cmd.rs` + `crates/gk-mix` (2026-12-17); open: oracle
+   verification against `tests/reference/lib_*.json` and the mono levelling mismatch recorded above.
 2. The band form of `pr` (`4:1-2000`) and two-source layers: the band is written (`band LOW HIGH`, one band for every
    grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the

@@ -136,10 +136,11 @@ code 3 when the output cannot be written; that message starts with `UNKNOWN:` â€
 
 ## Scripts and the browser
 
-The command line runs scripts (`gk -e`, `gk run`, `gk repl`) and records a live microphone take
-(`gk --record`). The terminal UI, the `amc` command line and the cutter were removed on 2026-12-16:
-the script language, the REPL and the browser build are the whole program. The browser version runs
-gk in a tab.
+The command line runs scripts (`gk -e`, `gk run`, `gk repl`), the separate library mixer
+(`gk lib SOURCE OUT.wav`, which clusters measured grain features over the whole source and walks them
+with `--policy sim|con`) and records a live microphone take (`gk --record`). The terminal UI, the
+`amc` command line and the cutter were removed on 2026-12-16: the script language, `gk lib`, the REPL
+and the browser build are the whole program. The browser version runs gk in a tab.
 
 ## The same instrument in a browser
 

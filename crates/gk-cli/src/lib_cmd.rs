@@ -1,0 +1,467 @@
+//! `gk lib SOURCE OUT.wav [flags]`: the separate library-mixer tool (docs/language.md, "`gk lib`").
+//! Grains are cut on the floored beat grid, measured on four axes, rank-calibrated, clustered and
+//! sequenced with the `sim`/`con` Markov walk, then rendered slot by slot. The edit list is the
+//! legacy three-column log (`--dump-grains`). Writes the WAV and MP3 beside it through the same
+//! level-and-write path as `gk -e`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use gk_audio::Audio;
+
+const USAGE: &str = "usage: gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]\n                      [--slice LEN] [--env PCT] [--speed R] [--tempo R]\n                      [--backwards P] [--band LOW HIGH]... [--dump-grains PATH]";
+
+const HELP: &str = "\
+gk lib — measured, clustered, sequenced grain walk over a source (docs/language.md)
+
+Usage:
+  gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
+                        [--slice LEN] [--env PCT] [--speed R] [--tempo R]
+                        [--backwards P] [--band LOW HIGH]... [--dump-grains PATH]
+
+Defaults: --policy sim --clusters 6 --seed 0 --slice *1 --env 8 --speed 1.0 --tempo 1.0
+          --backwards 0, no band, no grain log.
+--slice takes 250, 250ms, /N or *N beats; one beat is the median grid interval (120 ms if none).
+--env is 0..50; --clusters is >= 1; --policy also accepts similarity/contrast.
+--band may repeat; each flag adds one band layer to every grain slot.
+--speed is the per-grain legacy `ss` tempo change (slot lengths change); --tempo is the
+whole-track pitch-preserving change on the finished mix.
+--dump-grains writes `place_ms source_ms reversed` on the pre-speed, pre-tempo slot grid.";
+
+/// Parsed flags; positionals are SOURCE and OUT.wav.
+struct Args {
+    source: String,
+    out: String,
+    policy_contrast: bool,
+    clusters: usize,
+    seed: u64,
+    slice: Slice,
+    env: f64,
+    speed: f64,
+    tempo: f64,
+    backwards: f64,
+    bands: Vec<(f64, f64)>,
+    dump: Option<PathBuf>,
+}
+
+enum Slice {
+    Ms(i64),
+    Divide(f64),
+    Times(f64),
+}
+
+impl Slice {
+    fn length_ms(&self, beat_ms: i64) -> i64 {
+        match *self {
+            Slice::Ms(v) => v,
+            Slice::Divide(n) => (beat_ms as f64 / n).round() as i64,
+            Slice::Times(n) => (beat_ms as f64 * n).round() as i64,
+        }
+    }
+}
+
+fn parse_args(words: &[String]) -> Result<Args, String> {
+    let mut policy: Option<(bool, String)> = None;
+    let mut clusters: Option<(usize, String)> = None;
+    let mut seed: Option<(u64, String)> = None;
+    let mut slice: Option<Slice> = None;
+    let mut env: Option<(f64, String)> = None;
+    let mut speed: Option<(f64, String)> = None;
+    let mut tempo: Option<(f64, String)> = None;
+    let mut backwards: Option<(f64, String)> = None;
+    let mut bands: Vec<(f64, f64)> = Vec::new();
+    let mut dump: Option<PathBuf> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut i = 0;
+    let value = |i: &mut usize, flag: &str, inline: Option<&str>| -> Result<String, String> {
+        if let Some(v) = inline {
+            return Ok(v.to_string());
+        }
+        *i += 1;
+        words
+            .get(*i)
+            .cloned()
+            .ok_or_else(|| format!("{flag} needs a value"))
+    };
+    while i < words.len() {
+        let w = words[i].as_str();
+        let (name, inline) = match w.split_once('=') {
+            Some((n, v)) => (n, Some(v)),
+            None => (w, None),
+        };
+        match name {
+            "--policy" => {
+                if policy.is_some() {
+                    return Err("--policy given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let con = match v.as_str() {
+                    "sim" | "similarity" => false,
+                    "con" | "contrast" => true,
+                    _ => {
+                        return Err(format!(
+                            "--policy takes sim|con (or similarity|contrast), not {v:?}"
+                        ))
+                    }
+                };
+                policy = Some((con, v));
+            }
+            "--clusters" => {
+                if clusters.is_some() {
+                    return Err("--clusters given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let k: i64 = v
+                    .parse()
+                    .map_err(|_| format!("--clusters takes an integer >= 1, not {v:?}"))?;
+                if k < 1 {
+                    return Err(format!("--clusters must be >= 1, not {k}"));
+                }
+                clusters = Some((k as usize, v));
+            }
+            "--seed" => {
+                if seed.is_some() {
+                    return Err("--seed given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let n: u64 = v
+                    .parse()
+                    .map_err(|_| format!("--seed takes a non-negative integer, not {v:?}"))?;
+                seed = Some((n, v));
+            }
+            "--slice" => {
+                if slice.is_some() {
+                    return Err("--slice given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let parsed = if let Some(d) = v.strip_prefix('/') {
+                    let n: f64 = d
+                        .parse()
+                        .map_err(|_| format!("--slice form {v:?} is not /N"))?;
+                    if !n.is_finite() || n <= 0.0 {
+                        return Err(format!("--slice {v:?}: divisor must be positive"));
+                    }
+                    Slice::Divide(n)
+                } else if let Some(m) = v.strip_prefix('*') {
+                    let n: f64 = m
+                        .parse()
+                        .map_err(|_| format!("--slice form {v:?} is not *N"))?;
+                    if !n.is_finite() || n <= 0.0 {
+                        return Err(format!("--slice {v:?}: beat count must be positive"));
+                    }
+                    Slice::Times(n)
+                } else {
+                    let core = v.strip_suffix("ms").unwrap_or(&v);
+                    let n: i64 = core
+                        .parse()
+                        .map_err(|_| format!("--slice takes LEN ms, /N or *N, not {v:?}"))?;
+                    if n <= 0 {
+                        return Err(format!("--slice length must be positive, not {n}"));
+                    }
+                    Slice::Ms(n)
+                };
+                slice = Some(parsed);
+            }
+            "--env" => {
+                if env.is_some() {
+                    return Err("--env given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let p: f64 = v
+                    .strip_suffix('%')
+                    .unwrap_or(&v)
+                    .parse()
+                    .map_err(|_| format!("--env takes a percent 0..50, not {v:?}"))?;
+                if !(0.0..=50.0).contains(&p) {
+                    return Err(format!("--env must be 0..50, not {v:?}"));
+                }
+                env = Some((p, v));
+            }
+            "--speed" => {
+                if speed.is_some() {
+                    return Err("--speed given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let r: f64 = v
+                    .parse()
+                    .map_err(|_| format!("--speed takes a number, not {v:?}"))?;
+                if !r.is_finite() || r <= 0.0 {
+                    return Err(format!("--speed must be positive, not {v:?}"));
+                }
+                speed = Some((r, v));
+            }
+            "--tempo" => {
+                if tempo.is_some() {
+                    return Err("--tempo given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let r: f64 = v
+                    .parse()
+                    .map_err(|_| format!("--tempo takes a number, not {v:?}"))?;
+                if !r.is_finite() || r <= 0.0 {
+                    return Err(format!("--tempo must be positive, not {v:?}"));
+                }
+                tempo = Some((r, v));
+            }
+            "--backwards" => {
+                if backwards.is_some() {
+                    return Err("--backwards given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let p: f64 = v
+                    .parse()
+                    .map_err(|_| format!("--backwards takes a probability 0..1, not {v:?}"))?;
+                if !(0.0..=1.0).contains(&p) {
+                    return Err(format!("--backwards must be 0..1, not {v:?}"));
+                }
+                backwards = Some((p, v));
+            }
+            "--band" => {
+                let low = value(&mut i, "--band", inline)?;
+                i += 1;
+                let high = words
+                    .get(i)
+                    .cloned()
+                    .ok_or_else(|| "--band needs LOW HIGH".to_string())?;
+                let lo: f64 = low
+                    .parse()
+                    .map_err(|_| format!("--band LOW is not a number: {low:?}"))?;
+                let hi: f64 = high
+                    .parse()
+                    .map_err(|_| format!("--band HIGH is not a number: {high:?}"))?;
+                if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi <= 0.0 || lo >= hi {
+                    return Err(format!("--band {low} {high}: need 0 <= LOW < HIGH"));
+                }
+                bands.push((lo, hi));
+            }
+            "--dump-grains" => {
+                if dump.is_some() {
+                    return Err("--dump-grains given twice: write one grain log per gk".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                if v.is_empty() {
+                    return Err("--dump-grains needs a PATH".to_string());
+                }
+                dump = Some(PathBuf::from(v));
+            }
+            _ if w.starts_with("--") || (w.starts_with('-') && w != "-") => {
+                return Err(format!("unknown flag {w}\n{USAGE}"));
+            }
+            _ => positional.push(w.to_string()),
+        }
+        i += 1;
+    }
+    let [source, out] = positional.as_slice() else {
+        return Err(USAGE.to_string());
+    };
+    Ok(Args {
+        source: source.clone(),
+        out: out.clone(),
+        policy_contrast: policy.map(|p| p.0).unwrap_or(false),
+        clusters: clusters.map(|c| c.0).unwrap_or(6),
+        seed: seed.map(|s| s.0).unwrap_or(0),
+        slice: slice.unwrap_or(Slice::Times(1.0)),
+        env: env.map(|e| e.0).unwrap_or(8.0),
+        speed: speed.map(|s| s.0).unwrap_or(1.0),
+        tempo: tempo.map(|t| t.0).unwrap_or(1.0),
+        backwards: backwards.map(|b| b.0).unwrap_or(0.0),
+        bands,
+        dump,
+    })
+}
+
+fn pydub_len_ms(frames: usize, rate: u32) -> i64 {
+    (1000.0 * frames as f64 / f64::from(rate)).round_ties_even() as i64
+}
+
+/// Whole-track pitch-preserving tempo change on the finished mix (`--tempo`): the mix is
+/// quantised to the int16 grid first, as the Python mix already is.
+fn apply_tempo(mut mix: Audio, tempo: f64) -> Result<Audio, String> {
+    if tempo == 1.0 {
+        return Ok(mix);
+    }
+    for v in mix.samples.iter_mut() {
+        *v = (v.clamp(-1.0, 1.0) * 32768.0)
+            .floor()
+            .clamp(-32768.0, 32767.0)
+            / 32768.0;
+    }
+    gk_stretch::change_tempo(&mix, tempo)
+        .map_err(|e| format!("UNKNOWN: whole-track tempo {tempo} failed: {e}"))
+}
+
+pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
+    if words.iter().any(|w| w == "-h" || w == "--help") {
+        println!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    let args = match parse_args(words) {
+        Ok(a) => a,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
+    };
+    let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), pick) {
+        Ok(p) => p,
+        Err(msg) => {
+            if !msg.is_empty() {
+                eprintln!("{msg}");
+            }
+            return ExitCode::from(2);
+        }
+    };
+    let (wav_path, mp3_path) = crate::lang::output_paths(Path::new(&args.out));
+    for target in [&wav_path, &mp3_path] {
+        if crate::lang::same_file(&resolved, target) {
+            eprintln!(
+                "refusing to overwrite the source {}: OUT {} would write {}; choose a different output name",
+                resolved.display(),
+                args.out,
+                target.display()
+            );
+            return ExitCode::from(2);
+        }
+    }
+    if let Some(d) = &args.dump {
+        if crate::lang::same_file(&resolved, d) {
+            eprintln!(
+                "refusing to overwrite the source {}: --dump-grains {} is the source; choose another path",
+                resolved.display(),
+                d.display()
+            );
+            return ExitCode::from(2);
+        }
+        for target in [&wav_path, &mp3_path] {
+            if crate::lang::same_file(target, d) {
+                eprintln!(
+                    "refusing to overwrite the output {}: --dump-grains {} names the same file; choose another path",
+                    target.display(),
+                    d.display()
+                );
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let source = match gk_audio::read_source(&resolved) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("cannot read source {}: {}", resolved.display(), e.plain());
+            return ExitCode::from(2);
+        }
+    };
+    let rate = source.sample_rate;
+    let total_ms = pydub_len_ms(source.frames(), rate);
+    let (_tempo, frames) = {
+        let mono = gk_onset::mono(&source.samples, source.channels);
+        let env = gk_onset::beat_onset_envelope(&mono, rate);
+        gk_onset::beat_track(&env, rate, gk_onset::TIGHTNESS, true)
+    };
+    let beats_ms: Vec<i64> = gk_onset::beat_times_s(&frames, rate)
+        .iter()
+        .map(|t| (t * 1000.0) as i64)
+        .collect();
+    let beats_ms = gk_grid::grid_ms(&beats_ms, total_ms as f64);
+    let beat_ms = {
+        let b = gk_grains::beat_interval(&beats_ms);
+        if b == 0 {
+            120
+        } else {
+            b
+        }
+    };
+    let grain_len_ms = args.slice.length_ms(beat_ms).max(1);
+    let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
+    if positions.len() < 4usize.max(args.clusters) {
+        println!(
+            "note: degraded run: {} grains on the grid, fewer than max(4, {})",
+            positions.len(),
+            args.clusters
+        );
+    }
+    let norm = gk_mix::lib_plan::library_features(&source, &positions, grain_len_ms);
+    let steps = ((total_ms as f64 / grain_len_ms as f64).round_ties_even() as usize).max(1);
+    let seq = gk_mix::lib_plan::lib_sequence(
+        &norm,
+        args.clusters,
+        args.policy_contrast,
+        args.seed,
+        steps,
+    );
+    let reverses = gk_mix::lib_plan::reverse_draws(seq.len(), args.backwards, args.seed);
+    let edits: Vec<gk_grains::Edit> =
+        gk_mix::lib_plan::lib_edits(&positions, grain_len_ms, &seq, &reverses)
+            .into_iter()
+            .map(|e| gk_grains::Edit {
+                env_pct: args.env.round_ties_even() as i64,
+                speed_milli: (args.speed * 1000.0).round_ties_even() as i64,
+                ..e
+            })
+            .collect();
+    let band_layers: Vec<Option<(f64, f64)>> = if args.bands.is_empty() {
+        vec![None]
+    } else {
+        args.bands.iter().map(|&b| Some(b)).collect()
+    };
+    let audio = match gk_mix::lib_plan::render_lib(
+        &source,
+        &edits,
+        grain_len_ms,
+        args.env,
+        &band_layers,
+        args.speed,
+    ) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("band filter: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let audio = match apply_tempo(audio, args.tempo) {
+        Ok(a) => a,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Some(path) = &args.dump {
+        if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if let Err(e) = fs::create_dir_all(dir) {
+                eprintln!(
+                    "UNKNOWN: cannot write grain log {}: the directory {} could not be created: {}",
+                    path.display(),
+                    dir.display(),
+                    gk_audio::plain_io(&e)
+                );
+                return ExitCode::from(3);
+            }
+        }
+        let mut log = String::new();
+        for e in &edits {
+            log.push_str(&format!(
+                "{} {} {}\n",
+                e.place_ms,
+                e.source_ms,
+                u8::from(e.reversed)
+            ));
+        }
+        if let Err(e) = fs::write(path, log) {
+            eprintln!(
+                "UNKNOWN: cannot write grain log {}: {}",
+                path.display(),
+                gk_audio::plain_io(&e)
+            );
+            return ExitCode::from(3);
+        }
+    }
+    match crate::lang::write_wav_mp3(Path::new(&args.out), audio, edits.len()) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err((code, msg)) => {
+            if !msg.is_empty() {
+                eprintln!("{msg}");
+            }
+            ExitCode::from(code)
+        }
+    }
+}

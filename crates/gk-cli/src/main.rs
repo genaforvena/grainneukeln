@@ -21,6 +21,9 @@ Granular rhythm-driven resynthesis: slice audio on its beat and stitch it into a
 Usage: gk -e 'SCRIPT' SOURCE OUT.wav [--dump-grains PATH]
        gk run FILE SOURCE OUT.wav [--dump-grains PATH]
        gk repl [--play] SOURCE OUTDIR
+       gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N] [--slice LEN]
+                             [--env PCT] [--speed R] [--tempo R] [--backwards P]
+                             [--band LOW HIGH]... [--dump-grains PATH]
        gk --record [SECONDS] -e 'SCRIPT' OUT.wav
        gk --list-inputs
        gk --help
@@ -48,6 +51,7 @@ Examples:
   gk -e 'slice /2 | grid 2 | pick random | backwards 0.2' song.mp3 out.wav
   gk run tresillo.gk song.mp3 out.wav
   gk repl song.mp3 takes/
+  gk lib song.mp3 out.wav --policy con --clusters 8
   gk --record 15 -e 'grid 2 | pick random' out.wav
 
 Optional tools, looked up on PATH: ffplay/afplay/paplay/aplay (gk repl --play),
@@ -103,6 +107,11 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // Dispatch on the first positional word so leading global options (`--low-memory`, `--pick 2`,
     // `--record-device`) work before `-e`, `run`, `repl` or a plain source.
     let first_pos = positional_words(words).first().cloned();
+    // `gk lib SOURCE OUT.wav [flags]`: the separate library-mixer tool (docs/language.md).
+    if first_pos.as_deref() == Some("lib") {
+        let start = first_positional_index(words).unwrap_or(0);
+        return gk_cli::lib_cmd::run(&words[start + 1..], None);
+    }
     // A `.gk` script given without `run`: say how to run it rather than falling through to source/out.
     if let Some(script) = first_pos.as_ref().filter(|w| w.ends_with(".gk")) {
         let script = script.as_str();

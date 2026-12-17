@@ -1,3 +1,3 @@
 [workspace]
 resolver = "2"
-members = ["crates/gk-audio", "crates/gk-capture", "crates/gk-cli", "crates/gk-eval", "crates/gk-filter", "crates/gk-query", "crates/gk-grid", "crates/gk-grains", "crates/gk-lang", "crates/gk-names", "crates/gk-onset", "crates/gk-stretch", "crates/gk-web", "crates/gk-youtube"]
+members = ["crates/gk-audio", "crates/gk-capture", "crates/gk-cli", "crates/gk-eval", "crates/gk-filter", "crates/gk-query", "crates/gk-grid", "crates/gk-grains", "crates/gk-lang", "crates/gk-mix", "crates/gk-names", "crates/gk-onset", "crates/gk-stretch", "crates/gk-web", "crates/gk-youtube"]

@@ -394,7 +394,7 @@ fn run_script(
 /// any other OUT is a file name whose extension is replaced (`out.mp3` also writes `out.wav`).
 /// The WAV and MP3 paths an OUT names: a directory gets `out.wav`/`out.mp3` inside it; a
 /// `.wav` name keeps its extension; any other name has its extension replaced.
-fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
+pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     let wav = if out.is_dir() {
         out.join("out.wav")
     } else if out.extension().is_some_and(|x| x == "wav") {
@@ -409,7 +409,7 @@ fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
 /// True when two paths name the same file, including through a symlink or a different spelling;
 /// a path may not exist yet (its parent is canonicalised) and may be a dangling symlink whose
 /// target is the other path (followed component by component up to a fixed depth).
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     fn norm(p: &Path, depth: u8) -> Option<PathBuf> {
         if let Ok(c) = fs::canonicalize(p) {
             return Some(c);
@@ -433,7 +433,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
     matches!((norm(a, 0), norm(b, 0)), (Some(x), Some(y)) if x == y)
 }
 
-fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf, (u8, String)> {
+pub(crate) fn write_wav_mp3(
+    out: &Path,
+    mut audio: Audio,
+    grains: usize,
+) -> Result<PathBuf, (u8, String)> {
     let (wav, mp3) = output_paths(out);
     for s in audio.samples.iter_mut() {
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;

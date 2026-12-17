@@ -17,6 +17,12 @@ path = "src/main.rs"
 gk-audio = { path = "../gk-audio", features = ["mp3-encode"] }
 gk-capture = { path = "../gk-capture" }
 gk-eval = { path = "../gk-eval" }
+gk-filter = { path = "../gk-filter" }
+gk-grains = { path = "../gk-grains" }
+gk-grid = { path = "../gk-grid" }
+gk-mix = { path = "../gk-mix" }
+gk-onset = { path = "../gk-onset" }
+gk-stretch = { path = "../gk-stretch" }
 gk-youtube = { path = "../gk-youtube" }
 
 [dev-dependencies]
