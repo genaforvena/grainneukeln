@@ -36,8 +36,8 @@ text. `--pick N` chooses search result N (1-based, default 1).
 
 Options:
       --record [<SECONDS>]       Record SECONDS of live mic audio as the source (default 10)
-      --record-device <DEV>      Capture source for --record (see --list-inputs)
-      --record-backend <B>       Pin the capture backend: pw-record | parecord | ffmpeg | arecord
+      --record-device <DEV>      Capture source for --record (only with --record; see --list-inputs)
+      --record-backend <B>       Pin the capture backend: pw-record | parecord | ffmpeg | arecord (only with --record)
       --list-inputs              List capture backends and sources, then exit
       --pick <N>                 When the source is a search query, pick result N (1-based; default 1)
       --low-memory               Accepted for compatibility; the output is the same with or without it
@@ -143,7 +143,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     if opts.record.is_none() && matches!(first_pos.as_deref(), Some("-e" | "run")) {
         let start = first_positional_index(words).unwrap_or(0);
         let mode = words[start].clone();
-        let rest: Vec<String> = script_words(&words[start + 1..])
+        let rest: Vec<String> = script_words_without(words, start)
             .into_iter()
             .map(|w| w.replace("{pick}", &opts.pick.unwrap_or(1).to_string()))
             .collect();
@@ -196,7 +196,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     if first_pos.as_deref() == Some("repl") {
         // `--pick` and `--low-memory` are global options parsed above; `--play` stays for the REPL.
         let start = first_positional_index(words).unwrap_or(0);
-        let rest: Vec<String> = script_words(&words[start + 1..]);
+        let rest: Vec<String> = script_words_without(words, start);
         return gk_cli::lang::repl(&rest, opts.pick);
     }
     // A plain `gk SOURCE OUT` has nothing to render any more: name the script form.
@@ -284,6 +284,14 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
         }
         i += 1;
     }
+    if o.record.is_none() {
+        if o.record_device.is_some() {
+            return Err("--record-device only applies with --record".to_string());
+        }
+        if o.record_backend.is_some() {
+            return Err("--record-backend only applies with --record".to_string());
+        }
+    }
     Ok(o)
 }
 
@@ -356,6 +364,18 @@ fn script_words(words: &[String]) -> Vec<String> {
         i += 1;
     }
     out
+}
+
+/// Same as [`script_words`], with the command word at `skip` removed: options written before the
+/// command (`--dump-grains PATH`, `--play`) stay in the argument list the language reader parses.
+fn script_words_without(words: &[String], skip: usize) -> Vec<String> {
+    let kept: Vec<String> = words
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != skip)
+        .map(|(_, w)| w.clone())
+        .collect();
+    script_words(&kept)
 }
 
 fn parse_seconds(v: &str) -> Result<f64, String> {

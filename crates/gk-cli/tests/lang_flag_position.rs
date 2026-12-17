@@ -103,6 +103,51 @@ fn leading_global_options_before_the_command_work() {
                 dir.join("run-pick.wav").to_string_lossy().into_owned(),
             ],
         ),
+        (
+            "e-dump-leading",
+            vec![
+                "--dump-grains".into(),
+                dir.join("e-dump-leading.log")
+                    .to_string_lossy()
+                    .into_owned(),
+                "-e".into(),
+                "grid 2".into(),
+                fixture.into(),
+                dir.join("e-dump-leading.wav")
+                    .to_string_lossy()
+                    .into_owned(),
+            ],
+        ),
+        (
+            "e-dump-trailing",
+            vec![
+                "-e".into(),
+                "grid 2".into(),
+                fixture.into(),
+                dir.join("e-dump-trailing.wav")
+                    .to_string_lossy()
+                    .into_owned(),
+                "--dump-grains".into(),
+                dir.join("e-dump-trailing.log")
+                    .to_string_lossy()
+                    .into_owned(),
+            ],
+        ),
+        (
+            "run-dump-leading",
+            vec![
+                "--dump-grains".into(),
+                dir.join("run-dump-leading.log")
+                    .to_string_lossy()
+                    .into_owned(),
+                "run".into(),
+                script_file.to_string_lossy().into_owned(),
+                fixture.into(),
+                dir.join("run-dump-leading.wav")
+                    .to_string_lossy()
+                    .into_owned(),
+            ],
+        ),
     ];
     for (tag, args) in &cases {
         let run = Command::new(env!("CARGO_BIN_EXE_gk"))
@@ -116,22 +161,84 @@ fn leading_global_options_before_the_command_work() {
             "{tag}: the render is written"
         );
     }
-    // A leading `--record-device` must reach record handling, not the misplaced-script hint.
-    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
-        .args([
-            "--record-device",
-            "no-such-device",
-            "-e",
-            "grid 2",
-            fixture,
-            dir.join("rec.wav").to_str().unwrap(),
-        ])
-        .output()
-        .expect("run the CLI");
-    let err = String::from_utf8_lossy(&run.stderr);
-    assert!(
-        !err.contains("the script goes before"),
-        "leading --record-device was refused as misplaced: {err}"
-    );
+    // Leading `--dump-grains PATH` writes the same grain log as the trailing flag (not silently dropped).
+    for tag in ["e-dump-leading", "e-dump-trailing", "run-dump-leading"] {
+        let log = dir.join(format!("{tag}.log"));
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(!text.is_empty(), "{tag}: the grain log is written");
+    }
+    // `--record-device`/`--record-backend` without `--record` are refused the same way in either position.
+    let rec_leading = dir.join("rec-leading.wav");
+    let rec_trailing = dir.join("rec-trailing.wav");
+    let rec_leading = rec_leading.to_string_lossy().into_owned();
+    let rec_trailing = rec_trailing.to_string_lossy().into_owned();
+    for (tag, args) in [
+        (
+            "leading-device",
+            vec![
+                "--record-device".to_string(),
+                "no-such-device".to_string(),
+                "-e".to_string(),
+                "grid 2".to_string(),
+                fixture.to_string(),
+                rec_leading,
+            ],
+        ),
+        (
+            "trailing-device",
+            vec![
+                "-e".to_string(),
+                "grid 2".to_string(),
+                fixture.to_string(),
+                rec_trailing,
+                "--record-device".to_string(),
+                "no-such-device".to_string(),
+            ],
+        ),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            err.contains("--record-device only applies with --record"),
+            "{tag}: {err}"
+        );
+    }
+    // `--play` before `repl` is kept (piped stdin rejects it for lack of a terminal, not as unknown).
+    let repl_leading = dir.join("repl-leading");
+    let repl_trailing = dir.join("repl-trailing");
+    let repl_leading = repl_leading.to_string_lossy().into_owned();
+    let repl_trailing = repl_trailing.to_string_lossy().into_owned();
+    for (tag, args) in [
+        (
+            "leading-play",
+            vec![
+                "--play".to_string(),
+                "repl".to_string(),
+                fixture.to_string(),
+                repl_leading,
+            ],
+        ),
+        (
+            "trailing-play",
+            vec![
+                "repl".to_string(),
+                fixture.to_string(),
+                repl_trailing,
+                "--play".to_string(),
+            ],
+        ),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains("--play needs a terminal"), "{tag}: {err}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

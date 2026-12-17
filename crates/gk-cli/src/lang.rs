@@ -222,16 +222,21 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         println!("{USAGE_REPL}");
         return ExitCode::SUCCESS;
     }
-    let (play, args) = match args.first().map(String::as_str) {
-        Some("--play") => (true, &args[1..]),
-        _ => (false, args),
-    };
-    if args.iter().any(|w| w.starts_with("--")) {
-        let w = args.iter().find(|w| w.starts_with("--")).expect("checked");
+    let mut play = false;
+    let mut rest: Vec<&String> = Vec::new();
+    for a in args {
+        if a == "--play" {
+            play = true;
+        } else {
+            rest.push(a);
+        }
+    }
+    if rest.iter().any(|w| w.starts_with("--")) {
+        let w = rest.iter().find(|w| w.starts_with("--")).expect("checked");
         eprintln!("unknown flag {w}\n{USAGE_REPL}");
         return ExitCode::from(2);
     }
-    let [src, outdir] = args else {
+    let [src, outdir] = rest.as_slice() else {
         eprintln!("{USAGE_REPL}");
         return ExitCode::from(2);
     };
