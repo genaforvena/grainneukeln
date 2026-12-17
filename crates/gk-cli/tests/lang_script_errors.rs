@@ -119,6 +119,23 @@ fn a_collapsing_stretch_alone_is_named_before_the_missing_placement() {
 }
 
 #[test]
+fn poly_streams_whose_lcm_overflows_are_dropped_with_a_note_not_a_panic() {
+    // Seven large streams used to panic in debug (lcm multiply overflow) and wrap to a bad
+    // cycle divisor in release; the poly statement is dropped with a note instead.
+    let (code, err) = run(
+        "poly-lcm",
+        &[
+            "-e",
+            "grid 1 | poly 1024 against 1023 against 1021 against 1019 against 1013 against 1009 against 1007",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("combined cycle is too long"), "{err}");
+    assert!(err.contains("dropped"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+}
+
+#[test]
 fn non_finite_accent_is_dropped_with_a_note_not_rendered_silent() {
     // `gk -e 'grid 1 | pat tresillo acc nan'` used to accept NaN and write an all-zero WAV.
     let (code, err) = run("acc-nan", &["-e", "grid 1 | pat tresillo acc nan"]);

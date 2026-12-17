@@ -160,9 +160,8 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) 
 pub const POLY_MAX_HITS: i64 = 1024;
 
 /// The streams of `poly A against B against …`: each stream is a positive count, the words between
-/// them are `against`. Anything else (an odd count of words, a zero, a non-number or a count above
-/// [`POLY_MAX_HITS`]) gives `None`.
-fn poly_counts(args: &[String]) -> Option<Vec<i64>> {
+/// them are `against`.
+fn poly_words(args: &[String]) -> Option<Vec<i64>> {
     if args.len() < 3 || args.len().is_multiple_of(2) {
         return None;
     }
@@ -181,6 +180,21 @@ fn poly_counts(args: &[String]) -> Option<Vec<i64>> {
         }
     }
     Some(counts)
+}
+
+/// The least common multiple of the stream counts, the cycle's slot divisor. `None` when the
+/// product overflows a whole number: seven large streams (`1024 against 1023 against …`) used to
+/// panic in debug and wrap to a negative divisor in release. Each count is at most [`POLY_MAX_HITS`].
+fn poly_lcm(counts: &[i64]) -> Option<i64> {
+    counts.iter().try_fold(1i64, |acc, &c| lcm(acc, c))
+}
+
+/// The streams of `poly` when their combined cycle is representable: each stream is a positive
+/// count, the words between them are `against`, each count is at most [`POLY_MAX_HITS`], and
+/// their lcm fits. Anything else gives `None`.
+fn poly_counts(args: &[String]) -> Option<Vec<i64>> {
+    let counts = poly_words(args)?;
+    poly_lcm(&counts).map(|_| counts)
 }
 
 /// The placement of `poly A against B …`: each stream divides every beat evenly into its count of hits,
@@ -699,11 +713,12 @@ fn run(
                         notes.remove(idx);
                     }
                     list = poly_places(&counts, beat_ms, total_ms, grain);
-                    let l = counts.iter().fold(1i64, |acc, &c| lcm(acc, c));
-                    cycle = Some(Cycle {
-                        cycle_ms: beat_ms,
-                        slot_ms: beat_ms / l as f64,
-                    });
+                    if let Some(l) = poly_lcm(&counts) {
+                        cycle = Some(Cycle {
+                            cycle_ms: beat_ms,
+                            slot_ms: beat_ms / l as f64,
+                        });
+                    }
                 }
             }
             "pat" => {
@@ -823,7 +838,7 @@ fn mix_script(args: &[String]) -> Option<Script> {
 
 /// splitmix64 (public domain constants): one stream per script, started by `seed` (default 0) and drawn
 /// in statement order, so the same script, source and seed give the same bytes. No dependency.
-fn lcm(a: i64, b: i64) -> i64 {
+fn lcm(a: i64, b: i64) -> Option<i64> {
     fn gcd(a: i64, b: i64) -> i64 {
         if b == 0 {
             a
@@ -831,7 +846,7 @@ fn lcm(a: i64, b: i64) -> i64 {
             gcd(b, a % b)
         }
     }
-    a / gcd(a, b) * b
+    (a / gcd(a, b)).checked_mul(b)
 }
 
 fn next_u64(state: &mut u64) -> u64 {
@@ -1333,6 +1348,12 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         // The seed is a setting, not an operator: a bad one used to keep the old seed silently.
         "seed" if !matches!(args, [v] if v.parse::<u64>().is_ok()) => Some(
             "seed takes one whole number (seed 7); the seed is unchanged".into(),
+        ),
+        // A combined cycle past a whole number used to panic (debug) or wrap to a bad divisor
+        // (release); name the real trouble rather than blaming a count that is in range.
+        "poly" if poly_words(args).is_some() && poly_counts(args).is_none() => Some(
+            "poly: the streams' combined cycle is too long (their least common multiple overflows a whole number); use fewer streams or smaller counts; the list is unchanged"
+                .into(),
         ),
         "poly" if poly_counts(args).is_none() => Some(format!(
             "poly takes counts joined by against, each 1 to {POLY_MAX_HITS} (poly 4 against 3); the list is unchanged"
@@ -2155,6 +2176,24 @@ mod tests {
         // The cap itself still places.
         let at_cap = format!("grid 1 | poly {POLY_MAX_HITS} against 3");
         assert!(!evaluate(&parse(&at_cap), 500.0, 2000.0).is_empty());
+    }
+
+    #[test]
+    fn poly_streams_whose_lcm_overflows_are_dropped_with_a_note() {
+        // Seven large streams used to panic in `lcm` (multiply overflow); the statement is
+        // dropped with a note naming the combined cycle, and the previous list plays.
+        let bad = "poly 1024 against 1023 against 1021 against 1019 against 1013 against 1009 against 1007";
+        let script = parse(&format!("grid 1 | {bad}"));
+        let before = evaluate(&parse("grid 1"), 500.0, 2000.0).len();
+        assert_eq!(evaluate(&script, 500.0, 2000.0).len(), before);
+        assert!(
+            script
+                .notes
+                .iter()
+                .any(|n| n.contains("combined cycle is too long") && n.contains("dropped")),
+            "{:?}",
+            script.notes
+        );
     }
 
     #[test]
