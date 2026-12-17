@@ -27,6 +27,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `slice 300 | grid 2 fill | mirror` keeps every fill inside 12000 ms (264600 frames). Unit
   test `mirror_drops_reflections_past_the_source_end_and_clips_fill`.
 
+- **`pat ... acc` picks the accent by the unrounded slot index:** with sub-millisecond slots
+  (`pat x.x. cyc 0.006` at a 500 ms beat, 0.75 ms per slot) or slots rounding across a boundary,
+  `place_ms / slot_ms` after millisecond rounding selected the neighboring accent entry, so hits
+  meant to be unaccented were scaled by -9 dB (or the reverse). The slot index now comes from the
+  unrounded grid, as the amc `render_q_edits` read it. Unit test
+  `pat_acc_uses_the_unrounded_slot_index_even_when_slots_are_sub_millisecond`.
+
 - **`gain R` scales a placed grain's level** (oracle #2704/#2705): the 15th script operator sets a
   linear amplitude factor (> 0) on the grains already placed, last wins (`grid 1 | pat tresillo |
   gain 0.5`); inside `mix "..."` it changes only that layer (`mix "pat bembe | gain 0.5"`), and after

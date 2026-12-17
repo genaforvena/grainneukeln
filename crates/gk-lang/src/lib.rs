@@ -279,21 +279,23 @@ pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) ->
 fn slot_edits(slots: Vec<f64>, grain: Grain) -> Vec<Edit> {
     slots
         .into_iter()
-        .map(|t| {
-            let ms = t.round() as i64;
-            Edit {
-                place_ms: ms,
-                source_ms: Some(ms),
-                reversed: false,
-                len_ms: grain.len_ms,
-                env_pct: grain.env_pct,
-                fill_ms: None,
-                speed_milli: 1000,
-                accent_db: 0.0,
-                gain: 1.0,
-            }
-        })
+        .map(|t| slot_edit(t.round() as i64, grain))
         .collect()
+}
+
+/// The unaccented grain for a rounded millisecond placement.
+fn slot_edit(ms: i64, grain: Grain) -> Edit {
+    Edit {
+        place_ms: ms,
+        source_ms: Some(ms),
+        reversed: false,
+        len_ms: grain.len_ms,
+        env_pct: grain.env_pct,
+        fill_ms: None,
+        speed_milli: 1000,
+        accent_db: 0.0,
+        gain: 1.0,
+    }
 }
 
 /// The placement of `pat SPEC [cyc C] [rot N] [acc K,...]`: the hits of a library name, a slot
@@ -337,18 +339,26 @@ fn pat_grid(
     {
         return None;
     }
-    let mut edits = slot_edits(
-        crate::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, cycle_beats),
-        grain,
+    let hit_slots = crate::quantize::grid_hit_slots_started_before_end(
+        beat_ms,
+        &pattern,
+        total_ms,
+        cycle_beats,
     );
     // The accent of a hit is its slot index (cycled over the map), the same index the amc
-    // `render_q_edits_i16_src2` reads. The slot is the hit's position in its cycle.
-    if let Some(map) = accents.as_deref().filter(|m| !m.is_empty()) {
-        for e in edits.iter_mut() {
-            let slot = (e.place_ms as f64 / slot_ms).round() as usize % pattern.len();
-            e.accent_db = map[slot % map.len()];
-        }
-    }
+    // `render_q_edits_i16_src2` reads. Use the unrounded slot index: with a slot shorter than 1 ms
+    // (or one that rounds across a boundary) `place_ms / slot_ms` picks the wrong entry.
+    let map = accents.as_deref().filter(|m| !m.is_empty());
+    let edits: Vec<Edit> = hit_slots
+        .into_iter()
+        .map(|(slot, t)| {
+            let mut e = slot_edit(t.round() as i64, grain);
+            if let Some(map) = map {
+                e.accent_db = map[slot % map.len()];
+            }
+            e
+        })
+        .collect();
     let cycle = Cycle {
         cycle_ms,
         slot_ms: cycle_ms / pattern.len() as f64,
@@ -1941,6 +1951,31 @@ mod tests {
         assert_eq!(
             evaluate(&parse("grid 1 | pat tresillo acc x,-9"), 500.0, 2000.0),
             grid
+        );
+    }
+
+    #[test]
+    fn pat_acc_uses_the_unrounded_slot_index_even_when_slots_are_sub_millisecond() {
+        // `x.x.` is 4 slots; cyc 0.006 at beat 500 ms -> slot_ms 0.75 ms. Hits are slots 0, 2, 4, 6.
+        // `place_ms / slot_ms` after rounding landed on slots 3 and 7 (acc -9 instead of 0).
+        let edits = pat_places(
+            "x.x.",
+            Some(0.006),
+            0,
+            Some("0,-9,0,-9"),
+            500.0,
+            5.0,
+            Grain::default_for(500.0),
+        )
+        .unwrap();
+        assert_eq!(
+            edits.iter().map(|e| e.place_ms).collect::<Vec<_>>(),
+            [0, 2, 3, 5]
+        );
+        assert!(
+            edits.iter().all(|e| e.accent_db == 0.0),
+            "{:?}",
+            edits.iter().map(|e| e.accent_db).collect::<Vec<_>>()
         );
     }
 

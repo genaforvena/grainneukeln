@@ -73,6 +73,21 @@ pub fn grid_slots_started_before_end(
     total_ms: f64,
     cycle_beats: f64,
 ) -> Vec<f64> {
+    grid_hit_slots_started_before_end(beat_period, pattern, total_ms, cycle_beats)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect()
+}
+
+/// As [`grid_slots_started_before_end`], keeping each hit's slot index in the unrounded grid: callers
+/// that key something (an accent map) by slot index cannot recover it from the rounded millisecond
+/// once the slot is shorter than a millisecond or rounds across a boundary.
+pub fn grid_hit_slots_started_before_end(
+    beat_period: f64,
+    pattern: &[u8],
+    total_ms: f64,
+    cycle_beats: f64,
+) -> Vec<(usize, f64)> {
     if pattern.is_empty() || beat_period <= 0.0 || total_ms <= 0.0 {
         return Vec::new();
     }
@@ -85,7 +100,7 @@ pub fn grid_slots_started_before_end(
     let num_slots = (total_ms / slot_ms - 1e-9).ceil().max(0.0) as usize;
     (0..num_slots)
         .filter(|i| pattern[i % n] != 0)
-        .map(|i| i as f64 * slot_ms)
+        .map(|i| (i, i as f64 * slot_ms))
         .collect()
 }
 
