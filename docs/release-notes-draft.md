@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`mute` removes the beat in every cycle of a fractional-length cycle:** the beat window is
+  matched at the rounded whole-millisecond beat time, and a cycle boundary rounded down stays
+  in its own cycle. On a 395 ms beat, `pat jhaptal | mute 2` (2.5-beat cycle = 987.5 ms) used to
+  keep the beat-2 hits of the odd cycles (at 1383, 3358, 5333 ms), and
+  `pat x... cyc 1.001 | mute 1` kept 6 of 16 cycle-start hits; both now remove them all.
+  Unit test `mute_matches_rounded_beat_times_on_a_fractional_cycle`; docs/language.md says so.
+
 - **`mirror` never lands a grain before 0 ms:** it reflects within the rounded cycle and wraps
   past the cycle's start, so a grain mixed from a layer with a different cycle
   (`grid 1 | mix "pat xx..x... cyc 4" | mirror`) no longer logs a negative `place_ms` that the

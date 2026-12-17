@@ -1081,14 +1081,19 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
     if !(cycle.cycle_ms.is_finite() && cycle.cycle_ms > 0.0) {
         return;
     }
-    let offsets: Vec<i64> = beats
-        .iter()
-        .map(|&k| ((k - 1) as f64 * beat_ms).round() as i64)
-        .collect();
+    // Offsets stay fractional: a grain's place is the rounded absolute beat time, so compute
+    // that same rounded absolute time instead of rounding a difference against the integer
+    // place. On a 2.5-beat cycle of a 395 ms beat the beat-2 hit at 1382.5 ms lands on 1383;
+    // subtracting the fractional cycle base gave 395.5 ms and rounded to 396, so `mute 2`
+    // missed it. The cycle boundary uses the same rounded index as `mirror`, so a boundary
+    // grain rounded down stays in its own cycle (`pat x... cyc 1.001 | mute 1` at 395 ms).
+    let offsets: Vec<f64> = beats.iter().map(|&k| (k - 1) as f64 * beat_ms).collect();
     list.retain(|e| {
-        let base = (e.place_ms as f64 / cycle.cycle_ms).floor() * cycle.cycle_ms;
-        let offset = (e.place_ms as f64 - base).round() as i64;
-        !offsets.contains(&offset)
+        let t = e.place_ms as f64;
+        let base = ((t + 0.5) / cycle.cycle_ms).floor() * cycle.cycle_ms;
+        !offsets
+            .iter()
+            .any(|&o| (base + o).round() as i64 == e.place_ms)
     });
 }
 
@@ -3238,6 +3243,29 @@ mod tests {
         assert!(lengths_half("slice 999999999999 | grid 2")
             .iter()
             .all(|&l| l == 21));
+    }
+
+    #[test]
+    fn mute_matches_rounded_beat_times_on_a_fractional_cycle() {
+        // 395 ms beat, jhaptal cycle 2.5 beats = 987.5 ms: beat 2 of cycle 0 is 395 ms but of
+        // cycle 1 is 1382.5 -> 1383; the old offset-vs-integer-base match rounded 395.5 to 396
+        // and kept half the beat-2 hits.
+        let places_at = |s: &str, beat: f64, total: f64| -> Vec<i64> {
+            evaluate(&parse(s), beat, total)
+                .iter()
+                .map(|e| e.place_ms)
+                .collect()
+        };
+        let full = places_at("pat jhaptal", 395.0, 6000.0);
+        let muted = places_at("pat jhaptal | mute 2", 395.0, 6000.0);
+        assert_eq!(full.len() - muted.len(), 6, "full {full:?} muted {muted:?}");
+        for gone in [395, 1383, 2370, 3358, 4345, 5333] {
+            assert!(full.contains(&gone) && !muted.contains(&gone), "{gone}");
+        }
+        // A cycle boundary rounded down (every odd cycle of 1.001 beats at 395 ms) is still the
+        // cycle's beat 1: `mute 1` empties the list, not just the cycles whose start is exact.
+        assert_eq!(places_at("pat x... cyc 1.001", 395.0, 6000.0)[1], 395);
+        assert!(places_at("pat x... cyc 1.001 | mute 1", 395.0, 6000.0).is_empty());
     }
 
     #[test]
