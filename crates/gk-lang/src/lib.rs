@@ -521,6 +521,10 @@ fn run(
     let mut seed_value = seed0;
     let mut rng: u64 = seed0;
     let mut cycle: Option<Cycle> = None;
+    // A grid overflow note describes the grains that grid placed. If a later placement replaces
+    // that list, the note is stale (novice PROGRAM: `grid 999999999999 | pat tresillo` said
+    // "1 grain" while pat wrote many): remember its slot and drop it on replacement.
+    let mut grid_overflow_note: Option<usize> = None;
     for (i, s) in script.statements.iter().enumerate() {
         match s.op.as_str() {
             "seed" => {
@@ -638,6 +642,9 @@ fn run(
                     }
                     if fill {
                         if let Some((edits, clock)) = filled_grid(beats * beat_ms, length_ms, total_ms, grain) {
+                            if let Some(idx) = grid_overflow_note.take() {
+                                notes.remove(idx);
+                            }
                             list = edits;
                             cycle = Some(clock);
                         } else {
@@ -645,13 +652,19 @@ fn run(
                         }
                         continue;
                     }
+                    if let Some(idx) = grid_overflow_note.take() {
+                        notes.remove(idx);
+                    }
                     list = grid_starts(n, beat_ms, total_ms, grain);
                     // One window longer than the source gives one grain at 0 ms: say so, the bytes are the same.
+                    // The note is only kept if this list is still the one that plays (a later placement
+                    // replaces the list and clears it above).
                     if list.len() == 1 && beats * beat_ms >= total_ms {
                         notes.push(format!(
                             "grid {}: the window is longer than the source; 1 grain",
                             if s.args.is_empty() { "2".to_string() } else { s.args.join(" ") }
                         ));
+                        grid_overflow_note = Some(notes.len() - 1);
                     }
                     cycle = Some(Cycle {
                         cycle_ms: beats * beat_ms,
@@ -663,6 +676,9 @@ fn run(
                 let k = s.args.first().and_then(|w| w.parse::<i64>().ok());
                 let n = s.args.get(1).and_then(|w| w.parse::<i64>().ok());
                 if let (Some(k), Some(n)) = (k, n) {
+                    if let Some(idx) = grid_overflow_note.take() {
+                        notes.remove(idx);
+                    }
                     list = euclid_places(k, n, beat_ms, total_ms, grain);
                     if n > 0 {
                         cycle = Some(Cycle {
@@ -674,6 +690,9 @@ fn run(
             }
             "poly" => {
                 if let Some(counts) = poly_counts(&s.args) {
+                    if let Some(idx) = grid_overflow_note.take() {
+                        notes.remove(idx);
+                    }
                     list = poly_places(&counts, beat_ms, total_ms, grain);
                     let l = counts.iter().fold(1i64, |acc, &c| lcm(acc, c));
                     cycle = Some(Cycle {
@@ -685,6 +704,9 @@ fn run(
             "pat" => {
                 if let Some((spec, cyc, rot, acc)) = pat_args(&s.args) {
                     if let Some((edits, c)) = pat_grid(spec, cyc, rot, acc, beat_ms, total_ms, grain) {
+                        if let Some(idx) = grid_overflow_note.take() {
+                            notes.remove(idx);
+                        }
                         list = edits;
                         cycle = Some(c);
                     } else if pat_resolves(&s.args) {
@@ -1718,6 +1740,42 @@ mod tests {
         );
         let (_, calm) = evaluate_with_notes(&parse("grid 2"), 500.0, 10_000.0, &[]);
         assert!(calm.is_empty(), "{calm:?}");
+
+        // A later placement replaces the one grain, so the grid note is stale and must not be
+        // printed beside the real grain count (novice PROGRAM #2702).
+        let (list, notes) = evaluate_with_notes(
+            &parse("grid 999999999999 | pat tresillo"),
+            500.0,
+            10_000.0,
+            &[],
+        );
+        assert!(list.len() > 1, "{}", list.len());
+        assert!(notes.is_empty(), "{notes:?}");
+        let (list, notes) = evaluate_with_notes(
+            &parse("grid 999999999999 | euclid 3 8"),
+            500.0,
+            10_000.0,
+            &[],
+        );
+        assert!(list.len() > 1, "{}", list.len());
+        assert!(notes.is_empty(), "{notes:?}");
+        let (list, notes) = evaluate_with_notes(
+            &parse("grid 999999999999 | poly 4 against 3"),
+            500.0,
+            10_000.0,
+            &[],
+        );
+        assert!(list.len() > 1, "{}", list.len());
+        assert!(notes.is_empty(), "{notes:?}");
+        // A dropped pattern does not replace the grid: its one grain still plays, so the note stays.
+        let (list, notes) = evaluate_with_notes(
+            &parse("grid 999999999999 | pat nosuchpattern"),
+            500.0,
+            10_000.0,
+            &[],
+        );
+        assert_eq!(list.len(), 1);
+        assert_eq!(notes.len(), 1, "{notes:?}");
     }
 
     #[test]

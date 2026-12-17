@@ -138,6 +138,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **A lone `seed N` says what it changes** (9941ab4): `seed 7` with no operator after it now says it "changes nothing on its own" and suggests `seed 7 | grid 1`; it no longer tells the user to move a seed that is already at the start (novice PROGRAM #2621).
 - **`--dump-grains` keeps three columns** (15d8f14): the oracle settled open question 4 — no speed column; `speed` and `snap` leave the log unchanged on purpose, as `band` does.
 - **The render summary counts grains in English** (test `render_summary.rs`): `gk -e 'grid 100000000' src.wav out.wav` printed `(1 grains, ...)`; it now prints `(1 grain, ...)` and keeps `N grains` for several (novice PROGRAM #2689). The stretch pile-up note likewise says `1 grain now starts` instead of `1 grain(s) ... start`.
+- **A replaced grid no longer leaves a stale grain count** (novice PROGRAM #2702): `gk -e 'grid 999999999999 | pat tresillo'` printed a note saying `1 grain` beside the real count from `pat`; the grid note is now dropped when a later placement replaces the list (test `a_grid_window_longer_than_the_source_says_so`).
 
 ## What does not work yet
 

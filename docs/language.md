@@ -160,7 +160,7 @@ Two are easy to confuse: `backwards` reverses the **sound**, `mirror` reverses t
 
 **`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
 Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
-read at its own time. A window at least as long as the source gives one grain at 0 ms and a note ("the window is longer than the source; 1 grain"); any N is accepted. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. Non-uniform beats: open question.
+read at its own time. A window at least as long as the source gives one grain at 0 ms and a note ("the window is longer than the source; 1 grain") when that grid is the list that plays; a later placement (`pat`, `euclid`, `poly` or another `grid`) replaces the list and the note goes with it; any N is accepted. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. Non-uniform beats: open question.
 
 To pack several short cuts into each beat, use a pattern with a hit in each slot.
 `slice /4 | pat xxxx | pick random` puts four quarter-beat grains in each beat and picks a source position for each.
