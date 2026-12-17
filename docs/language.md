@@ -67,6 +67,8 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   line of the form `operator arguments`.
 - `;` is not a separator: a statement holding one is dropped with the note "';' is not a
   separator", and the rest of the script runs. Write `grid 2 | pat tresillo`, not `grid 2; pat tresillo`.
+- A leading UTF-8 BOM (Windows editors often save one) is ignored in script files, on stdin (`gk -e -`,
+  `gk run -`) and in `gk repl`, so the first statement is not dropped as an unknown operator.
 - A `|` inside a double-quoted string does not separate statements. Quote a slot string only when it has a
   space or a `|`: `pat "x..x | x.x."` needs the quotes (one pattern, two bars), `pat x..x..x.` does not.
 - Inside a double-quoted string, `\"` is a literal quote and `\\` a literal backslash; both the outer script

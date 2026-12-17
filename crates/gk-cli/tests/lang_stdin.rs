@@ -80,3 +80,56 @@ fn run_dash_reads_the_script_from_stdin() {
     assert!(ok, "gk run - exits 0: {stderr}");
     assert!(bytes.is_some(), "gk run - writes OUT: {stderr}");
 }
+
+/// Windows editors often save a script with a UTF-8 BOM; the first statement must not be dropped
+/// (`unknown operator '\u{feff}grid'`), in a script file and on stdin alike.
+#[test]
+fn a_leading_bom_is_ignored_in_script_files_and_stdin() {
+    let dir = std::env::temp_dir().join(format!("gk-bom-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let script = "seed 1 | grid 2\n";
+    let plain_file = dir.join("plain.gk");
+    let bom_file = dir.join("bom.gk");
+    std::fs::write(&plain_file, script).expect("plain script");
+    std::fs::write(&bom_file, format!("\u{feff}{script}")).expect("BOM script");
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let run_file = |file: &Path, out: &Path| {
+        let run = Command::new(cli)
+            .arg("run")
+            .arg(file)
+            .arg(&src)
+            .arg(out)
+            .output()
+            .expect("the CLI runs");
+        assert!(
+            run.status.success(),
+            "gk run {} exits 0: {}",
+            file.display(),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        std::fs::read(out).expect("writes OUT")
+    };
+    let plain_bytes = run_file(&plain_file, &dir.join("plain.wav"));
+    let bom_bytes = run_file(&bom_file, &dir.join("bom.wav"));
+    let stdin_out = dir.join("stdin.wav");
+    let (ok, stderr, stdin_bytes) = run_with_stdin(
+        &["run", "-"],
+        format!("\u{feff}{script}").as_bytes(),
+        &src,
+        &stdin_out,
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        bom_bytes, plain_bytes,
+        "a BOM in a script file changes no bytes"
+    );
+    assert!(ok, "gk run - with a BOM exits 0: {stderr}");
+    assert_eq!(
+        stdin_bytes.expect("stdin OUT"),
+        plain_bytes,
+        "a BOM on stdin changes no bytes"
+    );
+}

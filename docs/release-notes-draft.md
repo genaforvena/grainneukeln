@@ -4,6 +4,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A UTF-8 BOM at the start of a script is ignored:** a script file saved by a Windows editor (`gk run FILE`)
+  used to drop its first statement with `unknown operator '\u{feff}grid'` (the BOM printed invisibly, so it
+  looked like `grid` was rejected); stdin and `gk repl` did the same. All three now strip a leading BOM and
+  render the same bytes as without it. Test `a_leading_bom_is_ignored_in_script_files_and_stdin`; docs/language.md says so.
+
 - **`GRAINNEUKELN_TARGET_DBFS` and `GRAINNEUKELN_PEAK_DBFS` actually tune the export** (novice PROGRAM #2734): both were documented as tunable but hard-coded to -16 / -1 dBFS, so `GRAINNEUKELN_TARGET_DBFS=-6` produced an identical file. Export now reads both (finite numbers; missing or invalid keeps the default), and docs say plainly that because the whole mix is loudness-normalized, a single-layer `gain` is undone on export while `gain` changes balance within a `mix`. CLI test `crates/gk-cli/tests/target_dbfs_env.rs`.
 
 - **Bare `backwards` says it reverses the sound, not the order of hits** (novice LANGUAGE #2730): `grid 2 | backwards` now prints `'backwards' reverses each grain's sound, not the order of hits; write 'mirror' to reverse the order of hits` and writes the same bytes. `backwards P` and a one-grain list stay silent. Test `bare_backwards_points_at_mirror_without_changing_the_list`; README and docs/language.md say so.

@@ -106,6 +106,9 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             }
         }
     };
+    // Windows editors often save a script with a UTF-8 BOM; strip it rather than reporting the
+    // invisible character as part of the first operator (`unknown operator '\u{feff}grid'`).
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
     // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
     let resolved = match crate::source::resolve(src, Path::new(out), pick) {
         Ok(p) => p,
@@ -292,7 +295,8 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
-        let text = line.trim();
+        let trimmed = line.trim();
+        let text = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed);
         if text.is_empty() || text.starts_with('#') {
             continue;
         }
