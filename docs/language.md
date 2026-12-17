@@ -164,7 +164,7 @@ Two are easy to confuse: `backwards` reverses the **sound**, `mirror` reverses t
 
 **`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
 Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
-read at its own time. A window at least as long as the source gives one grain at 0 ms and a note ("the window is longer than the source; 1 grain") when that grid is the list that plays; a later placement (`pat`, `euclid`, `poly` or another `grid`) replaces the list and the note goes with it; any N is accepted. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. Non-uniform beats: open question.
+read at its own time. A window at least as long as the source gives one grain at 0 ms and a note ("the window is longer than the source; 1 grain") when that grid is the list that plays; a later placement (`pat`, `euclid`, `poly` or another `grid`) replaces the list and the note goes with it; any N is accepted. A grid that would place more than 65536 grains over the source (a tiny detected beat or a very long source) is refused with a note and the list is unchanged, like `pat`, `euclid` and `poly`. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. Non-uniform beats: open question.
 
 To pack several short cuts into each beat, use a pattern with a hit in each slot.
 `slice /4 | pat xxxx | pick random` puts four quarter-beat grains in each beat and picks a source position for each.
@@ -209,8 +209,9 @@ on the grain, so the `--dump-grains` log is the same with and without it, like `
 A pattern and a placement are capped so an absurd script returns instead of hanging: an additive meter
 summing past 1048576 slots (`pat +9999999999,1`) is not understood, and a `pat` that would place more
 than 65536 slots over the source (`pat x cyc 0.00001`) is refused with a note and the list is unchanged.
-The same 65536-grain cap applies to the placed slots of `euclid` and `poly` over the whole source
-(`poly` on a 20-minute source with many streams), with a note naming the limit and the list unchanged.
+The same 65536-grain cap applies to the placed slots of `euclid`, `poly` and `grid` over the whole source
+(`poly` on a 20-minute source with many streams, or `grid` on a very long source), with a note naming the
+limit and the list unchanged.
 The built-in pattern names (cycle in beats, slot skeleton): `tresillo` (2, `x..x..x.`), `cinquillo` (2, `x.xx.xx.`), `bembe` (4, `x.xx.x.xx.x.`), `bell6` (2, `x.xx.x`), `clave32` (4, `x..x..x...x.x...`), `clave23` (4, `..x.x...x..x..x.`), `rumba32` (4, `x..x...x..x.x...`), `bossa` (4, `x..x..x...x..x..`), `shiko` (4, `x...x.x...x.x...`), `soukous` (4, `x..x..x...xx....`), `gnawa` (4, `xxxxxxxxxxxx`), `maqsum` (2, `xx.xx.x.`), `teental` (4, `xxxxxxxxxxxxxxxx`), `jhaptal` (2.5, `xxxxxxxxxx`), `rupak` (1.75, `xxxxxxx`), `keherwa` (2, `xxxxxxxx`), `dadra` (1.5, `xxxxxx`), `adi` (2, `x...x.x.`), `khandachapu` (1.25, `x.x..`), `misrachapu` (1.75, `x..x.x.`), `colotomic` (4, `x.x.x.x.x.x.x.x.`), `aksak9` (2.25, `+2,2,2,3`), `aksak7` (1.75, `+2,2,3`), `aksak5` (1.25, `+2,3`), `jajinmori` (4, `x..x..x..x..`), `buleria` (4, `..x..x.x.x.x`), `freylekhs` (2, `+3,3,2`), `polka2` (1, `x.x.`), `reel` (2, `x...x...`), `jig` (2, `x..x..`), `polska` (2, `+3,2,3`), `tarantella` (2, `xxxxxx`), `waltz3` (1, `x..`), `habanera` (2, `x..x.x.x`), `surdo` (1, `xx`), `sesquialtera` (4, `x..xx.x.xx..`), `huayno` (1, `x.xx`), `sheshohasht` (2, `x..x.x`).
 `pat list` is not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note; use the names above.
 To get fewer hits (there is no `sparse` operator): use a smaller K in `euclid K N`, a longer cycle for the same

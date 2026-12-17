@@ -394,18 +394,28 @@ fn pat_resolves(args: &[String]) -> bool {
 /// Grains of `grid N` over a constant beat: one grain at the start of each window of `N` beats,
 /// read at its own time (identity source). Its length and taper are the `slice` setting in effect
 /// (default one beat, docs/language.md, "grid N"). `N` defaults to 2 when absent; a non-positive or malformed `N`
-/// gives no grains, never an error.
-pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
+/// gives no grains, never an error. `None` when the count would pass [`PAT_MAX_SLOTS`], so a long source
+/// or a tiny detected beat is refused with a note instead of allocated.
+pub fn grid_starts(
+    n: Option<&str>,
+    beat_ms: f64,
+    total_ms: f64,
+    grain: Grain,
+) -> Option<Vec<Edit>> {
     let beats = match n {
         None => 2,
         Some(word) => match word.parse::<i64>() {
             Ok(v) if v > 0 => v,
-            _ => return Vec::new(),
+            _ => return Some(Vec::new()),
         },
     };
     let window = beats as f64 * beat_ms;
     if !window.is_finite() || window <= 0.0 {
-        return Vec::new();
+        return Some(Vec::new());
+    }
+    let count = (total_ms / window).ceil();
+    if !count.is_finite() || count > PAT_MAX_SLOTS as f64 {
+        return None;
     }
     let mut edits = Vec::new();
     let mut i: i64 = 0;
@@ -428,7 +438,7 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -
         });
         i += 1;
     }
-    edits
+    Some(edits)
 }
 
 /// Pack each window with evenly spaced cuts no longer than the requested grain.
@@ -722,10 +732,17 @@ fn run(
                         }
                         continue;
                     }
+                    let Some(edits) = grid_starts(n, beat_ms, total_ms, grain) else {
+                        notes.push(format!(
+                            "'grid {}': more than {PAT_MAX_SLOTS} grains over this source; the list is unchanged",
+                            if s.args.is_empty() { "2".to_string() } else { s.args.join(" ") }
+                        ));
+                        continue;
+                    };
                     if let Some(idx) = grid_overflow_note.take() {
                         notes.remove(idx);
                     }
-                    list = grid_starts(n, beat_ms, total_ms, grain);
+                    list = edits;
                     // One window longer than the source gives one grain at 0 ms: say so, the bytes are the same.
                     // The note is only kept if this list is still the one that plays (a later placement
                     // replaces the list and clears it above).
@@ -1613,6 +1630,24 @@ mod tests {
         );
         // Normal use on the same long source stays far below the cap.
         assert!(!evaluate(&parse("grid 1 | poly 4 against 3"), beat_ms, total_ms).is_empty());
+    }
+
+    #[test]
+    fn grid_placements_past_the_slot_cap_are_refused_with_a_note() {
+        // 80000 one-beat windows on an 11-hour source: grid 4 fits (20000 grains), grid 1 is
+        // past 65536, so it is refused and the grid 4 list is kept.
+        let beat_ms = 500.0;
+        let total_ms = 40_000_000.0;
+        let grain = Grain::default_for(beat_ms);
+        assert!(grid_starts(Some("1"), beat_ms, total_ms, grain).is_none());
+        let (edits, notes) = evaluate_with_notes(&parse("grid 4 | grid 1"), beat_ms, total_ms, &[]);
+        assert_eq!(edits.len(), 20_000, "the earlier grid's list is kept");
+        assert!(
+            notes.iter().any(|n| n.contains("grid 1")
+                && n.contains(&PAT_MAX_SLOTS.to_string())
+                && n.contains("unchanged")),
+            "{notes:?}"
+        );
     }
 
     #[test]
