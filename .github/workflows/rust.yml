@@ -42,7 +42,9 @@ jobs:
 
   # Each target is checked on a runner whose system toolchain can build LAME (mp3lame-sys, the single
   # owner-approved C dependency). Linux musl and Windows GNU use a cross C compiler on ubuntu; the Apple
-  # and MSVC targets run natively on macOS and Windows, where clang and cl.exe accept their flags.
+  # and MSVC targets run on macOS and Windows, where clang and cl.exe accept their flags. Both Apple
+  # cross-checks use macos-15-intel: the hosted macos-latest arm64 pool repeatedly failed to acquire a
+  # runner after 15 minutes (runs 50084449337, 50076850993), while the Intel pool stayed available.
   cross-check:
     strategy:
       fail-fast: false
@@ -66,9 +68,9 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
