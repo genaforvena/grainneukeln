@@ -1088,22 +1088,51 @@ fn mute_beats(args: &[String]) -> Option<Vec<i64>> {
 /// `mute`: drop the grains that start on a listed beat of each window (the window is the cycle, the
 /// beats are `beat_ms` apart from its start). Grains on other beats stay; no random draws.
 fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
-    if !(cycle.cycle_ms.is_finite() && cycle.cycle_ms > 0.0) {
+    if !(cycle.cycle_ms.is_finite() && cycle.cycle_ms > 0.0 && cycle.slot_ms > 0.0) {
         return;
     }
-    // Offsets stay fractional: a grain's place is the rounded absolute beat time, so compute
-    // that same rounded absolute time instead of rounding a difference against the integer
-    // place. On a 2.5-beat cycle of a 395 ms beat the beat-2 hit at 1382.5 ms lands on 1383;
-    // subtracting the fractional cycle base gave 395.5 ms and rounded to 396, so `mute 2`
-    // missed it. The cycle boundary uses the same rounded index as `mirror`, so a boundary
-    // grain rounded down stays in its own cycle (`pat x... cyc 1.001 | mute 1` at 395 ms).
-    let offsets: Vec<f64> = beats.iter().map(|&k| (k - 1) as f64 * beat_ms).collect();
+    // Work in the slot domain the placements used (`i * slot_ms`), as `mirror` does: rebuilding
+    // a beat time as `k * cycle_ms + offset` rounds differently at a .5-ms tie. On a 604.3 ms
+    // beat with a 2-beat cycle, cycle 7's beat-2 hit is slot 60: `60 * 151.075 = 9064.5 -> 9065`,
+    // while `7 * 1208.6 + 604.3 = 9064.499999999998 -> 9064`, so `mute 2` kept that grain.
+    let n = (cycle.cycle_ms / cycle.slot_ms).round();
+    if !n.is_finite() || n < 1.0 {
+        return;
+    }
+    let n = n as i64;
+    let period = n as f64 * cycle.slot_ms;
+    if !(period.is_finite() && period > 0.0) {
+        return;
+    }
+    let first_ms = |k: i64| (k.saturating_mul(n) as f64 * cycle.slot_ms).round() as i64;
+    // A beat offset in slot units. When the beat sits on a slot, the placement's slot index is an
+    // exact integer; use that so the product is the same single multiplication the placement made.
+    let beat_slots: Vec<f64> = beats
+        .iter()
+        .map(|&k| (k - 1) as f64 * beat_ms / cycle.slot_ms)
+        .filter(|&j| j >= 0.0 && j < n as f64)
+        .map(|j| {
+            let r = j.round();
+            if (j - r).abs() <= 1e-9 * j.abs().max(1.0) {
+                r
+            } else {
+                j
+            }
+        })
+        .collect();
     list.retain(|e| {
-        let t = e.place_ms as f64;
-        let base = ((t + 0.5) / cycle.cycle_ms).floor() * cycle.cycle_ms;
-        !offsets
-            .iter()
-            .any(|&o| (base + o).round() as i64 == e.place_ms)
+        let place = e.place_ms;
+        let mut k = ((place as f64 + 0.5) / period).floor().max(0.0) as i64;
+        while k > 0 && first_ms(k) > place {
+            k -= 1;
+        }
+        while first_ms(k + 1) <= place {
+            k += 1;
+        }
+        !beat_slots.iter().any(|&j| {
+            let t = (k.saturating_mul(n) as f64 + j) * cycle.slot_ms;
+            t.round() as i64 == place
+        })
     });
 }
 
@@ -3361,6 +3390,32 @@ mod tests {
         // cycle's beat 1: `mute 1` empties the list, not just the cycles whose start is exact.
         assert_eq!(places_at("pat x... cyc 1.001", 395.0, 6000.0)[1], 395);
         assert!(places_at("pat x... cyc 1.001 | mute 1", 395.0, 6000.0).is_empty());
+    }
+
+    #[test]
+    fn mute_matches_a_half_ms_beat_tie_in_the_slot_domain() {
+        // 604.3 ms beat, 2-beat cycle, 8 slots of 151.075 ms: cycle 7's beat-2 hit is slot 60,
+        // `60 * 151.075 = 9064.5 -> 9065`. Computing `7 * 1208.6 + 604.3` gave 9064.499999999998
+        // and rounded to 9064, so `mute 2` kept that one grain. Every beat-2 hit must go.
+        let places_at = |s: &str| -> Vec<i64> {
+            evaluate(&parse(s), 604.3, 20.0 * 604.3)
+                .iter()
+                .map(|e| e.place_ms)
+                .collect()
+        };
+        let full = places_at("pat xxxxxxxx cyc 2");
+        let muted = places_at("pat xxxxxxxx cyc 2 | mute 2");
+        assert!(full.contains(&9065), "{full:?}");
+        assert_eq!(
+            full.len() - muted.len(),
+            10,
+            "full {full:?} muted {muted:?}"
+        );
+        assert!(!muted.contains(&9065), "{muted:?}");
+        for c in 0..10 {
+            let beat2 = (c as f64 * 1208.6 + 604.3).round() as i64;
+            assert!(!muted.contains(&beat2), "cycle {c}: {beat2}");
+        }
     }
 
     #[test]

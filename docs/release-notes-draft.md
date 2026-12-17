@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`mute` matches a beat at a .5-ms tie the way the placement placed it:** on a 604.3 ms beat
+  with a 2-beat cycle (`pat xxxxxxxx cyc 2 | mute 2`), cycle 7's beat-2 hit is slot 60,
+  `60 * 151.075 = 9064.5 -> 9065`, but `mute` rebuilt it as `7 * 1208.6 + 604.3 =
+  9064.499999999998 -> 9064` and kept that grain. `mute` now works in the slot domain the
+  placements used (rounded cycle boundaries, exact slot index for an aligned beat), as `mirror`
+  does. Unit test `mute_matches_a_half_ms_beat_tie_in_the_slot_domain`.
+
 - **`mute` removes the beat in every cycle of a fractional-length cycle:** the beat window is
   matched at the rounded whole-millisecond beat time, and a cycle boundary rounded down stays
   in its own cycle. On a 395 ms beat, `pat jhaptal | mute 2` (2.5-beat cycle = 987.5 ms) used to
