@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`mirror` keeps filled slots contiguous when rounded slot widths differ:** a filled grain used to
+  carry its old fill to the reflected point (`last - offset`), which on a 510 ms beat with
+  `slice 32 | grid 1 fill` (16 slots, rounded widths alternating 32/31 ms) landed off the slot grid
+  (`478 - 383 = 95` where the slot starts at 96) and left 1 ms gaps and overlaps in the reversed
+  timeline. A filled grain now reflects by slot index onto the mirrored rounded boundary with that
+  slot's width; mirror twice still returns the list. Unit test
+  `mirror_keeps_filled_slots_contiguous_when_rounded_widths_differ`; `docs/language.md` says so.
+
 - **Slot grids round beat starts like `grid 1` on a fractional beat (`poly`, `euclid`, `pat`, `grid N`, `grid N fill`, `mute`):**
   `poly_places` accumulated each beat with repeated `start += beat_ms`, so on a 604.3 ms beat 35
   cycles gave `21150.499999999985` (rounding to 21150) where `35 * 604.3` is `21150.5` (21151), 40

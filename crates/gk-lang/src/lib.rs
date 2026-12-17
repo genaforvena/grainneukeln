@@ -1250,6 +1250,34 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
             kept.push(e);
             continue;
         }
+        let slot_boundary =
+            |r: i64| cycle_slot_ms(c, n, k.saturating_mul(n) as f64 + r as f64).round() as i64;
+        if e.fill_ms.is_some() && c.slot_ms >= 1.0 {
+            // A filled grain is the slot itself, not a point: reflect the slot index so every
+            // rounded slot boundary stays covered. A point reflection `last - offset` lands off
+            // the grid when adjacent rounded widths differ (at a 510 ms beat, 16 slots per beat:
+            // 478 - 383 = 95 where the slot starts at 96), which left 1 ms gaps and overlaps.
+            let approx = ((place_in - br) as f64 / c.slot_ms).round() as i64;
+            let r = [approx, approx - 1, approx + 1]
+                .into_iter()
+                .find(|&r| (0..n).contains(&r) && slot_boundary(r) == place_in);
+            if let Some(r) = r {
+                let target = n - 1 - r;
+                let reflected = cycle_slot_ms(c, n, k.saturating_mul(n) as f64 + target as f64);
+                if reflected >= total_ms {
+                    continue;
+                }
+                let place = slot_boundary(target);
+                let span = slot_boundary(target + 1).saturating_sub(place);
+                if place >= cap_end || span <= 0 {
+                    continue;
+                }
+                e.place_ms = place;
+                e.fill_ms = Some(span.min(cap_end - place));
+                kept.push(e);
+                continue;
+            }
+        }
         let last = cycle_slot_ms(c, n, ((k + 1).saturating_mul(n) - 1) as f64).round() as i64;
         let last_offset = last - br;
         let raw = last_offset - (place_in - br);
@@ -3729,5 +3757,29 @@ mod tests {
         assert!(filled
             .iter()
             .any(|e| e.place_ms == 11730 && e.fill_ms == Some(70)));
+    }
+
+    #[test]
+    fn mirror_keeps_filled_slots_contiguous_when_rounded_widths_differ() {
+        // At a 510 ms beat `slice 32 | grid 1 fill` has 16 slots per beat whose rounded widths
+        // alternate 32/31 ms (`b_4 = 128`, `b_11 = 351`). A grain used to carry its old fill to
+        // the reflected place, so the reversed slots left 1 ms gaps and overlaps in the timeline.
+        let original = evaluate(&parse("slice 32 | grid 1 fill"), 510.0, 5100.0);
+        let once = evaluate(&parse("slice 32 | grid 1 fill | mirror"), 510.0, 5100.0);
+        let twice = evaluate(
+            &parse("slice 32 | grid 1 fill | mirror | mirror"),
+            510.0,
+            5100.0,
+        );
+        for (name, list) in [("original", &original), ("mirrored", &once)] {
+            assert_eq!(list.len(), 160, "{name}");
+            let mut end = 0;
+            for e in list {
+                assert_eq!(e.place_ms, end, "{name}: gap or overlap at {e:?}");
+                end = e.place_ms + e.fill_ms.expect("filled grain");
+            }
+            assert_eq!(end, 5100, "{name}: covers the source timeline");
+        }
+        assert_eq!(twice, original);
     }
 }
