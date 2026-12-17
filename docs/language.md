@@ -393,7 +393,10 @@ These eight hashes are pinned permanently in `crates/gk-cli/tests/lang_mode_pins
 which the v1 operator set does not express. It becomes a separate tool, `gk lib`, next to `gk repl`.
 The command line below was reviewed by oracle (2026-12-17: whole-track `--tempo`, repeated `--band`, and
 the six behavioural pins below); it is not implemented yet (the Rust library mixer went with the amc
-front ends; the goldens remain in `tests/reference/lib_*.json`):
+front ends; the goldens remain in `tests/reference/lib_*.json`). The oracle's independent CLI check is
+`python3 tests/reference/compare_lib_goldens.py --gk PATH`: it renders the five CLI-level m1/stereo
+goldens and compares frames, exact int16 samples, head and full sha; the axis/cluster golden needs the
+in-crate measurement test:
 
 ```
 gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
