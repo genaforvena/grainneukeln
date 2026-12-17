@@ -248,25 +248,35 @@ pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) ->
     if !(beat_ms.is_finite() && beat_ms > 0.0) || !(total_ms.is_finite() && total_ms > 0.0) {
         return Some(Vec::new());
     }
+    // Place each stream on the cycle's slot grid (`idx * slot_ms`, where the cycle is one beat
+    // divided into the streams' lcm), the same multiplication `mirror` and `mute` use. Counting
+    // beats by repeated `start += beat_ms` drifted: on a 604.3 ms beat, 35 additions gave
+    // 21150.499999999985 (rounding to 21150) where 35 * 604.3 is 21150.5 (21151), and 40
+    // additions stayed just under the source end and placed a grain at 24172 ms.
+    let l = poly_lcm(counts)?;
+    let slot_ms = beat_ms / l as f64;
+    if !(slot_ms.is_finite() && slot_ms > 0.0) {
+        return Some(Vec::new());
+    }
+    let num_cycles = ((total_ms / beat_ms) - 1e-9).ceil().max(0.0);
+    if !num_cycles.is_finite() || num_cycles > PAT_MAX_SLOTS as f64 {
+        return None;
+    }
+    let num_cycles = num_cycles as i64;
     let mut slots = Vec::new();
     for &c in counts {
-        let step = beat_ms / c as f64;
-        let mut start = 0.0;
-        while start < total_ms {
+        let per_hit = l / c;
+        for cycle in 0..num_cycles {
+            let base = cycle as f64 * l as f64;
             for j in 0..c {
-                let t = start + j as f64 * step;
-                if t < total_ms {
+                let t = (base + (j * per_hit) as f64) * slot_ms;
+                if t < total_ms - 1e-9 {
                     if slots.len() == PAT_MAX_SLOTS {
                         return None;
                     }
                     slots.push(t);
                 }
             }
-            let next = start + beat_ms;
-            if next <= start {
-                break;
-            }
-            start = next;
         }
     }
     let mut edits = slot_edits(slots, grain);
@@ -2509,6 +2519,34 @@ mod tests {
         assert_eq!(
             places,
             [0, 125, 167, 250, 333, 375, 500, 625, 667, 750, 833, 875]
+        );
+    }
+
+    #[test]
+    fn poly_cycle_starts_match_grid_beats_on_a_fractional_beat() {
+        // 604.3 ms beat: at beat 35, 35 * 604.3 = 21150.5 rounds to 21151, while adding 604.3
+        // thirty-five times gave 21150.499999999985 -> 21150. Cycle starts come from the integer
+        // beat index (the slot grid placements use), not from a repeated float sum.
+        let total = 40.0 * 604.3;
+        let places = |s: &str| -> Vec<i64> {
+            evaluate(&parse(s), 604.3, total)
+                .iter()
+                .map(|e| e.place_ms)
+                .collect()
+        };
+        let grid = places("grid 1");
+        let poly = places("poly 1 against 1");
+        assert_eq!(poly, grid);
+        assert!(poly.contains(&21151), "{poly:?}");
+        // The merged streams use the same lcm slot grid that `mute` matches beat 1 against:
+        // beat 5's start is 5 * 12 * (604.3 / 12) = 3021.4999999999995 -> 3021, not 3022 from
+        // the drift, so `mute 1` removes every one of the 40 beat starts.
+        let full = places("poly 4 against 3");
+        let muted = places("poly 4 against 3 | mute 1");
+        assert_eq!(
+            full.len() - muted.len(),
+            40,
+            "full {full:?} muted {muted:?}"
         );
     }
 

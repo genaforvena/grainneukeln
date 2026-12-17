@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`poly` placements no longer drift on a fractional beat:** `poly_places` accumulated each beat
+  with repeated `start += beat_ms`, so on a 604.3 ms beat 35 cycles gave `21150.499999999985`
+  (rounding to 21150) where `35 * 604.3` is `21150.5` (21151), 40 additions stayed just under the
+  source end and placed a grain at 24172 ms, and `mute 1` missed the differently rounded beat start.
+  It now places streams on the beat's lcm slot grid (`index * beat_ms / lcm`), the same
+  multiplication `mirror` and `mute` use; `poly 4 against 3 | mute 1` removes all 40 beat starts
+  and a cycle at the source end is not placed. Unit test
+  `poly_cycle_starts_match_grid_beats_on_a_fractional_beat`; `docs/language.md` says so.
+
 - **A silent grain at the source's end no longer appends trailing silence:** a fractional-cycle
   hit just before the end can round its `place_ms` to `total_ms` (on the 12 s click,
   `pat x.x. cyc 0.341` logs a hit at 12000 ms with source 12000 ms). The renderer skips that grain

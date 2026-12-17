@@ -231,6 +231,9 @@ kind of cost cap as `euclid`'s 1024 steps) and a statement takes at most 64 stre
 count or more streams is dropped with a note naming the limit. The merged placement is also capped at 65536 placed
 slots over the source (counting every stream before equal times are merged): a long source with dense streams is
 refused with a note and the list is unchanged, instead of allocating hundreds of millions of grains.
+The merged streams sit on the beat's lcm slot grid (`index * beat / lcm`), the same grid `mirror` and `mute` use,
+so on a fractional beat (e.g. 604.3 ms) beat starts and hits round the same way instead of drifting by a millisecond
+from repeated beat additions; a cycle at the exact source end is not placed.
 
 **`mute K,K …`** removes the grains that start on the listed 1-based beats of each window; the rest of the rhythm stays.
 Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. Status: written in gk-lang (golden:
