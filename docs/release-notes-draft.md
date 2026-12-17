@@ -124,6 +124,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **A collapsing `stretch` is named even when nothing places grains** (f66f808, 83c9848): `stretch 10000` on a source whose rounded length collapses to 0 ms says what collapsed instead of silently writing empty audio, and a sub-millisecond source with `stretch 1` is no longer blamed on stretch (novice #2677 edge).
 - **A lone `seed N` says what it changes** (9941ab4): `seed 7` with no operator after it now says it "changes nothing on its own" and suggests `seed 7 | grid 1`; it no longer tells the user to move a seed that is already at the start (novice PROGRAM #2621).
 - **`--dump-grains` keeps three columns** (15d8f14): the oracle settled open question 4 — no speed column; `speed` and `snap` leave the log unchanged on purpose, as `band` does.
+- **The render summary counts grains in English** (test `render_summary.rs`): `gk -e 'grid 100000000' src.wav out.wav` printed `(1 grains, ...)`; it now prints `(1 grain, ...)` and keeps `N grains` for several (novice PROGRAM #2689).
 
 ## What does not work yet
 

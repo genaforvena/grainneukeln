@@ -462,8 +462,9 @@ fn write_wav_mp3(out: &Path, mut audio: Audio, grains: usize) -> Result<PathBuf,
         });
     match result {
         Ok(()) => {
+            let grain_word = if grains == 1 { "grain" } else { "grains" };
             println!(
-                "wrote {} and {} ({grains} grains, {} frames at {} Hz)",
+                "wrote {} and {} ({grains} {grain_word}, {} frames at {} Hz)",
                 wav.display(),
                 mp3.display(),
                 audio.frames(),
