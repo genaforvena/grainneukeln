@@ -1,0 +1,14 @@
+# place_ms	accent_db
+# Script: grid 1 | pat x.x. acc 0,-9,-3, beat 500 ms, source 2000 ms (rule: docs/language.md, pat row).
+# Cycle 1 beat = 500 ms, 4 slots of 125 ms, hits x.x. at slots 0 and 2; the cycle repeats over the source.
+# The accent map 0,-9,-3 expands over the cycle's 4 slots to [0,-9,-3,0], then each hit takes its own
+# slot's entry: slot 0 -> 0, slot 2 -> -3, in every cycle. A map length (3) that does not divide the
+# pattern length (4) must not drift the accents across cycle boundaries.
+0	0
+250	-3
+500	0
+750	-3
+1000	0
+1250	-3
+1500	0
+1750	-3

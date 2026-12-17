@@ -1,6 +1,6 @@
-//! Golden accents for `pat SPEC acc K,...` (tests/reference/gk_lang_acc_golden.tsv, written from the
-//! rule in docs/language.md, not from gk-lang): each hit's accent is its slot index in the cycle,
-//! cycled over the map.
+//! Golden accents for `pat SPEC acc K,...` (`tests/reference/gk_lang_acc_golden.tsv` and
+//! `gk_lang_acc_cycle_golden.tsv`, written from the rule in docs/language.md, not from gk-lang):
+//! the map expands over the cycle's slots, and each hit takes its own slot's entry.
 
 use gk_lang::{evaluate, parse};
 
@@ -19,6 +19,18 @@ fn pat_acc_sets_each_hit_accent_by_slot() {
     let got = evaluate(&parse("grid 1 | pat tresillo acc 0,-9"), 500.0, 2000.0);
     let want = rows(include_str!(
         "../../../tests/reference/gk_lang_acc_golden.tsv"
+    ));
+    assert_eq!(got.len(), want.len(), "grain count");
+    for (e, (place, acc)) in got.iter().zip(&want) {
+        assert_eq!((e.place_ms, e.accent_db), (*place, *acc));
+    }
+}
+
+#[test]
+fn pat_acc_map_shorter_than_the_pattern_does_not_drift_across_cycles() {
+    let got = evaluate(&parse("grid 1 | pat x.x. acc 0,-9,-3"), 500.0, 2000.0);
+    let want = rows(include_str!(
+        "../../../tests/reference/gk_lang_acc_cycle_golden.tsv"
     ));
     assert_eq!(got.len(), want.len(), "grain count");
     for (e, (place, acc)) in got.iter().zip(&want) {
