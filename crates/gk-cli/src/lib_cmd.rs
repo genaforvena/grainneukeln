@@ -456,7 +456,10 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
         }
     }
     match crate::lang::write_wav_mp3(Path::new(&args.out), audio, edits.len()) {
-        Ok(_) => ExitCode::SUCCESS,
+        Ok((_, summary)) => {
+            println!("{summary}");
+            ExitCode::SUCCESS
+        }
         Err((code, msg)) => {
             if !msg.is_empty() {
                 eprintln!("{msg}");

@@ -196,3 +196,40 @@ fn non_finite_accent_is_dropped_with_a_note_not_rendered_silent() {
     assert!(err.contains("pat tresillo acc nan"), "{err}");
     assert!(err.contains("dropped"), "{err}");
 }
+
+#[test]
+fn a_dropped_statement_note_comes_before_the_wrote_summary() {
+    // Novice PROGRAM #2732: `pat tresilo | grid 2` printed "wrote ..." before the "note: ... dropped",
+    // so a one-line script read as success. Merge stdout and stderr into one file (cloned handle shares
+    // the offset) and check the note precedes the summary.
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-order-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let log_path = dir.join("combined.txt");
+    let log = std::fs::File::create(&log_path).expect("log file");
+    let done = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "pat tresilo | grid 2"])
+        .arg(&src)
+        .arg(&out)
+        .stdout(log.try_clone().expect("dup stdout"))
+        .stderr(log)
+        .status()
+        .expect("the CLI runs");
+    let combined = std::fs::read_to_string(&log_path).expect("read combined output");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(done.code(), Some(0), "{combined}");
+    let note_at = combined
+        .find("note:")
+        .unwrap_or_else(|| panic!("no note in: {combined}"));
+    let wrote_at = combined
+        .find("wrote ")
+        .unwrap_or_else(|| panic!("no wrote line in: {combined}"));
+    assert!(
+        note_at < wrote_at,
+        "the note must print before the success line (note {note_at}, wrote {wrote_at}): {combined}"
+    );
+}

@@ -190,6 +190,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             for note in &o.notes {
                 eprintln!("note: {note}");
             }
+            println!("{}", o.summary);
             ExitCode::SUCCESS
         }
         Err((code, msg)) => {
@@ -317,6 +318,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                 for note in &o.notes {
                     eprintln!("note: {note}");
                 }
+                println!("{}", o.summary);
                 next += 1;
                 preview.play(&o.wav);
             }
@@ -336,6 +338,9 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
 pub struct Outcome {
     pub wav: PathBuf,
     pub grains: usize,
+    /// The "wrote ..." success line; the caller prints it after the notes so a dropped
+    /// statement is never buried under a success summary (novice PROGRAM #2732).
+    pub summary: String,
     pub notes: Vec<String>,
 }
 
@@ -385,10 +390,11 @@ fn run_script(
             ));
         }
     }
-    let wav = write_wav_mp3(out, o.audio, o.grains)?;
+    let (wav, summary) = write_wav_mp3(out, o.audio, o.grains)?;
     Ok(Outcome {
         wav,
         grains: o.grains,
+        summary,
         notes: o.notes,
     })
 }
@@ -441,7 +447,7 @@ pub(crate) fn write_wav_mp3(
     out: &Path,
     mut audio: Audio,
     grains: usize,
-) -> Result<PathBuf, (u8, String)> {
+) -> Result<(PathBuf, String), (u8, String)> {
     let (wav, mp3) = output_paths(out);
     for s in audio.samples.iter_mut() {
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
@@ -471,14 +477,14 @@ pub(crate) fn write_wav_mp3(
     match result {
         Ok(()) => {
             let grain_word = if grains == 1 { "grain" } else { "grains" };
-            println!(
+            let summary = format!(
                 "wrote {} and {} ({grains} {grain_word}, {} frames at {} Hz)",
                 wav.display(),
                 mp3.display(),
                 audio.frames(),
                 audio.sample_rate
             );
-            Ok(wav)
+            Ok((wav, summary))
         }
         Err(e) => Err((
             3,
