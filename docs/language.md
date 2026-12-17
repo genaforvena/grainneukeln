@@ -356,8 +356,8 @@ the first things the bot will be able to send as scripts.
 | `env P` | `slice LEN env P` | an argument of `slice`, not its own operator. |
 | `rv P` | `backwards P` | draw order: legacy order kept (see Determinism). |
 | `snap` | `snap` | operator. |
-| bot `ls`: `m lib sim lk 6` | not in v1 | `lib` is a separate tool (open question 1): it clusters measured onsets over the whole source, which the v1 operator set does not express. The Rust port's `rv` reverse coin is seed-stable (`lib_plan.rs` `reverse_draws`; the Python reference's was unseeded, ALGORITHMS.md §7.5), so seed-stability is not the reason it is out. |
-| bot `lc`: `m lib con lk 8` | not in v1 | same. |
+| bot `ls`: `m lib sim lk 6` | `gk lib SRC OUT --policy sim --clusters 6` | a separate tool, not a script operator (section below): it clusters measured grain features over the whole source, which the v1 operator set does not express. The Rust port's `rv` reverse coin is seed-stable (`lib_plan.rs` `reverse_draws`; the Python reference's was unseeded, ALGORITHMS.md §7.5), so seed-stability is not the reason it is out. |
+| bot `lc`: `m lib con lk 8` | `gk lib SRC OUT --policy con --clusters 8` | same. |
 | `s`, `ss` | `stretch`, `speed` | direct (`ss` is the legacy alias; write `speed`). |
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
 | `pr` band `4:1-2000` | not in v1 | the band form needs a band operator; open question 2. |
@@ -390,8 +390,46 @@ These eight hashes are pinned permanently in `crates/gk-cli/tests/lang_mode_pins
 
 **`lib` is not in the script language** (decided 2026-12-13, and the legacy `amc m lib` command was removed
 2026-12-16). Scripts do not gain a `lib` operator; `lib` clustered measured onsets across the whole source,
-which the v1 operator set does not express. What a replacement tool's command line looks like is
-still open; when it is designed, it belongs here next to `gk repl`.
+which the v1 operator set does not express. It becomes a separate tool, `gk lib`, next to `gk repl`.
+The command line below is proposed by porter (2026-12-17), pending oracle's skeptic review; it is not
+implemented yet (the Rust library mixer went with the amc front ends; the goldens remain in
+`tests/reference/lib_*.json`):
+
+```
+gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
+                      [--slice LEN] [--env PCT] [--speed R] [--stretch R]
+                      [--backwards P] [--band LOW HIGH] [--dump-grains PATH]
+```
+
+What it does: the same measured, clustered, sequenced walk as `docs/ALGORITHMS.md` §6. Cut one grain at
+each detected beat position that fits the grain length inside the source (fallback: tiled positions when
+fewer than 2 beats fit); measure each grain on four axes (spectral centroid, RMS, onset density, HPSS
+percussive ratio); rank-calibrate each axis against the grain set; k-means into K clusters (clamped to
+1..n, empty clusters dropped); then walk a distance-weighted Markov chain over the clusters (`sim` stays
+near the current cluster, `con` jumps far) and pick a random grain within each cluster until
+`M = max(1, round(total_ms / grain_len))` grains are emitted; the output is those grains in order.
+Stereo is measured on the channel mean and rendered per channel. Fewer than `max(4, K)` grains is a
+degraded run and says so.
+
+Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`, `--slice *1` (one beat),
+`--env 8`, `--speed 1.0`, `--stretch 1.0`, `--backwards 0`, no band, no grain log. Flags reuse the
+script's words and meanings: `--slice /2` or `--slice 250` as in `slice`; `--speed` as `speed` (per
+grain); `--stretch` as `stretch` (divides grain starts); `--backwards` as `backwards` (P drawn from the
+same seeded stream, P 0 draws nothing); `--band` as `band` (one band, as in the script). OUT writes the
+matching WAV and MP3, refuses to overwrite the source or output, creates a missing folder, and rejects an
+unknown `--flag` with exit 2, as `gk -e` does. `--dump-grains PATH` writes the same three-column edit
+list (`place_ms source_ms reversed`).
+
+```
+gk lib song.mp3 out.wav                              # sim, 6 clusters (bot ls)
+gk lib song.mp3 out.wav --policy con --clusters 8    # glitchy jumps (bot lc)
+gk lib song.mp3 out.wav --slice /2 --env 0 --backwards 0.5 --seed 7
+```
+
+Points for the oracle's review: (a) legacy `amc s` pitch-stretched the finished mix, while the script
+word `stretch` moves grain starts; `--stretch` above keeps the script meaning so the tool renders through
+the same edit list — say if the old whole-track stage should return instead; (b) one `--band` replaces
+the old overlaid multi-band `c` list in v1 (same gap as open question 2).
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
@@ -405,8 +443,9 @@ an unreadable source fails the script; the CLI keeps writing a 16-bit WAV and a 
 
 Still open:
 
-1. `lib` mode (bot `ls`/`lc`): decided 2026-12-13, a separate tool, not a script operator (the paragraph above "Open
-   questions" has the reason). What that tool's command line looks like is still open.
+1. `lib` mode (bot `ls`/`lc`): a separate `gk lib` tool, not a script operator (decided 2026-12-13; the
+   command line is proposed above, 2026-12-17). Open: oracle's skeptic review of that command line and
+   its implementation; the two questions to settle are `--stretch`'s meaning and single vs overlaid bands.
 2. The band form of `pr` (`4:1-2000`) and two-source layers: the band is written (`band LOW HIGH`, one band for every
    grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
