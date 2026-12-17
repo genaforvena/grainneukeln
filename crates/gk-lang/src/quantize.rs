@@ -89,6 +89,18 @@ pub fn slot_time_ms(cycle_ms: f64, slots: f64, index: f64) -> f64 {
     (index / slots) * cycle_ms
 }
 
+/// Time (ms) of slot `index` on a grid of `slots` equal slots spanning `cycle_beats` beats at
+/// `beat_ms`: `(index * cycle_beats / slots) * beat_ms`.
+///
+/// Computed in the beat domain first so a slot on a whole beat is `k * beat_ms` exactly, the
+/// product `grid 1` uses. `(index / slots) * (cycle_beats * beat_ms)` still lost that on a
+/// cycle whose slot count does not divide the beat count (a 12-slot pattern over `cyc 3` at
+/// beat 25 was `(100 / 12) * (3 * 604.3) = 15107.5 -> 15108` while `25 * 604.3` is
+/// `15107.499999999998 -> 15107`).
+pub fn slot_time_beats_ms(beat_ms: f64, cycle_beats: f64, slots: f64, index: f64) -> f64 {
+    ((index * cycle_beats) / slots) * beat_ms
+}
+
 /// As [`grid_slots_started_before_end`], keeping each hit's slot index in the unrounded grid: callers
 /// that key something (an accent map) by slot index cannot recover it from the rounded millisecond
 /// once the slot is shorter than a millisecond or rounds across a boundary.
@@ -111,7 +123,12 @@ pub fn grid_hit_slots_started_before_end(
     let num_slots = (total_ms / slot_ms - 1e-9).ceil().max(0.0) as usize;
     (0..num_slots)
         .filter(|i| pattern[i % n] != 0)
-        .map(|i| (i, slot_time_ms(cycle_ms, n as f64, i as f64)))
+        .map(|i| {
+            (
+                i,
+                slot_time_beats_ms(beat_period, cycle_beats, n as f64, i as f64),
+            )
+        })
         .collect()
 }
 

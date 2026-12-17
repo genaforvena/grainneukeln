@@ -4,17 +4,21 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
-- **Slot grids round beat starts like `grid` on a fractional beat (`poly`, `euclid`, `pat`, `grid N fill`):**
+- **Slot grids round beat starts like `grid 1` on a fractional beat (`poly`, `euclid`, `pat`, `grid N`, `grid N fill`, `mute`):**
   `poly_places` accumulated each beat with repeated `start += beat_ms`, so on a 604.3 ms beat 35
   cycles gave `21150.499999999985` (rounding to 21150) where `35 * 604.3` is `21150.5` (21151), 40
   additions stayed just under the source end and placed a grain at 24172 ms, and `mute 1` missed the
   differently rounded beat start. Multiplying `index * (beat_ms / lcm)` then still gave
   `60 * (604.3 / 12) = 3021.4999999999995 -> 3021` where `5 * 604.3 = 3021.5 -> 3022`, and
-  `euclid 3 12` / `pat xxxxxx` had the same mismatch. All slot grids now compute slot `i` of `n`
-  over `cycle_ms` as `(i / n) * cycle_ms` (quantize `slot_time_ms`), as `mute` and `mirror` do, so
-  every beat start matches `grid 1` (`k * beat_ms`) and `poly 4 against 3 | mute 1` removes all 40
-  beat starts; a cycle at the source end is not placed. Unit test
-  `poly_cycle_starts_match_grid_beats_on_a_fractional_beat`; `docs/language.md` says so.
+  `euclid 3 12` / `pat xxxxxx` had the same mismatch. Computing `(i / n) * cycle_ms` then still
+  drifted on a multi-beat cycle whose slot count does not divide the beat count: a 12-slot `pat`
+  over `cyc 3` at beat 25 was `(100 / 12) * (3 * 604.3) = 15107.5 -> 15108` where `25 * 604.3`
+  is `15107.499999999998 -> 15107`. Slot times now compute in the beat domain,
+  `(index * cycle_beats / slots) * beat_ms` (quantize `slot_time_beats_ms`), as `grid N`, `mute`
+  and `mirror` do, so every beat start matches `grid 1` (`k * beat_ms`) and `poly 4 against 3 |
+  mute 1` removes all 40 beat starts; a cycle at the source end is not placed. Unit tests
+  `poly_cycle_starts_match_grid_beats_on_a_fractional_beat` and
+  `pat_cycle_and_grid_beats_stay_on_the_grid_one_beat_product`; `docs/language.md` says so.
 
 - **A silent grain at the source's end no longer appends trailing silence:** a fractional-cycle
   hit just before the end can round its `place_ms` to `total_ms` (on the 12 s click,

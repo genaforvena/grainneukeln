@@ -375,6 +375,8 @@ fn pat_grid(
     let cycle = Cycle {
         cycle_ms,
         slot_ms: cycle_ms / pattern.len() as f64,
+        cycle_beats: Some(cycle_beats),
+        beat_ms,
     };
     Some((edits, cycle))
 }
@@ -443,7 +445,9 @@ pub fn grid_starts(
     let mut edits = Vec::new();
     let mut i: i64 = 0;
     loop {
-        let t = i as f64 * window;
+        // Beat-domain product, so a window start stays on `k * beat_ms` (the `grid 1` product)
+        // and rounds the same way at a .5-ms tie on a fractional beat.
+        let t = (i as f64 * beats as f64) * beat_ms;
         if t >= total_ms {
             break;
         }
@@ -467,25 +471,32 @@ pub fn grid_starts(
 /// Pack each window with evenly spaced cuts no longer than the requested grain.
 /// A grain longer than the window sets the spacing itself.
 fn filled_grid(
-    window_ms: f64,
+    window_beats: f64,
+    beat_ms: f64,
     length_ms: f64,
     total_ms: f64,
     grain: Grain,
 ) -> Option<(Vec<Edit>, Cycle)> {
-    let window_ms = window_ms.max(length_ms);
+    let raw_window = window_beats * beat_ms;
+    let extended = length_ms > raw_window;
+    let window_ms = raw_window.max(length_ms);
     let per_window = (window_ms / length_ms - 1e-9).ceil().max(1.0);
     let slot_ms = window_ms / per_window;
+    let slot_time = |index: f64| {
+        if extended {
+            crate::quantize::slot_time_ms(window_ms, per_window, index)
+        } else {
+            crate::quantize::slot_time_beats_ms(beat_ms, window_beats, per_window, index)
+        }
+    };
     let count = (total_ms / slot_ms).ceil();
     if !count.is_finite() || count > PAT_MAX_SLOTS as f64 {
         return None;
     }
     let edits = (0..count as usize)
         .filter_map(|index| {
-            let place_ms =
-                crate::quantize::slot_time_ms(window_ms, per_window, index as f64).round() as i64;
-            let end_ms = crate::quantize::slot_time_ms(window_ms, per_window, (index + 1) as f64)
-                .min(total_ms)
-                .round() as i64;
+            let place_ms = slot_time(index as f64).round() as i64;
+            let end_ms = slot_time((index + 1) as f64).min(total_ms).round() as i64;
             (end_ms > place_ms).then_some(Edit {
                 place_ms,
                 source_ms: Some(place_ms),
@@ -504,6 +515,8 @@ fn filled_grid(
         Cycle {
             cycle_ms: window_ms,
             slot_ms,
+            cycle_beats: (!extended).then_some(window_beats),
+            beat_ms,
         },
     ))
 }
@@ -755,7 +768,7 @@ fn run(
                     length_ms = length;
                 }
                 if implicit_fill && script.statements.get(i + 1).is_none_or(|next| next.op != "slice") {
-                    if let Some((edits, clock)) = filled_grid(2.0 * beat_ms, length_ms, total_ms, grain) {
+                    if let Some((edits, clock)) = filled_grid(2.0, beat_ms, length_ms, total_ms, grain) {
                         list = edits;
                         cycle = Some(clock);
                     } else {
@@ -771,7 +784,7 @@ fn run(
                         notes.push("'grid' with no number is 'grid 2' (two beats per window); write 'grid 1' for one grain per beat".to_string());
                     }
                     if fill {
-                        if let Some((edits, clock)) = filled_grid(beats * beat_ms, length_ms, total_ms, grain) {
+                        if let Some((edits, clock)) = filled_grid(beats, beat_ms, length_ms, total_ms, grain) {
                             if let Some(idx) = grid_overflow_note.take() {
                                 notes.remove(idx);
                             }
@@ -806,6 +819,8 @@ fn run(
                     cycle = Some(Cycle {
                         cycle_ms: beats * beat_ms,
                         slot_ms: beats * beat_ms,
+                        cycle_beats: Some(beats),
+                        beat_ms,
                     });
                 }
             }
@@ -823,6 +838,8 @@ fn run(
                                 cycle = Some(Cycle {
                                     cycle_ms: beat_ms,
                                     slot_ms: beat_ms / n as f64,
+                                    cycle_beats: Some(1.0),
+                                    beat_ms,
                                 });
                             }
                         }
@@ -844,6 +861,8 @@ fn run(
                                 cycle = Some(Cycle {
                                     cycle_ms: beat_ms,
                                     slot_ms: beat_ms / l as f64,
+                                    cycle_beats: Some(1.0),
+                                    beat_ms,
                                 });
                             }
                         }
@@ -1089,6 +1108,20 @@ fn pick_onset(list: &mut [Edit], onsets: &[i64], total_ms: f64) {
 pub struct Cycle {
     pub cycle_ms: f64,
     pub slot_ms: f64,
+    /// Cycle length in beats when it is a beat grid (`grid`, `euclid`, `poly`, `pat`, an
+    /// unextended `fill`): slot times then stay in the beat domain so a slot on a whole beat is
+    /// `k * beat_ms`. `None` for a filled window that grew to an arbitrary grain length.
+    pub cycle_beats: Option<f64>,
+    pub beat_ms: f64,
+}
+
+/// Time (ms) of slot `index` of cycle `c` with `n` slots, canonically in beats when the cycle
+/// came from a beat grid.
+fn cycle_slot_ms(c: Cycle, n: i64, index: f64) -> f64 {
+    match c.cycle_beats {
+        Some(beats) => crate::quantize::slot_time_beats_ms(c.beat_ms, beats, n as f64, index),
+        None => crate::quantize::slot_time_ms(c.cycle_ms, n as f64, index),
+    }
 }
 
 /// `mute K,K ...`: 1-based beat positions, each a whole number of beats from 1 up to the window's
@@ -1126,9 +1159,7 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
     if !(period.is_finite() && period > 0.0) {
         return;
     }
-    let first_ms = |k: i64| {
-        crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64).round() as i64
-    };
+    let first_ms = |k: i64| cycle_slot_ms(cycle, n, k.saturating_mul(n) as f64).round() as i64;
     // A beat offset in slot units. When the beat sits on a slot, the placement's slot index is an
     // exact integer; use that so the product is the same single multiplication the placement made.
     let beat_slots: Vec<f64> = beats
@@ -1154,7 +1185,7 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
             k += 1;
         }
         !beat_slots.iter().any(|&j| {
-            let t = crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64 + j);
+            let t = cycle_slot_ms(cycle, n, k.saturating_mul(n) as f64 + j);
             t.round() as i64 == place
         })
     });
@@ -1187,9 +1218,7 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
     if n == 0 || !(period.is_finite() && period > 0.0) {
         return;
     }
-    let first_ms = |k: i64| {
-        crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64).round() as i64
-    };
+    let first_ms = |k: i64| cycle_slot_ms(c, n, k.saturating_mul(n) as f64).round() as i64;
     let mut kept = Vec::with_capacity(list.len());
     for mut e in list.drain(..) {
         let place_in = e.place_ms;
@@ -1221,9 +1250,7 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
             kept.push(e);
             continue;
         }
-        let last =
-            crate::quantize::slot_time_ms(period, n as f64, ((k + 1).saturating_mul(n) - 1) as f64)
-                .round() as i64;
+        let last = cycle_slot_ms(c, n, ((k + 1).saturating_mul(n) - 1) as f64).round() as i64;
         let last_offset = last - br;
         let raw = last_offset - (place_in - br);
         let wraps = raw.div_euclid(width);
@@ -1235,10 +1262,8 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
         //
         // The unrounded reflection for the source-end rule: a reflection at or past the source
         // end is dropped (placements only place hits before the end).
-        let base_unrounded =
-            crate::quantize::slot_time_ms(period, n as f64, k.saturating_mul(n) as f64);
-        let last_unrounded =
-            crate::quantize::slot_time_ms(period, n as f64, ((k + 1).saturating_mul(n) - 1) as f64);
+        let base_unrounded = cycle_slot_ms(c, n, k.saturating_mul(n) as f64);
+        let last_unrounded = cycle_slot_ms(c, n, ((k + 1).saturating_mul(n) - 1) as f64);
         let reflected = base_unrounded + last_unrounded - t - wraps as f64 * period;
         if reflected >= total_ms {
             continue;
@@ -2578,6 +2603,34 @@ mod tests {
             40,
             "full {full:?} muted {muted:?}"
         );
+    }
+
+    #[test]
+    fn pat_cycle_and_grid_beats_stay_on_the_grid_one_beat_product() {
+        // 604.3 ms beat, a 12-slot pattern over a 3-beat cycle with a hit on slot 4 (beat 1 of
+        // the cycle): beat 25 is slot 100 of the tiled grid. `(100 / 12) * (3 * 604.3)` was
+        // 15107.5 -> 15108 while `grid 1`'s `25 * 604.3` is 15107.499999999998 -> 15107.
+        let beat = 604.3;
+        let total = 40.0 * beat;
+        let places = |s: &str| -> Vec<i64> {
+            evaluate(&parse(s), beat, total)
+                .iter()
+                .map(|e| e.place_ms)
+                .collect()
+        };
+        let grid = places("grid 1");
+        assert_eq!(grid[25], 15107);
+        let pat = places("pat \"....x.......\" cyc 3");
+        for (beat_idx, &at) in grid.iter().enumerate() {
+            if beat_idx % 3 == 1 {
+                assert!(pat.contains(&at), "beat {beat_idx} missing {at}: {pat:?}");
+            }
+        }
+        // `grid 5` at 25 beats agrees too, and `mute 2` matches beat 2 of every 3-beat cycle
+        // (slot 4, beat 25 included) so every hit is removed.
+        assert_eq!(places("grid 5")[5], grid[25]);
+        let muted = places("pat \"....x.......\" cyc 3 | mute 2");
+        assert!(muted.is_empty(), "beat 25 not muted: {muted:?}");
     }
 
     #[test]

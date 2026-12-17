@@ -143,11 +143,15 @@ Identity source means `src_ms` equals the grain's own slot time in the source, u
 
 Edit times are whole milliseconds (i64). Rounding happens once per placement, before `stretch`, half a
 millisecond away from zero: the hit at slot 3 is 187.5 ms, stored as 188. So the placements are 0, 188 and 375 ms.
-A slot grid computes slot `i` of `n` over `cycle_ms` as `(i / n) * cycle_ms`, not `i * (cycle_ms / n)`:
-an exact beat start then stays on `k * beat_ms`, the product `grid` uses, and rounds the same way at a
-.5-ms tie. On a 604.3 ms beat, 5 beats is `5 * 604.3 = 3021.5 -> 3022`, while
-`60 * (604.3 / 12)` was `3021.4999999999995 -> 3021`; `euclid`, `pat`, `poly`, `grid N fill`, `mute`
-and `mirror` all use the canonical form.
+A slot grid computes slot `i` of `n` over `cycle_beats` beats in the beat domain first,
+`(i * cycle_beats / n) * beat_ms`, not `i * (cycle_ms / n)` and not `(i / n) * cycle_ms`:
+an exact beat start then stays on `k * beat_ms`, the product `grid 1` uses, and rounds the same way
+at a .5-ms tie. On a 604.3 ms beat, 5 beats is `5 * 604.3 = 3021.5 -> 3022`, while
+`60 * (604.3 / 12)` was `3021.4999999999995 -> 3021`; on a 12-slot `pat` over `cyc 3`, beat 25
+is `(100 * 3 / 12) * 604.3 = 25 * 604.3 = 15107.499999999998 -> 15107`, while
+`(100 / 12) * (3 * 604.3)` was `15107.5 -> 15108`. `euclid`, `pat`, `poly`, `grid N`,
+`grid N fill`, `mute` and `mirror` all use this canonical form; a filled window that grew to an
+arbitrary grain length has no beat grid and uses `(i / slots) * window_ms`.
 Then `stretch 0.5` doubles each `out_ms` (0, 376, 750). `src_ms` is not stretched: it stays 188 and 375.
 No random numbers are drawn, so no seed is needed.
 The numbers above are for a 500 ms beat. On the committed click fixture
