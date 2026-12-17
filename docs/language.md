@@ -1,4 +1,4 @@
-# gk language: design draft (L1, rev 4)
+# gk language: design draft (L1, rev 5)
 
 Status: draft, revised after oracle's skeptic review (973d480). The operators marked "written in gk-lang" below run
 through `gk -e`, `gk run` and `gk repl`. The legacy `amc` command line, TUI and cutter were removed on
@@ -12,7 +12,8 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 - `out_ms`: where it lands in the output,
 - `src_ms`: where it is read from in the source,
 - `reversed`: whether it plays backwards,
-- `speed`: per-grain speed, 1.0 unless `speed` (legacy alias `ss`) or `snap` sets it.
+- `speed`: per-grain speed, 1.0 unless `speed` (legacy alias `ss`) or `snap` sets it,
+- `gain`: per-grain amplitude factor, 1.0 unless `gain` sets it.
 
 `--dump-grains` logs the edit list for every script (`place_ms source_ms reversed`). `speed` is in memory only
 until the oracle accepts a log column. Nothing else touches audio.
@@ -82,7 +83,7 @@ runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dro
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
 for the grain log is created, and a second `--dump-grains` in one command is refused with exit 2 (one log per run).
 Example:
-`gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Not yet:** per-stream band ratios and a second source (`source2`); the legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
+`gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Decided out of v1 (oracle, 2026-12-17):** per-stream band ratios (`pr` bands) and a second source (`source2`): one render-wide `band LOW HIGH` (last wins, `band raw` clears it, shared with `mix`), one source per script. The legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
 
@@ -120,8 +121,9 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   On the same file, `grid 1 | pick random` logs 14 grains, `grid 2 | pick random` 7 and `grid 4 | pick random` 4
   (checked, #1235). `slice` changes the length of each grain, not the count. Placements and `poly` replace the list,
   so `grid` does not change their count (`grid 1 | poly 4 against 3` and `grid 2 | poly 4 against 3` both log 79).
-- **Transforms** (`pick`, `backwards`, `speed`, `snap`) take the list and set one field per grain: `src_ms`,
-  `reversed`, `speed`. (`ss` is the legacy bot flag name; the word is `speed`, and `ss` still works as an alias.)
+- **Transforms** (`pick`, `backwards`, `speed`, `snap`, `gain`) take the list and set one field
+  per grain: `src_ms`, `reversed`, `speed`, `gain`. (`ss` is the legacy bot flag name; the word
+  is `speed`, and `ss` still works as an alias.)
 - **Whole-mix** (`stretch`) divides every `out_ms` by R once at the end, so `stretch 0.5` doubles the times (checked: `grid 2 | pick random` starts at 0, 1092, 2184 ms; with `| stretch 0.5` they start at 0, 2184, 4368). It commutes with the other statements.
 
 Identity source means `src_ms` equals the grain's own slot time in the source, until `pick` changes it.
@@ -147,13 +149,15 @@ so the same script places 0, 382, 766 there (oracle, debug gk 2026-12-13: pre-st
 `stretch 0.5` gives 0, 382, 766). `gk_lang_stretch_golden.tsv` is the 500 ms case, because the test
 passes the beat by hand.
 
-## Operators (14 in v1)
+## Operators (15 in v1)
 
-The fourteen operators are `grid`, `slice`, `pick`, `euclid`, `pat`, `poly`, `mute`, `backwards`, `mirror`,
-`mix`, `speed`, `snap`, `stretch` and `band` (`ss` is a legacy alias for `speed`, not a fifteenth operator). `seed` is a setting, not an operator (it is the RNG seed, the `seed 42`
+The fifteen operators are `grid`, `slice`, `pick`, `euclid`, `pat`, `poly`, `mute`, `backwards`, `mirror`,
+`mix`, `speed`, `snap`, `stretch`, `band` and `gain` (`ss` is a legacy alias for `speed`, not a
+sixteenth operator). `seed` is a setting, not an operator (it is the RNG seed, the `seed 42`
 line above). The history (rev 3: `backwards` renamed from `reverse`,
 `mirror` and `mix` added from novice findings LANGUAGE #949 and #950; rev 4: `mute` added and `poly` written
-`poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2):
+`poly 4 against 3` from oracle's and novice's review; the ten-operator count was rev 2; rev 5:
+`gain` added, oracle decision 2026-12-17 #2704):
 
 Each operator has three short parts: what it does, an example, and its status (what gk-lang runs today).
 Two are easy to confuse: `backwards` reverses the **sound**, `mirror` reverses the **order of hits** (the rule of thumb is repeated after the table, line 266).
@@ -234,11 +238,17 @@ nothing placed yet, or with an argument, it leaves the list alone.
 
 **`mix "SCRIPT"`** adds the placements of a quoted script to the current list, sorted by output time. It is a plain union: two grains on the same time both play (that spot is louder), unlike `poly`, where hits on the same time are one grain. One level only: a `mix` inside the quoted script is refused with a note that names the inner mix, and the list is unchanged (write the inner part without `mix`).
 Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: the quoted script runs from an empty list with
-the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone. No per-layer gain in v1.
+the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone.
+A layer's level is the `gain` operator inside the quoted script (`mix "pat bembe | gain 0.5"`
+changes only the bembe grains; a `gain` after `mix` scales the whole merged list).
 A statement the quoted script drops (`mix "grid 1 | bogus 3"`) is noted like any other dropped statement.
 
 **`speed R`** sets the speed of every grain, pitch kept (`ss R` is the same, kept as a legacy alias for old bot scripts). R > 1 plays faster (`speed 2` is twice as fast), R < 1 slower, but only each grain: the hits keep their time. Measured on tests/reference/seam2_click_120bpm_22050.wav with `grid 2 | pat tresillo`: 275514 frames without it, 286760 with `speed 0.5`, and 539783 with `stretch 0.5` (novice LANGUAGE #2229: `speed` did not make the mix slower). The length depends on the source, since a longer grain may run past it; for a slower mix write `stretch 0.5`, which moves the hits apart and doubles the output.
 Example: `speed 0.9`. Status: written in gk-lang: one positive ratio; malformed, zero or non-finite leaves the list alone. No draw.
+
+**`gain R`** scales every grain already placed by a linear amplitude factor R: `gain 0.5` is half amplitude (-6 dB), `gain 2` doubles (any finite R > 0, no upper cap; not dB, `acc` stays the dB form). It is a setter, not a multiplier: last `gain` wins. It must come after the placement it affects, because a placement replaces the list: `grid 1 | pat tresillo | gain 0.5`; for one quieter layer write the gain inside the quoted script, `mix "pat bembe | gain 0.5"` (only the bembe grains change); a `gain` after `mix` scales the whole merged list; `mix "gain 0.5 | pat bembe"` is a no-op because `pat` replaces the empty list.
+Example: `grid 1 | pat tresillo | gain 0.5`. Status: written in gk-lang. Per grain, before the mix sum: the shaped grain samples are multiplied by gain (combined with an accent as accent_factor * gain), after speed, reverse and taper, before band and before adding into the output buffer, so overlapping grains keep their own gains. At gain 1.0 the multiply is skipped, so existing bytes, goldens and the mode pins stay exact. Malformed, missing or extra argument, 0, negative or non-finite is dropped with a note and the list is unchanged. No RNG draw, so the seed stream and draw order are unchanged; `gain` changes no position, source time or direction, so `--dump-grains` stays three columns (`place_ms source_ms reversed`) like `band` and `acc`.
+Golden: tests/reference/gk_lang_gain_golden.tsv (7 cases: a plain gain, last wins, gain 0 and a later negative dropped unchanged, a gain inside `mix`, a gain after `mix`, and a pre-placement gain no-op), checked by crates/gk-lang/tests/gain_golden.rs.
 
 **`snap`** stretches each grain (pitch kept) to its slot, so it fits the rhythm.
 Example: `slice 250 | grid 1 | snap` plays each 250 ms grain at speed 0.5. Status: written in gk-lang:
@@ -311,8 +321,7 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
 
 One seed, one RNG stream, drawn in statement order. The same script, the same source and the same seed
 give the same bytes. With no `seed` statement the seed is 0 (checked: two runs of `gk -e 'grid 2 | pick random'` are
-byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `speed`,
-`snap`, `stretch`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
+byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `speed`, `snap`, `stretch`, `gain`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
 draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, docs/language.md:25-26); the
 desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).
 
@@ -338,6 +347,8 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
    `slice 60 | grid 1 | poly 5 against 4 | stretch 0.8`
 10. A bad statement, kept with a note:
     `slice 200 | grid 2 | eucld 3 8 | backwards 0.5` → `'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?` and the other three run.
+11. Two layers at different levels:
+    `grid 1 | pat tresillo | gain 0.5 | mix "pat bembe | gain 0.8"`
 
 ## Existing modes as scripts
 
@@ -352,7 +363,7 @@ the first things the bot will be able to send as scripts.
 | bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (docs/language.md:105). |
 | `m q ek K en N` | `grid 1 \| euclid K N` | sketch only: amc's cycle is one beat (main.rs:1735) and it fills the rests; `ek`/`en` become `euclid`. |
 | `m q pat NAME` | `grid 1 \| pat NAME` | sketch only: `pat` uses the pattern's own cycle, amc one cycle per beat. Measured: `amc m q pat tresillo` 16 grains 125 ms apart (every slot), the script 6 (the hits); `grid 1 \| pat tresillo cyc 1` 12. |
-| bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4 against 3` | `pr` ratios map to `poly A against B`; `pr` bands (`:low-high`) are not in v1 (see open questions). |
+| bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4 against 3` | `pr` ratios map to `poly A against B`; `pr` bands (`:low-high`) are decided out of v1 (oracle, 2026-12-17: one render-wide `band LOW HIGH`, one source per script). |
 | `env P` | `slice LEN env P` | an argument of `slice`, not its own operator. |
 | `rv P` | `backwards P` | draw order: legacy order kept (see Determinism). |
 | `snap` | `snap` | operator. |
@@ -360,7 +371,7 @@ the first things the bot will be able to send as scripts.
 | bot `lc`: `m lib con lk 8` | `gk lib SRC OUT --policy con --clusters 8` | same. |
 | `s`, `ss` | `stretch`, `speed` | direct (`ss` is the legacy alias; write `speed`). |
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
-| `pr` band `4:1-2000` | not in v1 | the band form needs a band operator; open question 2. |
+| `pr` band `4:1-2000` | not in v1 (decided 2026-12-17) | per-stream band and `source2` are out of v1: one render-wide `band LOW HIGH` (last wins, `band raw` clears it, shared with `mix`), one source per script; `gk lib --band` covers repeated-band renders. |
 
 The `amc` default is not the sketch's length: on `tests/reference/seam2_click_120bpm_22050.wav` `amc` writes 213655 frames (19 grains) while `slice *1 | grid 2 | pick random` writes 264600 frames (12 grains), so the sketch differs in length on purpose until L2 checks the defaults (a row marked sketch is not a byte-for-byte equivalent). `rw` slides a window over the grid and fills one beat of output per step (crates/gk-grains/src/lib.rs `plan_rw_core`), which `slice`, `grid` and `pick random` do not express.
 
@@ -447,7 +458,8 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   <=4 LSB.
 - `--band LOW HIGH` may be repeated; each flag adds one band layer, summed onto the same slot exactly as
   the legacy `c a,b;c,d` list. One flag is one band; no flag is raw. (Multiple bands fit existing lib
-  goldens, e.g. `band_list_golden.json` and `mq_lib_ss_stereo_golden.json`; this is not open question 2.)
+  goldens, e.g. `band_list_golden.json` and `mq_lib_ss_stereo_golden.json`; this is the standalone tool's
+  repeated band, not the script's one render-wide `band` (per-stream band is decided out of v1).)
 - `--backwards P` draws from a separate seeded stream: grain selection draws from the `--seed` stream
   (`lib_sequence`), reverse draws come from the salted legacy reverse stream (`reverse_draws`), `P=0`
   draws nothing, `--backwards` is not interleaved with selection, and `reversed` in the log is that same
@@ -477,6 +489,9 @@ Decided here (were open in rev 1): `lib` is not a v1 operator; second source is 
 named patterns are their own `pat` operator; `speed` (`ss` alias), `snap` and `env` are in v1 (`env` as a `slice` argument);
 an unreadable source fails the script; the CLI keeps writing a 16-bit WAV and a 320 kbps MP3 per render (there are no
 `--mp3` or `--wav` flags to choose between them) and scripts name no output format in v1; `repeat` is cut and there are no loops in v1.
+Also decided 2026-12-17 (oracle #2704): per-stream `pr` band and `source2` are out of v1 (one render-wide
+`band LOW HIGH`, one source per script); `gain R` is the 15th operator (linear amplitude factor on placed grains,
+so `mix` layers can differ in level).
 
 Still open:
 
@@ -487,11 +502,9 @@ Still open:
    checks of the documented pins (floor grid, repeated bands, whole-track tempo, per-grain speed, dump
    three-column slot grid, separate reverse stream, 120 ms fallback, rejects/aliases); `--band LOW`
    must be a positive cutoff (`0` is rejected by the filter, as in the script `band` operator).
-2. The band form of `pr` (`4:1-2000`) and two-source layers: the band is written (`band LOW HIGH`, one band for every
-   grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
-3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
+2. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
    q default from the code before the sketch is final.
-4. The `speed` column in `--dump-grains`: **not in v1** (oracle, 2026-12-15). The log keeps three
+3. The `speed` column in `--dump-grains`: **not in v1** (oracle, 2026-12-15). The log keeps three
    columns (`place_ms source_ms reversed`) for every script. Reasons: (a) the log
    is a stable three-column text diffed against the committed goldens, and a fourth column would break
    that diff; (b) `speed` and `snap` leave the log unchanged on purpose, like `band`: on the
@@ -499,9 +512,6 @@ Still open:
    the same log (checked 2026-12-15); (c) `speed` is already a field of the edit list
    (`Edit::speed_milli`), so the operator goldens cover it without a log change. If a future debugging
    need appears, add a separate `--dump-edits` rather than widen the shared log.
-5. Per-layer volume (novice LANGUAGE #1084 and #1402: "I cannot make one layer quieter" / wanted `mix "..."` at half volume, no way in v1). Candidate: a `gain R` transform
-   that sets a per-grain gain, so `mix` layers can differ in level. Needs a gain field on the edit list, which
-   the renderer does not have yet, so it is not written. Owner/oracle call: in v1 or after?
 
 ## What this draft deliberately leaves out
 

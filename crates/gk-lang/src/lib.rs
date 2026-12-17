@@ -6,8 +6,8 @@
 //! `grid N` creates the list (one grain per window of N beats, constant beat only) and placement
 //! operators (`euclid`, `pat`) replace it, using gk-mix's verified placement. Under the identity source (no
 //! `pick` yet) a grain's `source_ms` is its own slot time; `slice` sets each grain's length and taper;
-//! `pick onset` (given the onset list), `pick random` (seeded by `seed`, default 0), `backwards`, `ss`,
-//! `poly`, `mix` and `mirror` are written; the rest are not.
+//! `pick onset` (given the onset list), `pick random` (seeded by `seed`, default 0), `backwards`, `speed`
+//! (`ss` alias), `snap`, `stretch`, `poly`, `mix`, `mute`, `band`, `gain` and `mirror` are written.
 
 pub mod pattern;
 pub mod quantize;
@@ -50,6 +50,8 @@ pub struct Edit {
     /// Accent gain in dB from `pat ... acc K1,K2,...` (0 = no accent), picked by the grain's slot
     /// index and cycled over the map, as the amc `acc` does.
     pub accent_db: f64,
+    /// Per-grain linear amplitude factor before the mix sum (1.0 = unity), set by `gain`.
+    pub gain: f64,
 }
 
 /// The `slice` setting: grain length and edge taper for the grids and placements that follow it.
@@ -223,6 +225,7 @@ fn slot_edits(slots: Vec<f64>, grain: Grain) -> Vec<Edit> {
                 fill_ms: None,
                 speed_milli: 1000,
                 accent_db: 0.0,
+                gain: 1.0,
             }
         })
         .collect()
@@ -356,6 +359,7 @@ pub fn grid_starts(n: Option<&str>, beat_ms: f64, total_ms: f64, grain: Grain) -
             fill_ms: None,
             speed_milli: 1000,
             accent_db: 0.0,
+            gain: 1.0,
         });
         i += 1;
     }
@@ -390,6 +394,7 @@ fn filled_grid(
                 fill_ms: Some(end_ms - place_ms),
                 speed_milli: 1000,
                 accent_db: 0.0,
+                gain: 1.0,
             })
         })
         .collect();
@@ -773,10 +778,17 @@ fn run(
             },
             "mirror" if s.args.is_empty() => mirror(&mut list, cycle),
             "snap" if s.args.is_empty() => snap(&mut list, cycle),
-"ss" | "speed" => {
+            "ss" | "speed" => {
                 if let Some(r) = parse_ratio(&s.args) {
                     for e in list.iter_mut() {
                         e.speed_milli = r;
+                    }
+                }
+            }
+            "gain" => {
+                if let Some(r) = parse_factor(&s.args) {
+                    for e in list.iter_mut() {
+                        e.gain = r;
                     }
                 }
             }
@@ -983,6 +995,7 @@ pub const OPERATORS: &[&str] = &[
     "mirror",
     "mix",
     "band",
+    "gain",
     "ss",
     "speed",
     "snap",
@@ -1340,6 +1353,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         "band" if parse_band(args).is_none() => Some(
             "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged"
                 .into(),
+        ),
+        "gain" if parse_factor(args).is_none() => Some(
+            "gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged".into(),
         ),
         _ => None,
     }
@@ -2747,10 +2763,11 @@ mod tests {
 
     #[test]
     fn every_v1_operator_is_known() {
-        // 14 operators (13 v1 plus `band`); `ss` is a legacy alias for `speed`, both in OPERATORS (15 names).
-        assert_eq!(OPERATORS.len(), 15);
+        // 15 operators plus the `ss` legacy alias for `speed` (16 names).
+        assert_eq!(OPERATORS.len(), 16);
         assert!(OPERATORS.contains(&"speed") && OPERATORS.contains(&"ss"));
         assert!(OPERATORS.contains(&"band"));
+        assert!(OPERATORS.contains(&"gain"));
     }
 
     #[test]

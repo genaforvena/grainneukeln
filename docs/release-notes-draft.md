@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`gain R` scales a placed grain's level** (oracle #2704/#2705): the 15th script operator sets a
+  linear amplitude factor (> 0) on the grains already placed, last wins (`grid 1 | pat tresillo |
+  gain 0.5`); inside `mix "..."` it changes only that layer (`mix "pat bembe | gain 0.5"`), and after
+  `mix` it scales the whole merged list. Already-valid scripts render the same bytes at gain 1.0 and
+  the eight mode pins stay exact. Malformed, zero, negative or non-finite `gain` is dropped with a
+  note and the list is unchanged. Golden `tests/reference/gk_lang_gain_golden.tsv`
+  (`crates/gk-lang/tests/gain_golden.rs`). Also decided (oracle #2704): per-stream `pr` band and
+  `source2` are out of v1; the script has one render-wide `band LOW HIGH` (last wins, `band raw`
+  clears it) and one source per script, while `gk lib --band` covers repeated-band renders.
+
 - **A render never overwrites its source:** `gk -e 'grid 2' song.mp3 song.wav` writes `song.wav` and
   `song.mp3`, which used to replace the source MP3 silently; an OUT, `--dump-grains` path or REPL take
   that resolves to the source, or with `gk run` to the script file, is refused with exit 2 and

@@ -324,10 +324,16 @@ pub fn render(
             continue;
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
-        if e.accent_db != 0.0 {
-            // The `acc` accent, as a gain on the shaped grain: the same dB-to-factor step amc uses
-            // (`apply_gain_i16`), on the float samples so nothing is quantized twice.
-            let factor = 10f64.powf(e.accent_db / 20.0) as f32;
+        if e.accent_db != 0.0 || e.gain != 1.0 {
+            // The `acc` accent (dB, the same dB-to-factor step amc uses) and the `gain` factor
+            // multiply the shaped grain on the float samples so nothing is quantized twice. At
+            // gain 1.0 the accent factor is unchanged, so existing goldens stay byte-exact.
+            let accent = if e.accent_db != 0.0 {
+                10f64.powf(e.accent_db / 20.0) as f32
+            } else {
+                1.0
+            };
+            let factor = accent * e.gain as f32;
             for sample in &mut grain.samples {
                 *sample *= factor;
             }
@@ -426,8 +432,13 @@ pub fn render_window(
             continue;
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
-        if e.accent_db != 0.0 {
-            let factor = 10f64.powf(e.accent_db / 20.0) as f32;
+        if e.accent_db != 0.0 || e.gain != 1.0 {
+            let accent = if e.accent_db != 0.0 {
+                10f64.powf(e.accent_db / 20.0) as f32
+            } else {
+                1.0
+            };
+            let factor = accent * e.gain as f32;
             for sample in &mut grain.samples {
                 *sample *= factor;
             }
@@ -514,6 +525,7 @@ mod tests {
             fill_ms: None,
             speed_milli: 1000,
             accent_db: 0.0,
+            gain: 1.0,
         }
     }
 
@@ -590,6 +602,31 @@ mod tests {
             assert!((got - want).abs() < 1e-4, "{got} vs {want}");
         }
         assert_eq!(out.samples[10..12], [30.0, 31.0]);
+    }
+
+    #[test]
+    fn a_grain_gain_scales_only_its_own_samples_before_the_mix_sum() {
+        let src = ramp(100);
+        let mut quiet = edit(0, 20, 4, false);
+        quiet.gain = 0.5;
+        let mut loud = edit(0, 30, 4, false);
+        loud.gain = 2.0;
+        let mut notes = Vec::new();
+        let out = render(&src, &[quiet, loud], None, &mut notes).expect("within the limit");
+        // Overlapping grains keep their own gains: (20..24) * 0.5 + (30..34) * 2.
+        assert_eq!(out.samples[..4], [70.0, 72.5, 75.0, 77.5]);
+        // Combined with an accent: accent_factor * gain; the un-gained grain is untouched.
+        let mut both = edit(10, 50, 2, false);
+        both.accent_db = -6.0;
+        both.gain = 0.5;
+        let out = render(&src, &[both, edit(20, 60, 2, false)], None, &mut notes)
+            .expect("within the limit");
+        let factor = 10f64.powf(-6.0 / 20.0) as f32 * 0.5;
+        for (i, got) in out.samples[10..12].iter().enumerate() {
+            let want = (50 + i) as f32 * factor;
+            assert!((got - want).abs() < 1e-4, "{got} vs {want}");
+        }
+        assert_eq!(out.samples[20..22], [60.0, 61.0]);
     }
 
     #[test]
