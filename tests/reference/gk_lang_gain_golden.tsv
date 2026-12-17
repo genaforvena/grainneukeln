@@ -1,0 +1,64 @@
+# script	place_ms	gain
+grid 1 | pat tresillo | gain 0.5	0	0.5
+grid 1 | pat tresillo | gain 0.5	375	0.5
+grid 1 | pat tresillo | gain 0.5	750	0.5
+grid 1 | pat tresillo | gain 0.5	1000	0.5
+grid 1 | pat tresillo | gain 0.5	1375	0.5
+grid 1 | pat tresillo | gain 0.5	1750	0.5
+grid 1 | pat tresillo | gain 0.5 | gain 2	0	2
+grid 1 | pat tresillo | gain 0.5 | gain 2	375	2
+grid 1 | pat tresillo | gain 0.5 | gain 2	750	2
+grid 1 | pat tresillo | gain 0.5 | gain 2	1000	2
+grid 1 | pat tresillo | gain 0.5 | gain 2	1375	2
+grid 1 | pat tresillo | gain 0.5 | gain 2	1750	2
+grid 1 | pat tresillo | gain 0	0	1
+grid 1 | pat tresillo | gain 0	375	1
+grid 1 | pat tresillo | gain 0	750	1
+grid 1 | pat tresillo | gain 0	1000	1
+grid 1 | pat tresillo | gain 0	1375	1
+grid 1 | pat tresillo | gain 0	1750	1
+grid 1 | pat tresillo | gain 0.5 | gain -2	0	0.5
+grid 1 | pat tresillo | gain 0.5 | gain -2	375	0.5
+grid 1 | pat tresillo | gain 0.5 | gain -2	750	0.5
+grid 1 | pat tresillo | gain 0.5 | gain -2	1000	0.5
+grid 1 | pat tresillo | gain 0.5 | gain -2	1375	0.5
+grid 1 | pat tresillo | gain 0.5 | gain -2	1750	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	0	1
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	0	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	333	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	375	1
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	500	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	750	1
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	833	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	1000	1
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	1167	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	1333	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	1375	1
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	1667	0.5
+grid 1 | pat tresillo | mix "pat bembe | gain 0.5"	1750	1
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	0	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	0	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	333	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	375	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	500	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	750	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	833	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	1000	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	1167	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	1333	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	1375	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	1667	0.5
+grid 1 | pat tresillo | mix "pat bembe" | gain 0.5	1750	0.5
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	0	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	0	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	333	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	375	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	500	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	750	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	833	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	1000	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	1167	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	1333	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	1375	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	1667	1
+grid 1 | pat tresillo | mix "gain 0.5 | pat bembe"	1750	1
