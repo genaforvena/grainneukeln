@@ -252,8 +252,8 @@ Golden: tests/reference/gk_lang_gain_golden.tsv (7 cases: a plain gain, last win
 
 **`snap`** stretches each grain (pitch kept) to its slot, so it fits the rhythm.
 Example: `slice 250 | grid 1 | snap` plays each 250 ms grain at speed 0.5. Status: written in gk-lang:
-speed = grain length divided by the list's slot. An argument leaves the list alone. Open: whether a grid grain fills its whole
-window or the gap to the next grain.
+speed = grain length divided by the list's slot (for `grid N` that slot is the whole N-beat window; an unfilled grid
+grain keeps its `slice` length, not the gap to the next grain). An argument leaves the list alone.
 
 **`stretch R`** moves when grains start: each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower.
 Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. The output keeps the source's
@@ -267,8 +267,8 @@ piles every grain at 0 ms): the grains pile up, and gk says so. A factor that wo
 time in the source to 0 ms gives the same pile-up note even with no placement (`stretch 10000` on a
 2 s source), naming the factor before the missing-placement refusal; a source whose own rounded
 length is 0 ms (under about 0.5 ms) is not blamed on the factor. Status: written in gk-lang: each start
-time is divided by R once, after rounding. Several stretches multiply. Open: whether a stretched grain
-should also play longer (L2 question).
+time is divided by R once, after rounding. Several stretches multiply. A stretched grain does not also
+play longer (its length stays the `slice`/`speed` result; use `speed` to change grain length).
 
 **`band LOW HIGH`** band-passes every grain (Hz, `LOW < HIGH`), as amc's `c LOW HIGH` does; `band raw` turns it off (`c raw`).
 Example: `grid 2 | pat bembe | band 300 4000` keeps the grains' low and high ends out. Status: written in gk-lang:
@@ -352,8 +352,9 @@ desugared scripts keep that order through L2, or the parity rows change bytes (r
 
 ## Existing modes as scripts
 
-The bot presets come from `~/gk-bot/bot.py` STYLES (the Telegram buttons; `rn` is random words). They are
-the first things the bot will be able to send as scripts.
+The bot presets come from `~/gk-bot/bot.py` STYLES (the Telegram buttons; `rn` is random words); `commands.py`
+maps typed presets and legacy amc-style tokens to gk script statements, and the bot runs those scripts through
+`gk -e`. The table maps the old flags to their script form.
 
 | today | script (sketch) | notes |
 |---|---|---|
@@ -493,18 +494,19 @@ Also decided 2026-12-17 (oracle #2704): per-stream `pr` band and `source2` are o
 `band LOW HIGH`, one source per script); `gain R` is the 15th operator (linear amplitude factor on placed grains,
 so `mix` layers can differ in level).
 
-Still open:
+Resolved since rev 1:
 
-1. `lib` mode (bot `ls`/`lc`): a separate `gk lib` tool, not a script operator (decided 2026-12-13; the
-   command line above was reviewed by oracle 2026-12-17: `--tempo` is the whole-track stage, `--band`
-   repeats). Implemented in `crates/gk-cli/src/lib_cmd.rs` + `crates/gk-mix` (2026-12-17) and verified
-   by the oracle CLI check against the five m1/stereo goldens (levelled `cli_*` view, exact) and live
-   checks of the documented pins (floor grid, repeated bands, whole-track tempo, per-grain speed, dump
-   three-column slot grid, separate reverse stream, 120 ms fallback, rejects/aliases); `--band LOW`
-   must be a positive cutoff (`0` is rejected by the filter, as in the script `band` operator).
-2. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
-   q default from the code before the sketch is final.
-3. The `speed` column in `--dump-grains`: **not in v1** (oracle, 2026-12-15). The log keeps three
+- `lib` mode (bot `ls`/`lc`) is a separate `gk lib` tool, not a script operator (decided 2026-12-13;
+  oracle review 2026-12-17: `--tempo` is the whole-track stage, `--band` repeats). Implemented in
+  `crates/gk-cli/src/lib_cmd.rs` + `crates/gk-mix` and verified by the oracle CLI check against the
+  five m1/stereo goldens (levelled `cli_*` view, exact) plus the documented pins (floor grid,
+  repeated bands, whole-track tempo, per-grain speed, dump three-column slot grid, separate reverse
+  stream, 120 ms fallback, rejects/aliases); `--band LOW` must be a positive cutoff (`0` is rejected
+  by the filter, as in the script `band` operator).
+- `grid` default window for the `q` presets (`tr`, `bm`): the placement (`pat`, `euclid`, `poly`)
+  replaces the grid list and brings its own cycle, so the presets do not depend on the grid window
+  (`grid 1 | pat tresillo` gives the same grains as `pat tresillo`).
+- The `speed` column in `--dump-grains`: **not in v1** (oracle, 2026-12-15). The log keeps three
    columns (`place_ms source_ms reversed`) for every script. Reasons: (a) the log
    is a stable three-column text diffed against the committed goldens, and a fourth column would break
    that diff; (b) `speed` and `snap` leave the log unchanged on purpose, like `band`: on the
