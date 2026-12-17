@@ -33,6 +33,40 @@ fn script_flag_after_positionals_names_the_real_fix() {
 }
 
 #[test]
+fn script_without_e_names_the_real_command() {
+    for (args, expected) in [
+        (
+            &["grid 2 | pick random", "../sample.wav", "t.wav"][..],
+            "gk -e 'grid 2 | pick random' ../sample.wav t.wav",
+        ),
+        (
+            &["pat tresillo", "../sample.wav", "t.wav"][..],
+            "gk -e 'pat tresillo' ../sample.wav t.wav",
+        ),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(expected), "{args:?}: {err}");
+    }
+    // A plain SOURCE OUT still gets the scriptless-render hint with a script to fill in.
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["song.wav", "out.wav"])
+        .output()
+        .expect("run the CLI");
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("needs a script")
+            && err.contains("gk -e 'grid 2 | pick random' song.wav out.wav"),
+        "{err}"
+    );
+}
+
+#[test]
 fn script_commands_accept_global_pick_and_low_memory() {
     let dir = std::env::temp_dir().join(format!("gk-global-flags-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

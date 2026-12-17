@@ -200,12 +200,25 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         return gk_cli::lang::repl(&rest, opts.pick);
     }
     // A plain `gk SOURCE OUT` has nothing to render any more: name the script form.
-    if let (Some(src), Some(dest)) = (first_pos.as_ref(), positional_words(words).get(1)) {
+    // Three or more positionals is the script written without `-e` (`gk 'SCRIPT' SOURCE OUT`): quote the
+    // script the user actually typed instead of swallowing it into a second script (novice PROGRAM #2693).
+    let pos = positional_words(words);
+    if let (Some(src), Some(dest)) = (pos.first(), pos.get(1)) {
         if !src.starts_with("--") {
-            eprintln!(
-                "gk {src} {dest} needs a script: a scriptless render was the amc command line, removed 2026-12-16.\n\
-                 Write gk -e 'grid 2 | pick random' {src} {dest}, or see docs/language.md for every operator"
-            );
+            if pos.len() >= 3 {
+                let script = src;
+                let rest = pos[1..].join(" ");
+                eprintln!(
+                    "gk {script} {rest} is missing -e before the script:\n  \
+                     gk -e '{script}' {rest}\n\
+                     (or see docs/language.md for every operator)"
+                );
+            } else {
+                eprintln!(
+                    "gk {src} {dest} needs a script: a scriptless render was the amc command line, removed 2026-12-16.\n\
+                     Write gk -e 'grid 2 | pick random' {src} {dest}, or see docs/language.md for every operator"
+                );
+            }
             return ExitCode::from(2);
         }
     }

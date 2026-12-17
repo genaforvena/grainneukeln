@@ -169,3 +169,4 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   nothing when no grain started on that beat; they now say `'mute 2': no grain starts on that beat, so nothing was
   removed (the window has beats 1 to 2; a hit between beats stays)`. docs/language.md `speed R` now says it slows only
   each grain (measured 275514 / 286760 frames with `speed 0.5`) and points to `stretch 0.5` for a slower mix (539783).
+- **A script that forgot `-e` gets the fixed command** (novice PROGRAM #2693): `gk 'grid 2 | pick random' ../sample.wav t.wav` used to suggest `gk -e 'grid 2 | pick random' grid 2 | pick random ../sample.wav` (script duplicated, source swallowed); three or more words with no `-e` now print `gk -e 'grid 2 | pick random' ../sample.wav t.wav` with the script the user typed. A plain two-word `gk SOURCE OUT` still gets the scriptless-render hint. Test `script_without_e_names_the_real_command`.
