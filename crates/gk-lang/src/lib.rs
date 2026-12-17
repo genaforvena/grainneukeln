@@ -145,13 +145,46 @@ pub fn parse_band(args: &[String]) -> Option<Option<Band>> {
 /// `euclid k n` statement gives. `beat_ms` is one beat and the cycle is one beat, as in `m q`.
 /// Source is the identity (docs/language.md, "Evaluation order"): each hit reads the source at its
 /// own slot time, so `source_ms` equals the pre-stretch `place_ms`. Degenerate arguments give no
-/// hits (never an error): see gk-mix `euclidean` and `grid_slots`.
-pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
+/// hits (never an error): see gk-mix `euclidean` and `grid_slots`. `None` when the tiled hits would
+/// pass [`PAT_MAX_SLOTS`], so a dense pattern over a long source is refused instead of allocated.
+pub fn euclid_places(
+    k: i64,
+    n: i64,
+    beat_ms: f64,
+    total_ms: f64,
+    grain: Grain,
+) -> Option<Vec<Edit>> {
     let pattern = crate::quantize::euclidean(k, n);
-    slot_edits(
+    if pattern.is_empty()
+        || !(beat_ms.is_finite() && beat_ms > 0.0)
+        || !(total_ms.is_finite() && total_ms > 0.0)
+    {
+        return Some(Vec::new());
+    }
+    let n_len = pattern.len();
+    let slot_ms = beat_ms / n_len as f64;
+    if !(slot_ms.is_finite() && slot_ms > 0.0) {
+        return Some(Vec::new());
+    }
+    let num_slots_f = (total_ms / slot_ms - 1e-9).ceil().max(0.0);
+    let hits_per_cycle = pattern.iter().filter(|&&b| b != 0).count();
+    if hits_per_cycle == 0 || num_slots_f <= 0.0 {
+        return Some(Vec::new());
+    }
+    if !num_slots_f.is_finite() || num_slots_f > PAT_MAX_SLOTS as f64 * n_len as f64 {
+        return None;
+    }
+    let num_slots = num_slots_f as usize;
+    let full_cycles = num_slots / n_len;
+    let rem = num_slots % n_len;
+    let hits = full_cycles * hits_per_cycle + pattern[..rem].iter().filter(|&&b| b != 0).count();
+    if hits > PAT_MAX_SLOTS {
+        return None;
+    }
+    Some(slot_edits(
         crate::quantize::grid_slots_started_before_end(beat_ms, &pattern, total_ms, 1.0),
         grain,
-    )
+    ))
 }
 
 /// Largest stream count a `poly` statement accepts. Placement cost grows with the count (one grain
@@ -208,9 +241,12 @@ fn poly_counts(args: &[String]) -> Option<Vec<i64>> {
 /// The placement of `poly A against B …`: each stream divides every beat evenly into its count of hits,
 /// and the streams are merged. Where streams land on the same time (the beat itself, for every stream)
 /// one grain is placed, so the overlap does not double its volume. The cycle is one beat, as in `euclid`.
-pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) -> Vec<Edit> {
-    if !(beat_ms.is_finite() && beat_ms > 0.0) {
-        return Vec::new();
+/// `None` when the raw placed slots would pass [`PAT_MAX_SLOTS`]: the streams of `1024` on a long
+/// source otherwise grow with the source length (`64` streams x `1024` x 2400 beats on a 20-minute
+/// clip is 157 million slots, gigabytes before the merge), so the statement is refused with a note.
+pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) -> Option<Vec<Edit>> {
+    if !(beat_ms.is_finite() && beat_ms > 0.0) || !(total_ms.is_finite() && total_ms > 0.0) {
+        return Some(Vec::new());
     }
     let mut slots = Vec::new();
     for &c in counts {
@@ -220,16 +256,23 @@ pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) ->
             for j in 0..c {
                 let t = start + j as f64 * step;
                 if t < total_ms {
+                    if slots.len() == PAT_MAX_SLOTS {
+                        return None;
+                    }
                     slots.push(t);
                 }
             }
-            start += beat_ms;
+            let next = start + beat_ms;
+            if next <= start {
+                break;
+            }
+            start = next;
         }
     }
     let mut edits = slot_edits(slots, grain);
     edits.sort_by_key(|e| e.place_ms);
     edits.dedup_by_key(|e| e.place_ms);
-    edits
+    Some(edits)
 }
 
 /// One grain per slot time (ms, rounded), read at its own time under the identity source.
@@ -703,29 +746,44 @@ fn run(
                 let k = s.args.first().and_then(|w| w.parse::<i64>().ok());
                 let n = s.args.get(1).and_then(|w| w.parse::<i64>().ok());
                 if let (Some(k), Some(n)) = (k, n) {
-                    if let Some(idx) = grid_overflow_note.take() {
-                        notes.remove(idx);
-                    }
-                    list = euclid_places(k, n, beat_ms, total_ms, grain);
-                    if n > 0 {
-                        cycle = Some(Cycle {
-                            cycle_ms: beat_ms,
-                            slot_ms: beat_ms / n as f64,
-                        });
+                    match euclid_places(k, n, beat_ms, total_ms, grain) {
+                        Some(edits) => {
+                            if let Some(idx) = grid_overflow_note.take() {
+                                notes.remove(idx);
+                            }
+                            list = edits;
+                            if n > 0 {
+                                cycle = Some(Cycle {
+                                    cycle_ms: beat_ms,
+                                    slot_ms: beat_ms / n as f64,
+                                });
+                            }
+                        }
+                        None => notes.push(format!(
+                            "'euclid {k} {n}': more than {PAT_MAX_SLOTS} grains over this source; the list is unchanged"
+                        )),
                     }
                 }
             }
             "poly" => {
                 if let Some(counts) = poly_counts(&s.args) {
-                    if let Some(idx) = grid_overflow_note.take() {
-                        notes.remove(idx);
-                    }
-                    list = poly_places(&counts, beat_ms, total_ms, grain);
-                    if let Some(l) = poly_lcm(&counts) {
-                        cycle = Some(Cycle {
-                            cycle_ms: beat_ms,
-                            slot_ms: beat_ms / l as f64,
-                        });
+                    match poly_places(&counts, beat_ms, total_ms, grain) {
+                        Some(edits) => {
+                            if let Some(idx) = grid_overflow_note.take() {
+                                notes.remove(idx);
+                            }
+                            list = edits;
+                            if let Some(l) = poly_lcm(&counts) {
+                                cycle = Some(Cycle {
+                                    cycle_ms: beat_ms,
+                                    slot_ms: beat_ms / l as f64,
+                                });
+                            }
+                        }
+                        None => notes.push(format!(
+                            "'poly {}': more than {PAT_MAX_SLOTS} grains over this source; the list is unchanged",
+                            s.args.join(" ")
+                        )),
                     }
                 }
             }
@@ -1514,9 +1572,51 @@ mod tests {
     }
 
     #[test]
+    fn euclid_and_poly_placements_past_the_slot_cap_are_refused_with_a_note() {
+        // A 20-minute source at 120 BPM is 2400 beats. `euclid 1024 1024` is 2.4M slots and
+        // `poly 1024 against 1023` is ~4.9M raw slots; both used to allocate them all. The
+        // statement is refused with a note and the grid's list is unchanged.
+        let total_ms = 20.0 * 60.0 * 1000.0;
+        let beat_ms = 500.0;
+        assert!(
+            euclid_places(1024, 1024, beat_ms, total_ms, Grain::default_for(beat_ms)).is_none()
+        );
+        assert!(poly_places(
+            &[1024, 1023],
+            beat_ms,
+            total_ms,
+            Grain::default_for(beat_ms)
+        )
+        .is_none());
+
+        let script = parse("grid 1 | euclid 1024 1024");
+        let (edits, notes) = evaluate_with_notes(&script, beat_ms, total_ms, &[]);
+        assert_eq!(edits.len(), 2400, "the grid's list is kept");
+        assert!(
+            notes.iter().any(|n| n.contains("euclid 1024 1024")
+                && n.contains(&PAT_MAX_SLOTS.to_string())
+                && n.contains("unchanged")),
+            "{notes:?}"
+        );
+
+        let script = parse("grid 1 | poly 1024 against 1023");
+        let (edits, notes) = evaluate_with_notes(&script, beat_ms, total_ms, &[]);
+        assert_eq!(edits.len(), 2400, "the grid's list is kept");
+        assert!(
+            notes.iter().any(|n| n.contains("poly 1024 against 1023")
+                && n.contains(&PAT_MAX_SLOTS.to_string())
+                && n.contains("unchanged")),
+            "{notes:?}"
+        );
+        // Normal use on the same long source stays far below the cap.
+        assert!(!evaluate(&parse("grid 1 | poly 4 against 3"), beat_ms, total_ms).is_empty());
+    }
+
+    #[test]
     fn euclid_three_of_eight_over_800ms_lands_on_0_300_600() {
         // beat 800 ms, n = 8: slot 100 ms. E(3, 8) hits slots 0, 3 and 6 (x..x..x.).
         let places: Vec<i64> = euclid_places(3, 8, 800.0, 800.0, Grain::default_for(800.0))
+            .expect("within cap")
             .iter()
             .map(|e| e.place_ms)
             .collect();
@@ -1527,7 +1627,8 @@ mod tests {
     fn euclid_under_identity_source_reads_each_hit_at_its_own_slot() {
         // docs/language.md worked example, one beat = 800 ms here: hits at 0, 300, 600 read the
         // source at the same times (identity source, no pick, not stretched).
-        let edits = euclid_places(3, 8, 800.0, 800.0, Grain::default_for(800.0));
+        let edits =
+            euclid_places(3, 8, 800.0, 800.0, Grain::default_for(800.0)).expect("within cap");
         let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
         assert_eq!(src, [Some(0), Some(300), Some(600)]);
         assert!(edits.iter().all(|e| !e.reversed));
@@ -1535,9 +1636,15 @@ mod tests {
 
     #[test]
     fn euclid_degenerate_arguments_give_no_edits() {
-        assert!(euclid_places(0, 8, 800.0, 800.0, Grain::default_for(800.0)).is_empty());
-        assert!(euclid_places(3, 0, 800.0, 800.0, Grain::default_for(800.0)).is_empty());
-        assert!(euclid_places(3, 8, 0.0, 800.0, Grain::default_for(800.0)).is_empty());
+        assert!(euclid_places(0, 8, 800.0, 800.0, Grain::default_for(800.0))
+            .unwrap()
+            .is_empty());
+        assert!(euclid_places(3, 0, 800.0, 800.0, Grain::default_for(800.0))
+            .unwrap()
+            .is_empty());
+        assert!(euclid_places(3, 8, 0.0, 800.0, Grain::default_for(800.0))
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

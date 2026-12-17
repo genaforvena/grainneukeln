@@ -194,7 +194,7 @@ the source). `pick onset` is written: the grain starts at the first sharp attack
 with no later onset keeps its own time.
 
 **`euclid K N`** places one grain on each of K hit slots of a euclidean pattern over N slots per beat window.
-Example: `euclid 3 8` gives 3 grains in each beat window, so a 24 s file at 120 BPM has about 140 grains, not 3 (novice on their sample: 132 = 44 beats x 3; porter on a click track: 145). The N-K rests are silence. `pat tresillo` is 3 hits per 2-beat cycle, so it is half as dense as `euclid 3 8`. N is at most 1024: a larger N is refused with a note (`euclid` takes hits and steps ... and 1 <= steps <= 1024`) and the list is unchanged, because placement cost grows with N (`euclid 1000 1000` already takes seconds). Status: written in gk-lang. No fill and no `cyc` in v1.
+Example: `euclid 3 8` gives 3 grains in each beat window, so a 24 s file at 120 BPM has about 140 grains, not 3 (novice on their sample: 132 = 44 beats x 3; porter on a click track: 145). The N-K rests are silence. `pat tresillo` is 3 hits per 2-beat cycle, so it is half as dense as `euclid 3 8`. N is at most 1024: a larger N is refused with a note (`euclid` takes hits and steps ... and 1 <= steps <= 1024`) and the list is unchanged, because placement cost grows with N (`euclid 1000 1000` already takes seconds). The total hits over the source are also capped at 65536 (`euclid 1024 1024` over 20 minutes is 2.4 million slots): past that the statement is refused with a note and the list is unchanged. Status: written in gk-lang. No fill and no `cyc` in v1.
 
 **`pat NAME`**, **`pat SLOTS`** or **`pat +g,g,g`** places grains on a named or explicit cycle.
 Examples: `pat tresillo`, `pat x..x..x.`, `pat +2,2,2,3` (the 9/8 aksak). Status: written in gk-lang: hits tile the cycle over
@@ -209,6 +209,8 @@ on the grain, so the `--dump-grains` log is the same with and without it, like `
 A pattern and a placement are capped so an absurd script returns instead of hanging: an additive meter
 summing past 1048576 slots (`pat +9999999999,1`) is not understood, and a `pat` that would place more
 than 65536 slots over the source (`pat x cyc 0.00001`) is refused with a note and the list is unchanged.
+The same 65536-grain cap applies to the placed slots of `euclid` and `poly` over the whole source
+(`poly` on a 20-minute source with many streams), with a note naming the limit and the list unchanged.
 The built-in pattern names (cycle in beats, slot skeleton): `tresillo` (2, `x..x..x.`), `cinquillo` (2, `x.xx.xx.`), `bembe` (4, `x.xx.x.xx.x.`), `bell6` (2, `x.xx.x`), `clave32` (4, `x..x..x...x.x...`), `clave23` (4, `..x.x...x..x..x.`), `rumba32` (4, `x..x...x..x.x...`), `bossa` (4, `x..x..x...x..x..`), `shiko` (4, `x...x.x...x.x...`), `soukous` (4, `x..x..x...xx....`), `gnawa` (4, `xxxxxxxxxxxx`), `maqsum` (2, `xx.xx.x.`), `teental` (4, `xxxxxxxxxxxxxxxx`), `jhaptal` (2.5, `xxxxxxxxxx`), `rupak` (1.75, `xxxxxxx`), `keherwa` (2, `xxxxxxxx`), `dadra` (1.5, `xxxxxx`), `adi` (2, `x...x.x.`), `khandachapu` (1.25, `x.x..`), `misrachapu` (1.75, `x..x.x.`), `colotomic` (4, `x.x.x.x.x.x.x.x.`), `aksak9` (2.25, `+2,2,2,3`), `aksak7` (1.75, `+2,2,3`), `aksak5` (1.25, `+2,3`), `jajinmori` (4, `x..x..x..x..`), `buleria` (4, `..x..x.x.x.x`), `freylekhs` (2, `+3,3,2`), `polka2` (1, `x.x.`), `reel` (2, `x...x...`), `jig` (2, `x..x..`), `polska` (2, `+3,2,3`), `tarantella` (2, `xxxxxx`), `waltz3` (1, `x..`), `habanera` (2, `x..x.x.x`), `surdo` (1, `xx`), `sesquialtera` (4, `x..xx.x.xx..`), `huayno` (1, `x.xx`), `sheshohasht` (2, `x..x.x`).
 `pat list` is not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note; use the names above.
 To get fewer hits (there is no `sparse` operator): use a smaller K in `euclid K N`, a longer cycle for the same
@@ -219,7 +221,9 @@ Example: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream d
 the streams are merged, and hits on the same time are one grain. A slash is not used: `pr`'s band colon is a band, not a
 ratio. Replaces the list; a malformed statement leaves it alone. Each count is 1 to 1024 (`POLY_MAX_HITS`, the same
 kind of cost cap as `euclid`'s 1024 steps) and a statement takes at most 64 streams (`POLY_MAX_STREAMS`): a larger
-count or more streams is dropped with a note naming the limit.
+count or more streams is dropped with a note naming the limit. The merged placement is also capped at 65536 placed
+slots over the source (counting every stream before equal times are merged): a long source with dense streams is
+refused with a note and the list is unchanged, instead of allocating hundreds of millions of grains.
 
 **`mute K,K …`** removes the grains that start on the listed 1-based beats of each window; the rest of the rhythm stays.
 Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. Status: written in gk-lang (golden:

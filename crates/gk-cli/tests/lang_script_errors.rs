@@ -148,6 +148,23 @@ fn poly_more_streams_than_the_cap_is_dropped_with_a_note() {
 }
 
 #[test]
+fn poly_placement_past_the_slot_cap_is_refused_with_a_note() {
+    // 64 streams of 1024 on a 2-second source: 4 beats x 64 x 1024 raw slots = 262144, past
+    // 65536. It used to allocate and render them all; now the poly is refused, grid 1 stays.
+    let script = format!(
+        "grid 1 | poly {}",
+        std::iter::repeat_n("1024", 64)
+            .collect::<Vec<_>>()
+            .join(" against ")
+    );
+    let (code, err) = run("poly-slots", &["-e", &script]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("poly 1024 against"), "{err}");
+    assert!(err.contains("65536 grains over this source"), "{err}");
+    assert!(err.contains("unchanged"), "{err}");
+}
+
+#[test]
 fn a_stretch_product_that_overflows_is_named_and_unchanged() {
     // Two finite factors whose product is inf used to report "stretch inf" and pile at 0.
     let (code, err) = run(

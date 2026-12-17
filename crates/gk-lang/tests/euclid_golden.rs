@@ -20,6 +20,7 @@ fn euclid_places_match_the_reference_golden() {
         let total: f64 = f[3].parse().unwrap();
         let want: Vec<i64> = f[4].split(',').map(|s| s.parse().unwrap()).collect();
         let got: Vec<i64> = euclid_places(k, n, beat, total, Grain::default_for(beat))
+            .expect("golden rows are far below the placement cap")
             .iter()
             .map(|e| e.place_ms)
             .collect();
