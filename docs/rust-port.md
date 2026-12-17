@@ -451,6 +451,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    a sample, not a clean-machine proof.
    Proof is a live download of one short public video in a
    manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
+   RE-TEST 12-17 22:15Z (porter, debug gk at master 912b1ad, live): `gk -e 'grid 1 | pick 1' <jNQXAC9IVRw> out.wav`
+   exits 0 in 23 s, downloading and writing `out.wav` (75 grains, 843412 frames at 44.1 kHz, 3373692 bytes) and
+   `out.mp3` (767999 bytes); the invalid `pick 1` was dropped with its note and the render still ran. The per-video
+   403s were not re-run; still a sample, not a clean-machine proof.
 
 | By (UTC) | Work | One row per commit |
 |---|---|---|
