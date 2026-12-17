@@ -461,8 +461,13 @@ pub fn evaluate_with_band(
         e.place_ms = place;
     }
     if piled > 0 {
+        let (word, verb) = if piled == 1 {
+            ("grain", "starts")
+        } else {
+            ("grains", "start")
+        };
         notes.push(format!(
-            "stretch {}: {piled} grain(s) now start at 0 ms; the grains pile up (a smaller factor keeps them apart)",
+            "stretch {}: {piled} {word} now {verb} at 0 ms; the grains pile up (a smaller factor keeps them apart)",
             mix.stretch
         ));
     } else if list.is_empty()
@@ -1723,6 +1728,10 @@ mod tests {
         assert!(list.iter().all(|e| e.place_ms == 0));
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].contains("pile up"), "{notes:?}");
+        // One grain pushed to 0 ms reads "1 grain now starts", not "1 grain(s) ... start".
+        let (_, one) = evaluate_with_notes(&parse("grid 1 | stretch 10000"), 500.0, 1000.0, &[]);
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert!(one[0].contains("1 grain now starts at 0 ms"), "{one:?}");
         // A moderate factor keeps the grains apart and says nothing.
         let (_, calm) = evaluate_with_notes(
             &parse("grid 1 | pat xxxx | stretch 0.5"),
