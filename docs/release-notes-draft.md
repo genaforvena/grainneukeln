@@ -119,6 +119,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Mode-to-script table re-checked by hash** (bfdacd5, 2026-12-16, release 6e60e05): `rw`, `q` and `poly` scripts compared again; the table in `docs/language.md` states where they differ and why.
 - **Phase vocoder is pinned within 4 LSB on every platform** (fa646a7): the accumulated phase is wrapped into [-pi, pi] before the phasor, so macOS ARM trig rounding no longer shifts a `snap` script render; the two snap rows of the mode-to-script pins compare frame count plus <=4 LSB against self-goldens (oracle accepted, 1fbfbd1).
 
+- **A `grid` after a transform replaces it silently** (e9738e0, docs/language.md): `grid 2 | pick onset | grid 3` gives the same bytes and grain log as `grid 2 | grid 3` with no note, as docs now state; a `grid` after a placement still notes the dropped list.
+- **Script-form flags work in any position** (181d6fe, 358d93d, e5cc482, 4a85537): leading `--dump-grains PATH` and `--play` before `-e`/`run`/`repl` no longer hide the script form; `--pick` and `--low-memory` are accepted by `-e`/`run`/`repl` (and `--pick` reaches source resolution); `--record` passes the script arguments, forwards `--dump-grains` and accepts `=PATH`; a failed run names the grain log path; a record device/backend given without `--record` anywhere is refused. Tests `lang_flag_position.rs`.
+- **A collapsing `stretch` is named even when nothing places grains** (f66f808, 83c9848): `stretch 10000` on a source whose rounded length collapses to 0 ms says what collapsed instead of silently writing empty audio, and a sub-millisecond source with `stretch 1` is no longer blamed on stretch (novice #2677 edge).
+- **A lone `seed N` says what it changes** (9941ab4): `seed 7` with no operator after it now says it "changes nothing on its own" and suggests `seed 7 | grid 1`; it no longer tells the user to move a seed that is already at the start (novice PROGRAM #2621).
+- **`--dump-grains` keeps three columns** (15d8f14): the oracle settled open question 4 — no speed column; `speed` and `snap` leave the log unchanged on purpose, as `band` does.
+
 ## What does not work yet
 
 - **YouTube download** works on a re-test of 2026-12-09: two public videos download and render on the release build
