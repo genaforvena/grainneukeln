@@ -280,9 +280,18 @@ pub fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
     } else {
         source.frames()
     };
+    let frames = source.frames();
     let end = edits
         .iter()
         .map(|e| {
+            // A grain whose source read starts at or past the source's end plays nothing and
+            // `render` skips it. Do not let its place + length lengthen the output with trailing
+            // silence: a fractional-cycle hit just before the end can round to `total_ms`
+            // (e.g. `pat x.x. cyc 0.341` on the 12 s click logs a grain at 12000 ms, 510 ms long).
+            let start = e.source_ms.unwrap_or(e.place_ms);
+            if start < 0 || gk_lang::ms_to_frames(start, rate) >= frames {
+                return 0;
+            }
             if let Some(span) = e.fill_ms {
                 return gk_lang::ms_to_frames(e.place_ms.saturating_add(span).max(0), rate);
             }
@@ -695,6 +704,25 @@ mod tests {
         assert_eq!(out.frames(), 25);
         assert_eq!(out.samples[20..25], [0.0, 1.0, 2.0, 3.0, 4.0]);
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn a_grain_at_the_source_end_whose_read_is_empty_does_not_lengthen_the_output() {
+        // `pat x.x. cyc 0.341` on the 12 s click rounds its last hit to 12000 ms with source
+        // 12000 ms. The render skips that grain (no source to read), so its 510 ms length must not
+        // append silence past the 12000 ms source.
+        let src = ramp(10);
+        let mut notes = Vec::new();
+        let silent = edit(10, 10, 5, false);
+        assert_eq!(planned_frames(&src, &[silent]), Ok(10));
+        let out = render(&src, &[silent], None, &mut notes).expect("within the limit");
+        assert_eq!(out.frames(), 10);
+        assert!(out.samples.iter().all(|&s| s == 0.0));
+        // A grain at the same place that reads real source audio is still heard.
+        let heard = edit(10, 0, 5, false);
+        let out = render(&src, &[heard], None, &mut notes).expect("within the limit");
+        assert_eq!(out.frames(), 15);
+        assert_eq!(out.samples[10..15], [0.0, 1.0, 2.0, 3.0, 4.0]);
     }
 
     #[test]

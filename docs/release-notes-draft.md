@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A silent grain at the source's end no longer appends trailing silence:** a fractional-cycle
+  hit just before the end can round its `place_ms` to `total_ms` (on the 12 s click,
+  `pat x.x. cyc 0.341` logs a hit at 12000 ms with source 12000 ms). The renderer skips that grain
+  because it reads no source audio, but `planned_frames` still counted its place plus length, so
+  the WAV grew by the grain's 510 ms of silence. The plan now ignores an edit whose source read is
+  at or past the source's end, while a grain placed past the end that reads real source audio is
+  still heard. Unit test `a_grain_at_the_source_end_whose_read_is_empty_does_not_lengthen_the_output`.
+  `docs/language.md` says so.
+
 - **`mute` matches a beat at a .5-ms tie the way the placement placed it:** on a 604.3 ms beat
   with a 2-beat cycle (`pat xxxxxxxx cyc 2 | mute 2`), cycle 7's beat-2 hit is slot 60,
   `60 * 151.075 = 9064.5 -> 9065`, but `mute` rebuilt it as `7 * 1208.6 + 604.3 =

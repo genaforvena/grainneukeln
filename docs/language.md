@@ -273,6 +273,10 @@ grain keeps its `slice` length, not the gap to the next grain). An argument leav
 Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. The output keeps the source's
 length or grows to the last grain's end, whichever is later, so grains moved past the end are heard
 (a list made only of filled slots is exactly the filled timeline: the fills are divided too).
+A grain whose source read starts at or past the source's end plays nothing and does not lengthen the
+output: a fractional-cycle hit just before the end can round its place to the source's last
+millisecond (`pat x.x. cyc 0.341` on the 12 s click logs a hit at 12000 ms with source 12000 ms);
+before, that silent grain appended its length as trailing silence.
 A factor so small that the planned output passes 2^29 frames (about 3.4 h at 44.1 kHz) is refused
 with both numbers (`stretch is too small: the last grain ends at N frames (M s at R Hz), past the
 536870912-frame limit`): the buffer and the MP3 encode beside it would not finish.
