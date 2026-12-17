@@ -11,6 +11,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   or `AC/DC Thunderstruck` still searches. A missing file now reports `cannot read source …: no such
   file` whatever its extension instead of `unsupported audio`. Tests in `crates/gk-cli/src/source.rs`.
 
+- **A grid after a `mix` layer reports the dropped list, and only a valid grid reports it** (a1e1824, c23f225): `mix "pat tresillo" | grid 1` places the layer then replaces it with the grid and now prints `your pattern was dropped: grid replaces the list placed by statement 1`; `pat tresillo | grid 1 | grid 2` prints that note once (the second grid replaces a grid, so it stays silent), and a dropped `grid 0` or malformed `euclid`/`poly`/`mix` is not a placement, so it earns no replacement note.
+
 - **`poly` off-beat slots round like `mirror` and `mute`:** `poly_places` computed a stream hit as
   `(cycle + j * per_hit / lcm) * beat_ms`, which drifts from the canonical `(index / lcm) * beat_ms`
   used by `mirror`, `mute`, `pat` and `grid`. On a 1002.9 ms beat, `poly 3 against 4` placed slot 20
