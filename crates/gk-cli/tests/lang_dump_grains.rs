@@ -245,6 +245,8 @@ fn record_script_forwards_dump_grains() {
         .env("GK_STUB_FIXTURE", &fixture)
         .arg("--record")
         .arg("1")
+        .arg("--record-backend")
+        .arg("pw-record")
         .arg("-e")
         .arg("grid 2")
         .arg(&out)
