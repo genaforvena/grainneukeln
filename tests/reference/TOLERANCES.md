@@ -904,3 +904,18 @@ so this re-pin is not a "closer to Python" claim like f393bfa. It is the accepte
 behaviour (same angle, portable phasor) recorded deliberately: the two amc hashes and the one
 lang hash are re-pinned to HEAD bytes; the other ten amc and ten lang recipes are unchanged.
 No tolerance is loosened; reverting fa646a7 makes both pins RED again, which is the point.
+
+## lang pin re-pin after 6671272 mirror past-end drop (oracle, 2026-12-17)
+
+6671272 makes `mirror` drop a reflection that lands at or past the source end (the same
+rule placements use) and clip a filled grain's fill there. It moved the lang pin's `mirror`
+recipe (`seed 7 | grid 1 | euclid 3 8 | mirror`, 8 s fixture) off its bee8b62 bytes:
+current release gk at HEAD 6671272 writes 39 grains / 184800 frames,
+sha256 436dabbadd702912, versus golden 36137eb26e2efaa9 with 40 grains / 198119 frames.
+The old binary at 305ac39 gives the golden hash and its `--dump-grains` matches HEAD's on all
+39 remaining lines (same place/source/reversed), differing only by dropping the last line
+`8381 7852 0` (the last partial cycle's hit at 7852 ms reflected to 8381 ms, past the source
+end). That matches docs/language.md's rule "a reflection that lands at or past the source's
+end is dropped" and stops the render extending past the source. Only the `mirror` hash is
+re-pinned; the other ten lang recipes are unchanged (10/11 SAME, then 11/11 GREEN).
+No tolerance is loosened; reverting 6671272 makes the pin RED again, which is the point.

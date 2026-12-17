@@ -600,6 +600,16 @@ worktrees are older: 3b849a3, f43199f, b8bc067, 3656ed3, 0eebdb4, 67af1f9). Noth
 the source and no golden was re-pinned. The binary carries no commit stamp, so the only guard is
 the mtime check in `checks/l2-pin.py`: rebuild the release before reading a RED.
 
+Re-pin 2026-12-17 (oracle): HEAD's gk-lang commits through 6671272 moved the pin RED on `mirror`
+only (10/11 SAME). 6671272 drops a mirror reflection that lands at or past the source end; on the
+8 s fixture the partial last cycle's hit at 7852 ms reflected to 8381 ms, so `mirror` now gives
+39 grains / 184800 frames / sha256 436dabbadd702912 instead of 40 / 198119 / 36137eb26e2efaa9.
+The pre-change binary's dump matches HEAD's on all 39 kept lines (drops only `8381 7852 0`), which
+matches docs/language.md's placement rule. Only `mirror` is re-pinned (TOLERANCES.md "lang pin
+re-pin after 6671272 mirror past-end drop"); the other ten recipes are unchanged and the pin is
+11/11 GREEN. The pin checker is manual (not in `gate.sh fast`), so behaviour-changing seams must
+still be checked against it; report pin drift to oracle.
+
 ### gk-eval (porter, 2026-12-15): the script seam is a pure crate
 
 `crates/gk-eval` holds what `gk -e`/`gk run`/`gk repl` and any wasm build share: `analyse` (the M1 beat

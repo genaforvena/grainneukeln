@@ -19,6 +19,13 @@ again (cur-vs-pre max 1 LSB family; vs Python 67af1f9 max 2, 0 over 4, exact fra
 See TOLERANCES.md "l2-pin / lang pin re-pin after fa646a7 phase wrap". The other ten recipes
 still equal the bee8b62 recording.
 
+One re-pin (oracle, 2026-12-17): 6671272 (mirror drops reflections at/past the source end)
+moved `mirror` from 40 to 39 grains on the 8 s fixture (the partial last cycle's hit at
+7852 ms reflected to 8381 ms past the source; frames 198119 -> 184800). Verified against the
+documented placement rule and the pre-change binary (old hash = golden, all 39 other grains
+byte-identical with the same source times). See TOLERANCES.md "lang pin re-pin after 6671272
+mirror past-end drop". The other ten recipes are unchanged.
+
 No script analogue exists for the amc pin's band recipes (`c` bands) or `m lib sim|con lk`:
 the language has no band operator and lib is not in v1 (docs/language.md).
 

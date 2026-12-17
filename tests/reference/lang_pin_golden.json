@@ -45,7 +45,7 @@
     {
       "name": "mirror",
       "script": "seed 7 | grid 1 | euclid 3 8 | mirror",
-      "sha256": "36137eb26e2efaa9077eea9932f0638de80c1c9835ca4cddf8b0db27132beef2"
+      "sha256": "436dabbadd702912c5c480c45c4d911176a2ee3f5b9e87c315634752cce6f492"
     },
     {
       "name": "mute",
