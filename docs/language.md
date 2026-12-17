@@ -396,12 +396,12 @@ the six behavioural pins below) and implemented in `crates/gk-cli/src/lib_cmd.rs
 restored in `crates/gk-mix` (the `lib` goldens remain in `tests/reference/lib_*.json`). The oracle's
 independent CLI check is `python3 tests/reference/compare_lib_goldens.py --gk PATH`: it renders the
 five CLI-level m1/stereo goldens and compares frames, exact int16 samples, head and full sha; the
-axis/cluster golden needs the in-crate measurement test. Known mismatch in that check (porter,
-2026-12-17): the four mono m1 goldens are raw `AutoMixerRunner` output (un-levelled, peak about
--20 dBFS; `crates/gk-mix/tests/lib_render_goldens.rs` matches them exactly from the raw render), while
-the stereo golden and `gk lib`'s WAV are levelled by `normalize_loudness` like `gk -e` (stereo golden
-RMS -16.0 dBFS); the mono CLI output therefore differs from those goldens by the levelling gain and
-the oracle check needs the goldens levelled or the CLI raw:
+axis/cluster golden needs the in-crate measurement test. The four mono m1 goldens came from the raw
+`AutoMixerRunner` render (matched exactly by `crates/gk-mix/tests/lib_render_goldens.rs`), while
+`gk lib`'s WAV — like `gk -e` and the Python CLI's `_save_mix` — is levelled by
+`normalize_loudness`. `tests/reference/make_lib_cli_view.py` verified the raw full sha and added the
+levelled `cli_*` fields to those goldens; the comparator checks the CLI WAV against them. Oracle
+run 2026-12-17 on gk built from c5f9bcd: all five cases PASS exactly (5 of 5, exit 0):
 
 ```
 gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
@@ -465,7 +465,7 @@ and rejects an unknown `--flag` with exit 2, as `gk -e` does.
 gk lib song.mp3 out.wav                              # sim, 6 clusters (bot ls)
 gk lib song.mp3 out.wav --policy con --clusters 8    # glitchy jumps (bot lc)
 gk lib song.mp3 out.wav --slice /2 --env 0 --backwards 0.5 --seed 7
-gk lib song.mp3 out.wav --band 0 1000 --band 1000 15000 --tempo 1.3
+gk lib song.mp3 out.wav --band 20 1000 --band 1000 15000 --tempo 1.3
 ```
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
@@ -482,8 +482,11 @@ Still open:
 
 1. `lib` mode (bot `ls`/`lc`): a separate `gk lib` tool, not a script operator (decided 2026-12-13; the
    command line above was reviewed by oracle 2026-12-17: `--tempo` is the whole-track stage, `--band`
-   repeats). Implemented in `crates/gk-cli/src/lib_cmd.rs` + `crates/gk-mix` (2026-12-17); open: oracle
-   verification against `tests/reference/lib_*.json` and the mono levelling mismatch recorded above.
+   repeats). Implemented in `crates/gk-cli/src/lib_cmd.rs` + `crates/gk-mix` (2026-12-17) and verified
+   by the oracle CLI check against the five m1/stereo goldens (levelled `cli_*` view, exact) and live
+   checks of the documented pins (floor grid, repeated bands, whole-track tempo, per-grain speed, dump
+   three-column slot grid, separate reverse stream, 120 ms fallback, rejects/aliases); `--band LOW`
+   must be a positive cutoff (`0` is rejected by the filter, as in the script `band` operator).
 2. The band form of `pr` (`4:1-2000`) and two-source layers: the band is written (`band LOW HIGH`, one band for every
    grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the

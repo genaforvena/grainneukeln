@@ -5,8 +5,15 @@ Oracle-owned comparison for the `gk lib` tool (docs/language.md, `gk lib` sectio
 under tests/reference/lib_*_golden.json were rendered by the Python library mixer; the m1 cases
 use env 0, seed 0, slice 120/250 ms, clusters 6/3, policy similarity/contrast on
 m1/m1_F1_canonical.wav; the stereo case uses env 0, seed 0, slice 120 ms, clusters 6, policy
-similarity on cut_fixture_stereo_22050.wav. Exact comparison, no tolerance: the old in-crate
-tests matched every head sample, the full sha and the stride/tail spots exactly.
+similarity on cut_fixture_stereo_22050.wav. Exact comparison, no tolerance.
+
+The CLI writes the levelled export (Python `_save_mix` -> `normalize_loudness`, target -16 dBFS
+RMS, peak ceiling -1 dBFS), so `gk lib`'s WAV is levelled too. The mono goldens were generated
+from the raw `AutoMixerRunner.run` render (the Rust raw renderer matches them exactly in
+crates/gk-mix/tests/lib_render_goldens.rs, full sha included); their `cli_*` fields are that raw
+render levelled by the Python export path (`make_lib_cli_view.py`, raw full sha verified first).
+This script compares the CLI output against those `cli_*` fields. The stereo golden is the
+levelled CLI output already. An old golden without `cli_*` fields is UNKNOWN, not a pass.
 
 This runs the built CLI (not a library function), so it checks the command line and WAV writer
 as well. The internal axis/cluster golden (lib_axes_golden.json) is not reachable from the CLI;
@@ -83,26 +90,27 @@ def check_m1_case(name, golden, channels, rate, frames, raw):
     checks.append(("frames", frames == want_frames, f"{frames} != {want_frames}"))
     if channels != 1 or rate != want_rate or frames != want_frames:
         return checks
-    # Golden int16le fields are little-endian int16 samples; the WAV data chunk is the same bytes.
+    # Golden cli_* fields are the levelled export (Python _save_mix) of the raw render; the WAV
+    # data chunk is int16le samples, the same bytes as the full hash.
     full_sha = hashlib.sha256(raw).hexdigest()
-    checks.append(("full_sha256_i16le", full_sha == golden["full_sha256_i16le"],
-                   f"{full_sha[:16]} != {golden['full_sha256_i16le'][:16]}"))
+    checks.append(("cli_full_sha256_i16le", full_sha == golden["cli_full_sha256_i16le"],
+                   f"{full_sha[:16]} != {golden['cli_full_sha256_i16le'][:16]}"))
     samples = [int.from_bytes(raw[i:i + 2], "little", signed=True) for i in range(0, len(raw), 2)]
     head = samples[:4096]
     head_bytes = b"".join(v.to_bytes(2, "little", signed=True) for v in head)
     head_sha = hashlib.sha256(head_bytes).hexdigest()
-    checks.append(("head_sha256_i16le", head_sha == golden["head_sha256_i16le"],
-                   f"{head_sha[:16]} != {golden['head_sha256_i16le'][:16]}"))
-    checks.append(("head_i16le", head == golden["head_i16le"],
-                   next((f"index {i}: {a} != {b}" for i, (a, b) in enumerate(zip(head, golden["head_i16le"])) if a != b), "")))
+    checks.append(("cli_head_sha256_i16le", head_sha == golden["cli_head_sha256_i16le"],
+                   f"{head_sha[:16]} != {golden['cli_head_sha256_i16le'][:16]}"))
+    checks.append(("cli_head_i16le", head == golden["cli_head_i16le"],
+                   next((f"index {i}: {a} != {b}" for i, (a, b) in enumerate(zip(head, golden["cli_head_i16le"])) if a != b), "")))
     stride = samples[::997]
-    want_stride = golden["stride997_i16le"]
-    checks.append(("stride997_i16le", stride == want_stride,
+    want_stride = golden["cli_stride997_i16le"]
+    checks.append(("cli_stride997_i16le", stride == want_stride,
                    f"len {len(stride)} != {len(want_stride)}" if len(stride) != len(want_stride) else
                    next((f"index {i}: {a} != {b}" for i, (a, b) in enumerate(zip(stride, want_stride)) if a != b), "")))
     tail = samples[-4096:]
-    want_tail = golden["tail4096_i16le"]
-    checks.append(("tail4096_i16le", tail == want_tail,
+    want_tail = golden["cli_tail4096_i16le"]
+    checks.append(("cli_tail4096_i16le", tail == want_tail,
                    f"len {len(tail)} != {len(want_tail)}" if len(tail) != len(want_tail) else
                    next((f"index {i}: {a} != {b}" for i, (a, b) in enumerate(zip(tail, want_tail)) if a != b), "")))
     return checks
@@ -157,6 +165,9 @@ def run_case(gk, name, golden_file, source, flags, workdir):
         print(f"UNKNOWN {name}: unreadable output {out}: {e}")
         return "unknown"
     if "channel_count" in golden:
+        if "cli_full_sha256_i16le" not in golden:
+            print(f"UNKNOWN {name}: golden lacks the levelled cli_* fields (run make_lib_cli_view.py)")
+            return "unknown"
         checks = check_m1_case(name, golden, channels, rate, frames, raw)
     else:
         checks = check_stereo_case(golden, channels, rate, frames, raw)
