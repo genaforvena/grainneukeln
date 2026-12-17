@@ -47,9 +47,10 @@ def repo_slug() -> str:
 
 
 def runs(sha: str, per_page: int) -> list[dict]:
-    # Ask GitHub for the runs of this exact commit. A window of the newest N runs
-    # misses a commit once a burst of pushes (or other workflows) fills it; the
-    # head_sha filter does not depend on how crowded the list is.
+    # Ask GitHub for the runs of this exact commit, then merge `gh run list` recent runs
+    # filtered locally: the REST head_sha index has been observed to omit a run that is still
+    # queued (0b5b377 run 50089273435, 2026-12-17 15:55Z), which made a present queued run read
+    # as "no Rust run" RED. A window alone misses bursts, so both sources are combined.
     out = subprocess.run(
         [
             "gh", "api",
@@ -59,19 +60,32 @@ def runs(sha: str, per_page: int) -> list[dict]:
         capture_output=True, text=True, check=True,
     )
     rows = json.loads(out.stdout or "[]")
-    # Keep only the Rust workflow (CI runs on the same commit are not the verdict).
-    rows = [r for r in rows if r.get("name") == "Rust"]
-    rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)  # newest first
-    return [
-        {
+    merged: dict[int, dict] = {}
+    for r in rows:
+        merged[r.get("id")] = {
             "headSha": r.get("head_sha"),
+            "name": r.get("name"),
             "status": r.get("status"),
             "conclusion": r.get("conclusion"),
             "databaseId": r.get("id"),
             "url": r.get("html_url"),
+            "createdAt": r.get("created_at") or "",
         }
-        for r in rows
-    ]
+    listed = subprocess.run(
+        [
+            "gh", "run", "list", "--limit", str(per_page), "--json",
+            "databaseId,name,headSha,status,conclusion,url,createdAt",
+        ],
+        capture_output=True, text=True, check=True,
+    )
+    for r in json.loads(listed.stdout or "[]"):
+        if r.get("headSha") != sha:
+            continue
+        merged.setdefault(r["databaseId"], r)
+    # Keep only the Rust workflow (CI runs on the same commit are not the verdict).
+    kept = [r for r in merged.values() if r.get("name") == "Rust"]
+    kept.sort(key=lambda r: r.get("createdAt") or "", reverse=True)  # newest first
+    return kept
 
 
 def infra_cancelled_jobs(run_id: int) -> list[str] | None:
