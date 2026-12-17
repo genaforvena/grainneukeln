@@ -383,18 +383,33 @@ fn pat_grid(
 
 /// The arguments of `pat`: `SPEC`, then any of `cyc C` (C a positive number, checked by `pat_places`)
 /// and `rot N` (a whole number), each at most once, in either order. Anything else is `None`.
-fn pat_args(args: &[String]) -> Option<(&str, Option<f64>, i64, Option<&str>)> {
+fn pat_args(args: &[String]) -> Option<(&str, Option<f64>, i64, Option<String>)> {
     let (spec, rest) = args.split_first()?;
     let (mut cyc, mut rot, mut acc) = (None, None, None);
-    let mut words = rest.iter();
+    let mut words = rest.iter().peekable();
     while let Some(word) = words.next() {
-        let value = words.next()?;
         match word.as_str() {
             "cyc" if cyc.is_none() => {
+                let value = words.next()?;
                 cyc = Some(value.parse::<f64>().ok().filter(|v| v.is_finite())?);
             }
-            "rot" if rot.is_none() => rot = Some(value.parse::<i64>().ok()?),
-            "acc" if acc.is_none() => acc = Some(value.as_str()),
+            "rot" if rot.is_none() => {
+                let value = words.next()?;
+                rot = Some(value.parse::<i64>().ok()?);
+            }
+            "acc" if acc.is_none() => {
+                // `acc 3, -3` splits on the space after the comma; take following words up to
+                // the next option and let `parse_accents` decide whether the list is valid.
+                let mut map = words.next()?.clone();
+                while words
+                    .peek()
+                    .is_some_and(|w| !matches!(w.as_str(), "cyc" | "rot" | "acc"))
+                {
+                    map.push(' ');
+                    map.push_str(words.next().unwrap());
+                }
+                acc = Some(map);
+            }
             _ => return None,
         }
     }
@@ -412,7 +427,7 @@ fn pat_spec(word: &str) -> &str {
 /// Whether a `pat` statement names a pattern that resolves (the same test `pat_grid` applies).
 fn pat_resolves(args: &[String]) -> bool {
     pat_args(args).is_some_and(|(spec, cyc, rot, acc)| {
-        crate::pattern::resolve_pattern(spec, cyc, rot, acc).is_ok()
+        crate::pattern::resolve_pattern(spec, cyc, rot, acc.as_deref()).is_ok()
     })
 }
 
@@ -875,7 +890,9 @@ fn run(
             }
             "pat" => {
                 if let Some((spec, cyc, rot, acc)) = pat_args(&s.args) {
-                    if let Some((edits, c)) = pat_grid(spec, cyc, rot, acc, beat_ms, total_ms, grain) {
+                    if let Some((edits, c)) =
+                        pat_grid(spec, cyc, rot, acc.as_deref(), beat_ms, total_ms, grain)
+                    {
                         if let Some(idx) = grid_overflow_note.take() {
                             notes.remove(idx);
                         }
@@ -1538,11 +1555,17 @@ pub fn parse(src: &str) -> Script {
                     [spec, count, ..] if count.parse::<f64>().is_ok() => {
                         format!("; pat takes one pattern: did you mean 'pat {spec} | euclid {count}{rest}'?")
                     }
-                    _ => parts
-                        .first()
-                        .and_then(|w| nearest_pattern(pat_spec(w)))
-                        .map(|name| format!("; did you mean '{name}'?"))
-                        .unwrap_or_default(),
+                    _ => match parts.first() {
+                        // The pattern itself is fine, so the options are at fault: suggesting
+                        // the same pattern name ("did you mean 'tresillo'?") blames the wrong word.
+                        Some(w) if crate::pattern::parse_pattern(pat_spec(w)).is_ok() => {
+                            "; check the pat options: cyc C, rot N, acc K1,K2,...".to_string()
+                        }
+                        Some(w) => nearest_pattern(pat_spec(w))
+                            .map(|name| format!("; did you mean '{name}'?"))
+                            .unwrap_or_default(),
+                        None => String::new(),
+                    },
                 };
                 script.notes.push(format!(
                     "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}"
@@ -2113,6 +2136,40 @@ mod tests {
         assert_eq!(
             evaluate(&parse("grid 1 | pat tresillo acc x,-9"), 500.0, 2000.0),
             grid
+        );
+    }
+
+    #[test]
+    fn pat_acc_accepts_spaces_after_commas_and_bad_options_do_not_blame_the_pattern() {
+        // `acc 3, -3` splits on the space after the comma; the list is still `3, -3`.
+        let spaced = parse("grid 1 | pat tresillo acc 3, -3");
+        assert!(spaced.notes.is_empty(), "{:?}", spaced.notes);
+        assert_eq!(
+            evaluate(&spaced, 500.0, 2000.0),
+            evaluate(&parse("grid 1 | pat tresillo acc 3,-3"), 500.0, 2000.0)
+        );
+        // An option after a spaced acc list is still parsed as an option.
+        let with_rot = parse("grid 1 | pat tresillo acc 3, -3 rot 1");
+        assert_eq!(
+            evaluate(&with_rot, 500.0, 2000.0),
+            evaluate(
+                &parse("grid 1 | pat tresillo acc 3,-3 rot 1"),
+                500.0,
+                2000.0
+            )
+        );
+        // A valid pattern with a malformed option is not blamed on the pattern name.
+        let bad = parse("grid 1 | pat tresillo acc x,-9");
+        assert_eq!(bad.notes.len(), 1, "{:?}", bad.notes);
+        assert!(
+            bad.notes[0].contains("check the pat options"),
+            "{:?}",
+            bad.notes
+        );
+        assert!(
+            !bad.notes[0].contains("did you mean 'tresillo'"),
+            "{:?}",
+            bad.notes
         );
     }
 

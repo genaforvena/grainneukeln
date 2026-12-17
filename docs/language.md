@@ -247,7 +247,7 @@ the same one hit per cycle (14 grains each on `real_rhythm_100bpm.wav`), and den
 `pat x... cyc 2` is half as dense (7 grains), not from writing more dots. `pat SPEC cyc C` sets the cycle in beats: it only changes a pattern whose own cycle differs from C (tresillo is already 2 beats, so `pat tresillo cyc 2` changes nothing; `x...` is 1 beat, so `cyc 2` halves it). `grid 1 | pat tresillo cyc 1` is the 1-beat form. Replaces the list; a malformed
 name, slot string, `cyc`, `rot` or `acc` leaves the list alone. `pat SPEC rot N` rotates the
 cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
-scales each hit by its accent in dB (negative is quieter): the map is expanded over the
+(spaces after commas are fine, e.g. `acc 3, -3`) scales each hit by its accent in dB (negative is quieter): the map is expanded over the
 cycle's slots first (slot k takes map entry K[k mod map_len]), then each hit takes its own slot's
 entry, before millisecond rounding. So a map whose length divides every hit's slot spacing can be a
 no-op: `pat tresillo` hits slots 0, 3 and 6 of 8, so `acc 0,-6,-12` picks entry 0 for all three
