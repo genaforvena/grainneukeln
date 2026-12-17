@@ -499,7 +499,9 @@ gain = min(gain, peak_dbfs - seg.max_dBFS)       # but never exceed the true-pea
 ```
 
 Targets are env-tunable: `GRAINNEUKELN_TARGET_DBFS` (RMS, default **−16.0**) and
-`GRAINNEUKELN_PEAK_DBFS` (peak ceiling, default **−1.0**). Because the boost is capped by peak
+`GRAINNEUKELN_PEAK_DBFS` (peak ceiling, default **−1.0**); a missing, non-numeric or non-finite value
+keeps the default. Because normalization scales the whole mix, a `gain` on a single layer is undone
+on export; `gain` changes relative balance within a mix. Because the boost is capped by peak
 headroom, the mp3 encode never clips; a mix already over the ceiling is *attenuated*. Silent / `-inf
 dBFS` segments pass through untouched.
 

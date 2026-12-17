@@ -119,6 +119,8 @@ Statements fall into four kinds, and they run left to right:
 | `stretch R` | whole-mix speed: `0.5` is half speed, the output grows to fit | `stretch 0.5` |
 | `band LOW HIGH` | keep only frequencies between LOW and HIGH Hz; `band raw` turns it off | `band 300 4000` |
 
+Export loudness-normalizes the whole mix to -16 dBFS RMS (peak-capped at -1 dBFS), so `gain` changes balance between layers or grains inside a mix (`mix "pat bembe | gain 0.5"`); a `gain` alone on the whole mix is normalized back.
+
 `backwards` reverses the **sound**; `mirror` reverses the **order of the hits**. To hear the same
 rhythm with every grain backwards, write a bare `backwards`; it prints a reminder pointing at
 `mirror`, because the two names are easy to swap.

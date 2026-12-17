@@ -5,10 +5,19 @@
 //! 1.0 (= int16 32768). The RMS is pydub's integer `audioop.rms` (see `rms_dbfs`). The integer-sample
 //! rounding of pydub's `apply_gain` is NOT modelled: the golden checks the gain decision only.
 
-/// Python `TARGET_DBFS` default (env `GRAINNEUKELN_TARGET_DBFS` in the Python, not read here).
+/// Python `TARGET_DBFS` default; `normalize_loudness` reads `GRAINNEUKELN_TARGET_DBFS` over it.
 pub const TARGET_DBFS: f64 = -16.0;
-/// Python `PEAK_DBFS` default (env `GRAINNEUKELN_PEAK_DBFS` in the Python, not read here).
+/// Python `PEAK_DBFS` default; `normalize_loudness` reads `GRAINNEUKELN_PEAK_DBFS` over it.
 pub const PEAK_DBFS: f64 = -1.0;
+
+/// Environment override for a dBFS level: a finite number is used, anything else keeps `default`.
+fn env_level(name: &str, default: f64) -> f64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(default)
+}
 
 /// RMS level in dBFS over all samples (interleaved, every channel), `-inf` for silence or empty input.
 ///
@@ -92,10 +101,13 @@ mod gain_tests {
     }
 }
 
-/// Python `normalize_loudness(seg)` with the module defaults: target RMS, peak ceiling, gain in place.
+/// Python `normalize_loudness(seg)` with the module defaults overridable by
+/// `GRAINNEUKELN_TARGET_DBFS` and `GRAINNEUKELN_PEAK_DBFS`: target RMS, peak ceiling, gain in place.
 /// Silence is left as it is.
 pub fn normalize_loudness(samples: &mut [f32]) {
-    if let Some(gain) = normalize_gain_db(samples, TARGET_DBFS, PEAK_DBFS) {
+    let target = env_level("GRAINNEUKELN_TARGET_DBFS", TARGET_DBFS);
+    let peak = env_level("GRAINNEUKELN_PEAK_DBFS", PEAK_DBFS);
+    if let Some(gain) = normalize_gain_db(samples, target, peak) {
         apply_gain_db(samples, gain);
     }
 }
