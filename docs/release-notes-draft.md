@@ -117,6 +117,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   1048576 slots and a placement at 65536 slots over the source, each with a note (or the usual "pattern not understood").
   The same 65536 placed-slot cap now applies to `euclid`, `poly` and `grid` over the source (e6906e9, d8c7f1e, and
   this release for `grid`), refusing the statement with a note naming the limit and leaving the list unchanged.
+  The merged list a `mix` builds shares the cap: a layer that would push it past 65536 is refused with a note naming
+  the statement, and the list before that `mix` stays.
 - **A tiny `speed` is refused before the phase vocoder runs** (this release): `grid 1 | speed 0.0005` used to stretch
   every grain to millions of frames and hang; stretched-grain work is now capped at 4194304 frames (`MAX_STRETCH_FRAMES`,
   about 1.5 s release on the dev host), and the run fails in milliseconds with `speed is too small: the stretched grains

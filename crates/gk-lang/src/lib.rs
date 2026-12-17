@@ -638,6 +638,25 @@ fn run(
             }
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
+                    let mut inner_notes = Vec::new();
+                    let inner = run(
+                        &sub,
+                        beat_ms,
+                        total_ms,
+                        onsets,
+                        seed_value,
+                        mix,
+                        &mut inner_notes,
+                    );
+                    // A union shares the placed-grain cap: without it, many mix statements pile
+                    // up past 65536 edits (each placement alone is capped) and render without bound.
+                    if list.len() + inner.len() > PAT_MAX_SLOTS {
+                        notes.push(format!(
+                            "'mix' (statement {}): more than {PAT_MAX_SLOTS} grains in the merged list; the list is unchanged",
+                            i + 1
+                        ));
+                        continue;
+                    }
                     // The inner script's own notes (a dropped statement) say `(statement N)` with the
                     // inner numbering; prefix the outer mix's position or the note points at the
                     // wrong outer statement (novice PROGRAM #2630: inner 'bogus 3' statement 2, outer
@@ -648,13 +667,12 @@ fn run(
                             .iter()
                             .map(|n| format!("statement {}'s inner mix: {n}", i + 1)),
                     );
-                    let before = notes.len();
-                    list.extend(run(
-                        &sub, beat_ms, total_ms, onsets, seed_value, mix, notes,
-                    ));
-                    for note in &mut notes[before..] {
-                        *note = format!("statement {}'s inner mix: {note}", i + 1);
-                    }
+                    notes.extend(
+                        inner_notes
+                            .into_iter()
+                            .map(|n| format!("statement {}'s inner mix: {n}", i + 1)),
+                    );
+                    list.extend(inner);
                 }
             }
             "slice" => {
@@ -2130,6 +2148,31 @@ mod tests {
             evaluate(&parse("grid 1 | mix \"nosuch\""), 500.0, 2000.0),
             grid
         );
+    }
+
+    #[test]
+    fn mix_past_the_merged_grain_cap_is_refused_with_a_note() {
+        // 80000 beat windows on an 11-hour source: each `grid 2` layer places 40000 grains, the
+        // first fits, the second would merge to 80000 past 65536, so it is refused and 40000 stay.
+        let beat_ms = 500.0;
+        let total_ms = 40_000_000.0;
+        let (edits, notes) = evaluate_with_notes(
+            &parse("mix \"grid 2\" | mix \"grid 2\""),
+            beat_ms,
+            total_ms,
+            &[],
+        );
+        assert_eq!(edits.len(), 40_000);
+        assert!(
+            notes.iter().any(|n| n.contains("'mix' (statement 2)")
+                && n.contains(&PAT_MAX_SLOTS.to_string())
+                && n.contains("unchanged")),
+            "{notes:?}"
+        );
+        // A single layer at the cap still works.
+        let (one, notes) = evaluate_with_notes(&parse("mix \"grid 2\""), beat_ms, total_ms, &[]);
+        assert_eq!(one.len(), 40_000);
+        assert!(notes.is_empty(), "{notes:?}");
     }
 
     #[test]
