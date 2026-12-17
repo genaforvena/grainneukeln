@@ -136,6 +136,19 @@ fn poly_streams_whose_lcm_overflows_are_dropped_with_a_note_not_a_panic() {
 }
 
 #[test]
+fn a_stretch_product_that_overflows_is_named_and_unchanged() {
+    // Two finite factors whose product is inf used to report "stretch inf" and pile at 0.
+    let (code, err) = run(
+        "stretch-inf",
+        &["-e", "grid 1 | stretch 1e308 | stretch 1e308"],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("not finite"), "{err}");
+    assert!(err.contains("unchanged"), "{err}");
+    assert!(!err.contains("stretch inf"), "{err}");
+}
+
+#[test]
 fn non_finite_accent_is_dropped_with_a_note_not_rendered_silent() {
     // `gk -e 'grid 1 | pat tresillo acc nan'` used to accept NaN and write an all-zero WAV.
     let (code, err) = run("acc-nan", &["-e", "grid 1 | pat tresillo acc nan"]);

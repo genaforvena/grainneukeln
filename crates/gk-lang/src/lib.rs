@@ -809,7 +809,24 @@ fn run(
             }
             "stretch" => {
                 if let Some(r) = parse_factor(&s.args) {
-                    mix.stretch *= r;
+                    let next = mix.stretch * r;
+                    if next.is_finite() && next > 0.0 {
+                        mix.stretch = next;
+                    } else {
+                        // Each factor is finite and positive, but their product can overflow to
+                        // inf (`stretch 1e308 | stretch 1e308` used to report "stretch inf" and
+                        // pile every grain at 0) or underflow to 0.
+                        let why = if next.is_finite() {
+                            "underflows to 0"
+                        } else {
+                            "is not finite (too large)"
+                        };
+                        notes.push(format!(
+                            "'stretch {}' (statement {}): combined with the stretch factors before it the factor {why}; the stretch is unchanged",
+                            s.args.join(" "),
+                            i + 1
+                        ));
+                    }
                 }
             }
             "band" => {
@@ -2326,6 +2343,28 @@ mod tests {
         assert_eq!(
             places("grid 1 | stretch 2 | stretch 2", 3000.0),
             places("grid 1 | stretch 4", 3000.0),
+        );
+    }
+
+    #[test]
+    fn a_stretch_product_that_overflows_is_unchanged_with_a_note() {
+        // `grid 1 | stretch 1e308 | stretch 1e308` used to make mix.stretch inf, report
+        // "stretch inf" and pile every grain at 0; the second statement is dropped with a note.
+        let script = parse("grid 1 | stretch 1e308 | stretch 1e308");
+        let (list, notes) = evaluate_with_notes(&script, 500.0, 3000.0, &[]);
+        assert_eq!(
+            list,
+            evaluate(&parse("grid 1 | stretch 1e308"), 500.0, 3000.0)
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("stretch 1e308")
+                && n.contains("not finite")
+                && n.contains("unchanged")),
+            "{notes:?}"
+        );
+        assert!(
+            !notes.iter().any(|n| n.contains("stretch inf")),
+            "{notes:?}"
         );
     }
 
