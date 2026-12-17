@@ -179,6 +179,8 @@ searches are fetched by gk itself, though YouTube refuses some videos.
 | [web/README.md](web/README.md) | the browser build |
 | [docs/MAC_TEST.md](docs/MAC_TEST.md) | a manual check for a release on an old Mac |
 
+Every parameter and script operator is in [docs/language.md](docs/language.md); there is no separate TUI guide or parameter page (the terminal UI and `amc` command line were removed on 2026-12-16).
+
 The Telegram bot [@grainneukeln_bot](https://t.me/grainneukeln_bot) does all of this for you from a
 phone chat: send it audio, a video or a YouTube link and pick a style. The bot is a separate project.
 
