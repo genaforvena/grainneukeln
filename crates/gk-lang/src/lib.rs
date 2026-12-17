@@ -1519,7 +1519,9 @@ pub fn parse(src: &str) -> Script {
                 ));
             }
         }
-        if matches!(op.as_str(), "euclid" | "pat" | "poly") && (op != "pat" || pat_resolves(&parts))
+        if matches!(op.as_str(), "euclid" | "pat" | "poly" | "mix")
+            && (op != "pat" || pat_resolves(&parts))
+            && (op != "mix" || mix_script(&parts).is_some())
         {
             last_placement = Some(index + 1);
         }
@@ -2192,6 +2194,16 @@ mod tests {
             .all(|n| !n.contains("grid replaces")));
         // A dropped pattern placed nothing, so a grid after it has nothing to replace.
         assert!(parse("pat nosuchpattern | grid 1")
+            .notes
+            .iter()
+            .all(|n| !n.contains("grid replaces")));
+        // A mix layer is a placement too: a grid after it drops the mixed grains with the same note.
+        let mixed = parse("mix \"pat tresillo\" | grid 1");
+        assert_eq!(mixed.notes.len(), 1, "{:?}", mixed.notes);
+        assert!(mixed.notes[0].contains("your pattern was dropped"));
+        assert!(mixed.notes[0].contains("grid replaces the list placed by statement 1"));
+        // A malformed mix placed nothing, so it earns no replacement note.
+        assert!(parse("mix pat | grid 1")
             .notes
             .iter()
             .all(|n| !n.contains("grid replaces")));
