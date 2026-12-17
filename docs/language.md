@@ -391,45 +391,74 @@ These eight hashes are pinned permanently in `crates/gk-cli/tests/lang_mode_pins
 **`lib` is not in the script language** (decided 2026-12-13, and the legacy `amc m lib` command was removed
 2026-12-16). Scripts do not gain a `lib` operator; `lib` clustered measured onsets across the whole source,
 which the v1 operator set does not express. It becomes a separate tool, `gk lib`, next to `gk repl`.
-The command line below is proposed by porter (2026-12-17), pending oracle's skeptic review; it is not
-implemented yet (the Rust library mixer went with the amc front ends; the goldens remain in
-`tests/reference/lib_*.json`):
+The command line below was reviewed by oracle (2026-12-17: whole-track `--tempo`, repeated `--band`, and
+the six behavioural pins below); it is not implemented yet (the Rust library mixer went with the amc
+front ends; the goldens remain in `tests/reference/lib_*.json`):
 
 ```
 gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
-                      [--slice LEN] [--env PCT] [--speed R] [--stretch R]
-                      [--backwards P] [--band LOW HIGH] [--dump-grains PATH]
+                      [--slice LEN] [--env PCT] [--speed R] [--tempo R]
+                      [--backwards P] [--band LOW HIGH]... [--dump-grains PATH]
 ```
 
-What it does: the same measured, clustered, sequenced walk as `docs/ALGORITHMS.md` §6. Cut one grain at
-each detected beat position that fits the grain length inside the source (fallback: tiled positions when
-fewer than 2 beats fit); measure each grain on four axes (spectral centroid, RMS, onset density, HPSS
-percussive ratio); rank-calibrate each axis against the grain set; k-means into K clusters (clamped to
-1..n, empty clusters dropped); then walk a distance-weighted Markov chain over the clusters (`sim` stays
-near the current cluster, `con` jumps far) and pick a random grain within each cluster until
-`M = max(1, round(total_ms / grain_len))` grains are emitted; the output is those grains in order.
-Stereo is measured on the channel mean and rendered per channel. Fewer than `max(4, K)` grains is a
-degraded run and says so.
+What it does: the same measured, clustered, sequenced walk as `docs/ALGORITHMS.md` §6. The beat grid is
+`beat_track` followed by `gk_grid::grid_ms` (the beat floor: fewer than 4 tracked beats becomes the even
+500 ms grid; a source shorter than two grid periods keeps its tracked beats as they are) before
+`grain_positions`, exactly as the script and the old `render_lib` (crates/gk-cli/src/main.rs history).
+Noise and short sources still
+produce grains; the tool never returns "no rhythm". Grain positions are grid beats that fit the grain
+inside the source (`0 <= b <= total_ms - grain_len`), with the legacy tiled-position fallback
+(`0, grain_len, 2*grain_len, ...` up to `total_ms - grain_len`) when fewer than 2 positions fit. Each
+grain is measured on four axes (spectral centroid, RMS, onset density, HPSS percussive ratio);
+rank-calibrated against the grain set; k-means into K clusters (clamped to 1..n, empty clusters dropped);
+then a distance-weighted Markov chain over the clusters (`sim` stays near the current cluster, `con`
+jumps far) picks a random grain within each cluster until
+`M = max(1, round(total_ms / grain_len))` grains are emitted, rounded half-to-even
+(`round_ties_even`, as the old main.rs); the output is those grains in order. Stereo is measured on the
+channel mean and rendered per channel. Fewer than `max(4, K)` grains is a degraded run and says so.
 
 Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`, `--slice *1` (one beat),
-`--env 8`, `--speed 1.0`, `--stretch 1.0`, `--backwards 0`, no band, no grain log. Flags reuse the
-script's words and meanings: `--slice /2` or `--slice 250` as in `slice`; `--speed` as `speed` (per
-grain); `--stretch` as `stretch` (divides grain starts); `--backwards` as `backwards` (P drawn from the
-same seeded stream, P 0 draws nothing); `--band` as `band` (one band, as in the script). OUT writes the
-matching WAV and MP3, refuses to overwrite the source or output, creates a missing folder, and rejects an
-unknown `--flag` with exit 2, as `gk -e` does. `--dump-grains PATH` writes the same three-column edit
-list (`place_ms source_ms reversed`).
+`--env 8`, `--speed 1.0`, `--tempo 1.0`, `--backwards 0`, no band, no grain log.
+
+- `--slice LEN` takes the script's forms (`250`, `250ms`, `/N`, `*N` beats; default `*1`). One beat is
+  `gk_grains::beat_interval` (median of positive grid diffs, half-to-even) of the floored grid, falling
+  back to 120 ms when the grid has no interval (the legacy `grain_base_ms`); so `*1` is 500 ms on a floor
+  grid and 120 ms on a sub-1000 ms source with no tracked interval.
+- `--env PCT` is 0..50, as `slice`; out of range is rejected (exit 2), not clamped.
+- `--clusters K` is an integer >= 1 (legacy `lk` was 1..64; 0 is rejected, not clamped); K is then
+  clamped to 1..n against the grain count.
+- `--policy` accepts `sim` / `con` and the legacy aliases `similarity` / `contrast`.
+- `--speed R` is legacy `ss`, not script `speed`: it tempo-changes the summed int16 grain slot **after**
+  band and reverse, **before** the envelope, so each grain's rendered length and the concatenated output
+  length change. It is not slot-preserving.
+- `--tempo R` is legacy `s`, not script `stretch`: it is the whole-track pitch-preserving stage
+  (`apply_whole_track_speed`, `change_tempo` on the finished mix, which floors the float mix to int16
+  first). The script word `stretch` moves grain starts and is a different operation. Known parity caveat:
+  on row 43 `lib_s` (`s 1.3`, `env 0`) 12 of 54955 samples differ by max 5 LSB over the 4 LSB tolerance;
+  new tempo goldens pin the measured residual or declare their tolerance before comparing — do not claim
+  <=4 LSB.
+- `--band LOW HIGH` may be repeated; each flag adds one band layer, summed onto the same slot exactly as
+  the legacy `c a,b;c,d` list. One flag is one band; no flag is raw. (Multiple bands fit existing lib
+  goldens, e.g. `band_list_golden.json` and `mq_lib_ss_stereo_golden.json`; this is not open question 2.)
+- `--backwards P` draws from a separate seeded stream: grain selection draws from the `--seed` stream
+  (`lib_sequence`), reverse draws come from the salted legacy reverse stream (`reverse_draws`), `P=0`
+  draws nothing, `--backwards` is not interleaved with selection, and `reversed` in the log is that same
+  draw list. Python's reverse coin was unseeded (ALGORITHMS.md §7.5), so reversed bytes are Rust-stable,
+  not Python byte-parity.
+- `--dump-grains PATH` writes the three-column edit list (`place_ms source_ms reversed`) on the legacy
+  slot grid: `place_ms = i * grain_len`. That is the pre-speed, pre-tempo slot time, not where the grain
+  lands in the output: actual starts diverge when `--speed != 1` (lengths change) or `--tempo != 1`
+  (whole-track stretch). Pinned to the legacy slot grid; no true-output-start golden.
+
+OUT writes the matching WAV and MP3, refuses to overwrite the source or output, creates a missing folder,
+and rejects an unknown `--flag` with exit 2, as `gk -e` does.
 
 ```
 gk lib song.mp3 out.wav                              # sim, 6 clusters (bot ls)
 gk lib song.mp3 out.wav --policy con --clusters 8    # glitchy jumps (bot lc)
 gk lib song.mp3 out.wav --slice /2 --env 0 --backwards 0.5 --seed 7
+gk lib song.mp3 out.wav --band 0 1000 --band 1000 15000 --tempo 1.3
 ```
-
-Points for the oracle's review: (a) legacy `amc s` pitch-stretched the finished mix, while the script
-word `stretch` moves grain starts; `--stretch` above keeps the script meaning so the tool renders through
-the same edit list — say if the old whole-track stage should return instead; (b) one `--band` replaces
-the old overlaid multi-band `c` list in v1 (same gap as open question 2).
 
 Recipes that use `snap s 0.95 env 12` (grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be scripted in v1 once L2 lands. Anything outside the list above stays on the CLI flags.
@@ -444,8 +473,8 @@ an unreadable source fails the script; the CLI keeps writing a 16-bit WAV and a 
 Still open:
 
 1. `lib` mode (bot `ls`/`lc`): a separate `gk lib` tool, not a script operator (decided 2026-12-13; the
-   command line is proposed above, 2026-12-17). Open: oracle's skeptic review of that command line and
-   its implementation; the two questions to settle are `--stretch`'s meaning and single vs overlaid bands.
+   command line above was reviewed by oracle 2026-12-17: `--tempo` is the whole-track stage, `--band`
+   repeats). Open: the implementation and its verification against `tests/reference/lib_*.json`.
 2. The band form of `pr` (`4:1-2000`) and two-source layers: the band is written (`band LOW HIGH`, one band for every
    grain, above), but `pr`'s per-stream band and a `source2` name are not. Needed for multi-band recipes.
 3. `grid` default window for the `q` presets (`tr`, `bm`): the bot's words do not name one; L2 reads the
