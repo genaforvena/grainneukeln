@@ -215,6 +215,7 @@ The built-in pattern names (cycle in beats, slot skeleton): `tresillo` (2, `x..x
 `pat list` is not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note; use the names above.
 To get fewer hits (there is no `sparse` operator): use a smaller K in `euclid K N`, a longer cycle for the same
 hits (`pat x... cyc 2` instead of `pat x...`), or `mute` the beats you do not want (`grid 2 | pat tresillo | mute 1`).
+Writing `sparse` is dropped with a note that says the same (novice LANGUAGE #2708).
 
 **`poly A against B …`** runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them.
 Example: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream divides every beat into its count of hits,

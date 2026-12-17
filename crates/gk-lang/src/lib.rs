@@ -1382,6 +1382,9 @@ fn cut_hint(op: &str) -> Option<String> {
         "shuffle" => {
             "not an operator: 'seed N' makes the draws reproducible; there is no shuffle step"
         }
+        "sparse" => {
+            "no 'sparse' operator: use a smaller K in 'euclid K N', a longer cycle for the same hits ('pat x... cyc 2'), or 'mute' beats you do not want"
+        }
         "randomize" | "randomise" | "random" => {
             "not an operator: 'pick random' chooses source positions at random (seeded by 'seed N')"
         }
@@ -2940,22 +2943,20 @@ mod tests {
 
     #[test]
     fn common_wrong_words_point_at_the_right_operator() {
-        let s = parse("grid 1 | slower 2 | reverse 0.5 | flip | sparse");
+        let s = parse("grid 1 | slower 2 | reverse 0.5 | flip");
         assert_eq!(
             s.notes,
             [
                 "'slower 2' (statement 2): unknown operator 'slower' (dropped); did you mean 'stretch'?",
                 "'reverse 0.5' (statement 3): unknown operator 'reverse' (dropped); did you mean 'backwards'?",
                 "'flip' (statement 4): unknown operator 'flip' (dropped); did you mean 'mirror'?",
-                // A word with no operator behind it gets no hint (novice DM 1586: 'sparse' is not an operator).
-                "'sparse' (statement 5): unknown operator 'sparse' (dropped)",
             ]
         );
     }
 
     #[test]
     fn cut_words_say_what_to_write_instead() {
-        let s = parse("grid 1 | shuffle | repeat 2 | layer | random");
+        let s = parse("grid 1 | shuffle | repeat 2 | layer | random | sparse");
         assert_eq!(
             s.notes,
             [
@@ -2963,6 +2964,7 @@ mod tests {
                 "'repeat 2' (statement 3): unknown operator 'repeat' (dropped); not in v1: write the slots twice in one string, e.g. 'pat x..x..x.x..x..x.'",
                 "'layer' (statement 4): unknown operator 'layer' (dropped); use 'mix \"...\"' to layer a second script",
                 "'random' (statement 5): unknown operator 'random' (dropped); not an operator: 'pick random' chooses source positions at random (seeded by 'seed N')",
+                "'sparse' (statement 6): unknown operator 'sparse' (dropped); no 'sparse' operator: use a smaller K in 'euclid K N', a longer cycle for the same hits ('pat x... cyc 2'), or 'mute' beats you do not want",
             ]
         );
         assert_eq!(s.statements.len(), 1, "only grid runs");
