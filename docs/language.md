@@ -33,6 +33,32 @@ per channel per grain, so its grains have no single `src_ms`. Decided: a list is
 unless the mode draws per channel; `rw` yields one edit list per channel. `out_ms` in `rw` is cumulative over
 the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous one ended, across windows.
 
+## Common wishes (quick answers)
+
+What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
+
+- **Slower** (hits further apart, longer output): `stretch 0.5` is half speed, `stretch 2` twice as fast.
+  `speed 0.5` changes only each grain's playback (pitch kept), not the hit times: `speed 0.5` makes grains
+  sound longer, `stretch 0.5` makes the mix slower. For slower *and* longer grains, use both.
+- **Faster**: `stretch 2` (whole mix) or `speed 2` (per grain).
+- **Sparser** (fewer hits): smaller K in `euclid K N` (`euclid 3 8` -> `euclid 2 8`), a longer cycle for the
+  same pattern (`pat x... cyc 2`), or `mute 1` to drop beat 1 of each cycle (`grid 2 | pat tresillo | mute 1`).
+  There is no `sparse` operator; `sparse` is dropped with a note saying the same (see `euclid` and `pat` below).
+- **Denser** (more hits): larger K in `euclid K N` (`euclid 5 8`), a shorter cycle (`pat tresillo cyc 1`), or
+  `grid 1 fill` to pack grains across each beat window.
+- **Longer or shorter grains**: `slice LEN` before the placement, e.g. `slice 400 | grid 1`.
+- **Louder (that sticks)**: every export is loudness-normalized, so a `gain` on the only layer is undone on
+  export. To make the file itself louder or quieter, set the normalization target in the environment:
+  `GRAINNEUKELN_TARGET_DBFS=-6 gk -e 'grid 1' song.mp3 out.wav` (default -16 dBFS RMS); the peak ceiling is
+  `GRAINNEUKELN_PEAK_DBFS` (default -1 dBFS, finite numbers only, invalid values keep the default). There is
+  no `volume` or `louder` script operator. `gain` is for balance inside a mix or between grains, e.g.
+  `grid 1 | pat tresillo | mix "pat bembe | gain 0.5"`.
+- **Reverse the sound, not the rhythm**: `backwards` (each grain plays backwards, hits stay); `mirror`
+  reverses the order of hits.
+- **Two rhythms at once**: `mix "pat bembe"` (layers add up, same time doubles) or `poly 4 against 3` (phasing).
+- **Band-pass / fit-to-slot** (rarely wanted, listed for completeness): `band LOW HIGH` filters every grain;
+  `snap` stretches each grain to its slot.
+
 ## Syntax
 
 - A script is statements separated by `|` (one line) or by newlines (a file). `#` starts a comment to the
