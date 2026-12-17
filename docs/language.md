@@ -89,6 +89,11 @@ Example:
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
 
+SOURCE is read as a local file when it exists or looks like a path (path prefix `./`, `/`, `~/`, a
+trailing slash, or any file extension such as `notes.txt`); a path-like source is never searched on
+YouTube and a missing or non-audio one stops with `cannot read source …`. Only other text is an
+`artist - track` search; `http://` and `https://` URLs are downloaded directly.
+
 
 The REPL (`gk repl SOURCE OUTDIR`)
 is the terminal form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened

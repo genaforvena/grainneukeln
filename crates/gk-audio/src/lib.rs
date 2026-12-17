@@ -364,12 +364,17 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
-    if let Ok(meta) = std::fs::metadata(path) {
-        if meta.is_file() && meta.len() == 0 {
-            return Err(AudioError::Decode(
-                "the file is empty (0 bytes), so there is no audio in it".to_string(),
-            ));
+    match std::fs::metadata(path) {
+        Ok(meta) => {
+            if meta.is_file() && meta.len() == 0 {
+                return Err(AudioError::Decode(
+                    "the file is empty (0 bytes), so there is no audio in it".to_string(),
+                ));
+            }
         }
+        // A missing source is a missing file whatever its extension, not "unsupported audio".
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(AudioError::Io(e)),
+        Err(_) => {}
     }
     match ext.as_str() {
         "wav" => read_wav(path),

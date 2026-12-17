@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A path-like SOURCE is a file, never a YouTube search** (novice PROGRAM #2722): `notes.txt` and
+  `nosuch.txt` used to print `Searching YouTube for "notes.txt"…` and start a download. An existing
+  path, a path prefix (`./`, `/`, `~/`), a trailing slash, or a last component with any extension
+  is now routed to the file reader; dotted or slashed free text with spaces such as `Mr. Brightside`
+  or `AC/DC Thunderstruck` still searches. A missing file now reports `cannot read source …: no such
+  file` whatever its extension instead of `unsupported audio`. Tests in `crates/gk-cli/src/source.rs`.
+
 - **`poly` off-beat slots round like `mirror` and `mute`:** `poly_places` computed a stream hit as
   `(cycle + j * per_hit / lcm) * beat_ms`, which drifts from the canonical `(index / lcm) * beat_ms`
   used by `mirror`, `mute`, `pat` and `grid`. On a 1002.9 ms beat, `poly 3 against 4` placed slot 20

@@ -83,6 +83,11 @@ For a different take each time, write a different seed: `seed 7 | grid 2 | pick 
 written as the next free `OUTDIR/001.wav`, `002.wav`, … (`:q` quits; `gk repl --play` also plays each
 take). `gk -e -` and `gk run - SOURCE OUT` read the script from standard input.
 
+SOURCE is a local file when it names an existing path or looks like one (a path prefix such as `./`,
+`/` or `~/`, a trailing slash, or any file extension, not only audio). A path-like source is never
+searched on YouTube: if it is missing or not audio, gk stops with `cannot read source …`. Other text
+is an `artist - track` search, and `http://` or `https://` URLs are downloaded directly.
+
 ## The language in one screen
 
 Statements fall into four kinds, and they run left to right:

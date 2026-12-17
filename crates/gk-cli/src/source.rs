@@ -51,7 +51,7 @@ fn resolve_with(
             "UNKNOWN: {text} is a directory, not an audio file; give a file, a YouTube URL or search words"
         ));
     }
-    if gk_youtube::is_local_path(text) {
+    if source_is_path(text) {
         return Ok(PathBuf::from(text));
     }
     println!("Searching YouTube for “{text}”…");
@@ -87,6 +87,34 @@ fn resolve_with(
     download(&chosen.url, &downloads)
 }
 
+/// True when SOURCE names a local file rather than `artist - track` search text. Beyond the reference's
+/// audio-extension rule, a path-like argument is always a file: an existing path, an absolute or explicit
+/// relative path, a trailing separator, or a last component with any extension (`notes.txt`, `nosuch.txt`).
+/// A dotted free-text query such as "Mr. Brightside" has whitespace after the dot, so it stays a search.
+fn source_is_path(text: &str) -> bool {
+    if gk_youtube::is_local_path(text) {
+        return true;
+    }
+    let path = Path::new(text);
+    if path.is_absolute() || path.exists() {
+        return true;
+    }
+    if text.starts_with('\\') || text.ends_with(['/', '\\']) {
+        return true;
+    }
+    let last = text.rsplit(['/', '\\']).next().unwrap_or(text);
+    if last.rfind('.').is_some_and(|dot| {
+        dot > 0 && !last[dot + 1..].is_empty() && !last[dot + 1..].contains(char::is_whitespace)
+    }) {
+        return true;
+    }
+    // `dir/name` without an extension is a path when its parent directory exists.
+    text.contains(['/', '\\'])
+        && path
+            .parent()
+            .is_some_and(|p| !p.as_os_str().is_empty() && p.exists())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +146,43 @@ mod tests {
             None,
         );
         assert_eq!(got, Ok(PathBuf::from("song.mp3")));
+    }
+
+    #[test]
+    fn a_path_like_source_is_a_file_even_with_another_extension_or_missing() {
+        for src in [
+            "notes.txt",
+            "nosuch.txt",
+            "my notes.txt",
+            "./notes",
+            "take/",
+        ] {
+            let got = resolve_with(
+                &|_, _| panic!("no search for path-like {src}"),
+                &no_download,
+                src,
+                Path::new("out.wav"),
+                None,
+            );
+            assert_eq!(got, Ok(PathBuf::from(src)), "{src}");
+        }
+    }
+
+    #[test]
+    fn dotted_or_slashed_search_text_still_searches() {
+        for q in ["Mr. Brightside", "AC/DC Thunderstruck"] {
+            let got = resolve_with(
+                &|got, _| {
+                    assert_eq!(got, q);
+                    Ok(Vec::new())
+                },
+                &no_download,
+                q,
+                Path::new("out.wav"),
+                None,
+            );
+            assert_eq!(got, Err(String::new()), "{q}");
+        }
     }
 
     #[test]
