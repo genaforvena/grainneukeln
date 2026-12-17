@@ -1120,12 +1120,23 @@ fn mirror(list: &mut [Edit], cycle: Option<Cycle>) {
         // `-302 ...`, which the renderer silently clamped to 0): reflect within the cycle so the
         // slot mapping is unchanged for every hit on the grid and mirror stays an involution.
         let d = c.cycle_ms - c.slot_ms - offset;
-        let mirrored = if d < 0.0 && d > -0.51 {
+        let mut mirrored = if d < 0.0 && d > -0.51 {
             0.0
         } else {
             d.rem_euclid(c.cycle_ms)
         };
-        e.place_ms = (base + mirrored).round() as i64;
+        // With dense slots (`euclid 1000 1000` at a 395 ms beat has a 0.395 ms slot) the
+        // reflection of a cycle-start hit lands at cycle - slot, which rounds up to the next
+        // cycle's first millisecond. Without wrapping it left its cycle, extended the render
+        // (`... | mirror` reached 6320 ms on a 6 s source) and mirror twice drifted a cycle
+        // further. Wrap the rounded result into the same cycle; dense cycle-start hits already
+        // collide there with the rounded last slot, so they stay put and mirror is an involution.
+        let mut place = (base + mirrored).round() as i64;
+        if place >= (base + c.cycle_ms).round() as i64 {
+            mirrored -= c.cycle_ms;
+            place = (base + mirrored).round() as i64;
+        }
+        e.place_ms = place;
     }
     list.sort_by_key(|e| e.place_ms);
 }
@@ -3340,6 +3351,20 @@ mod tests {
         let twice = parse(&format!("{source} | mirror | mirror"));
         let original = evaluate(&parse(source), 500.0, 2000.0);
         assert_eq!(evaluate(&twice, 500.0, 2000.0), original);
+    }
+
+    #[test]
+    fn mirror_dense_slots_stay_inside_their_cycle_and_double_back() {
+        // euclid 1000 1000 at a 395 ms beat has a 0.395 ms slot. A hit at a cycle start used to
+        // reflect to cycle - slot, round up to the next cycle's start, extend the list past the
+        // source, and drift another cycle on the second mirror.
+        let original = evaluate(&parse("euclid 1000 1000"), 395.0, 2000.0);
+        let once = evaluate(&parse("euclid 1000 1000 | mirror"), 395.0, 2000.0);
+        let twice = evaluate(&parse("euclid 1000 1000 | mirror | mirror"), 395.0, 2000.0);
+        let last_cycle_end = (6.0 * 395.0_f64).round() as i64;
+        assert!(once.iter().all(|e| e.place_ms < last_cycle_end), "{once:?}");
+        assert_eq!(once.len(), original.len());
+        assert_eq!(twice, original);
     }
 
     #[test]

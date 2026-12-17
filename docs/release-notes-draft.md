@@ -15,7 +15,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   past the cycle's start, so a grain mixed from a layer with a different cycle
   (`grid 1 | mix "pat xx..x... cyc 4" | mirror`) no longer logs a negative `place_ms` that the
   renderer clamps to 0, and a cycle-boundary grain rounded down by up to 0.5 ms mirrors inside
-  its own cycle. Mirror twice still returns the original list; docs/language.md says so.
+  its own cycle. Dense slots (a 0.395 ms slot in `euclid 1000 1000` at a 395 ms beat) whose
+  reflection rounded up to the next cycle's first millisecond used to leave the cycle, extend the
+  render (6320 ms on a 6 s source) and drift on the second `mirror`; they now wrap inside their
+  cycle, so mirror twice returns the original list and the length is kept. Unit test
+  `mirror_dense_slots_stay_inside_their_cycle_and_double_back`; docs/language.md says so.
 
 - **`gain R` scales a placed grain's level** (oracle #2704/#2705): the 15th script operator sets a
   linear amplitude factor (> 0) on the grains already placed, last wins (`grid 1 | pat tresillo |
