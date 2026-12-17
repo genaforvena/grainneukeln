@@ -31,27 +31,35 @@ jobs:
             asset: grainneukeln-linux-x64
             builder: cargo
             deployment: ""
+            smoke: true
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
             asset: grainneukeln-linux-arm64
             # No native arm64 musl linker on the x86_64 runner: cross builds it in its container.
             builder: cross
             deployment: ""
+            smoke: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: grainneukeln-windows-x64
             builder: cargo
             deployment: ""
+            smoke: true
           - os: macos-15-intel
             target: x86_64-apple-darwin
             asset: grainneukeln-macos-x64
             builder: cargo
             deployment: "10.13"
-          - os: macos-latest
+            smoke: true
+          - # The hosted macos-latest arm64 pool drops jobs before acquisition
+            # (runs 50084449337, 50089273435); cross-build from Intel as rust.yml
+            # cross-checks the target, and the binary cannot run on this runner.
+            os: macos-15-intel
             target: aarch64-apple-darwin
             asset: grainneukeln-macos-arm64
             builder: cargo
             deployment: "11.0"
+            smoke: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -119,7 +127,7 @@ jobs:
         run: python3 .github/verify_macos_min.py dist/${{ matrix.asset }} ${{ matrix.deployment }}
 
       - name: Smoke test (native targets)
-        if: matrix.builder == 'cargo' && runner.os != 'Windows'
+        if: matrix.builder == 'cargo' && runner.os != 'Windows' && matrix.smoke != false
         shell: bash
         run: |
           bin=target/${{ matrix.target }}/release/gk
