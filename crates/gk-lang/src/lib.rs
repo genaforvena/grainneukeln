@@ -3499,6 +3499,16 @@ mod tests {
             notes("mute 2"),
             ["'mute 2': mute needs a grid, euclid, poly or pat before it; the list is unchanged"]
         );
+        // `mix` adds layers but does not change the window: the outer `grid 1` stays 1 beat even
+        // though the inner `pat` is 2 beats, and a bare `mix` leaves no window at all.
+        assert_eq!(
+            notes("grid 1 | mix \"pat x... cyc 2\" | mute 2"),
+            ["'mute 2': beat 2 is past the window (it has beats 1 to 1); that beat is ignored"]
+        );
+        assert_eq!(
+            notes("mix \"pat tresillo\" | mute 1"),
+            ["'mute 1': mute needs a grid, euclid, poly or pat before it; the list is unchanged"]
+        );
         assert_eq!(places("grid 1 | mute 2", 2000.0).len(), 4);
     }
 
@@ -3655,6 +3665,12 @@ mod tests {
     fn mirror_grid_is_unchanged_and_no_cycle_leaves_the_list_alone() {
         assert_eq!(places("grid 1 | mirror", 2000.0), places("grid 1", 2000.0));
         assert!(places("mirror", 2000.0).is_empty());
+        // A mix does not set the window, so a script whose only placement is inside `mix` has
+        // no cycle for mirror to reflect in.
+        assert_eq!(
+            places("mix \"pat tresillo\" | mirror", 2000.0),
+            places("mix \"pat tresillo\"", 2000.0)
+        );
     }
 
     #[test]
