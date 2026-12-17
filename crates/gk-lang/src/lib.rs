@@ -1103,10 +1103,24 @@ fn mirror(list: &mut [Edit], cycle: Option<Cycle>) {
     }
     for e in list.iter_mut() {
         let t = e.place_ms as f64;
-        let base = (t / c.cycle_ms).floor() * c.cycle_ms;
+        // Placements are rounded to whole ms, so a grain at a cycle boundary can sit up to 0.5 ms
+        // below it (beat 604.3: cycle 2417.2 ms, a hit at 2417). Flooring `t / cycle` put that
+        // grain at the previous cycle's end and mirror moved it to a negative time; the cycle index
+        // is the rounded boundary instead.
+        let base = ((t + 0.5) / c.cycle_ms).floor() * c.cycle_ms;
         let offset = t - base;
-        let mirrored = base + c.cycle_ms - c.slot_ms - offset;
-        e.place_ms = mirrored.round() as i64;
+        // A `mix` layer can add grains whose own cycle differs from the list's cycle (the last
+        // placement's), so a grain's offset can pass the cycle's last slot. Reflecting past the
+        // cycle start put it before 0 ms (`grid 1 | mix "pat xx..x... cyc 4" | mirror` logged
+        // `-302 ...`, which the renderer silently clamped to 0): reflect within the cycle so the
+        // slot mapping is unchanged for every hit on the grid and mirror stays an involution.
+        let d = c.cycle_ms - c.slot_ms - offset;
+        let mirrored = if d < 0.0 && d > -0.51 {
+            0.0
+        } else {
+            d.rem_euclid(c.cycle_ms)
+        };
+        e.place_ms = (base + mirrored).round() as i64;
     }
     list.sort_by_key(|e| e.place_ms);
 }
@@ -3280,5 +3294,37 @@ mod tests {
             places("pat tresillo | mirror 2", 2000.0),
             places("pat tresillo", 2000.0)
         );
+    }
+
+    #[test]
+    fn mirror_stays_inside_the_cycle_for_a_mixed_layer_with_another_cycle() {
+        // The outer `grid 1` cycle is 500 ms (one slot); the inner `pat ... cyc 4` has a hit at
+        // 125 ms, a quarter of the outer cycle. Reflecting past slot 0 used to log -125 ms
+        // (`grid 1 | mix "pat xx.............. cyc 4" | mirror` logged -302 on the beat fixture),
+        // which the renderer silently clamped to 0. It now reflects within the cycle: 125 -> 375.
+        let source = "grid 1 | mix \"pat xx.............. cyc 4\"";
+        let one = parse(&format!("{source} | mirror"));
+        let edits = evaluate(&one, 500.0, 2000.0);
+        assert!(edits.iter().all(|e| e.place_ms >= 0), "{edits:?}");
+        assert!(edits.iter().any(|e| e.place_ms == 375), "{edits:?}");
+        assert!(!edits.iter().any(|e| e.place_ms == 125), "{edits:?}");
+        // Mirror is still an involution over the merged list (the mixed grain goes back to 125).
+        let twice = parse(&format!("{source} | mirror | mirror"));
+        let original = evaluate(&parse(source), 500.0, 2000.0);
+        assert_eq!(evaluate(&twice, 500.0, 2000.0), original);
+    }
+
+    #[test]
+    fn mirror_twice_is_the_list_back_at_a_fractional_beat() {
+        for beat in [500.0, 603.9, 604.3] {
+            let back = evaluate(&parse("pat tresillo cyc 4 | mirror | mirror"), beat, 4000.0);
+            let original = evaluate(&parse("pat tresillo cyc 4"), beat, 4000.0);
+            assert_eq!(back, original, "beat {beat}");
+            let once = evaluate(&parse("pat tresillo cyc 4 | mirror"), beat, 4000.0);
+            assert!(
+                once.iter().all(|e| e.place_ms >= 0),
+                "beat {beat}: {once:?}"
+            );
+        }
     }
 }

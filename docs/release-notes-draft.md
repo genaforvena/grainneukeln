@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`mirror` never lands a grain before 0 ms:** it reflects within the rounded cycle and wraps
+  past the cycle's start, so a grain mixed from a layer with a different cycle
+  (`grid 1 | mix "pat xx..x... cyc 4" | mirror`) no longer logs a negative `place_ms` that the
+  renderer clamps to 0, and a cycle-boundary grain rounded down by up to 0.5 ms mirrors inside
+  its own cycle. Mirror twice still returns the original list; docs/language.md says so.
+
 - **`gain R` scales a placed grain's level** (oracle #2704/#2705): the 15th script operator sets a
   linear amplitude factor (> 0) on the grains already placed, last wins (`grid 1 | pat tresillo |
   gain 0.5`); inside `mix "..."` it changes only that layer (`mix "pat bembe | gain 0.5"`), and after

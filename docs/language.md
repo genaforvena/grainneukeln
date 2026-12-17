@@ -240,7 +240,7 @@ Examples: `backwards` (every grain), `backwards 0.2` (about a fifth). Status: wr
 `seed` stream; the hits keep their order. P outside 0..1 or not a number leaves the list alone.
 
 **`mirror`** the hits change places in time (the first becomes the last); each grain keeps its own direction. It re-times the hits, so it does not keep the rhythm: do not use it to play sounds backwards (write `backwards` for that).
-Example: `mirror` turns tresillo `x..x..x.` into `.x..x..x`. Status: written in gk-lang; mirror twice gives the list back. With
+Example: `mirror` turns tresillo `x..x..x.` into `.x..x..x`. Status: written in gk-lang; mirror twice gives the list back. Each grain reflects inside its own cycle (the last placement's cycle, rounded to whole ms), so a grain added by a `mix` layer with a different cycle reflects within that cycle instead of landing before 0 ms. With
 nothing placed yet, or with an argument, it leaves the list alone.
 
 **`mix "SCRIPT"`** adds the placements of a quoted script to the current list, sorted by output time. It is a plain union: two grains on the same time both play (that spot is louder), unlike `poly`, where hits on the same time are one grain. One level only: a `mix` inside the quoted script is refused with a note that names the inner mix, and the list is unchanged (write the inner part without `mix`).
