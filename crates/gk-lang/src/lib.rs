@@ -465,14 +465,19 @@ pub fn evaluate_with_band(
             "stretch {}: {piled} grain(s) now start at 0 ms; the grains pile up (a smaller factor keeps them apart)",
             mix.stretch
         ));
-    } else if list.is_empty() && total_ms > 0.0 && (total_ms / mix.stretch).round() as i64 == 0 {
+    } else if list.is_empty()
+        && total_ms.round() > 0.0
+        && (total_ms / mix.stretch).round() as i64 == 0
+    {
         // No placement (or no grains): the pile-up count above has nothing to count, but the
         // factor still collapses every possible start time in this source to 0 ms, so name it
         // instead of showing only the missing-placement refusal (novice PROGRAM #2677).
+        // A source whose own rounded length is 0 ms (under ~0.5 ms) is not blamed on the factor
+        // (oracle edge on #2677: an 8-sample 0.36 ms WAV with `stretch 1` said "stretch 1").
         notes.push(format!(
             "stretch {}: every start time in this {} ms source lands on 0 ms; the grains pile up (a smaller factor keeps them apart)",
             mix.stretch,
-            total_ms.floor() as i64
+            total_ms.round() as i64
         ));
     }
     ((list, notes), mix.band)
@@ -1743,6 +1748,13 @@ mod tests {
         // A factor that leaves some of a long source apart is not flagged here either.
         let (_, long) = evaluate_with_notes(&parse("stretch 0.5"), 500.0, 24_000.0, &[]);
         assert!(long.is_empty(), "{long:?}");
+        // A sub-millisecond source whose own rounded length is 0 ms (an 8-sample 0.36 ms WAV,
+        // oracle edge on #2677) is not blamed on the factor, even `stretch 1`.
+        for factor in ["1", "10000"] {
+            let (_, tiny) =
+                evaluate_with_notes(&parse(&format!("stretch {factor}")), 500.0, 0.36, &[]);
+            assert!(tiny.is_empty(), "{factor}: {tiny:?}");
+        }
     }
 
     #[test]
