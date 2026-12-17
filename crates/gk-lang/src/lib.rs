@@ -354,7 +354,7 @@ fn pat_grid(
         .map(|(slot, t)| {
             let mut e = slot_edit(t.round() as i64, grain);
             if let Some(map) = map {
-                e.accent_db = map[slot % map.len()];
+                e.accent_db = map[(slot % pattern.len()) % map.len()];
             }
             e
         })
@@ -1999,6 +1999,23 @@ mod tests {
         assert_eq!(accent(0), [0, -9, 0, 0, -9, 0]);
         // rot 1 moves the hits to slots 2, 5, 7, and the accent map rotates with them.
         assert_eq!(accent(1), [-9, 0, 0, -9, 0, 0]);
+        // The map is keyed by the hit's slot in its cycle, then cycled over the map: `x.x.` is 4
+        // slots with hits at 0 and 2, so a 3-entry map gives the same [0, -3] every cycle instead
+        // of drifting across the pattern boundary (four 1-beat cycles over 2000 ms = eight hits).
+        let drift = pat_places(
+            "x.x.",
+            None,
+            0,
+            Some("0,-9,-3"),
+            500.0,
+            2000.0,
+            Grain::default_for(500.0),
+        )
+        .unwrap()
+        .iter()
+        .map(|e| e.accent_db as i64)
+        .collect::<Vec<_>>();
+        assert_eq!(drift, [0, -3, 0, -3, 0, -3, 0, -3]);
         // A library name brings its own accent map when none is given (docs/PARAMETERS.md).
         let named = evaluate(&parse("grid 1 | pat bembe"), 500.0, 2000.0);
         assert!(named.iter().any(|e| e.accent_db != 0.0), "{named:?}");
