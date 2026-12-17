@@ -1552,6 +1552,28 @@ pub fn parse(src: &str) -> Script {
                 } else {
                     format!(" {rest}")
                 };
+                // A valid pattern with malformed options is an option problem, not a pattern
+                // problem: `pat bembe cyc 0` or `pat bembe acc ""` should not suggest a pattern name.
+                let spec_valid = parts
+                    .first()
+                    .is_some_and(|w| crate::pattern::parse_pattern(pat_spec(w)).is_ok());
+                let glued = matches!(parts.as_slice(), [_, extra, ..] if OPERATORS.contains(&extra.as_str()))
+                    || matches!(parts.as_slice(), [_, count, ..] if count.parse::<f64>().is_ok());
+                if spec_valid && !glued {
+                    let reason = match pat_args(&parts) {
+                        Some((spec, cyc, rot, acc)) => {
+                            match crate::pattern::resolve_pattern(spec, cyc, rot, acc.as_deref()) {
+                                Err(e) => format!(": {e}"),
+                                Ok(_) => String::new(),
+                            }
+                        }
+                        None => String::new(),
+                    };
+                    script.notes.push(format!(
+                        "{at}: bad pat option{reason} (dropped); check the pat options: cyc C, rot N, acc K1,K2,..."
+                    ));
+                    continue;
+                }
                 let hint = match parts.as_slice() {
                     [spec, extra, ..] if OPERATORS.contains(&extra.as_str()) => {
                         format!(
@@ -1562,11 +1584,6 @@ pub fn parse(src: &str) -> Script {
                         format!("; pat takes one pattern: did you mean 'pat {spec} | euclid {count}{rest}'?")
                     }
                     _ => match parts.first() {
-                        // The pattern itself is fine, so the options are at fault: suggesting
-                        // the same pattern name ("did you mean 'tresillo'?") blames the wrong word.
-                        Some(w) if crate::pattern::parse_pattern(pat_spec(w)).is_ok() => {
-                            "; check the pat options: cyc C, rot N, acc K1,K2,...".to_string()
-                        }
                         Some(w) => nearest_pattern(pat_spec(w))
                             .map(|name| format!("; did you mean '{name}'?"))
                             .unwrap_or_default(),
@@ -2182,6 +2199,41 @@ mod tests {
         );
         assert!(
             !bad.notes[0].contains("did you mean 'tresillo'"),
+            "{:?}",
+            bad.notes
+        );
+        // The note names the option problem itself and never says the pattern was not understood.
+        let cases = [
+            ("grid 1 | pat bembe cyc 0", "cyc must be a finite value > 0"),
+            ("grid 1 | pat bembe acc \"\"", "empty accent map"),
+            ("grid 1 | pat bembe acc 0, -6 extra", "is not a dB number"),
+        ];
+        for (script, reason) in cases {
+            let bad = parse(script);
+            assert_eq!(bad.notes.len(), 1, "{script}: {:?}", bad.notes);
+            assert!(
+                bad.notes[0].contains("bad pat option"),
+                "{script}: {:?}",
+                bad.notes
+            );
+            assert!(bad.notes[0].contains(reason), "{script}: {:?}", bad.notes);
+            assert!(
+                !bad.notes[0].contains("pattern not understood"),
+                "{script}: {:?}",
+                bad.notes
+            );
+            assert!(
+                !bad.notes[0].contains("use a name like tresillo"),
+                "{script}: {:?}",
+                bad.notes
+            );
+        }
+        // A malformed option token (`rot` needs a whole number) is also an option error.
+        let bad = parse("grid 1 | pat tresillo rot x");
+        assert_eq!(bad.notes.len(), 1, "{:?}", bad.notes);
+        assert!(bad.notes[0].contains("bad pat option"), "{:?}", bad.notes);
+        assert!(
+            !bad.notes[0].contains("pattern not understood"),
             "{:?}",
             bad.notes
         );
