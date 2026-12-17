@@ -13,7 +13,8 @@ search/download and local decode) and the browser build. On 2026-12-16 the owner
 of the legacy `amc` command line, terminal UI, cutter, phone remote (pult), Uxn ROM control and
 series sweeps, with their crates, tests and docs (`gk-cutter`, `gk-feedback`, `gk-pult`, `gk-series`,
 `gk-tui`, `gk-uxn`, `uxn_ctrl/`). The library mixer (`crates/gk-mix`) was restored on 2026-12-17 as
-`gk lib` (`crates/gk-cli/src/lib_cmd.rs`), not as a script operator.
+`gk lib` (`crates/gk-cli/src/lib_cmd.rs`), not as a script operator; its levelled output matches all
+five m1/stereo goldens exactly (oracle commit 2c08bcb).
 `docs/parity-matrix.md` is the oracle-owned historical checklist; rows for removed surfaces are
 superseded by this owner decision.
 
