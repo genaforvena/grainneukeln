@@ -115,6 +115,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **An absurd pattern returns instead of hanging** (a8cd2d1): `pat +9999999999,1` used to build a ten-gigabyte
   slot vector and `pat x cyc 0.00001` used to place millions of grains for minutes; the pattern length is capped at
   1048576 slots and a placement at 65536 slots over the source, each with a note (or the usual "pattern not understood").
+  The same 65536 placed-slot cap now applies to `euclid` and `poly` over the source (e6906e9, d8c7f1e), refusing the
+  statement with a note naming the limit and leaving the list unchanged.
+- **A tiny `speed` is refused before the phase vocoder runs** (this release): `grid 1 | speed 0.0005` used to stretch
+  every grain to millions of frames and hang; stretched-grain work is now capped at 4194304 frames (`MAX_STRETCH_FRAMES`,
+  about 1.5 s release on the dev host), and the run fails in milliseconds with `speed is too small: the stretched grains
+  total N frames ... past the 4194304-frame stretch-work limit; use a larger speed`. `speed 0.0005` still parses.
+- **`sparse` is dropped with a hint** (a58b76b): the note says there is no `sparse` and points at a smaller euclid K,
+  a longer `pat` cycle, or `mute`.
 - **`band` in scripts** (ec7a6ab): `band LOW HIGH` band-passes every grain with the same pydub-order filter the legacy `amc c` used, `band raw`
   turns it off, and a malformed band is dropped with a note that says the band is unchanged. It changes the audio only;
   the `--dump-grains` log is the same with and without it.

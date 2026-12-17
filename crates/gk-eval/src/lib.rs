@@ -19,6 +19,47 @@ use gk_lang::Edit;
 /// (A browser has a tighter memory budget than this; gk-web checks its own.)
 pub const MAX_RENDER_FRAMES: usize = 1 << 29;
 
+/// The most frames all stretched grains of one render may add up to: 2^22 frames (about 95 s of
+/// grain audio at 44.1 kHz, ~1.5 s of release phase-vocoder work on the dev host). The output end
+/// alone does not bound this: `grid 1 | speed 0.0005` on a 1 s 8 kHz clip planned only 4M output
+/// frames but asked two grains to stretch to 4M frames each (8M total, 3.1 s release); on a long
+/// clip with many grains the total grows unbounded. Past this cap the run is refused with both
+/// numbers instead of spending minutes in `change_tempo`.
+pub const MAX_STRETCH_FRAMES: usize = 1 << 22;
+
+/// Frames one grain takes after its per-grain `speed` (0 when speed is unity, so no stretch work).
+fn stretched_grain_frames(e: &Edit, rate: u32) -> usize {
+    if e.speed_milli <= 0 || e.speed_milli == 1000 {
+        return 0;
+    }
+    let input = gk_lang::ms_to_frames(e.len_ms.max(1), rate) as f64;
+    let out = (input / (e.speed_milli as f64 / 1000.0)).round_ties_even();
+    if !out.is_finite() || out >= usize::MAX as f64 {
+        usize::MAX
+    } else {
+        out as usize
+    }
+}
+
+/// Refuse a script whose stretched grains together pass [`MAX_STRETCH_FRAMES`].
+fn check_stretch_work<'a>(
+    edits: impl IntoIterator<Item = &'a Edit>,
+    rate: u32,
+) -> Result<(), String> {
+    let mut total: usize = 0;
+    for e in edits {
+        let frames = stretched_grain_frames(e, rate);
+        total = total.saturating_add(frames);
+        if total > MAX_STRETCH_FRAMES {
+            return Err(format!(
+                "speed is too small: the stretched grains total {total} frames ({} s at {rate} Hz), past the {MAX_STRETCH_FRAMES}-frame stretch-work limit; use a larger speed",
+                total / rate as usize
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// What a script needs from its source, computed once per source (a REPL session reuses it).
 pub struct Analysis {
     pub total_ms: f64,
@@ -260,6 +301,7 @@ pub fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
             end / rate as usize
         ));
     }
+    check_stretch_work(edits, rate)?;
     Ok(end)
 }
 
@@ -384,6 +426,7 @@ pub fn render_window(
             end / rate as usize
         ));
     }
+    check_stretch_work(edits.iter().filter(|e| e.place_ms < window_ms), rate)?;
     let mut out = vec![0.0f32; end * ch];
     for e in edits {
         if e.place_ms >= window_ms {
@@ -732,6 +775,26 @@ mod tests {
         let mut slow = edit(0, 0, 100, false);
         slow.speed_milli = 500;
         assert_eq!(planned_frames(&src, &[slow]), Ok(200));
+    }
+
+    #[test]
+    fn stretch_work_past_the_limit_is_refused_with_both_numbers() {
+        // At 1000 Hz a 1000 ms grain at speed_milli 1 (0.001) stretches to 1,000,000 frames.
+        let src = ramp(10);
+        let mut slow = edit(0, 0, 1000, false);
+        slow.speed_milli = 1;
+        let under: Vec<Edit> = std::iter::repeat_n(slow, MAX_STRETCH_FRAMES / 1_000_000).collect();
+        assert_eq!(under.len(), 4, "4M frames is under the 4,194,304 cap");
+        assert!(planned_frames(&src, &under).is_ok());
+        let mut over = under;
+        over.push(slow);
+        let err = planned_frames(&src, &over).expect_err("5M frames is past the cap");
+        assert!(
+            err.contains(&MAX_STRETCH_FRAMES.to_string()),
+            "names the limit: {err}"
+        );
+        assert!(err.contains("5000000 frames"), "names the total: {err}");
+        assert!(err.contains("speed is too small"), "{err}");
     }
 
     #[test]

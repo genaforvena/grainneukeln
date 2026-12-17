@@ -165,6 +165,17 @@ fn poly_placement_past_the_slot_cap_is_refused_with_a_note() {
 }
 
 #[test]
+fn speed_work_past_the_cap_is_refused_instead_of_hanging() {
+    // 2 s silent source: grid 1 gives 4 grains of 500 ms; speed 0.0005 parses to speed_milli 1
+    // (0.001), so each stretches to 11,025,000 frames, past the 4,194,304-frame work cap.
+    let (code, err) = run("speed-work", &["-e", "grid 1 | speed 0.0005"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("speed is too small"), "{err}");
+    assert!(err.contains("stretch-work limit"), "{err}");
+    assert!(err.contains("larger speed"), "{err}");
+}
+
+#[test]
 fn a_stretch_product_that_overflows_is_named_and_unchanged() {
     // Two finite factors whose product is inf used to report "stretch inf" and pile at 0.
     let (code, err) = run(
