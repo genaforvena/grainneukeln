@@ -7,11 +7,13 @@ reason for the port.
 
 ## Scope: scripts, CLI and browser
 
-The program keeps the **gk script language and the source side of the CLI** (`gk -e`, `gk run`,
-`gk repl`, `--record`, `--list-inputs`, YouTube search/download and local decode) and the browser
-build. On 2026-12-16 the owner directed the removal of the legacy `amc` command line, terminal
-UI, cutter, phone remote (pult), Uxn ROM control and series sweeps, with their crates, tests and
-docs (`gk-cutter`, `gk-feedback`, `gk-mix`, `gk-pult`, `gk-series`, `gk-tui`, `gk-uxn`, `uxn_ctrl/`).
+The program keeps the **gk script language, the separate library mixer `gk lib` and the source side
+of the CLI** (`gk -e`, `gk run`, `gk repl`, `gk lib`, `--record`, `--list-inputs`, YouTube
+search/download and local decode) and the browser build. On 2026-12-16 the owner directed the removal
+of the legacy `amc` command line, terminal UI, cutter, phone remote (pult), Uxn ROM control and
+series sweeps, with their crates, tests and docs (`gk-cutter`, `gk-feedback`, `gk-pult`, `gk-series`,
+`gk-tui`, `gk-uxn`, `uxn_ctrl/`). The library mixer (`crates/gk-mix`) was restored on 2026-12-17 as
+`gk lib` (`crates/gk-cli/src/lib_cmd.rs`), not as a script operator.
 `docs/parity-matrix.md` is the oracle-owned historical checklist; rows for removed surfaces are
 superseded by this owner decision.
 
