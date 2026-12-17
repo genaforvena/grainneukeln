@@ -159,6 +159,11 @@ pub fn euclid_places(k: i64, n: i64, beat_ms: f64, total_ms: f64, grain: Grain) 
 /// billion never finished), so a larger count is refused with a note, as `euclid`'s steps are.
 pub const POLY_MAX_HITS: i64 = 1024;
 
+/// Largest number of streams one `poly` statement accepts. Each stream adds up to its count of
+/// hits per beat, so a thousand copies of `1024` (`poly 1024 against 1024 against …`) allocated
+/// 274 MB and ran for a second on a two-second clip; a larger count is refused with a note.
+pub const POLY_MAX_STREAMS: usize = 64;
+
 /// The streams of `poly A against B against …`: each stream is a positive count, the words between
 /// them are `against`.
 fn poly_words(args: &[String]) -> Option<Vec<i64>> {
@@ -172,6 +177,9 @@ fn poly_words(args: &[String]) -> Option<Vec<i64>> {
                 return None;
             }
         } else {
+            if counts.len() == POLY_MAX_STREAMS {
+                return None;
+            }
             let c: i64 = w.parse().ok()?;
             if c <= 0 || c > POLY_MAX_HITS {
                 return None;
@@ -1373,7 +1381,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                 .into(),
         ),
         "poly" if poly_counts(args).is_none() => Some(format!(
-            "poly takes counts joined by against, each 1 to {POLY_MAX_HITS} (poly 4 against 3); the list is unchanged"
+            "poly takes up to {POLY_MAX_STREAMS} streams of counts 1 to {POLY_MAX_HITS} joined by against (poly 4 against 3); the list is unchanged"
         )),
         "mute" if mute_beats(args).is_none() => Some(
             "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
@@ -2192,6 +2200,32 @@ mod tests {
             .any(|n| n.contains(&POLY_MAX_HITS.to_string()) && n.contains("poly")));
         // The cap itself still places.
         let at_cap = format!("grid 1 | poly {POLY_MAX_HITS} against 3");
+        assert!(!evaluate(&parse(&at_cap), 500.0, 2000.0).is_empty());
+    }
+
+    #[test]
+    fn poly_more_streams_than_the_cap_are_dropped_with_a_note() {
+        // A thousand copies of `1024` used to allocate 274 MB before dedup; the cap counts streams.
+        let many = std::iter::repeat_n("1024", POLY_MAX_STREAMS + 1)
+            .collect::<Vec<_>>()
+            .join(" against ");
+        let script = parse(&format!("grid 1 | poly {many}"));
+        let before = evaluate(&parse("grid 1"), 500.0, 2000.0).len();
+        assert_eq!(evaluate(&script, 500.0, 2000.0).len(), before);
+        assert!(
+            script
+                .notes
+                .iter()
+                .any(|n| n.contains(&POLY_MAX_STREAMS.to_string()) && n.contains("poly")),
+            "{:?}",
+            script.notes
+        );
+        let at_cap = format!(
+            "grid 1 | poly {}",
+            std::iter::repeat_n("2", POLY_MAX_STREAMS)
+                .collect::<Vec<_>>()
+                .join(" against ")
+        );
         assert!(!evaluate(&parse(&at_cap), 500.0, 2000.0).is_empty());
     }
 

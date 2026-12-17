@@ -218,7 +218,8 @@ hits (`pat x... cyc 2` instead of `pat x...`), or `mute` the beats you do not wa
 Example: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream divides every beat into its count of hits,
 the streams are merged, and hits on the same time are one grain. A slash is not used: `pr`'s band colon is a band, not a
 ratio. Replaces the list; a malformed statement leaves it alone. Each count is 1 to 1024 (`POLY_MAX_HITS`, the same
-kind of cost cap as `euclid`'s 1024 steps): a larger count is dropped with a note naming the limit.
+kind of cost cap as `euclid`'s 1024 steps) and a statement takes at most 64 streams (`POLY_MAX_STREAMS`): a larger
+count or more streams is dropped with a note naming the limit.
 
 **`mute K,K …`** removes the grains that start on the listed 1-based beats of each window; the rest of the rhythm stays.
 Example: `grid 1 | pat tresillo | mute 1` plays tresillo without its first hit. Status: written in gk-lang (golden:

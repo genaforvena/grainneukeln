@@ -136,6 +136,18 @@ fn poly_streams_whose_lcm_overflows_are_dropped_with_a_note_not_a_panic() {
 }
 
 #[test]
+fn poly_more_streams_than_the_cap_is_dropped_with_a_note() {
+    let many = std::iter::repeat_n("1024", 65)
+        .collect::<Vec<_>>()
+        .join(" against ");
+    let script = format!("grid 1 | poly {many}");
+    let (code, err) = run("poly-streams", &["-e", &script]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("64 streams"), "{err}");
+    assert!(err.contains("dropped"), "{err}");
+}
+
+#[test]
 fn a_stretch_product_that_overflows_is_named_and_unchanged() {
     // Two finite factors whose product is inf used to report "stretch inf" and pile at 0.
     let (code, err) = run(
