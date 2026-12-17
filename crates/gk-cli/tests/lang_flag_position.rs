@@ -59,3 +59,79 @@ fn script_commands_accept_global_pick_and_low_memory() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn leading_global_options_before_the_command_work() {
+    let dir = std::env::temp_dir().join(format!("gk-leading-flags-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let script_file = dir.join("grid.gk");
+    std::fs::write(&script_file, "grid 2\n").expect("script file");
+    let cases: Vec<(&str, Vec<String>)> = vec![
+        (
+            "e-lowmem",
+            vec![
+                "--low-memory".into(),
+                "-e".into(),
+                "grid 2".into(),
+                fixture.into(),
+                dir.join("e-lowmem.wav").to_string_lossy().into_owned(),
+            ],
+        ),
+        (
+            "e-pick",
+            vec![
+                "--pick".into(),
+                "2".into(),
+                "-e".into(),
+                "grid 2".into(),
+                fixture.into(),
+                dir.join("e-pick.wav").to_string_lossy().into_owned(),
+            ],
+        ),
+        (
+            "run-pick",
+            vec![
+                "--pick=3".into(),
+                "run".into(),
+                script_file.to_string_lossy().into_owned(),
+                fixture.into(),
+                dir.join("run-pick.wav").to_string_lossy().into_owned(),
+            ],
+        ),
+    ];
+    for (tag, args) in &cases {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(args)
+            .output()
+            .expect("run the CLI");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{tag}: {err}");
+        assert!(
+            dir.join(format!("{tag}.wav")).is_file(),
+            "{tag}: the render is written"
+        );
+    }
+    // A leading `--record-device` must reach record handling, not the misplaced-script hint.
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args([
+            "--record-device",
+            "no-such-device",
+            "-e",
+            "grid 2",
+            fixture,
+            dir.join("rec.wav").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run the CLI");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        !err.contains("the script goes before"),
+        "leading --record-device was refused as misplaced: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

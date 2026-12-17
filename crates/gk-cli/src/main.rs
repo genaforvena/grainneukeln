@@ -100,9 +100,14 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         );
         return ExitCode::from(2);
     }
+    // Dispatch on the first positional word so leading global options (`--low-memory`, `--pick 2`,
+    // `--record-device`) work before `-e`, `run`, `repl` or a plain source.
+    let first_pos = positional_words(words).first().cloned();
     // A `.gk` script given without `run`: say how to run it rather than falling through to source/out.
-    if let Some(script) = words.first().filter(|w| w.ends_with(".gk")) {
-        let photo = words.get(1).map(String::as_str).unwrap_or("");
+    if let Some(script) = first_pos.as_ref().filter(|w| w.ends_with(".gk")) {
+        let script = script.as_str();
+        let photo = positional_words(words).get(1).cloned().unwrap_or_default();
+        let photo = photo.as_str();
         if photo.is_empty() || photo == "--" {
             eprintln!("{script} is a gk script: run it with gk run {script} SOURCE OUT.wav");
         } else {
@@ -135,12 +140,14 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // `gk -e 'SCRIPT' SOURCE OUT` and `gk run FILE SOURCE OUT`: the gk script language (docs/language.md).
     // `--pick N` and `--low-memory` are consumed here; `--dump-grains` stays for lang::run.
-    if matches!(words.first().map(String::as_str), Some("-e" | "run")) {
-        let rest: Vec<String> = script_words(&words[1..])
+    if opts.record.is_none() && matches!(first_pos.as_deref(), Some("-e" | "run")) {
+        let start = first_positional_index(words).unwrap_or(0);
+        let mode = words[start].clone();
+        let rest: Vec<String> = script_words(&words[start + 1..])
             .into_iter()
             .map(|w| w.replace("{pick}", &opts.pick.unwrap_or(1).to_string()))
             .collect();
-        return gk_cli::lang::run(&words[0], &rest, opts.pick);
+        return gk_cli::lang::run(&mode, &rest, opts.pick);
     }
     // `gk --record [SECONDS] -e 'SCRIPT' OUT.wav`: the take becomes SOURCE and the script runs over it.
     // Checked before the `-e` ordering hint: this command contains `-e` and is not misplaced.
@@ -186,13 +193,14 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     // `gk repl SOURCE OUTDIR`: one script per line over one source (the same evaluator).
-    if words.first().map(String::as_str) == Some("repl") {
+    if first_pos.as_deref() == Some("repl") {
         // `--pick` and `--low-memory` are global options parsed above; `--play` stays for the REPL.
-        let rest: Vec<String> = script_words(&words[1..]);
+        let start = first_positional_index(words).unwrap_or(0);
+        let rest: Vec<String> = script_words(&words[start + 1..]);
         return gk_cli::lang::repl(&rest, opts.pick);
     }
     // A plain `gk SOURCE OUT` has nothing to render any more: name the script form.
-    if let (Some(src), Some(dest)) = (words.first(), words.get(1)) {
+    if let (Some(src), Some(dest)) = (first_pos.as_ref(), positional_words(words).get(1)) {
         if !src.starts_with("--") {
             eprintln!(
                 "gk {src} {dest} needs a script: a scriptless render was the amc command line, removed 2026-12-16.\n\
@@ -279,8 +287,9 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
     Ok(o)
 }
 
-/// The positional words after removing option flags and their values (mirrors `parse_options`).
-fn positional_words(words: &[String]) -> Vec<String> {
+/// The positional words with their indices after removing option flags and their values
+/// (mirrors `parse_options`).
+fn positional_entries(words: &[String]) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < words.len() {
@@ -307,11 +316,24 @@ fn positional_words(words: &[String]) -> Vec<String> {
                 }
             }
             _ if w.starts_with("--") => {}
-            _ => out.push(w.to_string()),
+            _ => out.push((i, w.to_string())),
         }
         i += 1;
     }
     out
+}
+
+/// The positional words after removing option flags and their values (mirrors `parse_options`).
+fn positional_words(words: &[String]) -> Vec<String> {
+    positional_entries(words)
+        .into_iter()
+        .map(|(_, w)| w)
+        .collect()
+}
+
+/// Index in `words` of the first positional word.
+fn first_positional_index(words: &[String]) -> Option<usize> {
+    positional_entries(words).first().map(|(i, _)| *i)
 }
 
 /// The words a script command keeps after the global options only this parser owns are removed:
