@@ -117,3 +117,12 @@ fn a_collapsing_stretch_alone_is_named_before_the_missing_placement() {
     assert_eq!(code, Some(2), "{calm}");
     assert!(!calm.contains("stretch 0.5"), "{calm}");
 }
+
+#[test]
+fn non_finite_accent_is_dropped_with_a_note_not_rendered_silent() {
+    // `gk -e 'grid 1 | pat tresillo acc nan'` used to accept NaN and write an all-zero WAV.
+    let (code, err) = run("acc-nan", &["-e", "grid 1 | pat tresillo acc nan"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("pat tresillo acc nan"), "{err}");
+    assert!(err.contains("dropped"), "{err}");
+}

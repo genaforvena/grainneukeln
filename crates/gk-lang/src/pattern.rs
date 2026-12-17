@@ -427,6 +427,11 @@ pub fn parse_accents(spec: &str) -> Result<Vec<f64>, String> {
         let v: f64 = tok
             .parse()
             .map_err(|_| format!("accent map {raw:?}: {tok:?} is not a dB number"))?;
+        if !v.is_finite() {
+            return Err(format!(
+                "accent map {raw:?}: {tok:?} is not a finite dB number"
+            ));
+        }
         out.push(v);
     }
     if out.is_empty() {
@@ -462,8 +467,8 @@ pub fn resolve_pattern(
     let entry = named(pat_spec);
     let cyc = cyc.or(entry.map(|e| e.cyc));
     let cycle_beats = cyc.unwrap_or(1.0);
-    if cycle_beats <= 0.0 {
-        return Err(format!("cyc must be > 0, got {cycle_beats}"));
+    if !(cycle_beats.is_finite() && cycle_beats > 0.0) {
+        return Err(format!("cyc must be a finite value > 0, got {cycle_beats}"));
     }
     let acc_spec = acc.or(entry.and_then(|e| e.acc));
     let mut accents = match acc_spec {
@@ -583,5 +588,19 @@ mod tests {
         let (_, cyc, _) = resolve_pattern("bembe", Some(2.0), 0, None).unwrap();
         assert_eq!(cyc, 2.0);
         assert!(resolve_pattern("x..x", Some(0.0), 0, None).is_err());
+    }
+
+    #[test]
+    fn non_finite_accents_and_cycle_are_rejected() {
+        // `pat tresillo acc nan` used to parse NaN and render a silent all-zero WAV with exit 0.
+        for bad in ["nan", "NaN", "inf", "-inf", "infinity", "0,nan"] {
+            assert!(
+                parse_accents(bad).is_err(),
+                "accent map {bad:?} must be rejected"
+            );
+        }
+        assert!(resolve_pattern("x..x", Some(f64::NAN), 0, None).is_err());
+        assert!(resolve_pattern("x..x", Some(f64::INFINITY), 0, None).is_err());
+        assert_eq!(parse_accents("0,-9,-5").unwrap(), [0.0, -9.0, -5.0]);
     }
 }
