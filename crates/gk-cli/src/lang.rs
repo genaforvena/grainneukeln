@@ -272,7 +272,11 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     let outdir = PathBuf::from(outdir);
     // The next free NNN: a reopened directory keeps its earlier takes (they are never overwritten).
     let mut next = 1usize;
-    while outdir.join(format!("{next:03}.wav")).exists() {
+    // A take is a WAV and its MP3: skip a number if either file is already there, so a leftover
+    // MP3 (or any earlier file with that stem) is not overwritten through the other extension.
+    while outdir.join(format!("{next:03}.wav")).exists()
+        || outdir.join(format!("{next:03}.mp3")).exists()
+    {
         next += 1;
     }
     let mut preview = player::Preview::new(play);

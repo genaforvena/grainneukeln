@@ -178,3 +178,31 @@ fn an_unknown_flag_is_rejected_before_the_source_is_read() {
     assert!(!ok, "an unknown repl flag is refused: {stderr}");
     assert!(stderr.contains("unknown flag --bogus"), "{stderr}");
 }
+
+#[test]
+fn reopening_an_outdir_with_only_an_mp3_keeps_that_file() {
+    // A take has two files (NNN.wav and NNN.mp3); the next-free scan checked only the WAV, so an
+    // existing 001.mp3 was silently overwritten when the new take wrote its MP3.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-mp3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("out");
+    std::fs::create_dir_all(&outdir).expect("out dir");
+    let earlier_mp3 = outdir.join("001.mp3");
+    std::fs::write(&earlier_mp3, b"an earlier mp3").expect("seed the earlier file");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\n:q\n");
+    let kept = std::fs::read(&earlier_mp3).ok();
+    let new_wav = outdir.join("002.wav").exists();
+    let new_mp3 = outdir.join("002.mp3").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert_eq!(
+        kept.as_deref(),
+        Some(&b"an earlier mp3"[..]),
+        "the earlier MP3 is not overwritten"
+    );
+    assert!(new_wav && new_mp3, "the new take is 002.wav and 002.mp3");
+}
