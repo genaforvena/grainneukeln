@@ -1505,26 +1505,6 @@ pub fn parse(src: &str) -> Script {
             continue;
         }
         let op = parts.remove(0);
-        if op == "grid" {
-            if let Some(placed) = last_placement {
-                // `grid` creates the list, so it replaces the placement; say so (docs: grid must come first).
-                let written = text.trim();
-                let at = if is_file {
-                    format!("'{written}' (statement {}, line {line})", index + 1)
-                } else {
-                    format!("'{written}' (statement {})", index + 1)
-                };
-                script.notes.push(format!(
-                    "{at}: your pattern was dropped: grid replaces the list placed by statement {placed}; put grid first"
-                ));
-            }
-        }
-        if matches!(op.as_str(), "euclid" | "pat" | "poly" | "mix")
-            && (op != "pat" || pat_resolves(&parts))
-            && (op != "mix" || mix_script(&parts).is_some())
-        {
-            last_placement = Some(index + 1);
-        }
         if OPERATORS.contains(&op.as_str()) || SETTINGS.contains(&op.as_str()) {
             if op == "pat" && !pat_resolves(&parts) {
                 // A pattern that does not resolve used to vanish without a word; say what was dropped.
@@ -1582,6 +1562,24 @@ pub fn parse(src: &str) -> Script {
                 };
                 script.notes.push(format!("{at}: {problem} (dropped)"));
                 continue;
+            }
+            if op == "grid" {
+                // A valid grid replaces the list. Say so when a non-grid placement made that list;
+                // once the list is a grid, later grids replace a grid and stay silent.
+                if let Some(placed) = last_placement {
+                    let written = text.trim();
+                    let at = if is_file {
+                        format!("'{written}' (statement {}, line {line})", index + 1)
+                    } else {
+                        format!("'{written}' (statement {})", index + 1)
+                    };
+                    script.notes.push(format!(
+                        "{at}: your pattern was dropped: grid replaces the list placed by statement {placed}; put grid first"
+                    ));
+                }
+                last_placement = None;
+            } else if matches!(op.as_str(), "euclid" | "pat" | "poly" | "mix") {
+                last_placement = Some(index + 1);
             }
             script.statements.push(Stmt {
                 line,
@@ -2207,6 +2205,29 @@ mod tests {
             .notes
             .iter()
             .all(|n| !n.contains("grid replaces")));
+        // The second grid replaces a grid, not the pattern, so it is silent.
+        let twice = parse("pat tresillo | grid 1 | grid 2");
+        assert_eq!(twice.notes.len(), 1, "{:?}", twice.notes);
+        assert!(twice.notes[0].contains("'grid 1' (statement 2)"));
+        // A dropped grid or placement is not a replacement: only the drop note appears.
+        assert!(parse("pat tresillo | grid 0")
+            .notes
+            .iter()
+            .all(|n| !n.contains("grid replaces")));
+        assert!(parse("grid 1 | euclid bad | grid 2")
+            .notes
+            .iter()
+            .all(|n| !n.contains("grid replaces")));
+        assert!(parse("grid 1 | poly bad | grid 2")
+            .notes
+            .iter()
+            .all(|n| !n.contains("grid replaces")));
+        // A dropped placement between a pattern and a grid does not hide the pattern statement.
+        let between = parse("pat tresillo | euclid bad | grid 1");
+        assert!(between
+            .notes
+            .iter()
+            .any(|n| n.contains("grid replaces the list placed by statement 1")));
     }
 
     #[test]
