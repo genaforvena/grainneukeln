@@ -16,12 +16,24 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   command is refused with exit 2 instead of silently keeping the last path (tests
   `lang_dump_grains.rs`).
 
+- **The library mixer returns as `gk lib`** (c5f9bcd): the old `m lib`/`ls`/`lc` mixer is restored
+  from the removed tree as a separate CLI tool next to `gk repl` (`gk lib SOURCE OUT.wav`), not a
+  script operator. It clusters measured grain features over the whole source and walks them with
+  `--policy sim|con|similarity|contrast`, `--clusters K`, `--seed N`, `--slice LEN`, `--env PCT`,
+  `--speed R`, `--tempo R` (whole-track), `--backwards P`, repeatable `--band LOW HIGH` and
+  `--dump-grains PATH`, and writes levelled WAV/MP3 like `gk -e`. The raw mono renders match the four
+  m1 goldens exactly (`lib_render_goldens.rs`); the stereo golden matches the levelled CLI
+  byte-for-byte. Oracle verification of the CLI against the mono goldens is pending: those four
+  goldens are unlevelled raw output while the CLI is levelled, so the comparison awaits oracle's
+  level-or-raw ruling (`tests/reference/compare_lib_goldens.py`).
+
 - **Legacy surfaces removed (2026-12-16):** the `amc` command line, terminal UI, cutter, phone remote
   (pult), Uxn control, series sweeps and the crates that served them (`gk-cutter`, `gk-feedback`,
-  `gk-mix`, `gk-pult`, `gk-series`, `gk-tui`, `gk-uxn`, `uxn_ctrl/`) are gone. `gk` is the gk script
-  language (`gk -e`, `gk run`, `gk repl`), the source side (local file, YouTube URL or search, live
-  mic) and the WAV/MP3 export; the browser build remains. Deleted legacy modes name their replacement
-  with exit 2 instead of being parsed as a source and output.
+  `gk-pult`, `gk-series`, `gk-tui`, `gk-uxn`, `uxn_ctrl/`) are gone. `gk` is the gk script
+  language (`gk -e`, `gk run`, `gk repl`), the separate library mixer (`gk lib`), the source side
+  (local file, YouTube URL or search, live mic) and the WAV/MP3 export; the browser build remains.
+  Deleted legacy modes name their replacement with exit 2 instead of being parsed as a source and
+  output.
 
 - **gk runs in a browser** (9ff0fd6, b6a2b31): the static `web/` page loads a local WAV, analyses it once,
   evaluates gk scripts in a WebAssembly worker, plays the result, and downloads the WAV, grain log or script.
