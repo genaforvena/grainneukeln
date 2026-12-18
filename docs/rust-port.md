@@ -40,7 +40,7 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   The C is behind the `mp3-encode` cargo feature of `gk-audio` (off by default, so a wasm
   build of the pure crates needs no C toolchain; `gk-cli` turns it on). mp3 decode is
   symphonia and stays available without it.
-  Decode with `symphonia`, resample with `rubato`, FFT with `realfft`, WAV with `hound`, mic
+  Decode with `symphonia` at the source's native rate (no resampler: dropped by owner 2026-12-07, the product path never resampled; see `docs/parity-matrix.md`), FFT with `realfft`, WAV with `hound`, mic
   and playback through the platform player (not `cpal`: `cpal` 0.15 on Linux pulls `alsa-sys`,
   which links libasound; probe 2026-12-07 in scratch, `cargo tree -e normal`. Playback shells out
   to ffplay, afplay, paplay or aplay, as the owner decided; the REPL preview player lives in
@@ -160,7 +160,7 @@ M7 release CI and retiring the Python. The GUI is dropped (owner, 2026-12-06).
 
 ## Seams, in port order
 
-1. audio I/O (decode, resample, write) 2. onset envelope and tempo/beat tracking 3. beat grid
+1. audio I/O (decode, write) 2. onset envelope and tempo/beat tracking 3. beat grid
 and snapping 4. grains and shapes 5. mixers (default, poly, quantized, library, patterns)
 6. config and CLI 7. TUI 8. mic capture 9. `pult` server and `cutter` 10. release CI and
 retiring the Python.
@@ -201,7 +201,10 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   A WAV cut short (data shorter than the header claims: a cut download, a crash mid-write) decodes the frames
   present, as Python's readers do (`truncated_wav` corrects the header; porter 2026-12-13: `half.wav`, a 88244-byte
   file whose header claims 176400 bytes of data, decodes to 44100 frames, the same count soundfile reads).
-  Still to port: resampling (rubato), float/8-bit/multichannel goldens.
+  WAV layouts match `tests/reference/audio_io_layouts_golden.tsv` (float32 mono 44.1k, u8 mono 8k,
+  pcm16 3-channel 48k, pcm16 mono 37.8k; oracle 2026-12-06, 4/4 exact). The script CLI renders every
+  supported source format end to end and an 8-bit WAV (`crates/gk-cli/tests/source_formats.rs`).
+  Resampling is dropped (owner 2026-12-07): no rubato usage anywhere.
 - Seam 2 (onset, tempo, beats): `crates/gk-onset`, librosa 0.11 defaults (median onset envelope,
   120 BPM prior, DP tightness 100, trim). Golden tests on the seam-2 click clip and the 25
   hallucination fixtures (`tests/reference/hallucination/`).
