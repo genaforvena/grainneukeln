@@ -410,6 +410,12 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if source.frames() == 0 {
+        eprintln!(
+            "the source has no audio (0 frames), so there is nothing to mix; nothing written"
+        );
+        return ExitCode::from(2);
+    }
     let rate = source.sample_rate;
     let total_ms = pydub_len_ms(source.frames(), rate);
     let (_tempo, frames) = {
