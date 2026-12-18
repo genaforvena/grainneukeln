@@ -83,8 +83,13 @@ fn record_rejects_unknown_or_empty_backend_before_recording() {
             .expect("run the CLI");
         assert_eq!(run.status.code(), Some(2), "{tag}");
         let err = String::from_utf8_lossy(&run.stderr);
+        let allowed = if cfg!(any(target_os = "macos", target_os = "windows")) {
+            "native, pw-record, parecord, ffmpeg, arecord"
+        } else {
+            "pw-record, parecord, ffmpeg, arecord"
+        };
         assert!(
-            err.contains("--record-backend takes one of pw-record, parecord, ffmpeg, arecord"),
+            err.contains(&format!("--record-backend takes one of {allowed}")),
             "{tag}: {err}"
         );
         assert!(
