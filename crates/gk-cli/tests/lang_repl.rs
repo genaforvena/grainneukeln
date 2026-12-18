@@ -66,6 +66,47 @@ fn a_bad_line_does_not_end_the_session() {
     assert!(!rendered_second, ":q ends the session before the last line");
 }
 
+#[test]
+fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
+    // Novice PROGRAM #2765: `:help` and `:qu` were parsed as unknown script operators and then
+    // reported as a script that placed no grains. Any `:word` is a REPL command: unknown ones
+    // name the real commands (with a did-you-mean) and render nothing.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-cmd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("out");
+    let (ok, stderr) = run_repl(
+        cli,
+        &[],
+        &src,
+        &outdir,
+        b":help\n:frob\n:qu\n:stop\ngrid 2\n:q\ngrid 1\n",
+    );
+    let rendered_first = outdir.join("001.wav").exists();
+    let rendered_second = outdir.join("002.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(stderr.contains("REPL commands:"), "{stderr}");
+    assert!(
+        stderr.contains("':qu' is not a REPL command; did you mean ':q'?"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("':frob' is not a REPL command; the REPL commands are"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("unknown operator"), "{stderr}");
+    assert!(!stderr.contains("placed no grains"), "{stderr}");
+    assert!(rendered_first, "grid 2 still renders as 001.wav: {stderr}");
+    assert!(
+        !rendered_second,
+        ":q leaves before grid 1; commands consume no take number"
+    );
+}
+
 /// Run `gk repl` (with `extra` flags) over `src` feeding `input` on stdin; returns (status success, stderr).
 fn run_repl(cli: &Path, extra: &[&str], src: &Path, outdir: &Path, input: &[u8]) -> (bool, String) {
     let mut child = Command::new(cli)

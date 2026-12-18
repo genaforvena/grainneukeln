@@ -18,7 +18,47 @@ pub use gk_eval::{analyse, Analysis};
 
 const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads stdin)";
 const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)";
-const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script per line; :q leaves, :stop silences the preview; each line writes the next free OUTDIR/NNN.wav)";
+const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script per line; :help lists commands, :q leaves, :stop silences the preview; each line writes the next free OUTDIR/NNN.wav)";
+const REPL_HELP: &str =
+    "REPL commands: :help (this list), :q or :quit (quit), :stop (silence the preview)";
+
+/// An unknown `:command` line in the REPL: say it is a REPL command, not a script operator, list
+/// the real commands, and suggest the nearest one (`:qu` -> `:q`).
+fn unknown_repl_command(text: &str) -> String {
+    let cmd = text.split_whitespace().next().unwrap_or(text);
+    let hint = if cmd == text {
+        [":q", ":quit", ":stop", ":help"]
+            .iter()
+            .map(|name| (*name, edit_distance(cmd, name)))
+            .filter(|(_, d)| *d <= 2)
+            .min_by_key(|(_, d)| *d)
+            .map(|(name, _)| format!("did you mean '{name}'?"))
+    } else {
+        None
+    };
+    let tail = "the REPL commands are :help (this list), :q (quit) and :stop (silence the preview)";
+    match hint {
+        Some(hint) => {
+            format!("'{text}' is not a REPL command; {hint} {tail}")
+        }
+        None => format!("'{text}' is not a REPL command; {tail}"),
+    }
+}
+
+/// Levenshtein distance between two short command names (chars, not bytes).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != *cb);
+            cur[j + 1] = (prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + cost);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
 
 /// Entry point for `gk -e ...` and `gk run ...`; `args` are the words after `-e` or `run`.
 pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
@@ -214,7 +254,8 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
 
 /// `gk repl SOURCE OUTDIR`: one script per line over one source. Each script that places grains renders
 /// OUTDIR/NNN.wav (+ mp3), where NNN is the next free number (reopening the directory never overwrites a take).
-/// A bad line prints its notes and the session goes on; `:q` or end of input leaves.
+/// A bad line prints its notes and the session goes on; a line starting with `:` is a REPL command
+/// (`:help`, `:q`/`:quit`, `:stop`), never a script statement; `:q` or end of input leaves.
 ///
 /// `--play` (opt-in; needs a terminal for stdin) auditions each successful render through the platform player
 /// ([`player`]): the previous preview is stopped and the new one starts. `:stop` silences the preview and the
@@ -316,6 +357,16 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         }
         if text == ":stop" {
             preview.stop();
+            continue;
+        }
+        if text == ":help" {
+            eprintln!("{REPL_HELP}");
+            continue;
+        }
+        if text.starts_with(':') {
+            // A colon line is a REPL command, never a script statement: `:qu` used to be parsed as
+            // an unknown operator and then refused as a script that placed no grains.
+            eprintln!("{}", unknown_repl_command(text));
             continue;
         }
         let out = outdir.join(format!("{next:03}.wav"));
