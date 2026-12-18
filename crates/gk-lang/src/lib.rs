@@ -795,6 +795,10 @@ fn run(
     // each placement's result is known.
     let mut pending_seeds: Vec<(usize, String)> = Vec::new();
     let mut fruitful = vec![false; script.statements.len()];
+    // Whether a `pick random`/`backwards` statement actually drew from the RNG: on an empty list
+    // (or a source with no whole ms for `pick random`) it takes no draw, so a seed before it is
+    // still unused and must warn instead of being kept quiet by the statement's mere presence.
+    let mut drew = vec![false; script.statements.len()];
     for (i, s) in script.statements.iter().enumerate() {
         match s.op.as_str() {
             "seed" => {
@@ -1069,6 +1073,11 @@ fn run(
                 if list.is_empty() {
                     note_transform_before_placement(notes, script, i, "pick random");
                 }
+                // `pick_random` draws only when the list has grains and the source has at least
+                // one whole ms to pick from; otherwise the seed stream is untouched.
+                if !list.is_empty() && total_ms.floor() as u64 > 0 {
+                    drew[i] = true;
+                }
                 pick_random(&mut list, &mut rng, total_ms);
             }
             "backwards" => {
@@ -1086,6 +1095,9 @@ fn run(
                             format!("backwards {}", s.args.join(" "))
                         };
                         note_transform_before_placement(notes, script, i, &written);
+                    }
+                    if !list.is_empty() {
+                        drew[i] = true;
                     }
                     backwards(&mut list, &mut rng, p);
                     // A bare `backwards` is the usual way someone asks for "the same rhythm
@@ -1219,7 +1231,9 @@ fn run(
         // Stop scanning at that replacement: an operator after it cannot use this seed.
         let mut replaced_before_use = false;
         let mut operator_after = false;
+        let mut unused_draw: Option<String> = None;
         for (off, t) in after.iter().enumerate() {
+            let idx = i + 1 + off;
             let op = t.op.as_str();
             if op == "seed" {
                 replaced_before_use = true;
@@ -1233,8 +1247,26 @@ fn run(
                     }
                 }
             }
-            if OPERATORS.contains(&op) && (!GRID_PLACEMENTS.contains(&op) || fruitful[i + 1 + off])
-            {
+            let is_draw = match op {
+                "pick" => t.args.first().map(String::as_str) == Some("random"),
+                "backwards" => true,
+                _ => false,
+            };
+            if is_draw && !drew[idx] {
+                // The draw statement is present but its list was empty (or `pick random` had no
+                // source length), so it took no draw from the seed stream.
+                unused_draw.get_or_insert_with(|| {
+                    if op == "pick" {
+                        "pick random".to_string()
+                    } else if t.args.is_empty() {
+                        "backwards".to_string()
+                    } else {
+                        format!("backwards {}", t.args.join(" "))
+                    }
+                });
+                continue;
+            }
+            if OPERATORS.contains(&op) && (!GRID_PLACEMENTS.contains(&op) || fruitful[idx]) {
                 operator_after = true;
                 break;
             }
@@ -1250,10 +1282,17 @@ fn run(
                     i + 1
                 ));
             } else if answered {
-                notes.push(format!(
-                    "'seed {v}' (statement {}) changes nothing: no later operator uses the seed; put 'pick random' or 'backwards' after it",
-                    i + 1
-                ));
+                if let Some(draw) = unused_draw {
+                    notes.push(format!(
+                        "'seed {v}' (statement {}): the later '{draw}' draws no grains (the list is empty or the source has no length), so no seed is used; place grains before it",
+                        i + 1
+                    ));
+                } else {
+                    notes.push(format!(
+                        "'seed {v}' (statement {}) changes nothing: no later operator uses the seed; put 'pick random' or 'backwards' after it",
+                        i + 1
+                    ));
+                }
             } else if placed_before {
                 notes.push(format!(
                     "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
@@ -3917,6 +3956,28 @@ mod tests {
                 "{src}: {notes:?}"
             );
         }
+        // A later draw on an empty list (or with no whole ms to pick from) takes no draw, so the
+        // seed before it still warns and names the draw instead of staying quiet on syntax alone.
+        for (src, draw) in [
+            ("euclid 0 8 | seed 7 | pick random", "pick random"),
+            ("euclid 0 8 | seed 7 | backwards", "backwards"),
+            ("euclid 0 8 | seed 7 | backwards 0.5", "backwards 0.5"),
+            ("grid 1 | seed 7 | euclid 0 8 | pick random", "pick random"),
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert!(
+                notes.iter().any(|n| n.contains("'seed 7' (statement 2)")
+                    && n.contains(&format!("the later '{draw}' draws no grains"))),
+                "{src}: {notes:?}"
+            );
+        }
+        let (_, tiny) =
+            evaluate_with_notes(&parse("grid 1 | seed 7 | pick random"), 500.0, 0.5, &[]);
+        assert!(
+            tiny.iter().any(|n| n.contains("'seed 7' (statement 2)")
+                && n.contains("the later 'pick random' draws no grains")),
+            "{tiny:?}"
+        );
         for src in [
             "grid 1 | seed 7 | mix \"grid 1\"",
             "grid 1 | seed 7 | pick random",

@@ -138,8 +138,10 @@ Statements run left to right. Each one is a setting, a placement, or a transform
 
 - **Settings** (`seed`, `slice`) affect later statements. Put `slice` before the placement it shapes.
   A `seed` after an operator warns that it changes nothing unless a later operator takes effect: a later
-  placement that places grains, `pick random`/`backwards`, or a `mix` that adds grains keeps it quiet; a
-  later empty or dropped `mix` or zero-hit `euclid` does not, and the seed note still prints. A later
+  placement that places grains, a `pick random`/`backwards` that actually draws (the list has grains; `pick random`
+  also needs a source of at least 1 ms), or a `mix` that adds grains keeps it quiet; a later empty or dropped
+  `mix`, zero-hit `euclid`, or draw on an empty list does not, and the seed note still prints (naming the draw that
+  found no grains). A later
   `seed` replaces an earlier one before any operator uses it, so the shadowed seed warns
   (`seed 7 | seed 9 | pick random`; also a later `mix` whose quotes set a seed before its own draw:
   `grid 1 | seed 7 | mix "grid 1 | seed 9 | pick random"`).
