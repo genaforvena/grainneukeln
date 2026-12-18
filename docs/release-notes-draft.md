@@ -318,8 +318,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **YouTube download** works on a re-test of 2026-12-17 (22:15Z, debug build at 912b1ad): a live
   `gk -e 'grid 1 | pick 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 23 s and writes both
   `out.wav` (843412 frames at 44.1 kHz) and `out.mp3`; the earlier 2026-12-09 re-test downloaded and rendered two
-  public videos (079c358). The per-video 403s were not re-run, so a blocked video can still fail, and this remains
-  a sample, not a clean-machine proof. Standing commitment (docs/rust-port.md).
+  public videos (079c358). The two per-video 403s (`aqz-KE-bpKQ`, `9bZkp7q19f0`) were re-run on 2026-12-18 with
+  release gk at 71ec8e7 and still answer `403 Forbidden` on every candidate url (exit 2 in 37 s and 20 s), so a
+  blocked video can still fail, and this remains a sample, not a clean-machine proof. Standing commitment (docs/rust-port.md).
 - **Parity:** 10 of 141 rows in `docs/parity-matrix.md` are not verified (2026-12-18 parity signal):
   Uxn panel (65), pattern-run output file name (88, an owner decision), the Sasha Vnov / Obscura / Gong / yyCZ /
   YouTube / World / Ethnic grind batches (236, 238-243) and release binaries per target (255).

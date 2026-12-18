@@ -459,6 +459,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    exits 0 in 23 s, downloading and writing `out.wav` (75 grains, 843412 frames at 44.1 kHz, 3373692 bytes) and
    `out.mp3` (767999 bytes); the invalid `pick 1` was dropped with its note and the render still ran. The per-video
    403s were not re-run; still a sample, not a clean-machine proof.
+   RE-TEST 12-18 07:38Z (release gk at master 71ec8e7, live): the two per-video 403s were re-run and both still
+   answer `403 Forbidden` on every candidate url: `aqz-KE-bpKQ` exits 2 in 37 s and `9bZkp7q19f0` exits 2 in 20 s
+   (logs `/mnt/mishe-scratch/grainneukeln/yt403-20261218/log_{aqz,9b}.txt`). The block is still per video, not host-wide; work stays
+   open as a sample, not a clean-machine proof.
 
 | By (UTC) | Work | One row per commit |
 |---|---|---|
