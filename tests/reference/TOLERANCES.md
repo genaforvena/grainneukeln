@@ -1087,3 +1087,22 @@ oracle-compare). Rust CI run 50351111172 on 7e7fb3c succeeded in every job, incl
 windows-linux-macos tests and lint. No defects found. Maintainability note only: the speed check
 repeats the grain clip/length arithmetic rather than sharing a helper with render; they agree
 today.
+
+## A path named `amc` is not the removed command (oracle review of ffebc58, 2026-12-18 17:55Z)
+
+Reviewed `ffebc58`; no tolerance or golden changed. The old `words.iter().any(|w| w == "amc")`
+refusal fired on any argument equal to `amc`, including script, output and grain-log paths. The
+change restricts the check to the first positional word (the command word), matching the existing
+`cut`/`lib` dispatch. Independent probe on `tests/reference/seam2_click_120bpm_22050.wav`:
+
+- `gk run amc song.wav out.wav` (script file named `amc`): exit 0, `out.wav` and `out.mp3` written.
+- `gk -e 'grid 1' song.wav amc` (output named `amc`): exit 0, `amc.wav` and `amc.mp3` written.
+- `gk -e 'grid 1' song.wav out2.wav --dump-grains amc`: exit 0, 24-line grain log written to `amc`.
+- `gk amc song.wav out3.wav` and `gk --low-memory amc song.wav out3.wav`: exit 2, message names the
+  removal and replacement, no output file.
+
+Checks on HEAD ffebc58: `tools/gate.sh fast` GREEN (fmt, clippy, test, oracle-fmt,
+oracle-compare). The 17:48Z RED gate signal for unformatted `amc_word_paths.rs` predated this
+commit; the landed file is formatted and passes. No defects found. Maintainability note only:
+`amc` is matched twice (in the `words.first()` table and again in the `first_pos` check), so the
+second branch is unreachable for plain `gk amc ...` but still covers `gk --low-memory amc ...`.
