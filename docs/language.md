@@ -100,8 +100,10 @@ A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clampe
 plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
 note (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed but the grains kept the huge
 length, so `slice 5000000 | grid 1` on 24 s took a minute and 1.3 GiB before it finished). That length note is only
-printed when the slice is before a placement or a later placement consumes it; a clamped slice after the last
-placement prints only the position note that it comes after the placement (PROGRAM #2718).
+printed when the slice is before a placement or a later placement that places grains consumes it; a clamped
+slice after the last placement prints only the position note that it comes after the placement (PROGRAM #2718).
+A later placement that places nothing (`euclid 0 8`, a `mix` whose inner script is dropped or empty) does not
+consume the slice, so the position note still prints and the bytes stay the earlier placement's.
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 `stretch` moves grains later but never shortens them: the output is as long as the source or the last

@@ -783,6 +783,12 @@ fn run(
     // that list, the note is stale (novice PROGRAM: `grid 999999999999 | pat tresillo` said
     // "1 grain" while pat wrote many): remember its slot and drop it on replacement.
     let mut grid_overflow_note: Option<usize> = None;
+    // A `slice` written after a placement only matters if a later placement actually places
+    // grains. A later statement that looks like a placement but places none (`mix "bogus 3"`,
+    // `mix ""`, `grid 0` dropped at parse) does not consume the slice, so the position note must
+    // still print. Remember each slice's (position note, clamped note) until a later placement
+    // places grains: then emit any clamped note; if none does, emit the position note.
+    let mut pending_slices: Vec<(String, Option<String>)> = Vec::new();
     for (i, s) in script.statements.iter().enumerate() {
         match s.op.as_str() {
             "seed" => {
@@ -854,7 +860,11 @@ fn run(
                             .into_iter()
                             .map(|n| format!("statement {}'s inner mix: {n}", i + 1)),
                     );
+                    let added = !inner.is_empty();
                     list.extend(inner);
+                    if added {
+                        consume_slice_notes(&mut pending_slices, notes);
+                    }
                 }
             }
             "slice" => {
@@ -864,9 +874,6 @@ fn run(
                 // A placement before this slice fixed the grains' length: the new setting only
                 // reaches placements after it, so say so (`slice` silently did nothing).
                 let placement_before = script.statements[..i]
-                    .iter()
-                    .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
-                let placement_after = script.statements[i + 1..]
                     .iter()
                     .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
                 if let Some((mut g, length)) = parse_slice_length(&s.args, unit) {
@@ -882,30 +889,36 @@ fn run(
                     // A clamped slice after the last placement reaches no grain: printing "it plays
                     // to the source's end" beside "it does not change grid's grains" contradicts
                     // itself (novice PROGRAM #2718). Say only the position note.
-                    if clamped && (!placement_before || placement_after) {
-                        notes.push(format!(
+                    let clamped_note = clamped.then(|| {
+                        format!(
                             "'slice {}': slice is longer than the source ({} ms); it plays to the source's end",
                             s.args.join(" "),
                             total_ms.floor() as i64
-                        ));
+                        )
+                    });
+                    if let Some(note) = &clamped_note {
+                        if !placement_before {
+                            notes.push(note.clone());
+                        }
                     }
                     // `grid 2 | slice 400` renders exactly `grid 2`: the placement already made
                     // its grains. A seed after every operator warns too; a beginner expects it.
                     // A placement after the slice consumes it (the slice sets that placement's
                     // length), so `grid 1 | slice 100 | grid 2` renders like `slice 100 | grid 2`
                     // and is not a misplaced setting; the earlier grid is replaced silently.
-                    if placement_before && !placement_after {
+                    if placement_before {
                         let first = script
                             .statements
                             .iter()
                             .find(|t| GRID_PLACEMENTS.contains(&t.op.as_str()))
                             .map(|t| t.op.as_str())
                             .unwrap_or("grid");
-                        notes.push(format!(
+                        let position = format!(
                             "'slice {}' (statement {}) comes after {first}, so it does not change {first}'s grains; put slice before {first} to change them",
                             s.args.join(" "),
                             i + 1
-                        ));
+                        );
+                        pending_slices.push((position, clamped_note));
                     }
                     if chained && s.args.len() == 1 {
                         g.env_pct = grain.env_pct;
@@ -935,6 +948,9 @@ fn run(
                                 notes.remove(idx);
                             }
                             list = edits;
+                            if !list.is_empty() {
+                                consume_slice_notes(&mut pending_slices, notes);
+                            }
                             cycle = Some(clock);
                         } else {
                             notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
@@ -952,6 +968,9 @@ fn run(
                         notes.remove(idx);
                     }
                     list = edits;
+                    if !list.is_empty() {
+                        consume_slice_notes(&mut pending_slices, notes);
+                    }
                     // One window longer than the source gives one grain at 0 ms: say so, the bytes are the same.
                     // The note is only kept if this list is still the one that plays (a later placement
                     // replaces the list and clears it above).
@@ -980,6 +999,9 @@ fn run(
                                 notes.remove(idx);
                             }
                             list = edits;
+                            if !list.is_empty() {
+                                consume_slice_notes(&mut pending_slices, notes);
+                            }
                             if n > 0 {
                                 cycle = Some(Cycle {
                                     cycle_ms: beat_ms,
@@ -1003,6 +1025,9 @@ fn run(
                                 notes.remove(idx);
                             }
                             list = edits;
+                            if !list.is_empty() {
+                                consume_slice_notes(&mut pending_slices, notes);
+                            }
                             if let Some(l) = poly_lcm(&counts) {
                                 cycle = Some(Cycle {
                                     cycle_ms: beat_ms,
@@ -1028,6 +1053,9 @@ fn run(
                             notes.remove(idx);
                         }
                         list = edits;
+                        if !list.is_empty() {
+                            consume_slice_notes(&mut pending_slices, notes);
+                        }
                         cycle = Some(c);
                     } else if pat_resolves(&s.args) {
                         notes.push(format!(
@@ -1187,8 +1215,21 @@ fn run(
             _ => {}
         }
     }
+    for (position, _) in pending_slices.drain(..) {
+        notes.push(position);
+    }
     list.sort_by_key(|e| e.place_ms);
     list
+}
+
+/// A later placement that placed grains consumed the pending `slice` before it: emit the notes
+/// that only apply then (a slice clamped to the source end), and drop the position note.
+fn consume_slice_notes(pending: &mut Vec<(String, Option<String>)>, notes: &mut Vec<String>) {
+    for (_, clamped) in pending.drain(..) {
+        if let Some(note) = clamped {
+            notes.push(note);
+        }
+    }
 }
 
 /// Whether the script (or a `mix` layer inside it) runs `pick onset`. The caller detects the
@@ -3794,6 +3835,52 @@ mod tests {
         assert_eq!(
             between,
             evaluate(&parse("slice 100 | grid 2"), 500.0, 4000.0)
+        );
+        // A later statement that looks like a placement but places no grains (`euclid 0 8`, a mix
+        // whose inner script is dropped or empty) does not consume the slice, so the position
+        // note still prints: the bytes are exactly the earlier grid.
+        for src in [
+            "grid 2 | slice 400 | mix \"bogus 3\"",
+            "grid 2 | slice 400 | mix \"\"",
+            "grid 2 | slice 400 | mix \"seed 7\"",
+        ] {
+            let (edits, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert_eq!(edits, evaluate(&parse("grid 2"), 500.0, 4000.0), "{src}");
+            assert!(
+                notes
+                    .iter()
+                    .any(|n| n.contains("'slice 400' (statement 2) comes after grid")),
+                "{src}: {notes:?}"
+            );
+        }
+        // A zero-hit euclid is a real placement that empties the list: the slice shaped no grain,
+        // so it still earns the position note.
+        let (empty, notes) = evaluate_with_notes(
+            &parse("grid 2 | slice 400 | euclid 0 8"),
+            500.0,
+            4000.0,
+            &[],
+        );
+        assert!(empty.is_empty(), "{empty:?}");
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("'slice 400' (statement 2) comes after grid")),
+            "{notes:?}"
+        );
+        // A clamped slice before a later placement that places nothing prints only the position
+        // note, as when no placement follows (no contradictory "plays to the source's end").
+        let (_, clamped) = evaluate_with_notes(
+            &parse("grid 2 | slice 999999 | mix \"\""),
+            500.0,
+            4000.0,
+            &[],
+        );
+        assert_eq!(clamped.len(), 1, "{clamped:?}");
+        assert!(clamped[0].contains("comes after grid"), "{clamped:?}");
+        assert!(
+            !clamped[0].contains("longer than the source"),
+            "{clamped:?}"
         );
     }
 
