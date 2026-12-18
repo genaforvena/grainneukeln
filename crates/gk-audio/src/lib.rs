@@ -146,25 +146,30 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let path = path.as_ref();
     let file = std::fs::File::open(path)?;
     match decode_wav(std::io::BufReader::new(file)) {
-        // hound cannot open a file with an odd-sized chunk before `data` (it does not skip the
-        // RIFF pad byte), while Python's readers accept it. Walk the chunk list ourselves and
-        // decode only the `fmt ` and `data` chunks; the file is read again only in this case.
-        Err(AudioError::Wav(e)) => {
+        // hound rejects a few valid layouts Python's readers accept: an odd-sized chunk before
+        // `data` (it does not skip the RIFF pad byte), a cut `data` chunk, a 32-bit PCM
+        // WAVEFORMATEX fmt chunk (18/40 bytes) and 64-bit float samples. Walk the chunk list
+        // ourselves and decode a normalized copy; the file is read again only in this case.
+        Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
             let bytes = std::fs::read(path)?;
-            let relaxed = canonical_wav(&bytes).or_else(|| truncated_wav(&bytes));
-            match relaxed {
-                Some(canonical) => decode_wav(std::io::Cursor::new(canonical)),
-                None => Err(AudioError::Wav(e)),
+            match rebuild_wav(&bytes) {
+                Some(fixed) => match decode_wav(std::io::Cursor::new(fixed)) {
+                    Ok(audio) => Ok(audio),
+                    Err(second) => Err(second),
+                },
+                None => Err(e),
             }
         }
         other => other,
     }
 }
 
-/// Rebuild a WAV as `RIFF` + `fmt ` + `data`, with the chunk list walked as the RIFF spec says
-/// (an odd-sized chunk is followed by one pad byte). Other chunks are dropped. `None` when the
-/// bytes are not a RIFF/WAVE file or have no `fmt ` or `data` chunk.
-fn canonical_wav(bytes: &[u8]) -> Option<Vec<u8>> {
+/// Rebuild a WAV as `RIFF` + a canonical 16-byte `fmt ` + `data`, walking the chunk list by the
+/// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
+/// 32-bit PCM in an 18/40-byte WAVEFORMATEX, 64-bit float samples (converted to f32, as soundfile
+/// and ffmpeg do), and a cut `data` chunk (whole frames present only). `None` when the bytes are
+/// not RIFF/WAVE, no whole frame is left, or the codec/width is not one of these accepted layouts.
+fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return None;
     }
@@ -183,96 +188,69 @@ fn canonical_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         at = body.saturating_add(size).saturating_add(size & 1);
     }
     let (fmt, data) = (fmt?, data?);
-    if data.len() < declared_data_len(bytes)? {
+    if fmt.len() < 16 {
         return None;
     }
-    let riff_len = 4 + 8 + fmt.len() + 8 + data.len();
-    let mut out = Vec::with_capacity(riff_len + 8);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(riff_len as u32).to_le_bytes());
-    out.extend_from_slice(b"WAVE");
-    out.extend_from_slice(b"fmt ");
-    out.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
-    out.extend_from_slice(fmt);
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    out.extend_from_slice(data);
-    Some(out)
-}
-
-/// The `data` chunk's declared length from the header, when the file has a readable chunk list.
-fn declared_data_len(bytes: &[u8]) -> Option<usize> {
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return None;
-    }
-    let mut at = 12usize;
-    while at + 8 <= bytes.len() {
-        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
-        if &bytes[at..at + 4] == b"data" {
-            return Some(size);
+    let mut tag = u16::from_le_bytes(fmt[0..2].try_into().ok()?);
+    let channels = u16::from_le_bytes(fmt[2..4].try_into().ok()?) as usize;
+    let rate = u32::from_le_bytes(fmt[4..8].try_into().ok()?);
+    let bits = u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize;
+    if tag == 0xFFFE {
+        // WAVEFORMATEXTENSIBLE: the real format tag is the first two bytes of SubFormat at 24.
+        if fmt.len() < 40 {
+            return None;
         }
-        at = at
-            .saturating_add(8)
-            .saturating_add(size)
-            .saturating_add(size & 1);
+        tag = u16::from_le_bytes(fmt[24..26].try_into().ok()?);
     }
-    None
-}
-
-/// Rebuild a WAV whose `data` chunk is shorter than its header claims (a cut download, a crash
-/// mid-write) with the header corrected to the bytes present, so the available frames decode as
-/// Python's readers decode them. `None` when the chunk list is unreadable or no whole frame is left.
-fn truncated_wav(bytes: &[u8]) -> Option<Vec<u8>> {
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+    let (out_tag, out_bits, convert_f64) = match (tag, bits) {
+        (1, 8..=32) if bits.is_multiple_of(8) => (1u16, bits, false),
+        (3, 32) => (3u16, 32, false),
+        // Valid WAV, supported by soundfile and ffmpeg; f32 is the port's working precision.
+        (3, 64) => (3u16, 32, true),
+        _ => return None,
+    };
+    if channels == 0 {
         return None;
     }
-    let declared = declared_data_len(bytes)?;
-    let (mut fmt, mut data) = (None, None);
-    let mut at = 12usize;
-    while at + 8 <= bytes.len() {
-        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
-        let body = at + 8;
-        let end = body.saturating_add(size).min(bytes.len());
-        match &bytes[at..at + 4] {
-            b"fmt " if fmt.is_none() => fmt = Some(&bytes[body..end]),
-            b"data" if data.is_none() => data = Some(&bytes[body..end]),
-            _ => {}
-        }
-        at = body.saturating_add(size).saturating_add(size & 1);
-    }
-    let (fmt, data) = (fmt?, data?);
-    if data.len() >= declared {
-        return None;
-    }
-    // Drop a trailing partial frame so the decoder sees whole frames only.
-    let block = block_align(fmt)?;
+    let block = channels.checked_mul(bits / 8)?;
+    // A cut data chunk decodes the whole frames present, as Python's readers do.
     let data = &data[..data.len() - data.len() % block];
     if data.is_empty() {
         return None;
     }
-    let riff_len = 4 + 8 + fmt.len() + 8 + data.len();
+    let data: Vec<u8> = if convert_f64 {
+        let mut out = Vec::with_capacity(data.len() / 2);
+        for sample in data.chunks_exact(8) {
+            let v = f64::from_le_bytes(sample.try_into().ok()?);
+            out.extend_from_slice(&(v as f32).to_le_bytes());
+        }
+        out
+    } else {
+        data.to_vec()
+    };
+    let out_block = channels.checked_mul(out_bits / 8)?;
+    let byte_rate = rate.checked_mul(u32::try_from(out_block).ok()?)?;
+    let fmt16: Vec<u8> = [
+        out_tag.to_le_bytes().as_slice(),
+        (channels as u16).to_le_bytes().as_slice(),
+        rate.to_le_bytes().as_slice(),
+        byte_rate.to_le_bytes().as_slice(),
+        (out_block as u16).to_le_bytes().as_slice(),
+        (out_bits as u16).to_le_bytes().as_slice(),
+    ]
+    .concat();
+    let riff_len = 4 + 8 + fmt16.len() + 8 + data.len();
     let mut out = Vec::with_capacity(riff_len + 8);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(riff_len as u32).to_le_bytes());
+    out.extend_from_slice(&u32::try_from(riff_len).ok()?.to_le_bytes());
     out.extend_from_slice(b"WAVE");
     out.extend_from_slice(b"fmt ");
-    out.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
-    out.extend_from_slice(fmt);
+    out.extend_from_slice(&(fmt16.len() as u32).to_le_bytes());
+    out.extend_from_slice(&fmt16);
     out.extend_from_slice(b"data");
-    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    out.extend_from_slice(data);
+    out.extend_from_slice(&u32::try_from(data.len()).ok()?.to_le_bytes());
+    out.extend_from_slice(&data);
     Some(out)
-}
-
-/// Bytes per frame from a `fmt ` chunk body (channels times bytes per sample).
-fn block_align(fmt: &[u8]) -> Option<usize> {
-    if fmt.len() < 16 {
-        return None;
-    }
-    let channels = u16::from_le_bytes(fmt[2..4].try_into().ok()?) as usize;
-    let bits = u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize;
-    let block = channels * bits.div_ceil(8);
-    (block > 0).then_some(block)
 }
 
 /// Codec registry: symphonia's enabled codecs plus the pure-Rust Opus decoder (webm/ogg opus).
@@ -401,10 +379,10 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
     let ext = extension.to_ascii_lowercase();
     match ext.as_str() {
         "wav" => match decode_wav(std::io::Cursor::new(data.clone())) {
-            Err(AudioError::Wav(e)) => {
-                match canonical_wav(&data).or_else(|| truncated_wav(&data)) {
+            Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
+                match rebuild_wav(&data) {
                     Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
-                    None => Err(AudioError::Wav(e)),
+                    None => Err(e),
                 }
             }
             other => other,
@@ -1025,7 +1003,7 @@ mod odd_chunk_tests {
     fn odd_sized_chunk_before_data_decodes_through_the_chunk_walk() {
         let samples = [0i16, 16384, -16384, 32767];
         let bytes = wav_with_odd_list_chunk(&samples);
-        let canonical = canonical_wav(&bytes).expect("a RIFF/WAVE file with fmt and data");
+        let canonical = rebuild_wav(&bytes).expect("a RIFF/WAVE file with fmt and data");
         let a = decode_wav(std::io::Cursor::new(canonical)).unwrap();
         assert_eq!(a.channels, 1);
         assert_eq!(a.sample_rate, 22050);
@@ -1046,9 +1024,9 @@ mod odd_chunk_tests {
     }
 
     #[test]
-    fn canonical_wav_refuses_what_is_not_a_wave_file() {
-        assert!(canonical_wav(b"RIFF\0\0\0\0AVI ").is_none());
-        assert!(canonical_wav(b"not a wav at all").is_none());
+    fn rebuild_wav_refuses_what_is_not_a_wave_file() {
+        assert!(rebuild_wav(b"RIFF\0\0\0\0AVI ").is_none());
+        assert!(rebuild_wav(b"not a wav at all").is_none());
     }
 
     #[test]
@@ -1060,8 +1038,7 @@ mod odd_chunk_tests {
             .position(|w| w == b"data")
             .expect("the data chunk");
         bytes.truncate(data_at + 8 + 8); // header + four samples
-        assert!(canonical_wav(&bytes).is_none(), "the header over-claims");
-        let fixed = truncated_wav(&bytes).expect("the available frames are rebuilt");
+        let fixed = rebuild_wav(&bytes).expect("the available frames are rebuilt");
         let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
         assert_eq!(a.frames(), 4);
         assert!(a.samples.iter().all(|&s| s == 0.0));
@@ -1072,16 +1049,105 @@ mod odd_chunk_tests {
         let mut bytes = wav_with_odd_list_chunk(&[0i16; 200]);
         let data_at = bytes.windows(4).position(|w| w == b"data").unwrap();
         bytes.truncate(data_at + 8 + 7); // three whole frames and one byte
-        let fixed = truncated_wav(&bytes).expect("three frames are rebuilt");
+        let fixed = rebuild_wav(&bytes).expect("three frames are rebuilt");
         let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
         assert_eq!(a.frames(), 3);
         let mut none = wav_with_odd_list_chunk(&[0i16; 200]);
         none.truncate(data_at + 8 + 1); // less than one frame
-        assert!(truncated_wav(&none).is_none());
-        assert!(
-            truncated_wav(&wav_with_odd_list_chunk(&[1, 2])).is_none(),
-            "complete data is not a truncation"
+        assert!(rebuild_wav(&none).is_none());
+        let complete = rebuild_wav(&wav_with_odd_list_chunk(&[1, 2])).expect("whole file");
+        assert_eq!(
+            decode_wav(std::io::Cursor::new(complete)).unwrap().frames(),
+            2
         );
+    }
+
+    /// A WAV built from a raw `fmt ` body and raw `data` bytes, with the header length set to
+    /// `declared` when given (an over-claim models a cut download).
+    fn wav_with_fmt_data(fmt: &[u8], data: &[u8], declared: usize) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(b"WAVE");
+        body.extend_from_slice(b"fmt ");
+        body.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+        body.extend_from_slice(fmt);
+        body.extend_from_slice(b"data");
+        body.extend_from_slice(&(declared as u32).to_le_bytes());
+        body.extend_from_slice(data);
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    #[test]
+    fn pcm32_with_waveformatex_fmt_chunk_decodes() {
+        let samples: [i32; 4] = [0, 1 << 30, -(1 << 30), i32::MAX];
+        let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        for fmt_len in [18usize, 40] {
+            let mut fmt = vec![1u8, 0, 1, 0]; // PCM, mono
+            fmt.extend_from_slice(&22050u32.to_le_bytes());
+            fmt.extend_from_slice(&(22050u32 * 4).to_le_bytes());
+            fmt.extend_from_slice(&4u16.to_le_bytes());
+            fmt.extend_from_slice(&32u16.to_le_bytes());
+            fmt.extend_from_slice(&0u16.to_le_bytes()); // cbSize
+            fmt.resize(fmt_len, 0); // WAVEFORMATEX padding or full 40-byte form
+            let bytes = wav_with_fmt_data(&fmt, &data, data.len());
+            let a = decode_wav(std::io::Cursor::new(rebuild_wav(&bytes).expect("rebuilt")))
+                .expect("hound reads the normalized fmt");
+            assert_eq!(a.samples.len(), 4);
+            let want: Vec<f32> = samples.iter().map(|&s| s as f32 / 2147483648.0).collect();
+            assert_eq!(a.samples, want);
+        }
+    }
+
+    #[test]
+    fn float64_wav_decodes_as_f32_in_plain_and_extensible_fmt() {
+        let values: [f64; 4] = [0.0, 0.25, -0.5, 1.0];
+        let data: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let plain = [3u8, 0, 1, 0]
+            .into_iter()
+            .chain(22050u32.to_le_bytes())
+            .chain((22050u32 * 8).to_le_bytes())
+            .chain(8u16.to_le_bytes())
+            .chain(64u16.to_le_bytes())
+            .collect::<Vec<u8>>();
+        let mut ext = vec![0xFE, 0xFF, 1, 0];
+        ext.extend_from_slice(&22050u32.to_le_bytes());
+        ext.extend_from_slice(&(22050u32 * 8).to_le_bytes());
+        ext.extend_from_slice(&8u16.to_le_bytes());
+        ext.extend_from_slice(&64u16.to_le_bytes());
+        ext.extend_from_slice(&22u16.to_le_bytes());
+        ext.extend_from_slice(&64u16.to_le_bytes());
+        ext.extend_from_slice(&0u32.to_le_bytes());
+        ext.extend_from_slice(&[3, 0]);
+        ext.extend_from_slice(&[0u8; 14]);
+        for fmt in [plain, ext] {
+            let bytes = wav_with_fmt_data(&fmt, &data, data.len());
+            // decode_wav itself rejects 64-bit float (plain as Wav, extensible as Unsupported);
+            // read_audio_bytes and read_wav recover through rebuild_wav.
+            assert!(decode_wav(std::io::Cursor::new(bytes.clone())).is_err());
+            let a = read_audio_bytes(bytes, "wav").expect("float64 WAV decodes");
+            assert_eq!(a.samples, vec![0.0f32, 0.25, -0.5, 1.0]);
+        }
+    }
+
+    #[test]
+    fn float64_wav_drops_a_partial_frame_when_cut() {
+        let data: Vec<u8> = [0.0f64, 0.5]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .chain([1u8, 2, 3])
+            .collect();
+        let fmt = [3u8, 0, 1, 0]
+            .into_iter()
+            .chain(22050u32.to_le_bytes())
+            .chain((22050u32 * 8).to_le_bytes())
+            .chain(8u16.to_le_bytes())
+            .chain(64u16.to_le_bytes())
+            .collect::<Vec<u8>>();
+        let bytes = wav_with_fmt_data(&fmt, &data, 16);
+        let a = read_audio_bytes(bytes, "wav").expect("two whole frames");
+        assert_eq!(a.samples, vec![0.0f32, 0.5]);
     }
 
     /// A 16-bit mono WAV with `channels` interleaved channels (all but the first negated), so a
@@ -1130,8 +1196,7 @@ mod odd_chunk_tests {
         let data_at = bytes.windows(4).position(|w| w == b"data").unwrap();
         let block = 6 * 2;
         bytes.truncate(data_at + 8 + 20 * block + 5);
-        assert!(canonical_wav(&bytes).is_none(), "the header over-claims");
-        let fixed = truncated_wav(&bytes).expect("the whole frames are rebuilt");
+        let fixed = rebuild_wav(&bytes).expect("the whole frames are rebuilt");
         let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
         assert_eq!(a.channels, 6);
         assert_eq!(
