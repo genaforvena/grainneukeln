@@ -215,3 +215,45 @@ fn out_naming_the_script_is_refused() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_missing_folder_before_dotdot_cannot_launder_an_overwrite() {
+    // `missing/../d/song.wav` names the source once `create_dir_all` creates `missing` and
+    // resolves the `..`; the old parent-canonicalising guard returned false and overwrote it.
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-dotdot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("d")).expect("temp dir");
+    let src = dir.join("d").join("song.wav");
+    write_silent_wav(&src, 44100);
+    let before = std::fs::read(&src).expect("read source");
+    let laundered = dir.join("missing").join("..").join("d").join("song.wav");
+    let out = dir.join("out.wav");
+    let dump = dir.join("out.tsv");
+    // Both the OUT and the --dump-grains path go through the same guard.
+    for (out_arg, dump_arg) in [(&laundered, None), (&out, Some(&laundered))] {
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out_arg.as_os_str(),
+        ];
+        if let Some(d) = dump_arg {
+            args.push("--dump-grains".as_ref());
+            args.push(d.as_os_str());
+        }
+        let run = gk(&args);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "refused: {err}");
+        assert!(err.contains("refusing to overwrite the source"), "{err}");
+        assert_eq!(std::fs::read(&src).expect("source still there"), before);
+        assert!(!dir.join("missing").exists(), "no folder was created");
+        assert!(
+            !dir.join("d").join("song.mp3").exists(),
+            "no MP3 was written"
+        );
+        assert!(!out.exists(), "no output was written");
+        assert!(!dump.exists(), "no grain log was written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

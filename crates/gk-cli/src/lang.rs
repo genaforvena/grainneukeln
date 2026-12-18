@@ -10,7 +10,7 @@ pub mod player;
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufWriter, IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use gk_audio::Audio;
@@ -426,31 +426,56 @@ fn first_file_component(path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// True when two paths name the same file, including through a symlink or a different spelling;
-/// a path may not exist yet (its parent is canonicalised) and may be a dangling symlink whose
-/// target is the other path (followed component by component up to a fixed depth).
+/// True when two paths name the same file, including through a symlink, a `.`/`..` spelling or
+/// a not-yet-existing folder before `..` (as in `missing/../d/song.wav`).
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    fn norm(p: &Path, depth: u8) -> Option<PathBuf> {
-        if let Ok(c) = fs::canonicalize(p) {
-            return Some(c);
-        }
+    // Walk the absolute path component by component: canonicalise every prefix that exists
+    // (resolving symlinks), and apply `.`/`..` lexically to the not-yet-existing suffix. The
+    // old "canonicalise the parent" shortcut failed when a missing folder came before `..`
+    // (`missing/../d/song.wav`): `create_dir_all` then created `missing`, resolved the `..`,
+    // and quietly overwrote the source.
+    fn walk(cur: &mut PathBuf, path: &Path, depth: u8) -> Option<()> {
         if depth > 40 {
             return None;
         }
-        let parent = p
-            .parent()
-            .filter(|x| !x.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let parent = fs::canonicalize(parent).ok()?;
-        let name = p.file_name()?;
-        let joined = parent.join(name);
-        match fs::read_link(&joined) {
-            Ok(target) if target.is_absolute() => norm(&target, depth + 1),
-            Ok(target) => norm(&parent.join(target), depth + 1),
-            Err(_) => Some(joined),
+        for comp in path.components() {
+            match comp {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    cur.pop();
+                }
+                Component::RootDir | Component::Prefix(_) => {
+                    cur.push(comp.as_os_str());
+                }
+                Component::Normal(name) => {
+                    let next = cur.join(name);
+                    if let Ok(c) = fs::canonicalize(&next) {
+                        *cur = c;
+                    } else if let Ok(target) = fs::read_link(&next) {
+                        // A dangling symlink still names its target (the file may be created later).
+                        if target.is_absolute() {
+                            cur.clear();
+                        }
+                        walk(cur, &target, depth + 1)?;
+                    } else {
+                        *cur = next;
+                    }
+                }
+            }
         }
+        Some(())
     }
-    matches!((norm(a, 0), norm(b, 0)), (Some(x), Some(y)) if x == y)
+    fn norm(p: &Path) -> Option<PathBuf> {
+        let abs = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::env::current_dir().ok()?.join(p)
+        };
+        let mut cur = PathBuf::new();
+        walk(&mut cur, &abs, 0)?;
+        Some(cur)
+    }
+    matches!((norm(a), norm(b)), (Some(x), Some(y)) if x == y)
 }
 
 /// Level, quantise, write the WAV and its MP3, then write the optional grain log. The log is
