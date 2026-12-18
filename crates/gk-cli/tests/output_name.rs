@@ -1,0 +1,107 @@
+//! The README's output naming rule: a `.wav`/`.mp3` OUT swaps the other extension, an existing
+//! folder gets `out.wav`/`out.mp3` inside it, and any other name gets both extensions appended
+//! (`notes.txt` writes `notes.txt.wav` and `notes.txt.mp3`).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Mono 16-bit 22050 Hz WAV of `frames` zero samples (44-byte header).
+fn write_silent_wav(path: &Path, frames: u32) {
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    b.resize(44 + data_len as usize, 0);
+    std::fs::write(path, b).expect("write the fixture WAV");
+}
+
+fn gk(args: &[&std::ffi::OsStr]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(args)
+        .output()
+        .expect("the CLI runs")
+}
+
+fn setup(tag: &str) -> (PathBuf, PathBuf) {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-outname-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    (dir, src)
+}
+
+#[test]
+fn other_out_name_gets_both_extensions_appended() {
+    let (dir, src) = setup("dotted");
+    let out = dir.join("notes.txt");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        out.as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let wav_exists = dir.join("notes.txt.wav").exists();
+    let mp3_exists = dir.join("notes.txt.mp3").exists();
+    let replaced_exists = dir.join("notes.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(run.status.success(), "render failed: {stderr}");
+    assert!(wav_exists, "notes.txt.wav written");
+    assert!(mp3_exists, "notes.txt.mp3 written");
+    assert!(!replaced_exists, "notes.wav must not be written");
+}
+
+#[test]
+fn mp3_out_name_keeps_both_halves() {
+    let (dir, src) = setup("mp3");
+    let out = dir.join("friend.mp3");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        out.as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let wav_exists = dir.join("friend.wav").exists();
+    let mp3_exists = dir.join("friend.mp3").exists();
+    let appended_exists = dir.join("friend.mp3.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(run.status.success(), "render failed: {stderr}");
+    assert!(wav_exists, "friend.wav written");
+    assert!(mp3_exists, "friend.mp3 written");
+    assert!(!appended_exists, "friend.mp3.wav must not be written");
+}
+
+#[test]
+fn existing_out_folder_gets_out_names_inside() {
+    let (dir, src) = setup("folder");
+    let folder = dir.join("takes");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        folder.as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let wav_exists = folder.join("out.wav").exists();
+    let mp3_exists = folder.join("out.mp3").exists();
+    let sibling_exists = dir.join("takes.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(run.status.success(), "render failed: {stderr}");
+    assert!(wav_exists, "takes/out.wav written");
+    assert!(mp3_exists, "takes/out.mp3 written");
+    assert!(!sibling_exists, "takes.wav must not be written");
+}

@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An OUT with a dotted name gets both extensions appended:** `gk -e 'grid 2' song.mp3 notes.txt` used to replace the extension and write `notes.wav`/`notes.mp3`, though README and docs/language.md promise `notes.txt.wav` and `notes.txt.mp3` ("any other name gets both extensions"). `output_paths` now appends both extensions for any name not ending in `.wav`/`.mp3`, keeps an existing folder's `out.wav`/`out.mp3` inside it, and still swaps the extension for `friend.mp3`; `gk lib` shares the helper. Test `crates/gk-cli/tests/output_name.rs`.
+
 - **A path named `amc` is not the removed `amc` command:** `gk run amc song.wav out.wav` (a script file named `amc`), `gk -e 'grid 1' song.wav amc` or `--dump-grains amc` printed `the amc command line was removed` and exited 2 because any argument equal to `amc` triggered the removal message. The check now applies only when `amc` is the command word, so a script, output or grain log named `amc` renders normally while `gk amc ...` still names its replacement. Test `crates/gk-cli/tests/amc_word_paths.rs`.
 
 - **`pick onset` inside a `mix` layer moves its grains:** `gk -e 'mix "pat tresillo | pick onset"' song.mp3 out.wav` used to leave the layer's grains at their own source times because onset detection ran only when the outer script had `pick onset`; the CLI now detects onsets for any quoted `mix` layer that asks (`gk_lang::needs_onsets`), so the mix layer is re-sourced like a top-level `pick onset`. Test `pick_onset_inside_a_mix_layer_moves_the_grains` in `crates/gk-cli/tests/lang_pick_onset.rs`.

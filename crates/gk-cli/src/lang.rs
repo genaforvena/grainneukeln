@@ -446,20 +446,25 @@ fn run_script(
 }
 
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).
-/// An OUT that is an existing directory gets `out.wav` inside it, like the amc form's output dir;
-/// any other OUT is a file name whose extension is replaced (`out.mp3` also writes `out.wav`).
-/// The WAV and MP3 paths an OUT names: a directory gets `out.wav`/`out.mp3` inside it; a
-/// `.wav` name keeps its extension; any other name has its extension replaced.
+/// An OUT that is an existing directory gets `out.wav` and `out.mp3` inside it, like the amc
+/// form's output dir; a `.wav` or `.mp3` name keeps that file and swaps the other extension;
+/// any other OUT name gets both extensions appended (`notes.txt` writes `notes.txt.wav` and
+/// `notes.txt.mp3`, not `notes.wav`).
 pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
-    let wav = if out.is_dir() {
-        out.join("out.wav")
-    } else if out.extension().is_some_and(|x| x == "wav") {
-        out.to_path_buf()
-    } else {
-        out.with_extension("wav")
-    };
-    let mp3 = wav.with_extension("mp3");
-    (wav, mp3)
+    if out.is_dir() {
+        return (out.join("out.wav"), out.join("out.mp3"));
+    }
+    match out.extension().and_then(|x| x.to_str()) {
+        Some("wav") => (out.to_path_buf(), out.with_extension("mp3")),
+        Some("mp3") => (out.with_extension("wav"), out.to_path_buf()),
+        _ => {
+            let mut wav = out.as_os_str().to_os_string();
+            wav.push(".wav");
+            let mut mp3 = out.as_os_str().to_os_string();
+            mp3.push(".mp3");
+            (PathBuf::from(wav), PathBuf::from(mp3))
+        }
+    }
 }
 
 /// The first existing path component of `path` that is not a directory (a plain file sitting
