@@ -122,6 +122,13 @@ impl From<std::io::Error> for AudioError {
 pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
     let mut wav = WavReader::new(reader)?;
     let spec = wav.spec();
+    if spec.sample_rate == 0 || spec.channels == 0 {
+        // soundfile and ffmpeg refuse such a header; letting 0 Hz reach gk_eval divides by zero
+        // and turns the duration into an unbounded grid.
+        return Err(AudioError::Decode(
+            "not a readable WAV: the header declares 0 Hz or 0 channels".to_string(),
+        ));
+    }
     let samples = match (spec.sample_format, spec.bits_per_sample) {
         (SampleFormat::Float, 32) => wav.samples::<f32>().collect::<Result<Vec<f32>, _>>()?,
         (SampleFormat::Int, 8..=32) => {
@@ -209,7 +216,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         (3, 64) => (3u16, 32, true),
         _ => return None,
     };
-    if channels == 0 {
+    if channels == 0 || rate == 0 {
         return None;
     }
     let block = channels.checked_mul(bits / 8)?;
@@ -326,6 +333,11 @@ pub fn decode_symphonia(
     }
     let (channels, sample_rate) =
         layout.ok_or_else(|| AudioError::Unsupported("no decoded audio".into()))?;
+    if channels == 0 || sample_rate == 0 {
+        return Err(AudioError::Decode(
+            "the stream declares 0 Hz or 0 channels".to_string(),
+        ));
+    }
     Ok(Audio {
         samples,
         channels,
@@ -1148,6 +1160,25 @@ mod odd_chunk_tests {
         let bytes = wav_with_fmt_data(&fmt, &data, 16);
         let a = read_audio_bytes(bytes, "wav").expect("two whole frames");
         assert_eq!(a.samples, vec![0.0f32, 0.5]);
+    }
+
+    #[test]
+    fn zero_rate_wav_is_refused_instead_of_an_absurd_grid() {
+        let mut fmt = vec![1u8, 0, 1, 0]; // PCM, mono
+        fmt.extend_from_slice(&0u32.to_le_bytes()); // 0 Hz
+        fmt.extend_from_slice(&0u32.to_le_bytes());
+        fmt.extend_from_slice(&2u16.to_le_bytes());
+        fmt.extend_from_slice(&16u16.to_le_bytes());
+        let bytes = wav_with_fmt_data(&fmt, &[0u8; 4096], 4096);
+        let err = read_audio_bytes(bytes.clone(), "wav").expect_err("0 Hz must be refused");
+        assert!(matches!(err, AudioError::Decode(_)), "got {err:?}");
+        assert!(err.plain().contains("0 Hz"), "got: {}", err.plain());
+        let path =
+            std::env::temp_dir().join(format!("gk-audio-zero-rate-{}.wav", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let err = read_wav(&path).expect_err("0 Hz must be refused from disk too");
+        let _ = std::fs::remove_file(&path);
+        assert!(err.plain().contains("0 Hz"), "got: {}", err.plain());
     }
 
     /// A 16-bit mono WAV with `channels` interleaved channels (all but the first negated), so a

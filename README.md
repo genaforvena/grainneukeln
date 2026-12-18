@@ -87,7 +87,7 @@ SOURCE is a local file when it names an existing path or looks like one (a path 
 `/` or `~/`, a trailing slash, or any file extension, not only audio). A path-like source is never
 searched on YouTube: if it is missing or not audio, gk stops with `cannot read source …`. Other text
 is an `artist - track` search, and `http://` or `https://` URLs are downloaded directly.
-Accepted source formats are WAV (8- to 32-bit PCM or 32-bit float, one or more channels), MP3, OGG
+Accepted source formats are WAV (8- to 32-bit PCM or 32/64-bit float, one or more channels), MP3, OGG
 (Vorbis or Opus), FLAC, M4A and WebM; gk renders at the source's own sample rate.
 
 ## The language in one screen

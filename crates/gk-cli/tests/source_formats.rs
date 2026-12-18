@@ -131,6 +131,44 @@ fn an_eight_bit_wav_renders_at_its_own_rate() {
 }
 
 #[test]
+fn a_zero_rate_wav_is_refused_with_exit_2_instead_of_an_allocation_abort() {
+    let dir = workdir("zerorate");
+    let src = dir.join("zero_rate.wav");
+    let mut b: Vec<u8> = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36u32 + 2000).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&1u16.to_le_bytes()); // mono
+    b.extend_from_slice(&0u32.to_le_bytes()); // 0 Hz
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&2000u32.to_le_bytes());
+    b.extend_from_slice(&[0u8; 2000]);
+    std::fs::write(&src, b).expect("write the 0 Hz WAV");
+    let out = dir.join("out.wav");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(2), "a 0 Hz WAV must exit 2");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("cannot read source") && stderr.contains("0 Hz"),
+        "stderr: {stderr}"
+    );
+    assert!(!stderr.contains("memory allocation"), "stderr: {stderr}");
+    assert!(!out.exists(), "nothing may be written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn gk_lib_renders_a_compressed_source() {
     let dir = workdir("lib");
     let out = dir.join("out.wav");

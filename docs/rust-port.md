@@ -220,7 +220,10 @@ tolerances and version pins in them still hold.
   88244-byte file whose header claims 176400 bytes of data, decodes to 44100 frames, the same count soundfile
   reads). The same fallback accepts layouts hound rejects but soundfile and ffmpeg read: odd-sized chunks with
   their pad byte, 32-bit PCM in an 18/40-byte WAVEFORMATEX `fmt `, and 64-bit float samples (plain or
-  WAVE_FORMAT_EXTENSIBLE, converted to f32; porter 2026-12-18).
+  WAVE_FORMAT_EXTENSIBLE, converted to f32; porter 2026-12-18). A WAV header declaring 0 Hz or 0
+  channels is refused as unreadable (`AudioError::Decode`), matching soundfile and ffmpeg; before
+  the guard a 0 Hz WAV reached `analyse`, divided by zero, and aborted on an unbounded grid
+  allocation (porter 2026-12-18).
   WAV layouts match `tests/reference/audio_io_layouts_golden.tsv` (float32 mono 44.1k, u8 mono 8k,
   pcm16 3-channel 48k, pcm16 mono 37.8k; oracle 2026-12-06, 4/4 exact). The script CLI renders every
   supported source format end to end and an 8-bit WAV (`crates/gk-cli/tests/source_formats.rs`).
