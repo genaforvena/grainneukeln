@@ -114,6 +114,8 @@ runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dro
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
 for the grain log is created, and a second `--dump-grains` in one command is refused with exit 2 (one log per run).
+The WAV and MP3 are written to hidden staging files beside the targets and moved into place only after both
+encodings succeed, so a blocked MP3 path names the MP3 and does not write or replace the WAV (exit 3).
 The log is written after the WAV/MP3: if the output write fails no log is left behind, and if the log write
 fails the audio just written is removed (exit 3).
 Example:

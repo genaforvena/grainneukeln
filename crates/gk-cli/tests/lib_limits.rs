@@ -198,6 +198,25 @@ fn a_failed_output_write_leaves_no_grain_log_behind() {
 }
 
 #[test]
+fn a_failed_mp3_write_names_the_mp3_and_leaves_no_wav() {
+    let base = temp_base("blocked-mp3");
+    std::fs::create_dir_all(base.join("out.mp3")).expect("block the MP3 path with a directory");
+    let run = run_lib(&base, &[]);
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("cannot write") && stderr.contains("out.mp3"),
+        "the error must name the MP3 path: {stderr:?}"
+    );
+    assert!(
+        !stderr.contains("out.wav"),
+        "the error must not blame the WAV: {stderr:?}"
+    );
+    assert!(!base.join("out.wav").exists(), "no WAV is left behind");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn a_failed_grain_log_write_leaves_no_audio_behind() {
     let base = temp_base("blocked-log");
     let blocker = base.join("blocker");

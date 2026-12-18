@@ -499,28 +499,108 @@ pub(crate) fn write_wav_mp3(
             ));
         }
     }
-    let result = File::create(&wav)
+    for target in [&wav, &mp3] {
+        if target.is_dir() {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write {}: {}",
+                    target.display(),
+                    gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
+                ),
+            ));
+        }
+    }
+    // Stage both files beside the targets, then put them in place only after both encodings and
+    // writes succeeded: a blocked MP3 target names the MP3 and leaves no fresh WAV behind.
+    let tmp_wav = temp_sibling(&wav);
+    let tmp_mp3 = temp_sibling(&mp3);
+    if let Err(e) = File::create(&tmp_wav)
         .map_err(gk_audio::AudioError::Io)
         .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &audio))
-        .and_then(|()| {
-            let bytes = gk_audio::encode_mp3(&audio)?;
-            fs::write(&mp3, bytes).map_err(gk_audio::AudioError::Io)
-        });
-    match result {
-        Ok(()) => {
-            let grain_word = if grains == 1 { "grain" } else { "grains" };
-            let summary = format!(
-                "wrote {} and {} ({grains} {grain_word}, {} frames at {} Hz)",
-                wav.display(),
-                mp3.display(),
-                audio.frames(),
-                audio.sample_rate
-            );
-            Ok((wav, summary))
-        }
-        Err(e) => Err((
+    {
+        let _ = fs::remove_file(&tmp_wav);
+        return Err((
             3,
             format!("UNKNOWN: cannot write {}: {}", wav.display(), e.plain()),
-        )),
+        ));
     }
+    let bytes = match gk_audio::encode_mp3(&audio) {
+        Ok(b) => b,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_wav);
+            return Err((
+                3,
+                format!("UNKNOWN: cannot write {}: {}", mp3.display(), e.plain()),
+            ));
+        }
+    };
+    if let Err(e) = fs::write(&tmp_mp3, bytes) {
+        let _ = fs::remove_file(&tmp_wav);
+        let _ = fs::remove_file(&tmp_mp3);
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write {}: {}",
+                mp3.display(),
+                gk_audio::plain_io(&e)
+            ),
+        ));
+    }
+    if let Err(e) = replace_file(&tmp_mp3, &mp3) {
+        let _ = fs::remove_file(&tmp_wav);
+        let _ = fs::remove_file(&tmp_mp3);
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write {}: {}",
+                mp3.display(),
+                gk_audio::plain_io(&e)
+            ),
+        ));
+    }
+    if let Err(e) = replace_file(&tmp_wav, &wav) {
+        let _ = fs::remove_file(&tmp_wav);
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write {}: {}",
+                wav.display(),
+                gk_audio::plain_io(&e)
+            ),
+        ));
+    }
+    let grain_word = if grains == 1 { "grain" } else { "grains" };
+    let summary = format!(
+        "wrote {} and {} ({grains} {grain_word}, {} frames at {} Hz)",
+        wav.display(),
+        mp3.display(),
+        audio.frames(),
+        audio.sample_rate
+    );
+    Ok((wav, summary))
+}
+
+/// A hidden staging name beside `target` for the all-or-nothing audio write.
+fn temp_sibling(target: &Path) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    target.with_file_name(format!(".{name}.gk-tmp-{}-{n}", std::process::id()))
+}
+
+#[cfg(windows)]
+fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    if target.exists() {
+        fs::remove_file(target)?;
+    }
+    fs::rename(tmp, target)
+}
+
+#[cfg(not(windows))]
+fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    fs::rename(tmp, target)
 }

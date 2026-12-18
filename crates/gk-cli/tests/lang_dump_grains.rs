@@ -187,6 +187,68 @@ fn a_failed_output_write_leaves_no_grain_log_behind() {
 }
 
 #[test]
+fn a_failed_mp3_write_names_the_mp3_and_leaves_the_wav_alone() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-blocked-mp3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let log = dir.join("grains.txt");
+    std::fs::create_dir_all(dir.join("out.mp3")).expect("block the MP3 path with a directory");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("cannot write") && stderr.contains("out.mp3"),
+        "the error must name the MP3 path: {stderr:?}"
+    );
+    assert!(
+        !stderr.contains("out.wav"),
+        "the error must not blame the WAV: {stderr:?}"
+    );
+    assert!(!out.exists(), "a failed audio write must not leave the WAV");
+    assert!(!log.exists(), "nor the grain log");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failed_audio_write_does_not_replace_an_existing_wav() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-keep-wav-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    std::fs::write(&out, b"keep me").expect("write existing output");
+    std::fs::create_dir_all(dir.join("out.mp3")).expect("block the MP3 path with a directory");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    assert_eq!(
+        std::fs::read(&out).expect("existing WAV remains"),
+        b"keep me",
+        "a failed MP3 write must not overwrite the old WAV"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_failed_grain_log_write_leaves_no_audio_behind() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("gk-lang-dump-blocked-log-{}", std::process::id()));
