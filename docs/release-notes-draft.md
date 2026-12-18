@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`gk lib` rejects a non-positive `--band` at flag parsing:** `gk lib SOURCE OUT.wav --band 0 1000` (or `--band 1000 1000`, `--band 3000 200`) now exits 2 with `need 0 < LOW < HIGH` before any analysis or render, instead of starting the render and failing in the filter; the script `band 0 3000` still drops the bad statement with a note and keeps the earlier band. Test `crates/gk-cli/tests/lib_limits.rs`; docs/language.md `gk lib` says so.
+
 - **`gk lib` bounds extreme `--slice`, `--speed` and `--tempo` values:** `--slice 999999999999` used to ask for an exabyte buffer and abort the process; a slice longer than the source now clamps to the source's end with a `note:` on stderr, like the script's `slice`. A tiny `--speed` (`0.000001`) or `--tempo` (`1e-300`) now exits 2 with `speed is too small` / `tempo is too small` before `change_tempo` sizes its buffers, using the script's stretch-work and render-frame limits. Test `crates/gk-cli/tests/lib_limits.rs`; docs/language.md `gk lib` says so.
 
 - **A seed before a mix whose inner draw finds no grains names that draw:** `grid 1 | seed 7 | mix "euclid 0 8 | pick random"` said `no later operator uses the seed; put 'pick random' or 'backwards' after it` although the mix's inner `pick random` was there and drew no grains (empty list). The mix layer's seed fate now carries the drawless draw, so the note names it (`the later 'pick random' draws no grains ...`), as for a top-level draw; `mix "pick random | grid 1"` warns the same way because the earlier draw took nothing. Bytes unchanged. Test assertions in `a_seed_after_every_operator_says_it_changes_nothing`; docs/language.md `Evaluation order` says so.
@@ -305,9 +307,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## What does not work yet
 
-- **YouTube download** works on a re-test of 2026-12-09: two public videos download and render on the release build
-  (079c358). A per-video 403 was not re-run, so a blocked video can still fail. Standing commitment (docs/rust-port.md).
-- **Parity:** 10 of 141 rows in `docs/parity-matrix.md` are not verified (2026-12-13 18:15Z parity signal):
+- **YouTube download** works on a re-test of 2026-12-17 (22:15Z, debug build at 912b1ad): a live
+  `gk -e 'grid 1 | pick 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 23 s and writes both
+  `out.wav` (843412 frames at 44.1 kHz) and `out.mp3`; the earlier 2026-12-09 re-test downloaded and rendered two
+  public videos (079c358). The per-video 403s were not re-run, so a blocked video can still fail, and this remains
+  a sample, not a clean-machine proof. Standing commitment (docs/rust-port.md).
+- **Parity:** 10 of 141 rows in `docs/parity-matrix.md` are not verified (2026-12-18 parity signal):
   Uxn panel (65), pattern-run output file name (88, an owner decision), the Sasha Vnov / Obscura / Gong / yyCZ /
   YouTube / World / Ethnic grind batches (236, 238-243) and release binaries per target (255).
 - **Frame count, settled as reference behaviour:** a 16000-frame source at 8000 Hz writes 16992 frames
@@ -335,7 +340,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **A script's output folder that cannot be made is named** (8b50c03): `gk -e` now says `UNKNOWN: cannot write PATH: the directory DIR could not be created: ...` (was only `permission denied` on the file; novice #1004 on the script path). Test `missing_out_dir_script.rs`.
 - **`pick onset` works from the command line** (5079f9f): `gk -e` and `gk run` passed an empty onset list, so `grid 2 | pick onset` left every grain where it was (README said it works). The CLI runs the onset detector when a script has `pick onset`. Test `pick_onset_from_the_cli_moves_the_grains`.
 - **`pat SPEC rot N`** rotates a pattern's cycle left by N slots (negative goes right), as the legacy `amc rot` did (e.g. `grid 1 | pat tresillo rot 1`). Test `pat_rot_rotates_the_cycle_left_and_a_bad_rot_leaves_the_list_alone`; docs/language.md and README pattern row.
-- **`pat SPEC acc K1,K2,...`** sets per-hit accents in dB (7b5986d, golden c58e05b): the hit's slot index picks the entry, cycled over the map; a library name brings its own map (`pat bembe`). The accent is a gain on the grain, so the grain log is unchanged. Golden test `crates/gk-lang/tests/acc_golden.rs`; the oracle has not verified it yet.
+- **`pat SPEC acc K1,K2,...`** sets per-hit accents in dB (7b5986d, golden c58e05b): the hit's slot index picks the entry, cycled over the map; a library name brings its own map (`pat bembe`). The accent is a gain on the grain, so the grain log is unchanged. Golden tests `crates/gk-lang/tests/acc_golden.rs`; oracle added the short-map cycle golden on 2026-12-17 (5b1206a).
 - **`pick` and bare `slice` say when they are dropped** (c0a761f): `grid 2 | pick 0`, `pick random 2`, bare `pick` and bare `slice` used to change nothing without a word; now they give a note `pick takes random or onset ... (dropped)` (or the slice message) and the rest of the script runs. Test `a_bare_or_unknown_pick_or_slice_says_so`.
 - **`euclid`, `grid` and `seed` say when their arguments are wrong** (1a3f416): `euclid 3 0`, `euclid 9 8`, `grid 0`, `grid x` and `seed x` used to empty the list or keep the old seed without a word; now they give a note and the rest of the script runs. `euclid 0 8` (a rest) stays valid. Test `a_degenerate_euclid_grid_or_seed_says_so`.
 - **The docs say what `mute` matches** (d8fbad6, 7b97ea6, 9e3ed45, 88af7e9): only grains that start exactly on a
