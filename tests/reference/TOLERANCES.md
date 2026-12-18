@@ -950,3 +950,17 @@ one 8 kHz frame in every source length measured (1, 1.5, 2, 3, 5, 6 s; 16-7999 H
 No new golden committed: the durable failure (`flush: BufferTooSmall` and the 8 kHz output rate) is
 already pinned by the two tests above; the 4 kHz ffmpeg comparison is a review measurement, not a
 permanent gate. No tolerance changed.
+
+## G.711 A-law/μ-law WAV decode (oracle review of porter 159c68d, 2026-12-18 15:40Z)
+
+Reviewed the diff (`alaw_to_i16`, `mulaw_to_i16`, tag 6/7 in `rebuild_wav`) and re-derived both
+tables independently in Python, comparing all 256 codes against ffmpeg's `pcm_alaw`/`pcm_mulaw`
+decode (`ffmpeg -f alaw|mulaw ... -f s16le`): **0 mismatches** for each codec. Unit test
+`eight_bit_g711_alaw_and_mulaw_wavs_decode_like_ffmpeg` passes and the full `gk-audio --lib
+--features mp3-encode` suite is 34/34.
+
+Real CLI probe: ffmpeg-generated 22050 Hz stereo `pcm_alaw` and `pcm_mulaw` WAVs, each 1 s, rendered
+with `gk -e 'grid 2'` (exit 0): both WAV outputs are pcm_s16le 22050 Hz stereo, 1.000 s, and both
+MP3 outputs are 22050 Hz stereo, 1.071 s. Negative controls still stand: tags other than 1/3/6/7 and
+widths other than 8 bits for 6/7 still return `None` (unreadable WAV). WAVE_FORMAT_EXTENSIBLE with
+subformat 6/7 resolves through the existing 0xFFFE path. No tolerance or golden changed.
