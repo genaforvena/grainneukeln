@@ -17,6 +17,10 @@ if command -v flock >/dev/null 2>&1; then
   exec 9>"$CARGO_TARGET_DIR/.gk-gate.lock" || exit 3
   flock 9 || exit 3
 fi
+# The automatic gate probe runs every 30 min and leaves a ~1.8 GiB debug tree on the spare
+# drive, whose free floor is 60 GiB; clean it on exit while still holding the lock (same
+# cleanup the porter did by hand after every build).
+trap 'rm -rf "$CARGO_TARGET_DIR/debug"' 0
 cd "$repo" || exit 3
 command -v cargo >/dev/null 2>&1 || { echo "UNKNOWN: cargo not found"; exit 3; }
 [ -f Cargo.toml ] || { echo "UNKNOWN: no Cargo.toml at $repo"; exit 3; }
