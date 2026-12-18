@@ -254,11 +254,9 @@ pub fn evaluate(text: &str, source: &Audio, an: &Analysis) -> Result<Evaluated, 
     }
     let rate = source.sample_rate;
     let (total_ms, beat_ms) = (an.total_ms, an.beat_ms);
-    // `pick onset` reads the source's raw onset positions; the detector runs only when a script asks for them.
-    let wants_onsets = script
-        .statements
-        .iter()
-        .any(|s| s.op == "pick" && s.args.first().map(String::as_str) == Some("onset"));
+    // `pick onset` reads the source's raw onset positions; the detector runs only when a script
+    // (or a `mix` layer inside it) asks for them.
+    let wants_onsets = gk_lang::needs_onsets(&script);
     let onsets = if wants_onsets {
         let mono = gk_onset::mono(&source.samples, source.channels);
         gk_onset::detect::onset_positions_ms(&mono, rate, 0.0)

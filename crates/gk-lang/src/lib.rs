@@ -1022,6 +1022,16 @@ fn run(
     list
 }
 
+/// Whether the script (or a `mix` layer inside it) runs `pick onset`. The caller detects the
+/// source's onsets only when this is true; checking only the outer statements left
+/// `mix "pat tresillo | pick onset"` with an empty onset list, so its grains never moved.
+pub fn needs_onsets(script: &Script) -> bool {
+    script.statements.iter().any(|s| {
+        (s.op == "pick" && s.args.first().map(String::as_str) == Some("onset"))
+            || (s.op == "mix" && mix_script(&s.args).is_some_and(|inner| needs_onsets(&inner)))
+    })
+}
+
 /// The quoted script of `mix "SCRIPT"`, parsed. A script that itself contains `mix` gives `None`
 /// (no nesting), as does anything not quoted: the statement is dropped.
 fn mix_script(args: &[String]) -> Option<Script> {

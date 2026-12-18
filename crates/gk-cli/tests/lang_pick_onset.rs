@@ -44,3 +44,19 @@ fn pick_onset_from_the_cli_moves_the_grains() {
         "pick onset left every grain at its own source time: the CLI passed no onsets"
     );
 }
+
+#[test]
+fn pick_onset_inside_a_mix_layer_moves_the_grains() {
+    let plain = grain_log("mix \"pat tresillo\"", "mix-plain");
+    let picked = grain_log("mix \"pat tresillo | pick onset\"", "mix-onset");
+    assert!(!plain.is_empty(), "the mix layer placed no grains");
+    assert_eq!(
+        plain.lines().count(),
+        picked.lines().count(),
+        "pick onset inside mix must not add or drop grains"
+    );
+    assert_ne!(
+        plain, picked,
+        "pick onset inside a mix layer was a silent no-op: onsets were not detected recursively"
+    );
+}
