@@ -904,7 +904,7 @@ const MP3_ENCODE_CHUNK_FRAMES: usize = 441_000;
 #[cfg(feature = "mp3-encode")]
 const MP3_MIN_LAME_IN_RATE: u32 = 16;
 
-/// Ceiling on MP3 output frames after resampling (about 3.3 h at 48 kHz, 18 h at 8 kHz).
+/// Ceiling on MP3 output frames after resampling (about 3.1 h at 48 kHz, 18 h at 8 kHz).
 #[cfg(feature = "mp3-encode")]
 const MP3_MAX_OUTPUT_FRAMES: usize = 1 << 29;
 
