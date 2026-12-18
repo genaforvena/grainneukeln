@@ -586,7 +586,19 @@ pub fn evaluate_with_band(
         band: None,
     };
     let mut notes = Vec::new();
-    let mut list = run(script, beat_ms, total_ms, onsets, 0, &mut mix, &mut notes);
+    let mut list = run(
+        script,
+        beat_ms,
+        total_ms,
+        onsets,
+        RunStart {
+            seed: 0,
+            grain: Grain::default_for(beat_ms),
+            length_ms: beat_ms,
+        },
+        &mut mix,
+        &mut notes,
+    );
     // Whole-mix `stretch`: applied once, after every placement is rounded (docs/language.md).
     let piled = list
         .iter()
@@ -636,22 +648,32 @@ pub struct MixSettings {
     pub band: Option<Band>,
 }
 
-/// The script's statements in order. `seed0` is the seed the stream starts from (0 for a script, the
-/// enclosing script's seed for a `mix`), and a `seed` statement changes it. `mix` collects the
-/// whole-mix settings of every `stretch` and `band` statement (a `mix` shares them, so they are
-/// whole-mix too).
+/// The state a (sub)script starts from: the RNG seed and the `slice` setting in effect. A `mix`
+/// layer inherits the enclosing `slice` length and taper and the seed at the point it is written.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RunStart {
+    seed: u64,
+    grain: Grain,
+    length_ms: f64,
+}
+
+/// The script's statements in order. `start.seed` is the seed the stream starts from (0 for a
+/// script, the enclosing script's seed for a `mix`), and a `seed` statement changes it. `mix`
+/// collects the whole-mix settings of every `stretch` and `band` statement (a `mix` shares them,
+/// so they are whole-mix too).
 fn run(
     script: &Script,
     beat_ms: f64,
     total_ms: f64,
     onsets: &[i64],
-    seed0: u64,
+    start: RunStart,
     mix: &mut MixSettings,
     notes: &mut Vec<String>,
 ) -> Vec<Edit> {
     let mut list: Vec<Edit> = Vec::new();
-    let mut grain = Grain::default_for(beat_ms);
-    let mut length_ms = beat_ms;
+    let mut grain = start.grain;
+    let mut length_ms = start.length_ms;
+    let seed0 = start.seed;
     let implicit_fill = !script.statements.iter().any(|statement| {
         matches!(
             statement.op.as_str(),
@@ -704,7 +726,11 @@ fn run(
                         beat_ms,
                         total_ms,
                         onsets,
-                        seed_value,
+                        RunStart {
+                            seed: seed_value,
+                            grain,
+                            length_ms,
+                        },
                         mix,
                         &mut inner_notes,
                     );
@@ -1352,8 +1378,9 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
 }
 
 /// The statements that make grains (or re-make the list): a `slice` after one of them only
-/// reaches the placements written after it.
-const GRID_PLACEMENTS: &[&str] = &["grid", "euclid", "pat", "poly"];
+/// reaches the placements written after it. `mix` adds its layer's placements, so a slice after
+/// a mix with no placement before it changes no grains.
+const GRID_PLACEMENTS: &[&str] = &["grid", "euclid", "pat", "poly", "mix"];
 
 /// The operators of language v1 (docs/language.md, "Operators").
 pub const OPERATORS: &[&str] = &[
@@ -3544,6 +3571,43 @@ mod tests {
     }
 
     #[test]
+    fn slice_before_mix_reaches_the_layer_and_slice_after_mix_says_it_changes_nothing() {
+        // `slice` is a setting for later statements, and a mix layer's placements are later
+        // statements: the layer inherits the enclosing grain length and taper.
+        let mixed = evaluate(&parse("slice 200 | grid 1 | mix \"grid 1\""), 500.0, 2000.0);
+        assert_eq!(mixed.len(), 8);
+        assert!(mixed.iter().all(|e| e.len_ms == 200), "{mixed:?}");
+        // A slice inside the quoted script overrides it for that layer only.
+        let split = evaluate(
+            &parse("slice 200 | grid 1 | mix \"slice 300 | grid 1\""),
+            500.0,
+            2000.0,
+        );
+        assert_eq!(split.iter().filter(|e| e.len_ms == 200).count(), 4);
+        assert_eq!(split.iter().filter(|e| e.len_ms == 300).count(), 4);
+        // A slice after a mix with no placement before it fixes no grains: say so instead of
+        // silently doing nothing (a mix is a placement for this warning).
+        let (_, notes) = evaluate_with_notes(
+            &parse("mix \"pat tresillo\" | slice 200"),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("'slice 200' (statement 2) comes after mix"),
+            "{notes:?}"
+        );
+        let (_, quiet) = evaluate_with_notes(
+            &parse("slice 200 | mix \"pat tresillo\""),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert!(quiet.is_empty(), "{quiet:?}");
+    }
+
+    #[test]
     fn a_degenerate_euclid_grid_or_seed_says_so() {
         // Found by probing odd scripts (porter 2026-12-10): these emptied the list or kept the seed silently.
         let s = parse("grid 1 | euclid 3 0 | euclid 9 8 | seed x | seed");
@@ -3694,7 +3758,19 @@ mod tests {
             };
             let mut notes = Vec::new();
             let s = parse(src);
-            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut mix, &mut notes);
+            let _ = run(
+                &s,
+                500.0,
+                2000.0,
+                &[],
+                RunStart {
+                    seed: 0,
+                    grain: Grain::default_for(500.0),
+                    length_ms: 500.0,
+                },
+                &mut mix,
+                &mut notes,
+            );
             notes
         };
         // grid 1 windows are one beat (500 ms here), so beat 2 (offset 500) is past the window.
@@ -3746,7 +3822,19 @@ mod tests {
             };
             let mut notes = Vec::new();
             let s = parse(src);
-            let _ = run(&s, 500.0, 2000.0, &[], 0, &mut mix, &mut notes);
+            let _ = run(
+                &s,
+                500.0,
+                2000.0,
+                &[],
+                RunStart {
+                    seed: 0,
+                    grain: Grain::default_for(500.0),
+                    length_ms: 500.0,
+                },
+                &mut mix,
+                &mut notes,
+            );
             notes
         };
         let n = run_notes("slice 999999999999 | grid 2");

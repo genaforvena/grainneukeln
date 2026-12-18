@@ -302,7 +302,7 @@ nothing placed yet, or with an argument, it leaves the list alone.
 
 **`mix "SCRIPT"`** adds the placements of a quoted script to the current list, sorted by output time. It is a plain union: two grains on the same time both play (that spot is louder), unlike `poly`, where hits on the same time are one grain. One level only: a `mix` inside the quoted script is refused with a note that names the inner mix, and the list is unchanged (write the inner part without `mix`).
 Example: `grid 1 | pat tresillo | mix "pat bembe"`. Status: written in gk-lang: the quoted script runs from an empty list with
-the enclosing `seed`. No `mix` inside a `mix`, and no unquoted script: either leaves the list alone.
+the enclosing `seed` and the `slice` setting in effect when `mix` is written (`slice 200 | mix "pat bembe"` gives its grains the 200 ms length and taper; a `slice` inside the quotes overrides it for that layer only, and a `slice` after `mix` changes no grains and says so). No `mix` inside a `mix`, and no unquoted script: either leaves the list alone.
 A layer's level is the `gain` operator inside the quoted script (`mix "pat bembe | gain 0.5"`
 changes only the bembe grains; a `gain` after `mix` scales the whole merged list).
 A statement the quoted script drops (`mix "grid 1 | bogus 3"`) is noted like any other dropped statement.
