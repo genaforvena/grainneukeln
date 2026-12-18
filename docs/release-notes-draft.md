@@ -234,6 +234,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 - **Odd WAV headers decode.** A WAV with an odd-sized chunk before `data` (a pad byte the reader did not skip) now
   decodes (4025644).
+- **ALAC in M4A decodes.** symphonia's `alac` feature is enabled, so an `.m4a` carrying Apple Lossless reads
+  and renders at its own rate (3-second ffmpeg ALAC fixture: 132300 frames at 44100 Hz), not "unsupported audio codec".
 - **Ogg Opus sources keep their exact length.** symphonia's Ogg reader returned every full 20 ms Opus packet,
   so a 5-second `.ogg` Opus file rendered 240960 frames instead of 240000, leaving the 6.5 ms OpusHead pre-skip
   at the start and 13.5 ms of tail padding. gk-audio now drops the pre-skip and trims to the last Ogg granule
