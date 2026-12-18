@@ -233,3 +233,22 @@ fn a_dropped_statement_note_comes_before_the_wrote_summary() {
         "the note must print before the success line (note {note_at}, wrote {wrote_at}): {combined}"
     );
 }
+
+#[test]
+fn a_zero_hit_placement_is_named_instead_of_asking_for_a_placement() {
+    // `euclid 0 8` is a documented valid rest, a `pat` whose hits start past the source places
+    // nothing, and an empty `mix` layer adds nothing; none of them is "add a placement" — the
+    // user wrote a placement. Name the statement that placed nothing instead.
+    let (code, err) = run("euclid-zero", &["-e", "euclid 0 8"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("'euclid 0 8' has 0 hits"), "{err}");
+    assert!(!err.contains("add a placement"), "{err}");
+    let (code, err) = run("pat-past-end", &["-e", "pat .x.. cyc 1000"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("'pat .x.. cyc 1000' put no hits"), "{err}");
+    assert!(!err.contains("add a placement"), "{err}");
+    let (code, err) = run("mix-empty", &["-e", "mix \"seed 7\""]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("'mix \"seed 7\"' added no grains"), "{err}");
+    assert!(!err.contains("add a placement"), "{err}");
+}

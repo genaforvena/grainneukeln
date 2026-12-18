@@ -378,6 +378,11 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
 
 - A failure that needs the source (unreadable file, unsupported format, no beat grid) **fails the whole
   script**. A dropped source gives silent wrong output.
+- A valid placement that places no grains names itself instead of asking for a placement:
+  `euclid 0 8` is a rest (`the script placed no grains: 'euclid 0 8' has 0 hits (a rest; write hits > 0 for grains); nothing written`),
+  a `pat` whose hits all start past the source says how many ms the source has, and an empty `mix`
+  layer says it added no grains. Only a script with no placement left keeps the
+  `add a placement (grid, euclid, pat, poly, ...)` advice.
 - A source with no beat interval (under the 1 s floor grid, or an empty beat list) says so instead of asking for a placement: `no beat was found in a 0.2 s source; nothing written` (novice PROGRAM #2615). An unknown `--flag` anywhere in the script form is rejected with `unknown flag --bogus` and exit 2, never taken as an output name (novice PROGRAM #2614).
 - An OUT or `--dump-grains` path that would overwrite the source file is refused with exit 2 and
   nothing is written (`refusing to overwrite the source ...`): `gk -e 'grid 2' song.mp3 song.wav`

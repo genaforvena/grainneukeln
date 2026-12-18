@@ -147,6 +147,32 @@ pub fn run_script_window(
                 "no beat was found in a {:.1} s source; nothing written",
                 total_ms / 1000.0
             )
+        } else if let Some(p) = script
+            .statements
+            .iter()
+            .rev()
+            .find(|s| matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix"))
+        {
+            // A placement was written and ran but placed nothing: do not tell the user to add
+            // a placement. Name the statement and why (`euclid 0 8` is a valid rest; a pattern
+            // whose hits start past the source places none; an empty `mix` layer adds none).
+            let stmt = if p.args.is_empty() {
+                p.op.clone()
+            } else {
+                format!("{} {}", p.op, p.args.join(" "))
+            };
+            if p.op == "euclid" && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0) {
+                format!(
+                    "the script placed no grains: '{stmt}' has 0 hits (a rest; write hits > 0 for grains); nothing written"
+                )
+            } else if p.op == "mix" {
+                format!("the script placed no grains: '{stmt}' added no grains; nothing written")
+            } else {
+                format!(
+                    "the script placed no grains: '{stmt}' put no hits inside this {} ms source; nothing written",
+                    total_ms.round() as i64
+                )
+            }
         } else {
             "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
                 .to_string()
