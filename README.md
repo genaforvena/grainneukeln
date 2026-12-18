@@ -179,8 +179,10 @@ material is a use case, not a failure.
 video can be cut with the same timing as the sound.
 
 **Optional tools** add playback and recording; gk runs without them. Playing a render uses `ffplay`,
-`paplay` or `aplay` (Linux) or the built-in output (macOS, Windows). Recording uses `ffmpeg`,
-`pw-record`, `parecord` or `arecord` (Linux) or `ffmpeg` (macOS). YouTube links and `artist - track`
+`paplay` or `aplay` (Linux) or the built-in output (macOS, Windows). Recording uses `pw-record`,
+`parecord`, `ffmpeg` or `arecord` (Linux), or the built-in input through CoreAudio/WASAPI (macOS,
+Windows, no external tool needed); `--record-backend` pins one, including `native` on macOS and
+Windows. YouTube links and `artist - track`
 searches are fetched by gk itself, though YouTube refuses some videos.
 
 ## More

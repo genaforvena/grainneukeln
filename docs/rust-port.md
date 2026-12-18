@@ -479,11 +479,11 @@ shipped binary stays dependency-free.
 Process work that is not the recorder itself goes native (owner decision 2026-12-07): the holders list reads
 `/proc/<pid>/fd` instead of running `fuser`, and the SIGINT that stops a recorder is `libc::kill` (Unix; the
 libc crate is bindings only), and the LAN addresses come from `/proc/net/fib_trie` instead of `ip addr`.
-`yt-dlp` and the platform recorder and player stay external tools.
+`yt-dlp` and, on Linux, the platform recorder and player stay external tools.
 Owner order #705 (12-08): macOS (CoreAudio) and Windows (WASAPI) record natively through cpal, target-gated so Linux
-never builds it (`crates/gk-capture/src/native.rs`, commit d1e9dc6). Status 12-08 17:08Z: the recorder function exists
-and checks on the Windows and macOS targets; it is not yet the rung `record_take` uses (wiring is next). Playback
-native through cpal is not started. Hard stop 19:30Z: revert if not green.
+never builds it (`crates/gk-capture/src/native.rs`, commit d1e9dc6). The native rung is wired: `plan_take` picks it on
+macOS/Windows when no source is named and the backend is not pinned, `--record-backend native` selects it, and
+`record_take` records in-process without an external recorder. Playback native through cpal is not started.
 
 Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
 (3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.

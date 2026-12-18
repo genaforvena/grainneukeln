@@ -40,7 +40,7 @@ text. `--pick N` chooses search result N (1-based, default 1).
 Options:
       --record [<SECONDS>]       Record SECONDS of live mic audio as the source (default 10; positive)
       --record-device <DEV>      Capture source for --record (only with --record; see --list-inputs)
-      --record-backend <B>       Pin the capture backend: pw-record | parecord | ffmpeg | arecord (only with --record)
+      --record-backend <B>       Capture backend: pw-record | parecord | ffmpeg | arecord; native on macOS/Windows (only with --record)
       --list-inputs              List capture backends and sources, then exit
       --pick <N>                 When the source is a search query, pick result N (1-based; default 1)
       --low-memory               Accepted for compatibility; the output is the same with or without it
@@ -55,7 +55,7 @@ Examples:
   gk --record 15 -e 'grid 2 | pick random' out.wav
 
 Optional tools, looked up on PATH: ffplay/afplay/paplay/aplay (gk repl --play),
-ffmpeg/pw-record/parecord/arecord (recording).
+ffmpeg/pw-record/parecord/arecord (recording; macOS/Windows record natively without one).
 ";
 
 const USAGE: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (gk run FILE SOURCE OUT.wav, gk repl SOURCE OUTDIR; gk --help)";
