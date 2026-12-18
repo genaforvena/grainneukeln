@@ -1214,16 +1214,42 @@ fn run(
     }
     for (i, v) in pending_seeds {
         let after = &script.statements[i + 1..];
-        let operator_after = after.iter().enumerate().any(|(off, t)| {
+        // A later seed (at top level or inside a later mix, before any random draw in that
+        // mix) replaces this seed before any operator uses it, so this seed changes nothing.
+        // Stop scanning at that replacement: an operator after it cannot use this seed.
+        let mut replaced_before_use = false;
+        let mut operator_after = false;
+        for (off, t) in after.iter().enumerate() {
             let op = t.op.as_str();
-            OPERATORS.contains(&op) && (!GRID_PLACEMENTS.contains(&op) || fruitful[i + 1 + off])
-        });
+            if op == "seed" {
+                replaced_before_use = true;
+                break;
+            }
+            if op == "mix" {
+                if let Some(sub) = mix_script(&t.args) {
+                    if mix_seed_fate(&sub) == SeedFate::ReplacedBeforeDraw {
+                        replaced_before_use = true;
+                        break;
+                    }
+                }
+            }
+            if OPERATORS.contains(&op) && (!GRID_PLACEMENTS.contains(&op) || fruitful[i + 1 + off])
+            {
+                operator_after = true;
+                break;
+            }
+        }
         if !operator_after {
             let placed_before = script.statements[..i]
                 .iter()
                 .any(|t| OPERATORS.contains(&t.op.as_str()));
             let answered = after.iter().any(|t| OPERATORS.contains(&t.op.as_str()));
-            if answered {
+            if replaced_before_use && answered {
+                notes.push(format!(
+                    "'seed {v}' (statement {}): a later seed replaces it before any operator uses it; remove one",
+                    i + 1
+                ));
+            } else if answered {
                 notes.push(format!(
                     "'seed {v}' (statement {}) changes nothing: no later operator uses the seed; put 'pick random' or 'backwards' after it",
                     i + 1
@@ -1275,6 +1301,50 @@ fn mix_script(args: &[String]) -> Option<Script> {
         return None;
     }
     Some(sub)
+}
+
+/// What a `mix` layer does to the enclosing seed before its own randomness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeedFate {
+    /// No `seed` and no random draw: the layer never looks at the seed.
+    NoDraw,
+    /// A draw (`pick random`, `backwards`) happens before any inner `seed`: the enclosing seed
+    /// changes the layer.
+    UsedBeforeSeed,
+    /// An inner `seed` replaces the enclosing seed before any draw: the enclosing seed changes
+    /// nothing in this layer.
+    ReplacedBeforeDraw,
+}
+
+/// Classify how a parsed `mix` sub-script uses the seed handed to it. The layer has no nested
+/// `mix` (`mix_script` returns `None` for one), so top-level statements suffice.
+fn mix_seed_fate(sub: &Script) -> SeedFate {
+    let mut saw_seed = false;
+    for s in &sub.statements {
+        match s.op.as_str() {
+            "seed" => saw_seed = true,
+            "pick" if s.args.first().map(String::as_str) == Some("random") => {
+                return if saw_seed {
+                    SeedFate::ReplacedBeforeDraw
+                } else {
+                    SeedFate::UsedBeforeSeed
+                };
+            }
+            "backwards" => {
+                return if saw_seed {
+                    SeedFate::ReplacedBeforeDraw
+                } else {
+                    SeedFate::UsedBeforeSeed
+                };
+            }
+            _ => {}
+        }
+    }
+    if saw_seed {
+        SeedFate::ReplacedBeforeDraw
+    } else {
+        SeedFate::NoDraw
+    }
 }
 
 /// splitmix64 (public domain constants): one stream per script, started by `seed` (default 0) and drawn
@@ -3851,10 +3921,24 @@ mod tests {
             "grid 1 | seed 7 | mix \"grid 1\"",
             "grid 1 | seed 7 | pick random",
             "grid 1 | seed 7 | pat tresillo",
+            "grid 1 | seed 7 | mix \"grid 1 | pick random | seed 9\"",
         ] {
             let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
             assert!(
                 !notes.iter().any(|n| n.contains("'seed 7'")),
+                "{src}: {notes:?}"
+            );
+        }
+        // A later seed replaces the earlier one before any operator uses it, at top level or
+        // inside a later mix's quotes: the shadowed seed changes nothing and says so.
+        for src in [
+            "grid 1 | seed 7 | seed 9 | pick random",
+            "grid 1 | seed 7 | mix \"grid 1 | seed 9 | pick random\"",
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert!(
+                notes.iter().any(|n| n.contains("'seed 7' (statement 2)")
+                    && n.contains("a later seed replaces it before any operator uses it")),
                 "{src}: {notes:?}"
             );
         }

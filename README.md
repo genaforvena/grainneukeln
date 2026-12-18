@@ -98,6 +98,8 @@ Statements fall into four kinds, and they run left to right:
   renders like `slice 100 | grid 2`; a later `euclid 0 8` or empty `mix` places nothing, so the note stays).
   A `seed` after an operator warns it changes nothing unless a later operator really takes effect: an empty or
   dropped `mix` or a zero-hit `euclid` does not suppress the note, a working placement or `pick random`/`backwards` does.
+  A later `seed` replaces an earlier one before any operator uses it (also inside a later `mix`'s quotes), so the
+  shadowed seed warns.
 - **Placements** put grains on the timeline: `grid`, `euclid`, `pat`, `poly`. Each replaces whatever
   was placed before.
 - **Transforms** change each grain after it is placed: `pick`, `backwards`, `mirror`, `speed`, `snap`,

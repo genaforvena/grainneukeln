@@ -139,7 +139,10 @@ Statements run left to right. Each one is a setting, a placement, or a transform
 - **Settings** (`seed`, `slice`) affect later statements. Put `slice` before the placement it shapes.
   A `seed` after an operator warns that it changes nothing unless a later operator takes effect: a later
   placement that places grains, `pick random`/`backwards`, or a `mix` that adds grains keeps it quiet; a
-  later empty or dropped `mix` or zero-hit `euclid` does not, and the seed note still prints.
+  later empty or dropped `mix` or zero-hit `euclid` does not, and the seed note still prints. A later
+  `seed` replaces an earlier one before any operator uses it, so the shadowed seed warns
+  (`seed 7 | seed 9 | pick random`; also a later `mix` whose quotes set a seed before its own draw:
+  `grid 1 | seed 7 | mix "grid 1 | seed 9 | pick random"`).
   **`grid N`** places one grain at the start of each N-beat window and reads it from that position in
   the source at speed 1.0. `N` is optional: a bare `grid` is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"). When the grain is shorter than the window, the remaining time is a rest.
   Add `fill` after the number to fit grains across the whole window: `fill` is an argument of `grid`, not a
