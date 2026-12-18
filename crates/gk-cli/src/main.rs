@@ -38,7 +38,7 @@ SOURCE is a local audio file (WAV, MP3, FLAC, Ogg, M4A, WebM), a YouTube URL, or
 text. `--pick N` chooses search result N (1-based, default 1).
 
 Options:
-      --record [<SECONDS>]       Record SECONDS of live mic audio as the source (default 10)
+      --record [<SECONDS>]       Record SECONDS of live mic audio as the source (default 10; positive)
       --record-device <DEV>      Capture source for --record (only with --record; see --list-inputs)
       --record-backend <B>       Pin the capture backend: pw-record | parecord | ffmpeg | arecord (only with --record)
       --list-inputs              List capture backends and sources, then exit
@@ -269,12 +269,12 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
             "--record" => {
                 o.record = Some(match inline {
                     Some(v) => parse_seconds(&v)?,
-                    None => match words.get(i + 1).and_then(|n| n.parse::<f64>().ok()) {
-                        Some(secs) => {
+                    None => match words.get(i + 1) {
+                        Some(w) if w.parse::<f64>().is_ok() => {
                             i += 1;
-                            secs
+                            parse_seconds(w)?
                         }
-                        None => 10.0,
+                        _ => 10.0,
                     },
                 })
             }
@@ -401,8 +401,18 @@ fn script_words_without(words: &[String], skip: usize) -> Vec<String> {
 }
 
 fn parse_seconds(v: &str) -> Result<f64, String> {
-    v.parse()
-        .map_err(|_| format!("--record takes seconds, not {v:?}"))
+    let secs: f64 = v
+        .parse()
+        .map_err(|_| format!("--record takes seconds, not {v:?}"))?;
+    if !secs.is_finite() || secs <= 0.0 {
+        return Err(format!(
+            "--record takes a positive number of seconds, not {v:?}"
+        ));
+    }
+    if std::time::Duration::try_from_secs_f64(secs * 3.0 + 5.0).is_err() {
+        return Err(format!("--record seconds is too large, not {v:?}"));
+    }
+    Ok(secs)
 }
 
 /// The output word a script run takes: an existing folder gets `out.wav` inside it.

@@ -1164,6 +1164,13 @@ pub fn record_take(
     channels: u32,
     stop: &std::sync::atomic::AtomicBool,
 ) -> Result<Measurement, CaptureError> {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return Err(CaptureError(format!(
+            "record seconds must be positive and finite, not {seconds}"
+        )));
+    }
+    let cap = std::time::Duration::try_from_secs_f64(seconds * 3.0 + 5.0)
+        .map_err(|_| CaptureError(format!("record length {seconds}s is too long")))?;
     // The native take (macOS, Windows) records the default input itself; there is no recorder process to spawn.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     if backend == NATIVE_RUNG.name {
@@ -1175,7 +1182,8 @@ pub fn record_take(
     }
     let want = (seconds * rate as f64 * channels as f64 * 2.0) as u64;
     let deadline = std::time::Instant::now()
-        + std::time::Duration::from_secs_f64((seconds * 3.0 + 5.0).max(0.0));
+        .checked_add(cap)
+        .ok_or_else(|| CaptureError(format!("record length {seconds}s is too long")))?;
     let mut take = spawn(backend, argv, path.clone())?;
     while std::time::Instant::now() < deadline {
         if stop.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1513,6 +1521,21 @@ mod stub_take_tests {
         let mut v = vec!["sh".to_string(), "-c".to_string(), script.to_string()];
         v.extend(args.iter().map(|a| a.to_string()));
         v
+    }
+
+    #[test]
+    fn record_take_rejects_invalid_seconds_without_spawning() {
+        let dir = stub_dir("bad-seconds");
+        let never = std::sync::atomic::AtomicBool::new(false);
+        for secs in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e300] {
+            let err = record_take("stub", &[], dir.join("take.wav"), secs, 16000, 1, &never)
+                .expect_err("invalid seconds refused");
+            assert!(
+                err.0.contains("record seconds must be") || err.0.contains("record length"),
+                "{secs}: {}",
+                err.0
+            );
+        }
     }
 
     #[test]

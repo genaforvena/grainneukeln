@@ -5,6 +5,63 @@
 use std::process::Command;
 
 #[test]
+fn record_rejects_non_positive_or_non_finite_seconds() {
+    let dir = std::env::temp_dir().join(format!("gk-record-seconds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("take.wav");
+    let out = out.to_string_lossy().into_owned();
+    let cases: &[(&str, &[&str], &str)] = &[
+        (
+            "zero",
+            &["--record=0"],
+            "--record takes a positive number of seconds",
+        ),
+        (
+            "zero-sep",
+            &["--record", "0"],
+            "--record takes a positive number of seconds",
+        ),
+        (
+            "negative",
+            &["--record", "-1"],
+            "--record takes a positive number of seconds",
+        ),
+        (
+            "nan",
+            &["--record", "NaN"],
+            "--record takes a positive number of seconds",
+        ),
+        (
+            "inf",
+            &["--record", "inf"],
+            "--record takes a positive number of seconds",
+        ),
+        (
+            "huge",
+            &["--record", "1e300"],
+            "--record seconds is too large",
+        ),
+    ];
+    for (tag, prefix, want) in cases {
+        let mut args: Vec<String> = prefix.iter().map(|w| (*w).to_string()).collect();
+        args.extend(["-e".to_string(), "grid 1".to_string(), out.clone()]);
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(want), "{tag}: {err}");
+    }
+    assert!(
+        !dir.join("recordings").exists(),
+        "an invalid --record value must not create a take directory"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn script_flag_after_positionals_names_the_real_fix() {
     for args in [
         &["song.wav", "out.wav", "-e", "grid"][..],
