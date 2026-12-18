@@ -124,7 +124,9 @@ Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE O
 SOURCE is read as a local file when it exists or looks like a path (path prefix `./`, `/`, `~/`, a
 trailing slash, or any file extension such as `notes.txt`); a path-like source is never searched on
 YouTube and a missing or non-audio one stops with `cannot read source …`. Only other text is an
-`artist - track` search; `http://` and `https://` URLs are downloaded directly.
+`artist - track` search; `http://` and `https://` URLs are downloaded directly. Accepted source
+formats are WAV (8- to 32-bit PCM or 32-bit float, one or more channels), MP3, OGG (Vorbis or Opus),
+FLAC, M4A and WebM; the render keeps the source's sample rate.
 
 
 The REPL (`gk repl SOURCE OUTDIR`)
