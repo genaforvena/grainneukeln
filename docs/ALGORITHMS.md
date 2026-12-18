@@ -503,7 +503,9 @@ Targets are env-tunable: `GRAINNEUKELN_TARGET_DBFS` (RMS, default **−16.0**) a
 keeps the default. Because normalization scales the whole mix, a `gain` on a single layer is undone
 on export; `gain` changes relative balance within a mix. Because the boost is capped by peak
 headroom, the mp3 encode never clips; a mix already over the ceiling is *attenuated*. Silent / `-inf
-dBFS` segments pass through untouched.
+dBFS` segments pass through untouched. When an explicit `GRAINNEUKELN_TARGET_DBFS` is not reached
+because the peak ceiling capped the gain, the CLI prints a `note:` on stderr with the achieved RMS
+and both variables (novice PROGRAM #2742); the bytes still follow the formula above.
 
 Output filename: `<source>___mix_cut<int(sample_length)>-vtgsmlpr____<YYYY_MM_DD_HHMM>.mp3` (`:436-441`),
 `.wav` too when wav export is enabled (`set_wav_enabled`). With self-feed on (`aminf`, `:164-167`),

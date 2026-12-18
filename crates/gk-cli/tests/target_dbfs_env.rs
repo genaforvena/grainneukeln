@@ -33,8 +33,8 @@ fn write_sine_wav(path: &Path, secs: u32) {
     std::fs::write(path, b).expect("write the fixture WAV");
 }
 
-/// Render `grid 1` over the sine with optional env vars and return (rms_dbfs, peak_dbfs) of the WAV.
-fn render_levels(tag: &str, target: Option<&str>, peak: Option<&str>) -> (f64, f64) {
+/// Render `grid 1` over the sine with optional env vars and return (rms_dbfs, peak_dbfs, stderr).
+fn render_levels(tag: &str, target: Option<&str>, peak: Option<&str>) -> (f64, f64, String) {
     let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir: PathBuf = std::env::temp_dir().join(format!("gk-dbfs-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -73,20 +73,34 @@ fn render_levels(tag: &str, target: Option<&str>, peak: Option<&str>) -> (f64, f
     let rms = (samples.iter().map(|s| s * s).sum::<f64>() / samples.len() as f64).sqrt();
     let peak = samples.iter().fold(0.0_f64, |m, s| m.max(s.abs()));
     let _ = std::fs::remove_dir_all(&dir);
-    (20.0 * rms.log10(), 20.0 * peak.log10())
+    (
+        20.0 * rms.log10(),
+        20.0 * peak.log10(),
+        String::from_utf8_lossy(&run.stderr).into_owned(),
+    )
 }
 
 #[test]
 fn target_dbfs_and_peak_dbfs_environments_change_the_export() {
-    let (rms, peak) = render_levels("default", None, None);
+    let (rms, peak, stderr) = render_levels("default", None, None);
     assert!((rms + 16.0).abs() < 0.2, "default RMS {rms}");
     assert!(peak < -1.0, "default peak {peak}");
+    assert!(stderr.is_empty(), "default should not warn: {stderr}");
 
-    let (rms, peak) = render_levels("target", Some("-6"), None);
+    let (rms, peak, stderr) = render_levels("target", Some("-6"), None);
     assert!((rms + 6.0).abs() < 0.2, "target -6 RMS {rms}");
     assert!(peak > -4.0 && peak <= -1.0, "target -6 peak {peak}");
+    assert!(
+        stderr.is_empty(),
+        "unlimited target should not warn: {stderr}"
+    );
 
-    let (rms, peak) = render_levels("peak", Some("-6"), Some("-10"));
+    let (rms, peak, stderr) = render_levels("peak", Some("-6"), Some("-10"));
     assert!(peak <= -9.95, "peak ceiling -10 gave peak {peak}");
     assert!(rms < -6.0, "peak ceiling must hold RMS under -6: {rms}");
+    assert!(
+        stderr.contains("GRAINNEUKELN_TARGET_DBFS=-6 not reached")
+            && stderr.contains("GRAINNEUKELN_PEAK_DBFS=-10"),
+        "a capped target must say what limited it: {stderr}"
+    );
 }

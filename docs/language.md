@@ -50,7 +50,9 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
 - **Louder (that sticks)**: every export is loudness-normalized, so a `gain` on the only layer is undone on
   export. To make the file itself louder or quieter, set the normalization target in the environment:
   `GRAINNEUKELN_TARGET_DBFS=-6 gk -e 'grid 1' song.mp3 out.wav` (default -16 dBFS RMS); the peak ceiling is
-  `GRAINNEUKELN_PEAK_DBFS` (default -1 dBFS, finite numbers only, invalid values keep the default). There is
+  `GRAINNEUKELN_PEAK_DBFS` (default -1 dBFS, finite numbers only, invalid values keep the default). The peak
+  ceiling wins when it cannot give enough headroom: the target is not reached, and gk prints a `note:` on
+  stderr naming both variables and the RMS it did reach (raise `GRAINNEUKELN_PEAK_DBFS` to go louder). There is
   no `volume` or `louder` script operator. `gain` is for balance inside a mix or between grains, e.g.
   `grid 1 | pat tresillo | mix "pat bembe | gain 0.5"`.
 - **Reverse the sound, not the rhythm**: `backwards` (each grain plays backwards, hits stay); `mirror`

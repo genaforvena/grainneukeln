@@ -456,7 +456,9 @@ pub(crate) fn write_wav_mp3(
     for s in audio.samples.iter_mut() {
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
     }
-    gk_audio::loudness::normalize_loudness(&mut audio.samples);
+    if let Some(note) = gk_audio::loudness::normalize_loudness_with_note(&mut audio.samples) {
+        eprintln!("{note}");
+    }
     if let Some(dir) = wav.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
             // Name the directory that failed, as the amc path does (novice finding #1004).

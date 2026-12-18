@@ -89,9 +89,10 @@ new track  =  chunk₁ + chunk₂ + chunk₃ + …          (+ optional whole-mi
 
 > Every export is loudness-normalized (RMS to −16 dBFS, capped at a −1 dBFS true peak so the encode
 > never clips) — raw automixes are near-inaudible otherwise. Tunable via `GRAINNEUKELN_TARGET_DBFS` /
-> `GRAINNEUKELN_PEAK_DBFS` (finite numbers; missing or invalid values keep the defaults). Because the
-> whole mix is normalized, a `gain` on the only layer is undone on export; `gain` changes relative
-> balance between grains or `mix` layers.
+> `GRAINNEUKELN_PEAK_DBFS` (finite numbers; missing or invalid values keep the defaults). When the peak
+> ceiling stops an explicit target being reached, gk prints a `note:` on stderr naming the achieved RMS
+> and both variables. Because the whole mix is normalized, a `gain` on the only layer is undone on
+> export; `gain` changes relative balance between grains or `mix` layers.
 
 The four mixer modes (`rw` / `q` / `poly` / `lib`) are distinct algorithms, not presets — each
 selects and places grains differently. For the code-level treatment — the euclidean (Bjorklund)

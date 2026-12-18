@@ -10,13 +10,18 @@ pub const TARGET_DBFS: f64 = -16.0;
 /// Python `PEAK_DBFS` default; `normalize_loudness` reads `GRAINNEUKELN_PEAK_DBFS` over it.
 pub const PEAK_DBFS: f64 = -1.0;
 
-/// Environment override for a dBFS level: a finite number is used, anything else keeps `default`.
-fn env_level(name: &str, default: f64) -> f64 {
+/// Explicit environment override for a dBFS level: `Some` only when the variable is set to a
+/// finite number. Missing, non-numeric or non-finite values keep the default.
+fn env_override(name: &str) -> Option<f64> {
     std::env::var(name)
         .ok()
         .and_then(|value| value.trim().parse::<f64>().ok())
         .filter(|value| value.is_finite())
-        .unwrap_or(default)
+}
+
+/// Environment override for a dBFS level: a finite number is used, anything else keeps `default`.
+fn env_level(name: &str, default: f64) -> f64 {
+    env_override(name).unwrap_or(default)
 }
 
 /// RMS level in dBFS over all samples (interleaved, every channel), `-inf` for silence or empty input.
@@ -103,13 +108,31 @@ mod gain_tests {
 
 /// Python `normalize_loudness(seg)` with the module defaults overridable by
 /// `GRAINNEUKELN_TARGET_DBFS` and `GRAINNEUKELN_PEAK_DBFS`: target RMS, peak ceiling, gain in place.
+/// Silence is left as it is. Returns a note for stderr when an explicit target could not be reached
+/// because the peak ceiling capped the gain (novice PROGRAM #2742).
+pub fn normalize_loudness_with_note(samples: &mut [f32]) -> Option<String> {
+    let target_override = env_override("GRAINNEUKELN_TARGET_DBFS");
+    let target = target_override.unwrap_or(TARGET_DBFS);
+    let peak = env_level("GRAINNEUKELN_PEAK_DBFS", PEAK_DBFS);
+    let gain = normalize_gain_db(samples, target, peak)?;
+    apply_gain_db(samples, gain);
+    let target_override = target_override?;
+    let achieved = rms_dbfs(samples);
+    if (achieved - target).abs() <= 0.05 {
+        return None;
+    }
+    Some(format!(
+        "note: GRAINNEUKELN_TARGET_DBFS={target_override} not reached (RMS {achieved:.1} dBFS): \
+         GRAINNEUKELN_PEAK_DBFS={peak} caps the peak at {peak} dBFS; \
+         raise GRAINNEUKELN_PEAK_DBFS to allow more gain"
+    ))
+}
+
+/// Python `normalize_loudness(seg)` with the module defaults overridable by
+/// `GRAINNEUKELN_TARGET_DBFS` and `GRAINNEUKELN_PEAK_DBFS`: target RMS, peak ceiling, gain in place.
 /// Silence is left as it is.
 pub fn normalize_loudness(samples: &mut [f32]) {
-    let target = env_level("GRAINNEUKELN_TARGET_DBFS", TARGET_DBFS);
-    let peak = env_level("GRAINNEUKELN_PEAK_DBFS", PEAK_DBFS);
-    if let Some(gain) = normalize_gain_db(samples, target, peak) {
-        apply_gain_db(samples, gain);
-    }
+    let _ = normalize_loudness_with_note(samples);
 }
 
 #[cfg(test)]
