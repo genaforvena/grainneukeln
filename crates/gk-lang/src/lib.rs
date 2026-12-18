@@ -1694,6 +1694,18 @@ pub fn parse(src: &str) -> Script {
                     ));
                     continue;
                 }
+                // `pat acc 0,-6` wrote an option without a pattern; a library-name
+                // suggestion (`adi`) or an `euclid` split names the wrong problem.
+                if parts
+                    .first()
+                    .is_some_and(|w| matches!(w.as_str(), "cyc" | "rot" | "acc"))
+                {
+                    script.notes.push(format!(
+                        "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3; pat options (cyc, rot, acc) need a pattern before them (pat SPEC {})",
+                        parts.join(" ")
+                    ));
+                    continue;
+                }
                 let hint = match parts.as_slice() {
                     [spec, extra, ..] if OPERATORS.contains(&extra.as_str()) => {
                         format!(
@@ -2634,6 +2646,26 @@ mod tests {
             "{:?}",
             typo.notes
         );
+        // An option with no pattern is an ordering mistake, not a typo in a pattern name.
+        for script in [
+            "grid 2 | pat acc 0,-6",
+            "grid 2 | pat cyc 2",
+            "grid 2 | pat rot 1",
+        ] {
+            let opt = parse(script);
+            assert_eq!(opt.notes.len(), 1, "{script}: {:?}", opt.notes);
+            assert!(
+                opt.notes[0]
+                    .contains("pat options (cyc, rot, acc) need a pattern before them (pat SPEC "),
+                "{script}: {:?}",
+                opt.notes
+            );
+            assert!(
+                !opt.notes[0].contains("did you mean"),
+                "{script}: {:?}",
+                opt.notes
+            );
+        }
     }
 
     #[test]
