@@ -219,3 +219,116 @@ fn gk_lib_renders_a_compressed_source() {
     assert_wav_and_mp3(&out);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Mono 16-bit 22050 Hz WAV with `frames` zero samples (a plain 44-byte header).
+fn write_silent_wav(path: &Path, frames: u32) {
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&1u16.to_le_bytes()); // mono
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    b.resize(44 + data_len as usize, 0);
+    std::fs::write(path, b).expect("write the silent WAV");
+}
+
+/// A 60-second silent WAV renders (silence by contract) at its full grid length, not an error.
+#[test]
+fn a_minute_of_silence_renders_as_silence() {
+    let dir = workdir("silence60");
+    let src = dir.join("silence60.wav");
+    write_silent_wav(&src, 22050 * 60);
+    let out = dir.join("out.wav");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    assert!(
+        run.status.success(),
+        "a minute of silence must render: {:?}\n{}",
+        run.status,
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let wav = std::fs::read(&out).expect("the rendered WAV is written");
+    let frames = (wav.len() - 44) / 2;
+    assert!(
+        frames > 22050 * 50,
+        "a minute of silence keeps its length, got {frames} frames"
+    );
+    assert!(
+        wav[44..].iter().all(|&b| b == 0),
+        "silent input renders as silence"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A 20-minute mono 22050 Hz WAV of deterministic noise (an LCG, no RNG crate). About 53 MB;
+/// measured on the release build 2026-12-18: `gk -e 'grid 2'` took 13.7 s, 291 MB peak RSS, and
+/// wrote 1200 s (26460000 frames).
+fn write_twenty_minute_noise_wav(path: &Path) {
+    let frames: u32 = 22050 * 1200;
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&1u16.to_le_bytes()); // mono
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    let mut state: u32 = 0x1234_5678;
+    for _ in 0..frames {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let v = ((state >> 16) as i16) / 4; // about a quarter of full scale
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(path, b).expect("write the 20-minute fixture WAV");
+}
+
+/// A 20-minute mono file renders with its full length (about 1200 s), not an error.
+/// Ignored by default; run with `cargo test --release -p gk-cli --test source_formats -- --ignored`.
+#[test]
+#[ignore = "20-minute render: run with --release -- --ignored"]
+fn twenty_minute_mono_renders_at_full_length() {
+    let dir = workdir("20min");
+    let src = dir.join("noise20min.wav");
+    write_twenty_minute_noise_wav(&src);
+    let out = dir.join("out.wav");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    assert!(
+        run.status.success(),
+        "a 20-minute mono file must render: {:?}\n{}",
+        run.status,
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let wav = std::fs::read(&out).expect("the rendered WAV is written");
+    let frames = (wav.len() - 44) / 2;
+    let secs = frames as f64 / 22050.0;
+    assert!(
+        (1190.0..=1210.0).contains(&secs),
+        "a 20-minute source renders about 1200 s, got {secs:.1} s"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
