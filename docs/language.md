@@ -128,7 +128,7 @@ SOURCE is read as a local file when it exists or looks like a path (path prefix 
 trailing slash, or any file extension such as `notes.txt`); a path-like source is never searched on
 YouTube and a missing or non-audio one stops with `cannot read source …`. Only other text is an
 `artist - track` search; `http://` and `https://` URLs are downloaded directly. Accepted source
-formats are WAV (8- to 32-bit PCM or 32/64-bit float, one or more channels), MP3, OGG (Vorbis or Opus),
+formats are WAV (8- to 32-bit PCM, 32/64-bit float or 8-bit G.711 A-law/μ-law, one or more channels), MP3, OGG (Vorbis or Opus),
 FLAC, M4A and WebM; the WAV render keeps the source's sample rate and the MP3 uses the nearest MP3
 rate (8–48 kHz; a source below 8 kHz is resampled up to 8 kHz in the MP3 only).
 

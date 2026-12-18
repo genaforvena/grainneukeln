@@ -171,10 +171,42 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     }
 }
 
+/// ITU-T G.711 μ-law byte to 16-bit linear PCM, the table ffmpeg decodes `pcm_mulaw` to
+/// (checked against ffmpeg for all 256 codes).
+fn mulaw_to_i16(u: u8) -> i16 {
+    let u = !u;
+    let t = ((((u & 0x0f) as i32) << 3) + 0x84) << ((u & 0x70) >> 4);
+    if u & 0x80 != 0 {
+        (0x84 - t) as i16
+    } else {
+        (t - 0x84) as i16
+    }
+}
+
+/// ITU-T G.711 A-law byte to 16-bit linear PCM (checked against ffmpeg for all 256 codes).
+fn alaw_to_i16(a: u8) -> i16 {
+    let a = a ^ 0x55;
+    let t = ((a & 0x0f) as i32) << 4;
+    let seg = (a & 0x70) >> 4;
+    let t = if seg == 0 {
+        t + 8
+    } else if seg == 1 {
+        t + 0x108
+    } else {
+        (t + 0x108) << (seg - 1)
+    };
+    if a & 0x80 != 0 {
+        t as i16
+    } else {
+        -(t as i16)
+    }
+}
+
 /// Rebuild a WAV as `RIFF` + a canonical 16-byte `fmt ` + `data`, walking the chunk list by the
 /// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
 /// 32-bit PCM in an 18/40-byte WAVEFORMATEX, 64-bit float samples (converted to f32, as soundfile
-/// and ffmpeg do), and a cut `data` chunk (whole frames present only). `None` when the bytes are
+/// and ffmpeg do), 8-bit G.711 A-law/μ-law samples (expanded to 16-bit PCM, the tag ffmpeg
+/// decodes), and a cut `data` chunk (whole frames present only). `None` when the bytes are
 /// not RIFF/WAVE, no whole frame is left, or the codec/width is not one of these accepted layouts.
 fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
@@ -209,11 +241,14 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         }
         tag = u16::from_le_bytes(fmt[24..26].try_into().ok()?);
     }
-    let (out_tag, out_bits, convert_f64) = match (tag, bits) {
-        (1, 8..=32) if bits.is_multiple_of(8) => (1u16, bits, false),
-        (3, 32) => (3u16, 32, false),
+    // 0 = copy, 1 = f64 -> f32, 2 = A-law -> i16, 3 = μ-law -> i16.
+    let (out_tag, out_bits, convert) = match (tag, bits) {
+        (1, 8..=32) if bits.is_multiple_of(8) => (1u16, bits, 0u8),
+        (3, 32) => (3u16, 32, 0),
         // Valid WAV, supported by soundfile and ffmpeg; f32 is the port's working precision.
-        (3, 64) => (3u16, 32, true),
+        (3, 64) => (3u16, 32, 1),
+        (6, 8) => (1u16, 16, 2),
+        (7, 8) => (1u16, 16, 3),
         _ => return None,
     };
     if channels == 0 || rate == 0 {
@@ -225,15 +260,28 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if data.is_empty() {
         return None;
     }
-    let data: Vec<u8> = if convert_f64 {
-        let mut out = Vec::with_capacity(data.len() / 2);
-        for sample in data.chunks_exact(8) {
-            let v = f64::from_le_bytes(sample.try_into().ok()?);
-            out.extend_from_slice(&(v as f32).to_le_bytes());
+    let data: Vec<u8> = match convert {
+        0 => data.to_vec(),
+        1 => {
+            let mut out = Vec::with_capacity(data.len() / 2);
+            for sample in data.chunks_exact(8) {
+                let v = f64::from_le_bytes(sample.try_into().ok()?);
+                out.extend_from_slice(&(v as f32).to_le_bytes());
+            }
+            out
         }
-        out
-    } else {
-        data.to_vec()
+        codec => {
+            let mut out = Vec::with_capacity(data.len() * 2);
+            for &b in data {
+                let s = if codec == 2 {
+                    alaw_to_i16(b)
+                } else {
+                    mulaw_to_i16(b)
+                };
+                out.extend_from_slice(&s.to_le_bytes());
+            }
+            out
+        }
     };
     let out_block = channels.checked_mul(out_bits / 8)?;
     let byte_rate = rate.checked_mul(u32::try_from(out_block).ok()?)?;
@@ -1142,6 +1190,46 @@ mod odd_chunk_tests {
         let a = a.expect("read_wav falls back to the chunk walk");
         assert_eq!(a.frames(), 2);
         assert_eq!(a.samples, vec![0.25, -0.25]);
+    }
+
+    #[test]
+    fn eight_bit_g711_alaw_and_mulaw_wavs_decode_like_ffmpeg() {
+        let make = |tag: u16, data: &[u8]| -> Vec<u8> {
+            let mut body = Vec::new();
+            body.extend_from_slice(b"WAVE");
+            body.extend_from_slice(b"fmt ");
+            body.extend_from_slice(&16u32.to_le_bytes());
+            body.extend_from_slice(&tag.to_le_bytes());
+            body.extend_from_slice(&1u16.to_le_bytes()); // mono
+            body.extend_from_slice(&8000u32.to_le_bytes());
+            body.extend_from_slice(&8000u32.to_le_bytes());
+            body.extend_from_slice(&1u16.to_le_bytes());
+            body.extend_from_slice(&8u16.to_le_bytes());
+            body.extend_from_slice(b"data");
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+            let mut out = b"RIFF".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        // Values ffmpeg decodes these bytes to (all 256 codes checked against ffmpeg).
+        let cases: [(u16, &[u8], &[i16]); 2] = [
+            (7, &[0x00, 0x7f, 0x80, 0xff], &[-32124, 0, 32124, 0]),
+            (6, &[0x00, 0xd5, 0x55, 0xff], &[-5504, 8, -8, 848]),
+        ];
+        for (i, (tag, codes, want)) in cases.into_iter().enumerate() {
+            let path =
+                std::env::temp_dir().join(format!("gk-audio-g711-{i}-{}.wav", std::process::id()));
+            std::fs::write(&path, make(tag, codes)).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            let a = a.expect("a G.711 WAV decodes through read_wav");
+            assert_eq!(a.sample_rate, 8000);
+            assert_eq!(a.channels, 1);
+            let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(a.samples, want_f32);
+        }
     }
 
     #[test]
