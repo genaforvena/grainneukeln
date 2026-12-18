@@ -643,7 +643,7 @@ pub fn evaluate_with_band(
         band: None,
     };
     let mut notes = Vec::new();
-    let mut list = run(
+    let (mut list, _) = run(
         script,
         beat_ms,
         total_ms,
@@ -765,7 +765,7 @@ fn run(
     start: RunStart,
     mix: &mut MixSettings,
     notes: &mut Vec<String>,
-) -> Vec<Edit> {
+) -> (Vec<Edit>, SeedFate) {
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = start.grain;
     let mut length_ms = start.length_ms;
@@ -799,12 +799,19 @@ fn run(
     // (or a source with no whole ms for `pick random`) it takes no draw, so a seed before it is
     // still unused and must warn instead of being kept quiet by the statement's mere presence.
     let mut drew = vec![false; script.statements.len()];
+    // How this script consumes the seed it was handed (the enclosing seed for a `mix` layer):
+    // record whether a real draw ran before the first inner `seed` statement and whether any
+    // inner `seed` appeared, so a syntactically present draw on an empty list does not count.
+    let mut mix_fates: Vec<Option<SeedFate>> = vec![None; script.statements.len()];
+    let mut first_seed_seen = false;
+    let mut drew_before_seed = false;
     for (i, s) in script.statements.iter().enumerate() {
         match s.op.as_str() {
             "seed" => {
                 if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
                     rng = v;
                     seed_value = v;
+                    first_seed_seen = true;
                     // A seed with no useful operator after it changes no take: a beginner reads
                     // `seed 7` as "use seed 7 here", so say where it has to go. The note is
                     // emitted at the end so a later `mix` that adds no grains or a placement that
@@ -815,7 +822,7 @@ fn run(
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
                     let mut inner_notes = Vec::new();
-                    let inner = run(
+                    let (inner, inner_fate) = run(
                         &sub,
                         beat_ms,
                         total_ms,
@@ -828,6 +835,7 @@ fn run(
                         mix,
                         &mut inner_notes,
                     );
+                    mix_fates[i] = Some(inner_fate);
                     // A union shares the placed-grain cap: without it, many mix statements pile
                     // up past 65536 edits (each placement alone is capped) and render without bound.
                     if list.len() + inner.len() > PAT_MAX_SLOTS {
@@ -1077,6 +1085,9 @@ fn run(
                 // one whole ms to pick from; otherwise the seed stream is untouched.
                 if !list.is_empty() && total_ms.floor() as u64 > 0 {
                     drew[i] = true;
+                    if !first_seed_seen {
+                        drew_before_seed = true;
+                    }
                 }
                 pick_random(&mut list, &mut rng, total_ms);
             }
@@ -1098,6 +1109,9 @@ fn run(
                     }
                     if !list.is_empty() {
                         drew[i] = true;
+                        if !first_seed_seen {
+                            drew_before_seed = true;
+                        }
                     }
                     backwards(&mut list, &mut rng, p);
                     // A bare `backwards` is the usual way someone asks for "the same rhythm
@@ -1239,13 +1253,9 @@ fn run(
                 replaced_before_use = true;
                 break;
             }
-            if op == "mix" {
-                if let Some(sub) = mix_script(&t.args) {
-                    if mix_seed_fate(&sub) == SeedFate::ReplacedBeforeDraw {
-                        replaced_before_use = true;
-                        break;
-                    }
-                }
+            if op == "mix" && mix_fates[idx] == Some(SeedFate::ReplacedBeforeDraw) {
+                replaced_before_use = true;
+                break;
             }
             let is_draw = match op {
                 "pick" => t.args.first().map(String::as_str) == Some("random"),
@@ -1307,7 +1317,14 @@ fn run(
         }
     }
     list.sort_by_key(|e| e.place_ms);
-    list
+    let fate = if drew_before_seed {
+        SeedFate::UsedBeforeSeed
+    } else if first_seed_seen {
+        SeedFate::ReplacedBeforeDraw
+    } else {
+        SeedFate::NoDraw
+    };
+    (list, fate)
 }
 
 /// A later placement that placed grains consumed the pending `slice` before it: emit the notes
@@ -1353,37 +1370,6 @@ enum SeedFate {
     /// An inner `seed` replaces the enclosing seed before any draw: the enclosing seed changes
     /// nothing in this layer.
     ReplacedBeforeDraw,
-}
-
-/// Classify how a parsed `mix` sub-script uses the seed handed to it. The layer has no nested
-/// `mix` (`mix_script` returns `None` for one), so top-level statements suffice.
-fn mix_seed_fate(sub: &Script) -> SeedFate {
-    let mut saw_seed = false;
-    for s in &sub.statements {
-        match s.op.as_str() {
-            "seed" => saw_seed = true,
-            "pick" if s.args.first().map(String::as_str) == Some("random") => {
-                return if saw_seed {
-                    SeedFate::ReplacedBeforeDraw
-                } else {
-                    SeedFate::UsedBeforeSeed
-                };
-            }
-            "backwards" => {
-                return if saw_seed {
-                    SeedFate::ReplacedBeforeDraw
-                } else {
-                    SeedFate::UsedBeforeSeed
-                };
-            }
-            _ => {}
-        }
-    }
-    if saw_seed {
-        SeedFate::ReplacedBeforeDraw
-    } else {
-        SeedFate::NoDraw
-    }
 }
 
 /// splitmix64 (public domain constants): one stream per script, started by `seed` (default 0) and drawn
@@ -3995,6 +3981,8 @@ mod tests {
         for src in [
             "grid 1 | seed 7 | seed 9 | pick random",
             "grid 1 | seed 7 | mix \"grid 1 | seed 9 | pick random\"",
+            "grid 1 | seed 7 | mix \"euclid 0 8 | pick random | seed 9 | grid 1\"",
+            "grid 1 | seed 7 | mix \"euclid 0 8 | backwards | seed 9 | grid 1\"",
         ] {
             let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
             assert!(

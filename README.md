@@ -99,8 +99,8 @@ Statements fall into four kinds, and they run left to right:
   A `seed` after an operator warns it changes nothing unless a later operator really takes effect: an empty or
   dropped `mix`, a zero-hit `euclid` or a `pick random`/`backwards` with no grains to draw does not suppress the
   note, a working placement or a draw that runs does.
-  A later `seed` replaces an earlier one before any operator uses it (also inside a later `mix`'s quotes), so the
-  shadowed seed warns.
+  A later `seed` replaces an earlier one before any operator uses it (also inside a later `mix`'s quotes; an inner
+  draw on an empty list does not count as using the earlier seed), so the shadowed seed warns.
 - **Placements** put grains on the timeline: `grid`, `euclid`, `pat`, `poly`. Each replaces whatever
   was placed before.
 - **Transforms** change each grain after it is placed: `pick`, `backwards`, `mirror`, `speed`, `snap`,
