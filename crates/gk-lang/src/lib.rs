@@ -657,6 +657,27 @@ struct RunStart {
     length_ms: f64,
 }
 
+/// A grain transform (`pick`, `backwards`, `speed`, `gain`, `mirror`, `snap`) changes only the
+/// grains already placed. Before any placement there is nothing to change, so say so instead of
+/// silently dropping the statement. A placement that ran but placed no grains (e.g. `euclid 0 8`)
+/// is already named by the refusal, so only a transform with no earlier placement gets this note.
+fn note_transform_before_placement(
+    notes: &mut Vec<String>,
+    script: &Script,
+    i: usize,
+    written: &str,
+) {
+    let placement_before = script.statements[..i]
+        .iter()
+        .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
+    if !placement_before {
+        notes.push(format!(
+            "'{written}' (statement {}): no grains placed yet, so it changes nothing; put it after a placement (grid, euclid, pat, poly or mix)",
+            i + 1
+        ));
+    }
+}
+
 /// The script's statements in order. `start.seed` is the seed the stream starts from (0 for a
 /// script, the enclosing script's seed for a `mix`), and a `seed` statement changes it. `mix`
 /// collects the whole-mix settings of every `stretch` and `band` statement (a `mix` shares them,
@@ -939,9 +960,15 @@ fn run(
                 }
             }
             "pick" if s.args.first().map(String::as_str) == Some("onset") => {
+                if list.is_empty() {
+                    note_transform_before_placement(notes, script, i, "pick onset");
+                }
                 pick_onset(&mut list, onsets, total_ms);
             }
             "pick" if s.args.first().map(String::as_str) == Some("random") => {
+                if list.is_empty() {
+                    note_transform_before_placement(notes, script, i, "pick random");
+                }
                 pick_random(&mut list, &mut rng, total_ms);
             }
             "backwards" => {
@@ -952,6 +979,14 @@ fn run(
                     parse_probability(&s.args)
                 };
                 if let Some(p) = p {
+                    if list.is_empty() {
+                        let written = if s.args.is_empty() {
+                            "backwards".to_string()
+                        } else {
+                            format!("backwards {}", s.args.join(" "))
+                        };
+                        note_transform_before_placement(notes, script, i, &written);
+                    }
                     backwards(&mut list, &mut rng, p);
                     // A bare `backwards` is the usual way someone asks for "the same rhythm
                     // backwards": the sound reverses but the hits keep their order (novice
@@ -998,10 +1033,28 @@ fn run(
                 )),
                 _ => {}
             },
-            "mirror" if s.args.is_empty() => mirror(&mut list, cycle, total_ms),
-            "snap" if s.args.is_empty() => snap(&mut list, cycle),
+            "mirror" if s.args.is_empty() => {
+                if list.is_empty() {
+                    note_transform_before_placement(notes, script, i, "mirror");
+                }
+                mirror(&mut list, cycle, total_ms);
+            }
+            "snap" if s.args.is_empty() => {
+                if list.is_empty() {
+                    note_transform_before_placement(notes, script, i, "snap");
+                }
+                snap(&mut list, cycle);
+            }
             "ss" | "speed" => {
                 if let Some(r) = parse_ratio(&s.args) {
+                    if list.is_empty() {
+                        let written = if s.args.is_empty() {
+                            s.op.clone()
+                        } else {
+                            format!("{} {}", s.op, s.args.join(" "))
+                        };
+                        note_transform_before_placement(notes, script, i, &written);
+                    }
                     for e in list.iter_mut() {
                         e.speed_milli = r;
                     }
@@ -1009,6 +1062,14 @@ fn run(
             }
             "gain" => {
                 if let Some(r) = parse_factor(&s.args) {
+                    if list.is_empty() {
+                        let written = if s.args.is_empty() {
+                            "gain".to_string()
+                        } else {
+                            format!("gain {}", s.args.join(" "))
+                        };
+                        note_transform_before_placement(notes, script, i, &written);
+                    }
                     for e in list.iter_mut() {
                         e.gain = r;
                     }
@@ -3568,6 +3629,63 @@ mod tests {
         let (_, chained) =
             evaluate_with_notes(&parse("slice 250 | slice /2 | grid 1"), 500.0, 2000.0, &[]);
         assert!(chained.is_empty(), "{chained:?}");
+    }
+
+    #[test]
+    fn a_grain_transform_before_a_placement_says_it_changes_nothing() {
+        // A grain transform applies to the list built so far. Written before any placement the
+        // list is empty, so the statement used to be dropped silently while the later placement
+        // filled the list; name the statement and where it belongs.
+        for (script, written) in [
+            ("pick random | grid 1", "pick random"),
+            ("pick onset | grid 1", "pick onset"),
+            ("backwards | grid 1", "backwards"),
+            ("backwards 0.3 | grid 1", "backwards 0.3"),
+            ("speed 0.9 | grid 1", "speed 0.9"),
+            ("ss 0.9 | grid 1", "ss 0.9"),
+            ("gain 0.5 | grid 1", "gain 0.5"),
+            ("mirror | grid 1", "mirror"),
+            ("snap | grid 1", "snap"),
+        ] {
+            let (edits, notes) = evaluate_with_notes(&parse(script), 500.0, 2000.0, &[]);
+            assert!(!edits.is_empty(), "{script} still places grains");
+            assert_eq!(notes.len(), 1, "one note for `{script}`: {notes:?}");
+            assert!(
+                notes[0].contains(&format!(
+                    "'{written}' (statement 1): no grains placed yet, so it changes nothing; put it after a placement"
+                )),
+                "{notes:?}"
+            );
+        }
+        // After a placement each transform is the normal quiet operation (with a probability so
+        // bare `backwards`'s sound-vs-order hint does not add a second note).
+        for script in [
+            "grid 1 | pick random",
+            "grid 1 | pick onset",
+            "grid 1 | backwards 0.5",
+            "grid 1 | speed 0.9",
+            "grid 1 | gain 0.5",
+            "grid 1 | mirror",
+            "grid 1 | snap",
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(script), 500.0, 2000.0, &[]);
+            assert!(notes.is_empty(), "`{script}`: {notes:?}");
+        }
+        // A transform between two placements is replaced by the later placement; that documented
+        // silence (`grid 2 | pick onset | grid 3` is byte-identical to `grid 3`) stays quiet.
+        let (_, between) =
+            evaluate_with_notes(&parse("grid 2 | pick onset | grid 3"), 500.0, 2000.0, &[]);
+        assert!(between.is_empty(), "{between:?}");
+        // Inside a validated mix script the note names the inner mix statement.
+        let (_, inner) =
+            evaluate_with_notes(&parse("mix \"gain 0.5 | pat bembe\""), 500.0, 2000.0, &[]);
+        assert_eq!(inner.len(), 1, "{inner:?}");
+        assert!(
+            inner[0].contains(
+                "statement 1's inner mix: 'gain 0.5' (statement 1): no grains placed yet"
+            ),
+            "{inner:?}"
+        );
     }
 
     #[test]
