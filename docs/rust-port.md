@@ -209,9 +209,11 @@ tolerances and version pins in them still hold.
   the oracle's soundfile golden (`tests/reference/rust-oracle`, GREEN). mp3 decode via `symphonia`
   (pure Rust) is in, with a deterministic error-path test. Decode of mp3, ogg, flac, m4a (AAC) and webm
   (Opus) runs on symphonia 0.6.1 with `symphonia-opus` 0.1.3 (pure Rust, MPL-2.0; the only pure-Rust Opus
-  decoder that plugs into symphonia that I found). Gapless trims: mp3/ogg/flac by symphonia, m4a by the MP4
+  decoder that plugs into symphonia that I found). Gapless trims: mp3/flac and ogg Vorbis by symphonia, m4a by the MP4
   `elst` media_time, webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
-  since the decoder and mkv reader do not apply them). All five match `tests/reference/decode_golden.json`
+  since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead pre-skip and the last Ogg
+  granule position (gk-audio, since symphonia's Ogg reader leaves both to the caller; Ogg Vorbis untouched).
+  All five match `tests/reference/decode_golden.json`
   (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle.
   A WAV cut short (data shorter than the header claims: a cut download, a crash mid-write) decodes the frames
   present, as Python's readers do (`truncated_wav` corrects the header; porter 2026-12-13: `half.wav`, a 88244-byte

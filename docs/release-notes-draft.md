@@ -234,6 +234,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 - **Odd WAV headers decode.** A WAV with an odd-sized chunk before `data` (a pad byte the reader did not skip) now
   decodes (4025644).
+- **Ogg Opus sources keep their exact length.** symphonia's Ogg reader returned every full 20 ms Opus packet,
+  so a 5-second `.ogg` Opus file rendered 240960 frames instead of 240000, leaving the 6.5 ms OpusHead pre-skip
+  at the start and 13.5 ms of tail padding. gk-audio now drops the pre-skip and trims to the last Ogg granule
+  position, matching ffmpeg/pydub (unit tests `ogg_opus_tests`).
 - **Multichannel MP3 input.** More than two channels are downmixed to stereo with ffmpeg's gains, the normalised
   matrix (73d772e, dffdaa2).
 - **A cut WAV still renders.** A WAV whose data is shorter than its header claims (a cut download, a crash

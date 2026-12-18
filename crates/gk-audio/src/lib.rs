@@ -409,8 +409,12 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             }
             other => other,
         },
-        "mp3" | "ogg" | "flac" => {
-            decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext))
+        "mp3" | "flac" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext)),
+        "ogg" => {
+            let mut audio =
+                decode_symphonia(Box::new(std::io::Cursor::new(data.clone())), Some("ogg"))?;
+            trim_ogg_opus(&data, &mut audio);
+            Ok(audio)
         }
         "m4a" => {
             let priming = mp4_edit_media_time(&data).unwrap_or(0);
@@ -445,10 +449,12 @@ pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     decode_symphonia(Box::new(file), Some("mp3"))
 }
 
-/// Decode an ogg (Vorbis) file from disk.
+/// Decode an ogg (Vorbis or Opus) file from disk.
 pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
-    let file = std::fs::File::open(path)?;
-    decode_symphonia(Box::new(file), Some("ogg"))
+    let data = std::fs::read(path)?;
+    let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data.clone())), Some("ogg"))?;
+    trim_ogg_opus(&data, &mut audio);
+    Ok(audio)
 }
 
 /// Decode a flac file from disk.
@@ -544,6 +550,56 @@ pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let keep_to = total.saturating_sub(tail).max(keep_from);
     audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
     Ok(audio)
+}
+
+/// The last non-negative granule position in an Ogg stream (RFC 3533): total PCM frames at the
+/// stream's rate, which for Ogg Opus includes the OpusHead pre-skip.
+fn ogg_last_granule(data: &[u8]) -> Option<u64> {
+    let mut pos = 0usize;
+    let mut last = None;
+    while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
+        let granule = i64::from_le_bytes(data[pos + 6..pos + 14].try_into().ok()?);
+        let segments = data[pos + 26] as usize;
+        let table_end = pos + 27 + segments;
+        if table_end > data.len() {
+            break;
+        }
+        let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
+        if granule >= 0 {
+            last = Some(granule as u64);
+        }
+        let next = table_end + body;
+        if next <= pos || next > data.len() {
+            break;
+        }
+        pos = next;
+    }
+    last
+}
+
+/// symphonia's Ogg reader returns every Opus packet's full 20 ms frame: it neither drops the
+/// OpusHead pre-skip nor trims the final page to its granule position. Apply both here so an
+/// `.ogg` Opus source has the same frame count as ffmpeg/pydub (the Python reference), as
+/// `read_webm` already does for WebM Opus.
+fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
+    if !data.windows(8).any(|w| w == b"OpusHead") {
+        return;
+    }
+    let Some(granule) = ogg_last_granule(data) else {
+        return;
+    };
+    let channels = audio.channels as usize;
+    if channels == 0 {
+        return;
+    }
+    let pre_skip = opus_head_pre_skip(data).unwrap_or(0) as usize;
+    let total = audio.samples.len() / channels;
+    let keep_from = pre_skip.min(total);
+    let end = usize::try_from(granule).unwrap_or(usize::MAX);
+    let keep_to = end.min(total).max(keep_from);
+    if keep_from > 0 || keep_to < total {
+        audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
+    }
 }
 
 /// pre_skip (u16 LE at byte 10) of the first `OpusHead` in the file: the CodecPrivate of the Opus track.
@@ -1203,5 +1259,86 @@ mod empty_file_tests {
             "got: {text}"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod ogg_opus_tests {
+    use super::*;
+
+    fn ogg_page(granule: i64, body: &[u8]) -> Vec<u8> {
+        assert!(body.len() <= 255);
+        let mut p = Vec::with_capacity(27 + body.len());
+        p.extend_from_slice(b"OggS");
+        p.push(0); // version
+        p.push(0); // header type
+        p.extend_from_slice(&granule.to_le_bytes());
+        p.extend_from_slice(&0u32.to_le_bytes()); // serial
+        p.extend_from_slice(&0u32.to_le_bytes()); // sequence
+        p.extend_from_slice(&0u32.to_le_bytes()); // crc
+        p.push(1); // one segment
+        p.push(body.len() as u8);
+        p.extend_from_slice(body);
+        p
+    }
+
+    fn opus_head(pre_skip: u16) -> Vec<u8> {
+        let mut h = b"OpusHead".to_vec();
+        h.push(1); // version
+        h.push(1); // channels
+        h.extend_from_slice(&pre_skip.to_le_bytes());
+        h.extend_from_slice(&48000u32.to_le_bytes());
+        h.extend_from_slice(&[0, 0, 0]); // gain, mapping family
+        h
+    }
+
+    #[test]
+    fn ogg_opus_trims_preskip_and_last_granule() {
+        let mut data = ogg_page(0, &opus_head(2));
+        data.extend(ogg_page(0, b"packet"));
+        data.extend(ogg_page(8, b"packet"));
+        assert_eq!(ogg_last_granule(&data), Some(8));
+        // 10 decoded frames of 2 channels: the OpusHead pre-skip drops the first 2 and the last
+        // granule (8 frames, pre-skip included) drops the tail padding beyond frame 8.
+        let mut audio = Audio {
+            samples: (0..20).map(|i| i as f32).collect(),
+            channels: 2,
+            sample_rate: 48000,
+        };
+        trim_ogg_opus(&data, &mut audio);
+        assert_eq!(
+            audio.samples,
+            (4..16).map(|i| i as f32).collect::<Vec<f32>>()
+        );
+    }
+
+    #[test]
+    fn ogg_vorbis_and_truncated_opus_are_not_over_trimmed() {
+        let vorbis = ogg_page(10, b"vorbis packet without opus head");
+        let mut audio = Audio {
+            samples: (0..10).map(|i| i as f32).collect(),
+            channels: 1,
+            sample_rate: 48000,
+        };
+        trim_ogg_opus(&vorbis, &mut audio);
+        assert_eq!(
+            audio.samples,
+            (0..10).map(|i| i as f32).collect::<Vec<f32>>()
+        );
+
+        // A cut file whose last granule claims more than was decoded keeps every decoded frame
+        // after the pre-skip instead of clamping to nothing.
+        let mut data = ogg_page(0, &opus_head(2));
+        data.extend(ogg_page(1000, b"packet"));
+        let mut audio = Audio {
+            samples: (0..10).map(|i| i as f32).collect(),
+            channels: 1,
+            sample_rate: 48000,
+        };
+        trim_ogg_opus(&data, &mut audio);
+        assert_eq!(
+            audio.samples,
+            (2..10).map(|i| i as f32).collect::<Vec<f32>>()
+        );
     }
 }
