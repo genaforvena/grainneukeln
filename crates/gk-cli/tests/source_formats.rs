@@ -131,6 +131,37 @@ fn an_eight_bit_wav_renders_at_its_own_rate() {
 }
 
 #[test]
+fn a_low_sample_rate_wav_renders_to_wav_and_mp3() {
+    // A 4 kHz WAV is below the MP3's 8 kHz minimum: LAME resamples it up, so the MP3 output
+    // buffer needs the expanded frame count instead of failing with "flush: BufferTooSmall".
+    let dir = workdir("lowrate");
+    let src = dir.join("low.wav");
+    write_u8_tone_wav(&src, 8000, 4000); // 2 s at 4 kHz
+    let out = dir.join("out.wav");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    assert!(
+        run.status.success(),
+        "4 kHz WAV must render: {:?}\n{stdout}\n{}",
+        run.status,
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_wav_and_mp3(&out);
+    let wav = std::fs::read(&out).expect("read rendered WAV");
+    let rate = u32::from_le_bytes(wav[24..28].try_into().unwrap());
+    assert_eq!(rate, 4000, "the WAV keeps the source rate");
+    let mp3 = std::fs::read(out.with_extension("mp3")).expect("read rendered MP3");
+    assert!(mp3.len() > 1000, "the MP3 has frames, {} bytes", mp3.len());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_zero_rate_wav_is_refused_with_exit_2_instead_of_an_allocation_abort() {
     let dir = workdir("zerorate");
     let src = dir.join("zero_rate.wav");

@@ -226,6 +226,17 @@ tolerances and version pins in them still hold.
   channels is refused as unreadable (`AudioError::Decode`), matching soundfile and ffmpeg; before
   the guard a 0 Hz WAV reached `analyse`, divided by zero, and aborted on an unbounded grid
   allocation (porter 2026-12-18).
+  MP3 export at a sub-8 kHz source rate: LAME 4.0 picks the lowest MP3 rate at or above the source
+  (capped at 48 kHz) and resamples, so that MP3 has more frames than the WAV. The output buffers were
+  sized on the input frame count, so a 4 kHz or 100 Hz WAV failed with `mp3 encode: flush:
+  BufferTooSmall` (exit 3) and wrote nothing, where Python's ffmpeg resamples and succeeds. `encode_mp3`
+  now pins that output rate, sizes both the per-chunk and initial buffers on the resampled frame
+  count, and linearly resamples inputs below 16 Hz to 8 kHz before LAME (LAME's own resampler leaves an
+  untrimmed startup transient there: 12 Hz 1 s decoded 1.333 s, 3 Hz 2 s decoded 5.4 s; 16 Hz up keeps
+  the source length, 100 Hz and 4 kHz checked). Refuses an MP3 past 2^29 output frames with a message
+  instead of growing a buffer. Native-rate MP3 bytes are byte-identical (8000, 11025, 22050, 44100,
+  48000, 96000 checked 2026-12-18). Tests `low_sample_rate_input_resamples_up_into_a_sized_buffer`
+  (`gk-audio`) and `a_low_sample_rate_wav_renders_to_wav_and_mp3` (`crates/gk-cli/tests/source_formats.rs`).
   WAV layouts match `tests/reference/audio_io_layouts_golden.tsv` (float32 mono 44.1k, u8 mono 8k,
   pcm16 3-channel 48k, pcm16 mono 37.8k; oracle 2026-12-06, 4/4 exact). The script CLI renders every
   supported source format end to end and an 8-bit WAV (`crates/gk-cli/tests/source_formats.rs`).
