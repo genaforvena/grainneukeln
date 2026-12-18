@@ -115,7 +115,8 @@ runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dro
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
 for the grain log is created, and a second `--dump-grains` in one command is refused with exit 2 (one log per run).
 The WAV and MP3 are written to hidden staging files beside the targets and moved into place only after both
-encodings succeed, so a blocked MP3 path names the MP3 and does not write or replace the WAV (exit 3).
+encodings succeed; existing targets are moved aside first and restored if the second move fails (for example
+a locked WAV on Windows), so a blocked path names that path and neither file is replaced (exit 3).
 The grain log is staged beside its target before any audio is written: a blocked log path names the log and
 leaves existing audio untouched, and a failed output write leaves no log and removes the staged log (exit 3).
 Example:

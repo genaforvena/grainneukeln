@@ -580,25 +580,12 @@ pub(crate) fn write_wav_mp3(
             ),
         ));
     }
-    if let Err(e) = replace_file(&tmp_mp3, &mp3) {
-        let _ = fs::remove_file(&tmp_wav);
-        let _ = fs::remove_file(&tmp_mp3);
+    if let Err((target, e)) = install_audio_pair(&tmp_mp3, &mp3, &tmp_wav, &wav) {
         return Err((
             3,
             format!(
                 "UNKNOWN: cannot write {}: {}",
-                mp3.display(),
-                gk_audio::plain_io(&e)
-            ),
-        ));
-    }
-    if let Err(e) = replace_file(&tmp_wav, &wav) {
-        let _ = fs::remove_file(&tmp_wav);
-        return Err((
-            3,
-            format!(
-                "UNKNOWN: cannot write {}: {}",
-                wav.display(),
+                target.display(),
                 gk_audio::plain_io(&e)
             ),
         ));
@@ -612,6 +599,87 @@ pub(crate) fn write_wav_mp3(
         audio.sample_rate
     );
     Ok((wav, summary))
+}
+
+/// Put the staged MP3 and WAV in place, or neither. Existing targets are moved aside before
+/// installing; if the second install fails (on Windows a target can be locked rather than
+/// replaced atomically), the first is undone and both originals restored.
+fn install_audio_pair(
+    tmp_mp3: &Path,
+    mp3: &Path,
+    tmp_wav: &Path,
+    wav: &Path,
+) -> Result<(), (PathBuf, std::io::Error)> {
+    install_pair(tmp_mp3, mp3, tmp_wav, wav, &mut |from, to| {
+        fs::rename(from, to)
+    })
+}
+
+fn install_pair<R>(
+    tmp_a: &Path,
+    target_a: &Path,
+    tmp_b: &Path,
+    target_b: &Path,
+    rename: &mut R,
+) -> Result<(), (PathBuf, std::io::Error)>
+where
+    R: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
+    let bkp_a = temp_sibling(target_a);
+    let bkp_b = temp_sibling(target_b);
+    let had_a = match backup_target(target_a, &bkp_a, rename) {
+        Ok(x) => x,
+        Err(e) => return Err((target_a.to_path_buf(), e)),
+    };
+    let had_b = match backup_target(target_b, &bkp_b, rename) {
+        Ok(x) => x,
+        Err(e) => {
+            if had_a {
+                let _ = fs::rename(&bkp_a, target_a);
+            }
+            return Err((target_b.to_path_buf(), e));
+        }
+    };
+    if let Err(e) = rename(tmp_a, target_a) {
+        restore_target(target_a, &bkp_a, had_a);
+        restore_target(target_b, &bkp_b, had_b);
+        let _ = fs::remove_file(tmp_a);
+        let _ = fs::remove_file(tmp_b);
+        return Err((target_a.to_path_buf(), e));
+    }
+    if let Err(e) = rename(tmp_b, target_b) {
+        restore_target(target_a, &bkp_a, had_a);
+        restore_target(target_b, &bkp_b, had_b);
+        let _ = fs::remove_file(tmp_b);
+        return Err((target_b.to_path_buf(), e));
+    }
+    if had_a {
+        let _ = fs::remove_file(&bkp_a);
+    }
+    if had_b {
+        let _ = fs::remove_file(&bkp_b);
+    }
+    Ok(())
+}
+
+/// Move an existing target to its backup name. A missing target is not an error.
+fn backup_target<R>(target: &Path, backup: &Path, rename: &mut R) -> std::io::Result<bool>
+where
+    R: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
+    match rename(target, backup) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Undo an install: drop any fresh file at `target` and put the backup back if there was one.
+fn restore_target(target: &Path, backup: &Path, existed: bool) {
+    let _ = fs::remove_file(target);
+    if existed {
+        let _ = fs::rename(backup, target);
+    }
 }
 
 /// A hidden staging name beside `target` for the all-or-nothing audio write.
@@ -636,4 +704,120 @@ fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
 #[cfg(not(windows))]
 fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
     fs::rename(tmp, target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gk-install-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn leftovers(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .expect("list dir")
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".gk-tmp-"))
+            .collect()
+    }
+
+    #[test]
+    fn a_failed_second_install_restores_both_existing_targets() {
+        let dir = temp_dir("rollback-both");
+        let (a, b) = (dir.join("a.mp3"), dir.join("b.wav"));
+        let (tmp_a, tmp_b) = (dir.join("tmp-a"), dir.join("tmp-b"));
+        fs::write(&a, b"old-a").unwrap();
+        fs::write(&b, b"old-b").unwrap();
+        fs::write(&tmp_a, b"new-a").unwrap();
+        fs::write(&tmp_b, b"new-b").unwrap();
+        let mut rename = |from: &Path, to: &Path| {
+            if from == tmp_b.as_path() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "locked",
+                ));
+            }
+            fs::rename(from, to)
+        };
+        let (target, err) = install_pair(&tmp_a, &a, &tmp_b, &b, &mut rename).unwrap_err();
+        assert_eq!(target, b);
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&a).unwrap(), b"old-a");
+        assert_eq!(fs::read(&b).unwrap(), b"old-b");
+        assert!(leftovers(&dir).is_empty(), "no temp files left");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_backup_restores_the_first_target() {
+        let dir = temp_dir("rollback-backup");
+        let (a, b) = (dir.join("a.mp3"), dir.join("b.wav"));
+        let (tmp_a, tmp_b) = (dir.join("tmp-a"), dir.join("tmp-b"));
+        fs::write(&a, b"old-a").unwrap();
+        fs::write(&b, b"old-b").unwrap();
+        fs::write(&tmp_a, b"new-a").unwrap();
+        fs::write(&tmp_b, b"new-b").unwrap();
+        let mut rename = |from: &Path, to: &Path| {
+            if from == b.as_path() && to != b.as_path() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "locked",
+                ));
+            }
+            fs::rename(from, to)
+        };
+        let (target, _) = install_pair(&tmp_a, &a, &tmp_b, &b, &mut rename).unwrap_err();
+        assert_eq!(target, b);
+        assert_eq!(fs::read(&a).unwrap(), b"old-a");
+        assert_eq!(fs::read(&b).unwrap(), b"old-b");
+        assert_eq!(fs::read(&tmp_a).unwrap(), b"new-a");
+        assert_eq!(fs::read(&tmp_b).unwrap(), b"new-b");
+        assert!(leftovers(&dir).is_empty(), "no temp files left");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_second_install_leaves_an_absent_target_absent() {
+        let dir = temp_dir("rollback-absent");
+        let (a, b) = (dir.join("a.mp3"), dir.join("b.wav"));
+        let (tmp_a, tmp_b) = (dir.join("tmp-a"), dir.join("tmp-b"));
+        fs::write(&a, b"old-a").unwrap();
+        fs::write(&tmp_a, b"new-a").unwrap();
+        fs::write(&tmp_b, b"new-b").unwrap();
+        let mut rename = |from: &Path, to: &Path| {
+            if from == tmp_b.as_path() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "locked",
+                ));
+            }
+            fs::rename(from, to)
+        };
+        let (target, _) = install_pair(&tmp_a, &a, &tmp_b, &b, &mut rename).unwrap_err();
+        assert_eq!(target, b);
+        assert_eq!(fs::read(&a).unwrap(), b"old-a");
+        assert!(!b.exists());
+        assert!(leftovers(&dir).is_empty(), "no temp files left");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_successful_install_replaces_both_and_cleans_backups() {
+        let dir = temp_dir("pair-ok");
+        let (a, b) = (dir.join("a.mp3"), dir.join("b.wav"));
+        let (tmp_a, tmp_b) = (dir.join("tmp-a"), dir.join("tmp-b"));
+        fs::write(&a, b"old-a").unwrap();
+        fs::write(&tmp_a, b"new-a").unwrap();
+        fs::write(&tmp_b, b"new-b").unwrap();
+        install_audio_pair(&tmp_a, &a, &tmp_b, &b).unwrap();
+        assert_eq!(fs::read(&a).unwrap(), b"new-a");
+        assert_eq!(fs::read(&b).unwrap(), b"new-b");
+        assert!(leftovers(&dir).is_empty(), "no temp files left");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
