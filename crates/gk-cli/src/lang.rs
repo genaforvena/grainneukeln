@@ -274,7 +274,13 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             Ok(m) if !m.is_dir() => {
                 eprintln!("{outdir} is a file, not a folder; give a folder name or delete the file")
             }
-            _ => eprintln!("cannot create {outdir}: {}", gk_audio::plain_io(&e)),
+            _ => match first_file_component(Path::new(outdir)) {
+                Some(blocker) => eprintln!(
+                    "{} is a file, not a folder; remove it or choose another folder",
+                    blocker.display()
+                ),
+                None => eprintln!("cannot create {outdir}: {}", gk_audio::plain_io(&e)),
+            },
         }
         return ExitCode::from(2);
     }
@@ -405,6 +411,21 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     (wav, mp3)
 }
 
+/// The first existing path component of `path` that is not a directory (a plain file sitting
+/// where a folder must be), so `create_dir_all` failures can say what is in the way.
+fn first_file_component(path: &Path) -> Option<PathBuf> {
+    let mut cur = PathBuf::new();
+    for comp in path.components() {
+        cur.push(comp.as_os_str());
+        if let Ok(m) = fs::metadata(&cur) {
+            if !m.is_dir() {
+                return Some(cur);
+            }
+        }
+    }
+    None
+}
+
 /// True when two paths name the same file, including through a symlink or a different spelling;
 /// a path may not exist yet (its parent is canonicalised) and may be a dangling symlink whose
 /// target is the other path (followed component by component up to a fixed depth).
@@ -475,14 +496,20 @@ pub(crate) fn write_wav_mp3_and_dump(
 fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> {
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
-            return Err((
-                3,
-                format!(
-                    "UNKNOWN: cannot write grain log {}: the directory {} could not be created: {}",
-                    path.display(),
+            let why = match first_file_component(dir) {
+                Some(blocker) => format!(
+                    "{} is a file, not a folder; remove it or choose another path",
+                    blocker.display()
+                ),
+                None => format!(
+                    "the directory {} could not be created: {}",
                     dir.display(),
                     gk_audio::plain_io(&e)
                 ),
+            };
+            return Err((
+                3,
+                format!("UNKNOWN: cannot write grain log {}: {why}", path.display()),
             ));
         }
     }
@@ -526,15 +553,18 @@ pub(crate) fn write_wav_mp3(
     if let Some(dir) = wav.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
             // Name the directory that failed, as the amc path does (novice finding #1004).
-            return Err((
-                3,
-                format!(
-                    "UNKNOWN: cannot write {}: the directory {} could not be created: {}",
-                    wav.display(),
+            let why = match first_file_component(dir) {
+                Some(blocker) => format!(
+                    "{} is a file, not a folder; remove it or choose another path",
+                    blocker.display()
+                ),
+                None => format!(
+                    "the directory {} could not be created: {}",
                     dir.display(),
                     gk_audio::plain_io(&e)
                 ),
-            ));
+            };
+            return Err((3, format!("UNKNOWN: cannot write {}: {why}", wav.display())));
         }
     }
     for target in [&wav, &mp3] {
