@@ -35,88 +35,69 @@ equally confident downstream. This is not a bug to be fixed — it is the instru
 grid is what lets you grind a rainstorm or a room's silence into something that *grooves*.
 
 **Then it cuts everything it hears to fit that rhythm.** Real or imagined, the beat grid becomes the
-skeleton: every grain starts on a beat, every window is measured in beats, every chunk is about one
-beat long. Nothing survives off-grid. Whatever went in comes out marching.
+skeleton: placements put grains on beat positions, grain lengths are measured in beats or milliseconds,
+and even a beatless or noise source gets an even 500 ms grid when it yields fewer than 4 beats.
+Nothing survives off-grid. Whatever went in comes out marching.
 
-**And subdividing the grid doesn't break it.** `l /2`, `l /3`, `l *2`, `l *3` scale the grain length
+**And subdividing the grid doesn't break it.** `slice /2`, `slice /3`, `slice *2`, `slice *3` scale the grain length
 against the beat period by **integer ratios** — so the grains stay metrically coherent with the
 pulse it imagined. A grain of `T/3` still lands on the grid every third grain; the *felt* rhythm of
 the original (real or invented) is preserved while the texture changes completely. That's why `/3`
 sounds like a new reading of the same groove rather than a different tempo: you're re-reading the
-grid, not moving it. Change `s` if you want to actually move it.
+grid, not moving it. Change `speed` or `stretch` if you want to actually move it.
 
-> Practical upshot: **beatless input is not a failure mode, it's a use case** — but check the beat
-> count. A source with 0 detected beats gives the grinder nothing to build on and yields an empty or
-> dead mix. Anything with a few beats — real or hallucinated — will grind.
+> Practical upshot: **beatless input is not a failure mode, it's a use case**. Noise gets a confident
+> 500 ms grid; only a source too short for a beat grid stops (exit code 2, nothing written). Anything
+> with a few beats — real or hallucinated — will grind.
 
 ---
 
 ## The pipeline, step by step
 
-What actually happens when you run an automix:
+What happens when you run a script (`gk -e`, `gk run` or `gk repl`):
 
-1. **Find the beat — or invent one.** The track is analysed into a list of beat positions
-   (milliseconds) via `librosa.beat.beat_track`. Everything downstream is anchored to these beats:
-   the rhythm of the source becomes the skeleton of the output. Note that this step *cannot fail
-   loudly* — given any fluctuating audio it returns a grid, whether or not the source has a pulse
-   (see [rhythm-seeking maniac](#what-it-is-a-rhythm-seeking-maniac)). Only a featureless drone or
-   silence returns nothing.
-2. **Slide a window over the beats.** Rather than look at the whole track at once, a *rolling window*
-   moves across the beat list. Its size is `total_beats / window_divider`, so a bigger `w` means a
-   smaller, tighter window — grains get drawn from a narrower slice of time.
-3. **Fill each window with grains.** For every window it builds a chunk:
-   - pick a **random** beat inside the window as the grain's start point,
-   - cut a grain `l` milliseconds long from there,
-   - run it through a **band-pass filter** for each channel (keep only chosen frequency bands),
-   - layer the channels on top of each other,
-   - repeat, appending grains, until the chunk is about one beat long.
-4. **Optionally bend time.** Each grain can be sped up / slowed (`ss`), and the finished mix as a whole
-   can be sped up / slowed (`s`) — pitch-preserving time-stretch.
-5. **Concatenate.** All the window-chunks are joined end to end → your new track (MP3, optionally WAV).
+1. **Find the beat — or invent one.** The source is decoded and analysed into a list of beat positions
+   (milliseconds) with the same defaults as the original `librosa.beat.beat_track` call. Everything
+   downstream is anchored to these beats: the rhythm of the source becomes the skeleton of the output.
+   Fewer than 4 beats are replaced by an even 500 ms grid (`beat_grid_floor`), so noise still gets a
+   confident grid (see [rhythm-seeking maniac](#what-it-is-a-rhythm-seeking-maniac)).
+2. **Evaluate the script into one edit list.** Statements run left to right. Placements (`grid`,
+   `euclid`, `pat`, `poly`, or `mix` inside them) put grains on a timeline; transforms (`slice`,
+   `pick`, `backwards`, `mirror`, `speed`, `snap`, `mute`, `band`, `gain`) shape those grains; `stretch`
+   moves every grain's start. The result is a list of edits: output time, source time, reverse flag,
+   grain length and taper, speed, gain.
+3. **Cut and render the grains.** The renderer reads each edit from the source, reverses it when asked,
+   applies per-grain speed and the band filter, and places it at its output time. All channels read
+   the same source position; `mix` layers add their grains to the same timeline.
+4. **Normalize and export.** The finished mix is loudness-normalized and written as a 16-bit WAV and a
+   320 kbps MP3.
 
 ```
 source audio
-  │  detect beats  →  ● ● ● ● ● ● ● ● ● ● ● ●      beat positions (ms)
-  │  rolling window   └──[ window ]──┘              size = beats / w
-  │                        ├ pick a RANDOM grain start inside the window
-  │                        ├ cut a grain (length l)
-  │                        ├ band-pass per channel (c)  → layer them
-  │                        └ optional per-grain speed (ss)
-  │  …one chunk per window, each ~one beat long…
+  │  decode → detect beats (500 ms floor below 4 beats)
+  │  script → edit list: out_ms, src_ms, reversed, slice, speed, gain
+  │  render: cut grain │ reverse │ speed │ band │ place at out_ms
+  │  mix layers onto one timeline → whole-mix stretch
   ▼
-new track  =  chunk₁ + chunk₂ + chunk₃ + …          (+ optional whole-mix speed s)
+new track = WAV + MP3 (loudness-normalized)
 ```
 
 > Every export is loudness-normalized (RMS to −16 dBFS, capped at a −1 dBFS true peak so the encode
-> never clips) — raw automixes are near-inaudible otherwise. Tunable via `GRAINNEUKELN_TARGET_DBFS` /
+> never clips) — raw mixes are near-inaudible otherwise. Tunable via `GRAINNEUKELN_TARGET_DBFS` /
 > `GRAINNEUKELN_PEAK_DBFS` (finite numbers; missing or invalid values keep the defaults). When the peak
 > ceiling stops an explicit target being reached, gk prints a `note:` on stderr naming the achieved RMS
 > and both variables. Because the whole mix is normalized, a `gain` on the only layer is undone on
 > export; `gain` changes relative balance between grains or `mix` layers.
 
-The four mixer modes (`rw` / `q` / `poly` / `lib`) are distinct algorithms, not presets — each
-selects and places grains differently. For the code-level treatment — the euclidean (Bjorklund)
-generator, the polyrhythm phasing math, the feature-clustering + Markov sequencing in `lib`,
-beat-clock derivation, the loudness stage, and the determinism note — see
-[`ALGORITHMS.md`](ALGORITHMS.md).
+The separate library tool `gk lib` is the surviving of the old mixers: it clusters measured grain
+features over the whole source and walks them (`sim` or `con` policy). The other legacy mixer modes
+(`rw`, `q`, `poly`) were removed with the `amc` command line on 2026-12-16; their algorithms are
+described in [`ALGORITHMS.md`](ALGORITHMS.md) as a historical reference to the Python program. For
+every current operator, argument and error, see [`language.md`](language.md).
 
 ---
 
 ## Performance
 
-The automixer's concat/overlay is **O(n)** in output length (refactored 2026-07-19 from the original
-O(n²) pattern). The dominant cost is the per-grain band-pass filter, and only when you opt into it
-with `c low,high`:
-
-**Speed comparison (30s source, measured 2026-07-19):**
-
-| mode | BPF-on (explicit `c`) | BPF-off (default) | speedup |
-|------|----------------------|-------------------|---------|
-| rw   | 27.4s                | 6.0s              | 4.6×    |
-| q    | 2.75s                | 0.82s             | 3.4×    |
-| poly | 5.65s                | 1.23s             | 4.6×    |
-| lib  | 2.64s                | 0.62s             | 4.3×    |
-
-**Recommendation:** use the default (no `c` arg) for fast iteration and exploration. Opt into
-explicit `c low,high` bands when you want the filtered character or multi-band layering. Short clips
-(a few seconds) render in milliseconds on either path.
+The renderer's grain placement is **O(n)** in output length. The dominant optional cost is the
+per-grain band-pass filter, enabled only by `band LOW HIGH`. Short clips render in milliseconds.

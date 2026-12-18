@@ -43,12 +43,13 @@ its rows are `verified`; the Python is deleted only when every row is `verified`
   Decode with `symphonia`, resample with `rubato`, FFT with `realfft`, WAV with `hound`, mic
   and playback through the platform player (not `cpal`: `cpal` 0.15 on Linux pulls `alsa-sys`,
   which links libasound; probe 2026-12-07 in scratch, `cargo tree -e normal`. Playback shells out
-  to ffplay, afplay, paplay or aplay, as the owner decided, see `gk-tui/src/player.rs`). On macOS
-  and Windows the TUI's Outputs panel also has `native` (order #705 direction, 2026-12-08): gk-audio
-  decodes the file and cpal plays it in-process, after ffplay and before the platform players. Not
-  verified on a Mac or Windows machine yet; Linux never detects `native`. TUI with `ratatui` + `crossterm`, CLI with `clap`, server with a
-  small pure-Rust HTTP stack. A new dependency that needs a C toolchain or a system library
-  needs a written reason and a cross-target check.
+  to ffplay, afplay, paplay or aplay, as the owner decided; the REPL preview player lives in
+  `crates/gk-cli/src/lang/player.rs`). On macOS and Windows the player also has `native` (order #705
+  direction, 2026-12-08): gk-audio decodes the file and cpal plays it in-process, after ffplay and
+  before the platform players. Not verified on a Mac or Windows machine yet; Linux never detects
+  `native`. The CLI uses `clap`; the removed TUI used `ratatui` + `crossterm` and the removed pult
+  used a small pure-Rust HTTP stack, both gone with those crates. A new dependency that needs a C
+  toolchain or a system library needs a written reason and a cross-target check.
 - The YouTube path is native Rust inside the binary (owner order #634, see "Deadline" below). Owner ruled
   against external programs for it, so `yt-dlp` is not a shipped dependency. Capture and playback keep the
   shell-out decisions recorded in "Capture" below. No Python anywhere in the shipped program.

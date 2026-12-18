@@ -1,10 +1,18 @@
 # grainneukeln — Mixing Algorithms
 
-A faithful, code-level reference for how grainneukeln turns a source recording into a new track.
-Every claim here is traceable to the source; citations are `file:line`.
+> **Historical reference (Python program, deleted 2026-12-16).** This document describes the removed
+> Python implementation; its `file:line` citations point at files that no longer exist. The legacy
+> `rw`, `q` and `poly` mixer modes and the `amc` command line no longer run. The surviving mixer is
+> `gk lib` (measured clustering and walking); the current program and operators are specified in
+> [`docs/language.md`](language.md), and the current pipeline is in
+> [`docs/HOW_IT_WORKS.md`](HOW_IT_WORKS.md). Sections below are kept for the algorithms and the
+> historical record.
+
+This document was a faithful, code-level reference for how the Python grainneukeln turned a source
+recording into a new track. Every claim was traceable to that source; citations are `file:line`.
 
 > **Companion docs:** [`docs/language.md`](language.md) is the complete language and operator reference. The [README](../README.md) is the tour and the philosophy. This file is the
-> machinery.
+> historical machinery.
 
 ---
 
