@@ -428,26 +428,46 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Level, quantise, write the WAV and its MP3, then write the optional grain log. The log is
-/// written only after the audio succeeds, so a failed render leaves no log behind; if the log
-/// itself fails, the audio just written is removed so a failed run leaves neither half.
+/// staged beside its target before any audio is written, so a failed grain log leaves the audio
+/// untouched (including pre-existing files) and a failed render leaves no log behind.
 pub(crate) fn write_wav_mp3_and_dump(
     out: &Path,
     audio: Audio,
     grains: usize,
     dump: Option<(&Path, String)>,
 ) -> Result<(PathBuf, String), (u8, String)> {
-    let (wav, summary) = write_wav_mp3(out, audio, grains)?;
-    if let Some((path, content)) = dump {
-        if let Err((code, msg)) = write_grain_log(path, &content) {
-            let _ = fs::remove_file(&wav);
-            let _ = fs::remove_file(wav.with_extension("mp3"));
-            return Err((code, msg));
+    let staged_log = match dump {
+        Some((path, ref content)) => Some((path, stage_grain_log(path, content)?)),
+        None => None,
+    };
+    let (wav, summary) = match write_wav_mp3(out, audio, grains) {
+        Ok(x) => x,
+        Err(e) => {
+            if let Some((_, tmp)) = &staged_log {
+                let _ = fs::remove_file(tmp);
+            }
+            return Err(e);
+        }
+    };
+    if let Some((path, tmp)) = staged_log {
+        if let Err(e) = replace_file(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write grain log {}: {}",
+                    path.display(),
+                    gk_audio::plain_io(&e)
+                ),
+            ));
         }
     }
     Ok((wav, summary))
 }
 
-fn write_grain_log(path: &Path, content: &str) -> Result<(), (u8, String)> {
+/// Create the log's parent directory and write its content to a hidden sibling, so a blocked
+/// log path fails before any audio is written or replaced.
+fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> {
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
             return Err((
@@ -461,16 +481,29 @@ fn write_grain_log(path: &Path, content: &str) -> Result<(), (u8, String)> {
             ));
         }
     }
-    fs::write(path, content).map_err(|e| {
-        (
+    if path.is_dir() {
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write grain log {}: {}",
+                path.display(),
+                gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
+            ),
+        ));
+    }
+    let tmp = temp_sibling(path);
+    if let Err(e) = fs::write(&tmp, content) {
+        let _ = fs::remove_file(&tmp);
+        return Err((
             3,
             format!(
                 "UNKNOWN: cannot write grain log {}: {}",
                 path.display(),
                 gk_audio::plain_io(&e)
             ),
-        )
-    })
+        ));
+    }
+    Ok(tmp)
 }
 
 pub(crate) fn write_wav_mp3(

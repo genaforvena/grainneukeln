@@ -277,6 +277,86 @@ fn a_failed_grain_log_write_leaves_no_audio_behind() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_failed_grain_log_write_does_not_replace_existing_audio() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-keep-audio-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let mp3 = dir.join("out.mp3");
+    std::fs::write(&out, b"keep wav").expect("write existing WAV");
+    std::fs::write(&mp3, b"keep mp3").expect("write existing MP3");
+    let log = dir.join("logdir");
+    std::fs::create_dir(&log).expect("block the grain log path with a directory");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("cannot write grain log") && stderr.contains("logdir"),
+        "the error must name the grain log: {stderr:?}"
+    );
+    assert_eq!(
+        std::fs::read(&out).expect("existing WAV remains"),
+        b"keep wav",
+        "a failed grain log must not overwrite the old WAV"
+    );
+    assert_eq!(
+        std::fs::read(&mp3).expect("existing MP3 remains"),
+        b"keep mp3",
+        "a failed grain log must not overwrite the old MP3"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .expect("list dir")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains(".gk-tmp-"))
+        .collect();
+    assert!(leftovers.is_empty(), "no temp files left: {leftovers:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failed_audio_write_keeps_an_existing_grain_log() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-keep-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let log = dir.join("grains.txt");
+    std::fs::write(&log, b"old log").expect("write existing log");
+    std::fs::create_dir_all(dir.join("out.mp3")).expect("block the MP3 path with a directory");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    assert_eq!(
+        std::fs::read(&log).expect("existing log remains"),
+        b"old log",
+        "a failed audio write must not overwrite the old grain log"
+    );
+    assert!(!out.exists(), "no fresh WAV is written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_dangling_grain_log_symlink_to_the_output_is_refused() {

@@ -116,8 +116,8 @@ which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are dif
 for the grain log is created, and a second `--dump-grains` in one command is refused with exit 2 (one log per run).
 The WAV and MP3 are written to hidden staging files beside the targets and moved into place only after both
 encodings succeed, so a blocked MP3 path names the MP3 and does not write or replace the WAV (exit 3).
-The log is written after the WAV/MP3: if the output write fails no log is left behind, and if the log write
-fails the audio just written is removed (exit 3).
+The grain log is staged beside its target before any audio is written: a blocked log path names the log and
+leaves existing audio untouched, and a failed output write leaves no log and removes the staged log (exit 3).
 Example:
 `gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Decided out of v1 (oracle, 2026-12-17):** per-stream band ratios (`pr` bands) and a second source (`source2`): one render-wide `band LOW HIGH` (last wins, `band raw` clears it, shared with `mix`), one source per script. The legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
