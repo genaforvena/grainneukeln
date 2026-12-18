@@ -4,7 +4,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
-- **`gk repl` with an OUTDIR that is a file reads plainly:** `gk repl SRC some_file` printed `cannot create some_file: File exists (os error 17)`; it now drops the raw `(os error N)` suffix like the other read/write errors (`cannot create some_file: File exists`, exit 2). Test `crates/gk-cli/tests/lang_repl.rs::an_outdir_that_is_a_file_says_so_without_the_os_error_suffix`.
+- **`gk repl` with an OUTDIR that is a file says what is wrong:** `gk repl SRC some_file` printed `cannot create some_file: File exists (os error 17)`; it now prints `some_file is a file, not a folder; give a folder name or delete the file` (exit 2), and docs/language.md states OUTDIR must be a folder. Test `crates/gk-cli/tests/lang_repl.rs::an_outdir_that_is_a_file_says_so_without_the_os_error_suffix`.
 
 - **A failed second audio move restores both files:** after staging, the MP3 and WAV were moved into place in sequence; on Windows a WAV locked after the MP3 move left a fresh MP3 beside the old or absent WAV. Existing targets are now moved aside first, and a failed backup or second move restores both originals and removes staging files. Unit tests `crates/gk-cli/src/lang.rs` (`a_failed_second_install_restores_both_existing_targets`, `a_failed_backup_restores_the_first_target`, `a_failed_second_install_leaves_an_absent_target_absent`, `a_successful_install_replaces_both_and_cleans_backups`); docs/language.md `gk -e`.
 

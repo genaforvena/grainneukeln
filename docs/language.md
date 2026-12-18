@@ -134,7 +134,7 @@ FLAC, M4A and WebM; the render keeps the source's sample rate.
 
 The REPL (`gk repl SOURCE OUTDIR`)
 is the terminal form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened
-folder is never overwritten, and a missing OUTDIR is created) and `--play` (a terminal) auditions each render, replacing the previous preview
+folder is never overwritten, a missing OUTDIR is created, and an OUTDIR that is an existing file is refused with a message saying it is a file, not a folder) and `--play` (a terminal) auditions each render, replacing the previous preview
 (`:stop` silences it).
 
 ## Evaluation order (decided)

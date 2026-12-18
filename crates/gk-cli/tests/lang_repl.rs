@@ -178,7 +178,11 @@ fn an_outdir_that_is_a_file_says_so_without_the_os_error_suffix() {
     let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\n");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!ok, "an OUTDIR that is a file is refused: {stderr}");
-    assert!(stderr.contains("cannot create"), "{stderr}");
+    assert!(stderr.contains("is a file, not a folder"), "{stderr}");
+    assert!(
+        stderr.contains("give a folder name or delete the file"),
+        "{stderr}"
+    );
     assert!(!stderr.contains("(os error"), "{stderr}");
 }
 
