@@ -21,9 +21,11 @@ fi
 # drive, whose free floor is 60 GiB; clean it on exit while still holding the gate lock (same
 # cleanup the porter did by hand after every build).
 # Direct cargo runs from wakes do not take the gate lock, so cleanup must not pull the debug
-# tree out from under them: take cargo's own profile locks (flock), and skip while any
-# cargo/rustc or a process running from this target/debug/ is active. Keep the two lock files
-# so a waiting cargo shares the same lock identity and rebuilds into the same directory.
+# tree out from under them: take cargo's own profile locks (flock), and skip while any process
+# with this target/debug/ in its cmdline is active (cargo holds the locks, and its rustc/clippy
+# children and test binaries fall under the cmdline check; do not pgrep host-wide cargo/rustc,
+# or another plant's build would keep this tree from ever being cleaned). Keep the two lock
+# files so a waiting cargo shares the same lock identity and rebuilds into the same directory.
 cleanup_debug() {
   d="$CARGO_TARGET_DIR/debug"
   [ -d "$d" ] || return 0
@@ -36,12 +38,7 @@ cleanup_debug() {
     locked=1
   fi
   if command -v pgrep >/dev/null 2>&1; then
-    busy=0
-    for p in cargo rustc rustdoc clippy-driver rustfmt; do
-      pgrep -x "$p" >/dev/null 2>&1 && busy=1
-    done
-    pgrep -f -- "$CARGO_TARGET_DIR/debug/" >/dev/null 2>&1 && busy=1
-    if [ "$busy" = 1 ]; then
+    if pgrep -f -- "$CARGO_TARGET_DIR/debug/" >/dev/null 2>&1; then
       [ "$locked" = 1 ] && exec 8>&- 7>&-
       return 0
     fi
