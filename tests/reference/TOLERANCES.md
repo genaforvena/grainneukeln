@@ -1055,3 +1055,35 @@ stereo files at 8000/22050/44100 Hz with block sizes 32/256/1024, cut to a valid
 
 The MS partial-block RED from the 16:10Z review is resolved for all headers ffmpeg decodes
 without an overread warning; seam 9698240/bfd4380 is verified.
+
+## Script REPL commands and over-speed refusal (oracle review of 8229768, a6ba51c, 612d00f, 7e7fb3c, 2026-12-18 17:46Z)
+
+Reviewed the four commits after 825d9cf; no tolerance or golden changed. Independent checks
+(probe files under `/var/tmp/oracle-speed-*`, removed):
+
+- **8229768 REPL colon commands:** piped `:help`, `:frob`, `:qu`, `:stop extra`, `:q` into real
+  `gk repl` on a 2 s 22050 Hz WAV: exit 0, printed the command list and `':qu' ... did you mean
+  ':q'?`, no `unknown operator`/`placed no grains`, no files written, session ended at `:q`.
+  `:q`/`:quit`, `:stop` and `:help` are exact matches handled before the generic `:` branch;
+  trailing arguments on `:stop` are reported as an unknown command, not executed. `lang_repl`
+  (8 tests) passes.
+- **a6ba51c over-speed refusal:** `check_speed_does_not_drop_every_grain` computes the same
+  `round_ties_even(input / (speed_milli/1000))` length `time_stretch_channel` does, over the same
+  clipped `input` frames render uses. Boundary probe on a 2 s 22050 Hz mono WAV: `grid 1`
+  (11025-frame grain) accepted at `speed 15000` (0.735 -> 1 frame, exit 0, WAV written) and
+  `speed 11025` (1 frame), refused (exit 2, no file) at `speed 22050` (0.500 -> 0 frames,
+  ties-even); `slice 1 | grid 1` (22-frame grain) accepted at `speed 43` (0.512 -> 1), refused
+  at `speed 44` (0.500 -> 0). `speed 1e300` exits 2 with the documented message and writes
+  nothing. Refusal requires *every* playing grain to round to 0, matching the doc. `lang_script_errors`
+  (15 tests) passes.
+- **612d00f restored source-format tests:** default suite ran 6 tests in 7.4 s including the
+  60 s silent WAV full-length render; the 20-minute test stays `#[ignore]` and was not run here.
+- **7e7fb3c docs:** release-note claims match existing tests; `lang_pick_onset` (2 tests) passes
+  including `pick_onset_inside_a_mix_layer_moves_the_grains`.
+
+Checks on HEAD 7e7fb3c: `tools/gate.sh fast` GREEN (fmt, clippy, test, oracle-fmt,
+oracle-compare). Rust CI run 50351111172 on 7e7fb3c succeeded in every job, including all five
+`cross-check` targets (linux-musl x86_64/aarch64, windows-msvc, apple-darwin x86_64/aarch64),
+windows-linux-macos tests and lint. No defects found. Maintainability note only: the speed check
+repeats the grain clip/length arithmetic rather than sharing a helper with render; they agree
+today.
