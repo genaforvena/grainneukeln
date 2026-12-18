@@ -1584,9 +1584,16 @@ pub fn parse(src: &str) -> Script {
                         format!("; pat takes one pattern: did you mean 'pat {spec} | euclid {count}{rest}'?")
                     }
                     _ => match parts.first() {
-                        Some(w) => nearest_pattern(pat_spec(w))
-                            .map(|name| format!("; did you mean '{name}'?"))
-                            .unwrap_or_default(),
+                        Some(w) if w.starts_with('"') && !(w.len() > 1 && w.ends_with('"')) => {
+                            "; the pattern string has no closing quote".to_string()
+                        }
+                        Some(w) => match nearest_pattern(pat_spec(w)) {
+                            Some(name) => format!("; did you mean '{name}'?"),
+                            None => crate::pattern::parse_pattern(pat_spec(w))
+                                .err()
+                                .map(|e| format!("; {e}"))
+                                .unwrap_or_default(),
+                        },
                         None => String::new(),
                     },
                 };
@@ -2463,6 +2470,25 @@ mod tests {
         let bad = parse("grid 1 | pat \"nosuch\"");
         assert_eq!(bad.notes.len(), 1, "a dropped pattern must say so");
         assert!(bad.notes[0].contains("pattern not understood"));
+        // A bad slot string says why instead of only "pattern not understood".
+        let bad_char = parse("grid 1 | pat x..xy");
+        assert!(
+            bad_char.notes[0].contains("'y' is not a slot character"),
+            "{:?}",
+            bad_char.notes
+        );
+        let no_hits = parse("grid 1 | pat ....");
+        assert!(
+            no_hits.notes[0].contains("has no hits"),
+            "{:?}",
+            no_hits.notes
+        );
+        let unclosed = parse("grid 1 | pat \"x..x");
+        assert!(
+            unclosed.notes[0].contains("no closing quote"),
+            "{:?}",
+            unclosed.notes
+        );
     }
 
     #[test]

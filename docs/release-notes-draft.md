@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A `pat` slot string that is wrong says why:** `pat x..xy`, `pat ....` and `pat "x..x` (no closing quote) all used to give only `pattern not understood (dropped); use a name like tresillo ...`; the concrete reason from the slot parser (`'y' is not a slot character (hits "xX1#o", rests ".-_0")`, `pattern "...." has no hits — a silent cycle renders nothing`, `the pattern string has no closing quote`) was discarded. It now follows the note, and a spelling near a library name still gets `did you mean 'tresillo'?`. Unit test `quoted_pat_slot_string_is_the_same_pattern_and_a_bad_one_gives_a_note`; docs/language.md Errors says so.
+
 - **A valid placement that places no grains names itself instead of asking for a placement:** `gk -e 'euclid 0 8'` (a documented valid rest, `0 <= hits <= steps`) used to exit with `the script placed no grains: add a placement (grid, euclid, pat, poly, ...)` although a placement was written; `pat .x.. cyc 1000` (hits past the source) and `mix "seed 7"` (an empty layer) said the same. Each now names the statement and why: `'euclid 0 8' has 0 hits (a rest; write hits > 0 for grains)`, `'pat .x.. cyc 1000' put no hits inside this N ms source`, `'mix "seed 7"' added no grains`. Only a script with no kept placement keeps the `add a placement` advice. Test `a_zero_hit_placement_is_named_instead_of_asking_for_a_placement`; docs/language.md Errors says so.
 
 - **A UTF-8 BOM at the start of a script is ignored:** a script file saved by a Windows editor (`gk run FILE`)

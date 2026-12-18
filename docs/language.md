@@ -371,7 +371,9 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
   A `pat` that does not resolve says so, and when the trouble is a missing `|` it says that instead of
   blaming the pattern name: `pat tresillo mute 2` gives `pat takes one pattern: did you mean
   'pat tresillo | mute 2'?`, and `pat tresillo 3` suggests `pat tresillo | euclid 3`. A real typo
-  (`pat tresilo`) still gets `did you mean 'tresillo'?`.
+  (`pat tresilo`) still gets `did you mean 'tresillo'?`. When the slot string itself is wrong, the
+  note says why: `'y' is not a slot character (hits "xX1#o", rests ".-_0")`, `has no hits`, or
+  `the pattern string has no closing quote`.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`).

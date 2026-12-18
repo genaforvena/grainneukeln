@@ -393,11 +393,9 @@ pub fn parse_pattern(spec: &str) -> Result<Vec<u8>, String> {
         } else if REST_CHARS.contains(ch) {
             pattern.push(0);
         } else {
-            let known: Vec<&str> = NAMED_PATTERNS.iter().map(|n| n.name).collect();
             return Err(format!(
-                "unknown pattern {raw:?}: not a library name, and {ch:?} is not a slot character \
-                 (hits {HIT_CHARS:?}, rests {REST_CHARS:?}). Known names: {}",
-                known.join(", ")
+                "unknown pattern {raw:?}: not a library name or slot string; {ch:?} is not a slot character \
+                 (hits {HIT_CHARS:?}, rests {REST_CHARS:?})"
             ));
         }
     }
