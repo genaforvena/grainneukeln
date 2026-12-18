@@ -73,6 +73,9 @@ struct Options {
 /// The whole command line. `raw` is `std::env::args()`, program name included.
 pub fn main_args(raw: &[String]) -> ExitCode {
     let words = &raw[1..];
+    // Dispatch on the first positional word so leading global options (`--low-memory`, `--pick 2`,
+    // `--record-device`) work before `-e`, `run`, `repl` or a plain source.
+    let first_pos = positional_words(words).first().cloned();
     // The removed front ends name their replacement instead of being read as a source and an output.
     if let Some(word) = words.first() {
         let removed = match word.as_str() {
@@ -91,7 +94,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    if words.iter().any(|w| w == "amc") {
+    // Only the command word is the removed front end: a source, output, script or grain-log
+    // path that happens to be named `amc` is an ordinary path.
+    if first_pos.as_deref() == Some("amc") {
         eprintln!(
             "the amc command line was removed (2026-12-16); every amc setting is a gk script statement now: \
              `gk -e 'SCRIPT' SOURCE OUT.wav` (docs/language.md)"
@@ -104,9 +109,6 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    // Dispatch on the first positional word so leading global options (`--low-memory`, `--pick 2`,
-    // `--record-device`) work before `-e`, `run`, `repl` or a plain source.
-    let first_pos = positional_words(words).first().cloned();
     // `gk lib SOURCE OUT.wav [flags]`: the separate library-mixer tool (docs/language.md).
     if first_pos.as_deref() == Some("lib") {
         let start = first_positional_index(words).unwrap_or(0);

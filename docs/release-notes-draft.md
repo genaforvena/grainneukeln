@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A path named `amc` is not the removed `amc` command:** `gk run amc song.wav out.wav` (a script file named `amc`), `gk -e 'grid 1' song.wav amc` or `--dump-grains amc` printed `the amc command line was removed` and exited 2 because any argument equal to `amc` triggered the removal message. The check now applies only when `amc` is the command word, so a script, output or grain log named `amc` renders normally while `gk amc ...` still names its replacement. Test `crates/gk-cli/tests/amc_word_paths.rs`.
+
 - **`pick onset` inside a `mix` layer moves its grains:** `gk -e 'mix "pat tresillo | pick onset"' song.mp3 out.wav` used to leave the layer's grains at their own source times because onset detection ran only when the outer script had `pick onset`; the CLI now detects onsets for any quoted `mix` layer that asks (`gk_lang::needs_onsets`), so the mix layer is re-sourced like a top-level `pick onset`. Test `pick_onset_inside_a_mix_layer_moves_the_grains` in `crates/gk-cli/tests/lang_pick_onset.rs`.
 
 - **An extreme `stretch` factor is named in scientific notation:** the pile-up note for `stretch 1e300` printed a 301-digit integer; factors `>= 1e12` or `< 1e-9` now print compactly (`stretch 1e300`). Assertion in `a_stretch_that_piles_grains_at_zero_says_so` (`crates/gk-lang/src/lib.rs`); `docs/language.md` `stretch` says so.
