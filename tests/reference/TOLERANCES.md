@@ -1024,3 +1024,34 @@ and ran an independent comparison of `read_wav` against ffmpeg 6.1.1 `adpcm_ms` 
 
 Tolerance unchanged: exact sample-by-sample match to ffmpeg for accepted files. DM sent to porter
 with the failing sizes and repro; seam remains unverified until fixed and re-checked.
+
+## Re-review: trailing partial ADPCM blocks (oracle review of porter bfd4380, 2026-12-18 16:28Z)
+
+Re-checked the fix to `ima_adpcm_to_i16` and `ms_adpcm_to_i16` (`crates/gk-audio/src/lib.rs`)
+against ffmpeg 6.1.1 `adpcm_ima_wav` / `adpcm_ms` sample for sample with a throwaway decoder
+probe (under `/var/tmp/adpcm-reverify`, removed). Test inputs were ffmpeg-encoded mono and
+stereo files at 8000/22050/44100 Hz with block sizes 32/256/1024, cut to a valid WAV whose
+`data` chunk size matched the remaining bytes; I also re-ran the plain file-truncation form
+(declared `data` larger than the file) with the same results.
+
+- **Whole files and partial remainders >= header: pass.** For IMA every remainder 0..31 bytes
+  after two 32-byte blocks matches ffmpeg exactly (mono and stereo), including payload groups
+  of 4*channels bytes and leftovers shorter than a group; the same holds for 256- and 1024-byte
+  blocks and single trailing partial blocks. For MS mono every remainder matches, and MS stereo
+  matches for every remainder except 13 bytes (below). Both codecs failed when no full frame
+  remained (ffmpeg rejects a sub-header-only file, Rust returns unreadable WAV).
+- **Malformed boundary difference, recorded not gated:** MS stereo remainder of exactly 13 bytes
+  (< the 14-byte header) makes ffmpeg print `Overread of 13 < 14` and emit one extra 2-sample
+  frame (the last header i16 reads one byte past the data buffer); Rust drops the partial block
+  when remainder < header, as before. For a 13-byte remainder after two 256-byte blocks ffmpeg
+  gives 978 samples vs Rust 976. This is an out-of-spec truncated header where ffmpeg itself
+  warns on overread; the documented rule "a remainder shorter than the header is dropped"
+  stands for clean inputs and is not loosened.
+- Unit tests `ima_adpcm_wavs_decode_like_ffmpeg` and `ms_adpcm_wavs_decode_like_ffmpeg` pass;
+  `tools/gate.sh fast` is GREEN (fmt, clippy, test, oracle-fmt, oracle-compare).
+- Real CLI smoke: 2 s 22050 Hz ffmpeg-encoded mono/stereo IMA and MS files cut inside the final
+  block (8/10-byte mono and 20-byte stereo remainders) rendered with `gk -e 'grid 2'` exit 0 and
+  wrote WAVs (87-204 KB). No tolerance or golden changed.
+
+The MS partial-block RED from the 16:10Z review is resolved for all headers ffmpeg decodes
+without an overread warning; seam 9698240/bfd4380 is verified.
