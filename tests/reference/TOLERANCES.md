@@ -929,3 +929,24 @@ end). That matches docs/language.md's rule "a reflection that lands at or past t
 end is dropped" and stops the render extending past the source. Only the `mirror` hash is
 re-pinned; the other ten lang recipes are unchanged (10/11 SAME, then 11/11 GREEN).
 No tolerance is loosened; reverting 6671272 makes the pin RED again, which is the point.
+
+## Sub-8 kHz WAV to MP3 export (oracle review of porter 51ee0b1, 2026-12-18 15:30Z)
+
+Reviewed the diff and ran the two new tests (`cargo test -p gk-audio --features mp3-encode --lib mp3_encode_tests`,
+5 pass; `cargo test -p gk-cli --test source_formats`, 5 pass) plus real CLI renders of synthetic WAVs at
+3, 12, 16, 100, 4000 and 7000 Hz through `gk -e 'grid 2'`. The WAV output keeps the source rate and
+frame count; the MP3 is 8000 Hz mono and decodes with ffmpeg to the rendered duration.
+
+Reference measured against ffmpeg's libmp3lame 320k encoding of the SAME rendered 4 kHz and 7 kHz WAVs
+(decoded by the same ffmpeg decoder): frame counts exact (8000), first 4096 int16 samples max 3 LSB
+(4 kHz) and 1 LSB (7 kHz); full file max 3 and 1 LSB. So the sub-8 kHz render matches the Python
+`_save_mix` ffmpeg path within the existing 4 LSB head bound at those rates. At 100 Hz the Rust MP3
+decodes to one more frame than ffmpeg's (8001 vs 8000 for 1 s) and the PCM differs (max 558 LSB), and
+ffmpeg's own encode of 12 Hz or 3 Hz sources decodes as an invalid/short stream where Rust's does not:
+those rates are the intentional linear-resampler path (below 16 Hz) and are recorded as behaviour,
+not a parity gate against ffmpeg. LAME's resampler from 16 Hz up keeps the rendered duration within
+one 8 kHz frame in every source length measured (1, 1.5, 2, 3, 5, 6 s; 16-7999 Hz).
+
+No new golden committed: the durable failure (`flush: BufferTooSmall` and the 8 kHz output rate) is
+already pinned by the two tests above; the 4 kHz ffmpeg comparison is a review measurement, not a
+permanent gate. No tolerance changed.
