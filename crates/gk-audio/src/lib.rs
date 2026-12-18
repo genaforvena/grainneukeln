@@ -204,7 +204,11 @@ fn alaw_to_i16(a: u8) -> i16 {
 
 /// Decode IMA ADPCM blocks to interleaved 16-bit PCM, the way ffmpeg's `adpcm_ima_wav`
 /// decodes them (verified against ffmpeg on mono and stereo files). `data` holds whole
-/// `block_align`-byte blocks; `samples_per_block` is the header's count per channel.
+/// `block_align`-byte blocks plus an optional trailing partial block; `samples_per_block` is
+/// the header's count per channel. A trailing partial block is decoded when it holds at least
+/// the 4*channels header: ffmpeg emits the header sample and every complete 8-sample group of
+/// 4*channels payload bytes, ignoring leftover bytes shorter than a group. A remainder shorter
+/// than the header is dropped.
 fn ima_adpcm_to_i16(
     data: &[u8],
     channels: usize,
@@ -221,17 +225,33 @@ fn ima_adpcm_to_i16(
     ];
     const INDEX: [i32; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
     let header = 4 * channels;
+    if channels == 0 || block_align < header {
+        return None;
+    }
     let nibbles_per_block = (block_align - header) * 2;
     let needed = samples_per_block.checked_sub(1)?.checked_mul(channels)?;
     if needed > nibbles_per_block {
         return None;
     }
-    let blocks = data.len() / block_align;
-    let frames = blocks.checked_mul(samples_per_block)?;
-    let mut out = Vec::with_capacity(frames * channels);
+    let full_blocks = data.len() / block_align;
+    let remainder = &data[full_blocks * block_align..];
+    let partial_samples = if remainder.len() >= header {
+        let groups = (remainder.len() - header) / (4 * channels);
+        Some((1 + 8 * groups).min(samples_per_block))
+    } else {
+        None
+    };
+    let mut frames = full_blocks.checked_mul(samples_per_block)?;
+    if let Some(samples) = partial_samples {
+        frames = frames.checked_add(samples)?;
+    }
+    if frames == 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(frames.checked_mul(channels)?);
     let mut pred = vec![0i32; channels];
     let mut idx = vec![0i32; channels];
-    for block in data.chunks_exact(block_align) {
+    let mut decode_block = |block: &[u8], samples: usize| -> Option<()> {
         for ch in 0..channels {
             let h = ch * 4;
             pred[ch] = i16::from_le_bytes(block[h..h + 2].try_into().ok()?) as i32;
@@ -242,18 +262,18 @@ fn ima_adpcm_to_i16(
             idx[ch] = i;
         }
         let base = out.len();
-        out.resize(base + samples_per_block * channels, 0);
+        out.resize(base + samples * channels, 0);
         for ch in 0..channels {
             out[base + ch] = pred[ch] as i16;
         }
         let payload = &block[header..];
         let mut nib_at = 0usize;
         let mut s = 1usize;
-        while s < samples_per_block {
-            let take = (samples_per_block - s).min(8);
+        while s < samples {
+            let take = (samples - s).min(8);
             for ch in 0..channels {
                 for j in 0..take {
-                    let byte = payload[nib_at / 2];
+                    let byte = *payload.get(nib_at / 2)?;
                     let nibble = (if nib_at.is_multiple_of(2) {
                         byte & 0x0f
                     } else {
@@ -270,6 +290,13 @@ fn ima_adpcm_to_i16(
             }
             s += take;
         }
+        Some(())
+    };
+    for block in data[..full_blocks * block_align].chunks_exact(block_align) {
+        decode_block(block, samples_per_block)?;
+    }
+    if let Some(samples) = partial_samples {
+        decode_block(remainder, samples)?;
     }
     Some(out)
 }
@@ -313,7 +340,9 @@ impl MsAdpcmState {
 /// starts with a per-channel header (predictor index byte, then field-major delta/sample1/sample2
 /// i16 arrays) whose sample2 and sample1 are emitted first; mono payload bytes carry two nibbles
 /// high-then-low for the one channel, stereo bytes carry one high nibble per channel (ch0 high,
-/// ch1 low). `data` must hold whole `block_align`-byte blocks; a trailing partial block is dropped.
+/// ch1 low). `data` holds whole `block_align`-byte blocks plus an optional trailing partial block:
+/// a remainder at least `7*channels` bytes long is decoded as ffmpeg does (header samples plus
+/// every available payload byte), while a remainder shorter than the header is dropped.
 fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<Vec<i16>> {
     if !(1..=2).contains(&channels) {
         return None;
@@ -324,10 +353,27 @@ fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<V
     }
     // Frames per channel in a block, matching ffmpeg's `nb_samples = (block_align - 6*ch)*2/ch`.
     let frames_per_block = (block_align - 6 * channels) * 2 / channels;
-    let blocks = data.len() / block_align;
-    let frames = blocks.checked_mul(frames_per_block)?;
+    let full_blocks = data.len() / block_align;
+    let remainder = &data[full_blocks * block_align..];
+    let partial_frames = if remainder.len() >= header {
+        let payload = remainder.len() - header;
+        Some(if channels == 1 {
+            2 + 2 * payload
+        } else {
+            2 + payload
+        })
+    } else {
+        None
+    };
+    let mut frames = full_blocks.checked_mul(frames_per_block)?;
+    if let Some(extra) = partial_frames {
+        frames = frames.checked_add(extra)?;
+    }
+    if frames == 0 {
+        return None;
+    }
     let mut out = Vec::with_capacity(frames.checked_mul(channels)?);
-    for block in data.chunks_exact(block_align) {
+    let mut decode_block = |block: &[u8]| -> Option<()> {
         let pred: [usize; 2] = if channels == 2 {
             [block[0] as usize, block[1] as usize]
         } else {
@@ -386,6 +432,13 @@ fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<V
                 out.push(state[1].expand(byte & 0x0f));
             }
         }
+        Some(())
+    };
+    for block in data[..full_blocks * block_align].chunks_exact(block_align) {
+        decode_block(block)?;
+    }
+    if partial_frames.is_some() {
+        decode_block(remainder)?;
     }
     Some(out)
 }
@@ -394,8 +447,9 @@ fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<V
 /// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
 /// 32-bit PCM in an 18/40-byte WAVEFORMATEX, 64-bit float samples (converted to f32, as soundfile
 /// and ffmpeg do), 8-bit G.711 A-law/μ-law samples (expanded to 16-bit PCM, the tag ffmpeg
-/// decodes), IMA and MS ADPCM blocks (expanded to 16-bit PCM, whole blocks only), and a cut
-/// `data` chunk (whole frames present only). `None` when the bytes are
+/// decodes), IMA and MS ADPCM blocks (expanded to 16-bit PCM, including a final partial block of
+/// at least the codec's header as ffmpeg decodes it), and a cut `data` chunk (whole frames
+/// present only). `None` when the bytes are
 /// not RIFF/WAVE, no whole frame is left, or the codec/width is not one of these accepted layouts.
 fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
@@ -437,15 +491,11 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     let (out_tag, out_bits, data): (u16, usize, Vec<u8>) = if tag == 0x0002 {
         // MS ADPCM (WAVE_FORMAT_ADPCM): 4-bit samples in fixed-size blocks, 7 header bytes per
         // channel (predictor, delta, sample1, sample2), then nibbles. Expanded to 16-bit PCM as
-        // ffmpeg decodes it; a trailing partial block is dropped.
+        // ffmpeg decodes it, including a trailing partial block of at least the header.
         if bits != 4 || block_align == 0 {
             return None;
         }
-        let whole = &data[..data.len() - data.len() % block_align];
-        if whole.is_empty() {
-            return None;
-        }
-        let pcm = ms_adpcm_to_i16(whole, channels, block_align)?;
+        let pcm = ms_adpcm_to_i16(data, channels, block_align)?;
         let mut out = Vec::with_capacity(pcm.len() * 2);
         for s in pcm {
             out.extend_from_slice(&s.to_le_bytes());
@@ -454,8 +504,8 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     } else if tag == 0x0011 {
         // IMA ADPCM (WAVE_FORMAT_DVI_ADPCM): 4-bit samples in fixed-size blocks, 4-byte
         // per-channel header (i16 predictor, u8 step index, pad), then nibbles low-first in
-        // 8-nibble runs alternating channels. Expanded to 16-bit PCM, as ffmpeg decodes it;
-        // a trailing partial block is dropped.
+        // 8-nibble runs alternating channels. Expanded to 16-bit PCM, as ffmpeg decodes it,
+        // including a trailing partial block of at least the header.
         if bits != 4 || fmt.len() < 20 || block_align < 4 * channels {
             return None;
         }
@@ -465,11 +515,10 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         } else {
             spb
         };
-        let whole = &data[..data.len() - data.len() % block_align];
-        if whole.is_empty() || spb == 0 {
+        if spb == 0 {
             return None;
         }
-        let pcm = ima_adpcm_to_i16(whole, channels, block_align, spb)?;
+        let pcm = ima_adpcm_to_i16(data, channels, block_align, spb)?;
         let mut out = Vec::with_capacity(pcm.len() * 2);
         for s in pcm {
             out.extend_from_slice(&s.to_le_bytes());
@@ -1527,6 +1576,73 @@ mod odd_chunk_tests {
             let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
             assert_eq!(a.samples, want_f32);
         }
+        // Trailing partial blocks: ffmpeg decodes a remainder of at least 4*ch header bytes by
+        // emitting the header sample plus each complete 8-sample group of 4*ch payload bytes
+        // and ignoring trailing bytes short of a group; a remainder shorter than the header is
+        // dropped. Expected samples are ffmpeg 6.1.1's `adpcm_ima_wav` decode.
+        let mono_header = [0x64, 0x00, 5, 0];
+        let mono_payload = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+        let mono_want_full: Vec<i16> = vec![
+            100, 104, 108, 114, 119, 126, 132, 139, 149, 164, 186, 223, 289, 425, 719, 677, 639,
+        ];
+        let mono_group = vec![100, 104, 108, 114, 119, 126, 132, 139, 149];
+        // (payload bytes present, expected samples): header only (4 B), one group (8 B),
+        // that group plus 3 leftover bytes (11 B), and the full block (12 B).
+        let mono_cases: Vec<(usize, Vec<i16>)> = vec![
+            (0, vec![100]),
+            (4, mono_group.clone()),
+            (7, mono_group),
+            (8, mono_want_full),
+        ];
+        for (i, (take, want)) in mono_cases.into_iter().enumerate() {
+            let bytes = make(1, 12, 17, &mono_header, &mono_payload[..take]);
+            let path = std::env::temp_dir().join(format!(
+                "gk-audio-ima-partial-mono-{i}-{}.wav",
+                std::process::id()
+            ));
+            std::fs::write(&path, bytes).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            let a = a.expect("a partial IMA block decodes through read_wav");
+            let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(
+                a.samples, want_f32,
+                "mono IMA case with {take} payload bytes"
+            );
+        }
+        // Stereo partial blocks need a complete 4*channels = 8-byte group per 8 samples per channel.
+        let stereo_header = [0x64, 0x00, 5, 0, 0x38, 0xff, 10, 0];
+        let stereo_payload = [
+            0x31, 0x8c, 0x70, 0x2f, 0x12, 0x43, 0x76, 0x98, 0x5a, 0xcd, 0xa5, 0x3c, 0x9b, 0x6e,
+            0x05, 0xf4,
+        ];
+        let stereo_first_group: Vec<i16> = vec![
+            100, -200, 104, -189, 113, -183, 102, -169, 101, -154, 102, -127, 120, -69, 81, -77,
+            109, -99,
+        ];
+        let stereo_cases: Vec<(usize, Vec<i16>)> = vec![
+            (0, vec![100, -200]),    // 8-byte header only
+            (4, vec![100, -200]),    // 4 payload bytes: incomplete group ignored
+            (8, stereo_first_group), // 16 bytes: one complete group
+        ];
+        for (i, (take, want)) in stereo_cases.into_iter().enumerate() {
+            let bytes = make(2, 24, 17, &stereo_header, &stereo_payload[..take]);
+            let path = std::env::temp_dir().join(format!(
+                "gk-audio-ima-partial-stereo-{i}-{}.wav",
+                std::process::id()
+            ));
+            std::fs::write(&path, bytes).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            let a = a.expect("a partial stereo IMA block decodes through read_wav");
+            let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(
+                a.samples, want_f32,
+                "stereo IMA case with {take} payload bytes"
+            );
+        }
+        // A remainder shorter than the 4-byte mono header has no samples to decode.
+        assert!(rebuild_wav(&make(1, 8, 9, &[0x64, 0x00, 5], &[])).is_none());
     }
 
     #[test]
@@ -1567,8 +1683,8 @@ mod odd_chunk_tests {
             out
         };
         // Values ffmpeg's adpcm_ms decodes these blocks to. Mono: one 13-byte block
-        // (predictor 5, delta 200, sample1 -1000, sample2 2000) plus a trailing partial block
-        // that must be dropped. Stereo: one 18-byte block (predictors 1/3, field-major header),
+        // (predictor 5, delta 200, sample1 -1000, sample2 2000) plus a trailing 5-byte partial
+        // block shorter than the 7-byte header, which must be dropped. Stereo: one 18-byte block (predictors 1/3, field-major header),
         // payload bytes splitting high nibble to ch0 and low to ch1.
         let mut mono_data = vec![
             5, 200, 0, 0x18, 0xfc, 0xd0, 0x07, /* header s1=-1000 s2=2000 */
@@ -1614,6 +1730,98 @@ mod odd_chunk_tests {
             let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
             assert_eq!(a.samples, want_f32);
         }
+        // Trailing partial blocks: ffmpeg decodes a remainder of at least the 7*ch header by
+        // emitting the two header samples plus every available payload byte (mono: two
+        // samples, stereo: one frame), and drops a remainder shorter than the header. Expected
+        // samples are ffmpeg 6.1.1's `adpcm_ms` decode.
+        let mono_partial_header: Vec<u8> = {
+            let mut d = vec![0u8];
+            d.extend_from_slice(&200i16.to_le_bytes());
+            d.extend_from_slice(&1000i16.to_le_bytes());
+            d.extend_from_slice(&2000i16.to_le_bytes());
+            d
+        };
+        let mono_partial_payload = [0x07, 0x8f, 0x6c, 0xde, 0x11, 0x22];
+        let mono_partial_want: Vec<i16> = vec![
+            2000, 1000, 1000, 2253, -1179, -2466, 4470, -4778, -13094, -18074, -15837, -13828,
+        ];
+        // (payload bytes present, expected samples): 7-byte header-only (2), 1 byte (4),
+        // 5 bytes (12), and the full 6-byte payload (14).
+        let mono_partial_cases: Vec<(usize, Vec<i16>)> = vec![
+            (0, vec![2000, 1000]),
+            (1, vec![2000, 1000, 1000, 2253]),
+            (5, mono_partial_want[..12].to_vec()),
+            (
+                6,
+                vec![
+                    2000, 1000, 1000, 2253, -1179, -2466, 4470, -4778, -13094, -18074, -15837,
+                    -13828, -10220, -6980,
+                ],
+            ),
+        ];
+        for (i, (take, want)) in mono_partial_cases.into_iter().enumerate() {
+            let mut data = mono_partial_header.clone();
+            data.extend_from_slice(&mono_partial_payload[..take]);
+            let bytes = make(1, 13, &data);
+            let path = std::env::temp_dir().join(format!(
+                "gk-audio-ms-partial-mono-{i}-{}.wav",
+                std::process::id()
+            ));
+            std::fs::write(&path, bytes).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            let a = a.expect("a partial MS ADPCM block decodes through read_wav");
+            let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(
+                a.samples, want_f32,
+                "mono MS case with {take} payload bytes"
+            );
+        }
+        // A remainder shorter than the 7-byte mono header is dropped.
+        let short = make(1, 13, &mono_partial_header[..6]);
+        assert!(rebuild_wav(&short).is_none());
+        // Stereo partial blocks: 14-byte header then one frame per payload byte.
+        let stereo_partial_header: Vec<u8> = {
+            let mut d = vec![1u8, 3u8];
+            d.extend_from_slice(&100i16.to_le_bytes());
+            d.extend_from_slice(&250i16.to_le_bytes());
+            d.extend_from_slice(&(-3000i16).to_le_bytes());
+            d.extend_from_slice(&12000i16.to_le_bytes());
+            d.extend_from_slice(&5000i16.to_le_bytes());
+            d.extend_from_slice(&(-12000i16).to_le_bytes());
+            d
+        };
+        let stereo_partial_payload = [0x08, 0x7f, 0xf0, 0x9a];
+        let stereo_partial_want: Vec<i16> = vec![
+            5000, -12000, -3000, 12000, -11000, 4000, -18377, 5250, -25967, 4937, -32768, 1391,
+        ];
+        let stereo_partial_cases: Vec<(usize, Vec<i16>)> = vec![
+            (0, vec![5000, -12000, -3000, 12000]), // header only: 4 samples
+            (1, stereo_partial_want[..6].to_vec()), // 1 payload byte: 6 samples
+            (3, stereo_partial_want[..10].to_vec()), // 3 payload bytes: 10 samples
+            (4, stereo_partial_want),              // full block: 12 samples
+        ];
+        for (i, (take, want)) in stereo_partial_cases.into_iter().enumerate() {
+            let mut data = stereo_partial_header.clone();
+            data.extend_from_slice(&stereo_partial_payload[..take]);
+            let bytes = make(2, 18, &data);
+            let path = std::env::temp_dir().join(format!(
+                "gk-audio-ms-partial-stereo-{i}-{}.wav",
+                std::process::id()
+            ));
+            std::fs::write(&path, bytes).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            let a = a.expect("a partial stereo MS ADPCM block decodes through read_wav");
+            let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(
+                a.samples, want_f32,
+                "stereo MS case with {take} payload bytes"
+            );
+        }
+        // A remainder shorter than the 14-byte stereo header is dropped.
+        let short_stereo = make(2, 18, &stereo_partial_header[..13]);
+        assert!(rebuild_wav(&short_stereo).is_none());
     }
 
     #[test]

@@ -228,8 +228,12 @@ tolerances and version pins in them still hold.
   with ffmpeg's block/nibble decode; mono and stereo at 8-48 kHz match ffmpeg sample for sample;
   porter 2026-12-18) and MS ADPCM WAV (tag 0x0002, mono and stereo, expanded to 16-bit linear PCM
   with ffmpeg's `adpcm_ms` field-major header, coefficient, nibble and delta arithmetic; ffmpeg
-  encodes at 8-44.1 kHz and crafted blocks match sample for sample, trailing partial blocks
-  dropped, more than two channels refused; porter 2026-12-18). A WAV header declaring 0 Hz or 0
+  encodes at 8-44.1 kHz and crafted blocks match sample for sample, more than two channels refused;
+  porter 2026-12-18). Both ADPCM decoders match ffmpeg on a trailing partial block when the
+  remainder is at least the codec header (IMA: header sample plus complete 8-sample groups of
+  4*channels payload bytes, leftover bytes ignored; MS: header samples plus every available
+  payload byte); a remainder shorter than the header is dropped (porter 2026-12-18, oracle review
+  of 9698240). A WAV header declaring 0 Hz or 0
   channels is refused as unreadable (`AudioError::Decode`), matching soundfile and ffmpeg; before
   the guard a 0 Hz WAV reached `analyse`, divided by zero, and aborted on an unbounded grid
   allocation (porter 2026-12-18).
