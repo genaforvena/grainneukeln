@@ -18,9 +18,40 @@ if command -v flock >/dev/null 2>&1; then
   flock 9 || exit 3
 fi
 # The automatic gate probe runs every 30 min and leaves a ~1.8 GiB debug tree on the spare
-# drive, whose free floor is 60 GiB; clean it on exit while still holding the lock (same
+# drive, whose free floor is 60 GiB; clean it on exit while still holding the gate lock (same
 # cleanup the porter did by hand after every build).
-trap 'rm -rf "$CARGO_TARGET_DIR/debug"' 0
+# Direct cargo runs from wakes do not take the gate lock, so cleanup must not pull the debug
+# tree out from under them: take cargo's own profile locks (flock), and skip while any
+# cargo/rustc or a process running from this target/debug/ is active. Keep the two lock files
+# so a waiting cargo shares the same lock identity and rebuilds into the same directory.
+cleanup_debug() {
+  d="$CARGO_TARGET_DIR/debug"
+  [ -d "$d" ] || return 0
+  locked=0
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>"$d/.cargo-lock" || return 0
+    if ! flock -n 8; then exec 8>&-; return 0; fi
+    exec 7>"$d/.cargo-build-lock" || { exec 8>&-; return 0; }
+    if ! flock -n 7; then exec 8>&- 7>&-; return 0; fi
+    locked=1
+  fi
+  if command -v pgrep >/dev/null 2>&1; then
+    busy=0
+    for p in cargo rustc rustdoc clippy-driver rustfmt; do
+      pgrep -x "$p" >/dev/null 2>&1 && busy=1
+    done
+    pgrep -f -- "$CARGO_TARGET_DIR/debug/" >/dev/null 2>&1 && busy=1
+    if [ "$busy" = 1 ]; then
+      [ "$locked" = 1 ] && exec 8>&- 7>&-
+      return 0
+    fi
+  fi
+  find "$d" -mindepth 1 -maxdepth 1 ! -name .cargo-lock ! -name .cargo-build-lock \
+    -exec rm -rf {} +
+  [ "$locked" = 1 ] && exec 8>&- 7>&-
+  return 0
+}
+trap cleanup_debug 0
 cd "$repo" || exit 3
 command -v cargo >/dev/null 2>&1 || { echo "UNKNOWN: cargo not found"; exit 3; }
 [ -f Cargo.toml ] || { echo "UNKNOWN: no Cargo.toml at $repo"; exit 3; }
