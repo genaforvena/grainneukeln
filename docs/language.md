@@ -15,18 +15,16 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 - `speed`: per-grain speed, 1.0 unless `speed` (legacy alias `ss`) or `snap` sets it,
 - `gain`: per-grain amplitude factor, 1.0 unless `gain` sets it.
 
-`--dump-grains` logs the edit list for every script (`place_ms source_ms reversed`). `speed` is in memory only
-until the oracle accepts a log column. Nothing else touches audio.
+`--dump-grains` logs the edit list for every script (`place_ms source_ms reversed`). The log is a
+projection of the render plan; it keeps three columns (oracle, 2026-12-15, "Open questions"), so `speed`,
+`snap`, `band`, `acc` and `gain` change the render without changing the log.
 
-**L2 renderer rule (decided by porter, 2026-12-09, reversible).** `Edit` (gk-grains) stays three fields
-(`place_ms`, `source_ms`, `reversed`); it is not widened with mode-specific fields. The `Edit` list is the
-grain log. The rw renderers keep playing their own plan, because they need per-grain speed, cut length and
-the envelope, which `Edit` does not carry (porter 16:50Z, chat #920; oracle has not answered in 20 minutes).
-The log is projected from that same plan, so it still records what plays. `m poly` and `m q` keep their typed plans
-(`poly_plan` needs `stream`, `len_ms`, `shaped`, `band`; `q_plan` needs `fill`, `cut_ms`, `shaped`,
-`slot_idx`). Their plans are supersets: each is projected to `Edit` for the log, and the log is taken from
-the same plan that renders, so the log still records what plays. Open: the oracle may require one renderer
-for poly too; if so the plan type is extended, not `Edit`.
+**One edit list, one renderer (decided 2026-12-09; current after the 2026-12-16 amc removal).** A script
+evaluates to `gk_lang::Edit` (place/source time, reverse, grain length and taper, speed, accent, gain) and
+`gk_eval::render` plays that list; `gk -e`, `gk run`, `gk repl` and the wasm `gk-web` build share it. `gk lib`
+is a separate tool with its own slot grid: it builds `gk_grains::Edit` rows and `gk_mix::render_lib` plays
+them, because the walk needs measured clusters and its own reverse stream. The removed legacy amc modes
+(`rw`, `q`, `poly`) are no longer rendered; `gk_grains::plan_rw` remains only for the hallucination-grid test.
 
 **Channels (found reading gk-grains `plan_rw_core`, lib.rs:236-262):** `rw` draws the source position once
 per channel per grain, so its grains have no single `src_ms`. Decided: a list is shared by all channels
