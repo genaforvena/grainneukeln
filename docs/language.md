@@ -145,7 +145,9 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   `seed` replaces an earlier one before any operator uses it, so the shadowed seed warns
   (`seed 7 | seed 9 | pick random`; also a later `mix` whose quotes set a seed before its own draw:
   `grid 1 | seed 7 | mix "grid 1 | seed 9 | pick random"`). An inner draw that finds no grains does not count as
-  using the earlier seed (`grid 1 | seed 7 | mix "euclid 0 8 | pick random | seed 9 | grid 1"` warns).
+  using the earlier seed (`grid 1 | seed 7 | mix "euclid 0 8 | pick random | seed 9 | grid 1"` warns); an inner
+  draw that runs counts even if its grains are later muted away or a later outer seed follows
+  (`grid 1 | seed 7 | mix "grid 1 | backwards 0.5 | mute 1 2 3 4 5 6 7 8"` stays quiet).
   **`grid N`** places one grain at the start of each N-beat window and reads it from that position in
   the source at speed 1.0. `N` is optional: a bare `grid` is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"). When the grain is shorter than the window, the remaining time is a rest.
   Add `fill` after the number to fit grains across the whole window: `fill` is an argument of `grid`, not a

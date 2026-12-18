@@ -1257,6 +1257,13 @@ fn run(
                 replaced_before_use = true;
                 break;
             }
+            if op == "mix" && mix_fates[idx] == Some(SeedFate::UsedBeforeSeed) {
+                // The inner layer drew from this seed before any inner seed, so the seed was
+                // used even if the layer's final grains were later removed (empty result list);
+                // a later seed does not shadow that use.
+                operator_after = true;
+                break;
+            }
             let is_draw = match op {
                 "pick" => t.args.first().map(String::as_str) == Some("random"),
                 "backwards" => true,
@@ -3964,6 +3971,18 @@ mod tests {
                 && n.contains("the later 'pick random' draws no grains")),
             "{tiny:?}"
         );
+        // A mix whose inner draw runs uses the seed even if its final grains are muted away or a
+        // later outer seed follows; the later seed does not shadow that real use.
+        for src in [
+            "grid 1 | seed 7 | mix \"grid 1 | backwards 0.5 | mute 1 2 3 4 5 6 7 8\"",
+            "grid 1 | seed 7 | mix \"grid 1 | backwards 0.5 | mute 1 2 3 4 5 6 7 8\" | seed 9 | grid 1",
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert!(
+                !notes.iter().any(|n| n.contains("'seed 7'")),
+                "{src}: {notes:?}"
+            );
+        }
         for src in [
             "grid 1 | seed 7 | mix \"grid 1\"",
             "grid 1 | seed 7 | pick random",
