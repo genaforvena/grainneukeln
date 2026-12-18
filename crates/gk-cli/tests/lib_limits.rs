@@ -72,6 +72,21 @@ fn a_tiny_speed_is_refused_before_stretching() {
 }
 
 #[test]
+fn a_zero_band_low_is_refused_at_parse_with_a_clear_message() {
+    let base = temp_base("band-low");
+    let run = run_lib(&base, &["--band", "0", "1000"]);
+    assert_eq!(run.status.code(), Some(2), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("need 0 < LOW < HIGH"), "{stderr:?}");
+    assert!(
+        !stderr.contains("band filter:"),
+        "rejected before rendering: {stderr:?}"
+    );
+    assert!(!base.join("out.wav").exists(), "nothing written");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn a_tiny_tempo_is_refused_before_stretching() {
     let base = temp_base("tempo");
     let run = run_lib(&base, &["--tempo", "1e-300"]);

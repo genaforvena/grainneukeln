@@ -24,7 +24,7 @@ Defaults: --policy sim --clusters 6 --seed 0 --slice *1 --env 8 --speed 1.0 --te
           --backwards 0, no band, no grain log.
 --slice takes 250, 250ms, /N or *N beats; one beat is the median grid interval (120 ms if none).
 --env is 0..50; --clusters is >= 1; --policy also accepts similarity/contrast.
---band may repeat; each flag adds one band layer to every grain slot.
+--band may repeat (positive LOW < HIGH); each flag adds one band layer to every grain slot.
 --speed is the per-grain legacy `ss` tempo change (slot lengths change); --tempo is the
 whole-track pitch-preserving change on the finished mix.
 --dump-grains writes `place_ms source_ms reversed` on the pre-speed, pre-tempo slot grid.";
@@ -230,8 +230,10 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 let hi: f64 = high
                     .parse()
                     .map_err(|_| format!("--band HIGH is not a number: {high:?}"))?;
-                if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi <= 0.0 || lo >= hi {
-                    return Err(format!("--band {low} {high}: need 0 <= LOW < HIGH"));
+                if !lo.is_finite() || !hi.is_finite() || lo <= 0.0 || hi <= 0.0 || lo >= hi {
+                    return Err(format!(
+                        "--band {low} {high}: need 0 < LOW < HIGH (positive cutoffs)"
+                    ));
                 }
                 bands.push((lo, hi));
             }

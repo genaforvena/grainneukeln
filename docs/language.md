@@ -564,7 +564,7 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   on row 43 `lib_s` (`s 1.3`, `env 0`) 12 of 54955 samples differ by max 5 LSB over the 4 LSB tolerance;
   new tempo goldens pin the measured residual or declare their tolerance before comparing — do not claim
   <=4 LSB.
-- `--band LOW HIGH` may be repeated; each flag adds one band layer, summed onto the same slot exactly as
+- `--band LOW HIGH` (positive cutoffs, `0 < LOW < HIGH`) may be repeated; each flag adds one band layer, summed onto the same slot exactly as
   the legacy `c a,b;c,d` list. One flag is one band; no flag is raw. (Multiple bands fit existing lib
   goldens, e.g. `band_list_golden.json` and `mq_lib_ss_stereo_golden.json`; this is the standalone tool's
   repeated band, not the script's one render-wide `band` (per-stream band is decided out of v1).)
@@ -609,7 +609,8 @@ Resolved since rev 1:
   five m1/stereo goldens (levelled `cli_*` view, exact) plus the documented pins (floor grid,
   repeated bands, whole-track tempo, per-grain speed, dump three-column slot grid, separate reverse
   stream, 120 ms fallback, rejects/aliases); `--band LOW` must be a positive cutoff (`0` is rejected
-  by the filter, as in the script `band` operator).
+  at flag parsing with exit 2 and a clear message, as in the script `band` operator, before any
+  analysis or render starts).
 - `grid` default window for the `q` presets (`tr`, `bm`): the placement (`pat`, `euclid`, `poly`)
   replaces the grid list and brings its own cycle, so the presets do not depend on the grid window
   (`grid 1 | pat tresillo` gives the same grains as `pat tresillo`).
