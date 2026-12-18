@@ -1,6 +1,7 @@
 //! An OUT that is an existing directory gets `out.wav` (and `out.mp3`) inside it, like the amc
 //! form's output dir (novice PROGRAM finding: `gk -e 'grid 1' sample.wav out/` wrote `out.wav`
-//! beside an empty `out/`). Any other OUT is a file name whose extension is replaced.
+//! beside an empty `out/`). A `.wav`/`.mp3` OUT swaps the other extension; any other OUT gets
+//! both extensions appended.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

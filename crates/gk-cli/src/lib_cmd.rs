@@ -256,6 +256,12 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     let [source, out] = positional.as_slice() else {
         return Err(USAGE.to_string());
     };
+    if source.is_empty() {
+        return Err("SOURCE is empty: give an audio file, a URL or search words".to_string());
+    }
+    if out.is_empty() {
+        return Err("OUT is empty: give a file or folder name, like out.wav".to_string());
+    }
     Ok(Args {
         source: source.clone(),
         out: out.clone(),

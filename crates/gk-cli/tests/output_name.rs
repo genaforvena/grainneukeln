@@ -3,7 +3,7 @@
 //! (`notes.txt` writes `notes.txt.wav` and `notes.txt.mp3`).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Mono 16-bit 22050 Hz WAV of `frames` zero samples (44-byte header).
 fn write_silent_wav(path: &Path, frames: u32) {
@@ -104,4 +104,63 @@ fn existing_out_folder_gets_out_names_inside() {
     assert!(wav_exists, "takes/out.wav written");
     assert!(mp3_exists, "takes/out.mp3 written");
     assert!(!sibling_exists, "takes.wav must not be written");
+}
+
+#[test]
+fn empty_out_dump_and_outdir_are_refused_without_writing() {
+    let (dir, src) = setup("empty");
+    let cli = env!("CARGO_BIN_EXE_gk");
+    let run = |args: &[&std::ffi::OsStr]| {
+        Command::new(cli)
+            .current_dir(&dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the CLI runs")
+    };
+    let script: &std::ffi::OsStr = "grid 2".as_ref();
+    let out = dir.join("out.wav");
+
+    let run_expr = run(&["-e".as_ref(), script, src.as_os_str(), "".as_ref()]);
+    assert_eq!(run_expr.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&run_expr.stderr).contains("OUT is empty"),
+        "{run_expr:?}"
+    );
+
+    let run_lib = run(&["lib".as_ref(), src.as_os_str(), "".as_ref()]);
+    assert_eq!(run_lib.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&run_lib.stderr).contains("OUT is empty"),
+        "{run_lib:?}"
+    );
+
+    let run_dump = run(&[
+        "-e".as_ref(),
+        script,
+        src.as_os_str(),
+        out.as_os_str(),
+        "--dump-grains".as_ref(),
+        "".as_ref(),
+    ]);
+    assert_eq!(run_dump.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&run_dump.stderr).contains("--dump-grains needs a PATH"),
+        "{run_dump:?}"
+    );
+
+    let run_repl = run(&["repl".as_ref(), src.as_os_str(), "".as_ref()]);
+    assert_eq!(run_repl.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&run_repl.stderr).contains("OUTDIR is empty"),
+        "{run_repl:?}"
+    );
+
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("read temp dir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(names, ["src.wav"], "nothing written for an empty path");
 }

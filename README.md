@@ -75,7 +75,9 @@ gets both extensions. A missing output folder is created, and so is a missing fo
 `--dump-grains` log. An OUT or `--dump-grains` path that names the
 source file (including `gk -e 'grid 2' song.mp3 song.wav`, whose `song.mp3` output would replace the
 source), a `gk run` script file, or a `--dump-grains` path that names the render's WAV or MP3
-output, is refused with exit 2 and nothing is written.
+output, is refused with exit 2 and nothing is written. An empty SOURCE, OUT, OUTDIR or
+`--dump-grains` path is refused with exit 2 before anything runs (`OUT is empty: ...`), never
+taken as the current folder.
 
 The same script on the same source always gives the same bytes: with no `seed` statement it uses seed 0.
 For a different take each time, write a different seed: `seed 7 | grid 2 | pick random`.

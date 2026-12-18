@@ -86,13 +86,12 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             }
             let inline = w.strip_prefix("--dump-grains=").map(str::to_string);
             let path = match inline {
-                Some(p) if !p.is_empty() => Some(p),
-                Some(_) => None,
+                Some(p) => Some(p),
                 None => words.next().cloned(),
             };
             match path {
-                Some(p) => dump = Some(PathBuf::from(p)),
-                None => {
+                Some(p) if !p.is_empty() => dump = Some(PathBuf::from(p)),
+                _ => {
                     eprintln!("--dump-grains needs a PATH");
                     return ExitCode::from(2);
                 }
@@ -124,6 +123,14 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         }
         return ExitCode::from(2);
     };
+    if src.is_empty() {
+        eprintln!("SOURCE is empty: give an audio file, a URL or search words");
+        return ExitCode::from(2);
+    }
+    if out.is_empty() {
+        eprintln!("OUT is empty: give a file or folder name, like out.wav");
+        return ExitCode::from(2);
+    }
     let text = if text_arg == "-" {
         match std::io::read_to_string(std::io::stdin()) {
             Ok(t) => t,
@@ -285,6 +292,14 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!("{USAGE_REPL}");
         return ExitCode::from(2);
     };
+    if src.is_empty() {
+        eprintln!("SOURCE is empty: give an audio file, a URL or search words");
+        return ExitCode::from(2);
+    }
+    if outdir.is_empty() {
+        eprintln!("OUTDIR is empty: give a folder name, like out");
+        return ExitCode::from(2);
+    }
     let interactive = std::io::stdin().is_terminal();
     if play && !interactive {
         eprintln!("--play needs a terminal: piped input is export-only");

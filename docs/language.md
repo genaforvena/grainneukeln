@@ -424,6 +424,10 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
   names FILE is refused with `refusing to overwrite the script ...`, and nothing is written. Paths are
   compared after resolving symlinks and `.`/`..`, including a missing folder before `..`
   (`missing/../d/song.wav`). The REPL skips a take number that collides with the source.
+- An empty SOURCE, OUT, OUTDIR or `--dump-grains` path is refused with exit 2 before anything is
+  written (`SOURCE is empty: ...`, `OUT is empty: ...`, `OUTDIR is empty: ...`,
+  `--dump-grains needs a PATH`), so an empty argument never writes hidden `.wav`/`.mp3` files in
+  the current folder or searches for an empty string.
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
   hide it. The note never carries user content to a log.
 
