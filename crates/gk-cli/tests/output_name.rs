@@ -107,6 +107,32 @@ fn existing_out_folder_gets_out_names_inside() {
 }
 
 #[test]
+fn missing_out_with_trailing_separator_writes_stem_not_hidden_files() {
+    let (dir, src) = setup("trailslash");
+    let mut raw = dir.join("newdir").into_os_string();
+    raw.push("/");
+    let out = PathBuf::from(raw);
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        out.as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let wav_exists = dir.join("newdir.wav").exists();
+    let mp3_exists = dir.join("newdir.mp3").exists();
+    let folder_exists = dir.join("newdir").exists();
+    let hidden_wav = dir.join("newdir").join(".wav").exists();
+    let hidden_mp3 = dir.join("newdir").join(".mp3").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(run.status.success(), "render failed: {stderr}");
+    assert!(wav_exists, "newdir.wav written");
+    assert!(mp3_exists, "newdir.mp3 written");
+    assert!(!folder_exists, "newdir/ was not created for hidden files");
+    assert!(!hidden_wav && !hidden_mp3, "no hidden .wav/.mp3 written");
+}
+
+#[test]
 fn empty_out_dump_and_outdir_are_refused_without_writing() {
     let (dir, src) = setup("empty");
     let cli = env!("CARGO_BIN_EXE_gk");

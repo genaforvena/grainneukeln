@@ -183,12 +183,57 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 return ExitCode::from(2);
             }
         };
+        // Refuse the argument errors the script runner would report before opening the mic:
+        // recording first would print "Recording", create recordings/ and save a take only to
+        // have lang::run reject OUT, --dump-grains or the script itself.
+        if out.is_empty() {
+            eprintln!("OUT is empty: give a file or folder name, like out.wav");
+            return ExitCode::from(2);
+        }
+        if opts.dump_grains.as_deref().is_some_and(str::is_empty) {
+            eprintln!("--dump-grains needs a PATH");
+            return ExitCode::from(2);
+        }
+        // `run -` reads the script from stdin; read it here and pass the text inline so the
+        // evaluator does not wait for a second EOF, and an empty script is refused before the take.
+        let (run_mode, script_arg, check_text) = if mode == "-e" {
+            ("-e".to_string(), script.to_string(), script.to_string())
+        } else if script == "-" {
+            match std::io::read_to_string(std::io::stdin()) {
+                Ok(text) => {
+                    let arg = text.clone();
+                    ("-e".to_string(), arg, text)
+                }
+                Err(e) => {
+                    eprintln!(
+                        "cannot read the script from stdin: {}",
+                        gk_audio::plain_io(&e)
+                    );
+                    return ExitCode::from(2);
+                }
+            }
+        } else {
+            match fs::read_to_string(script) {
+                Ok(text) => ("run".to_string(), script.to_string(), text),
+                Err(e) => {
+                    eprintln!("cannot read script {script}: {}", gk_audio::plain_io(&e));
+                    return ExitCode::from(2);
+                }
+            }
+        };
+        let check_text = check_text.strip_prefix('\u{feff}').unwrap_or(&check_text);
+        if gk_eval::script_is_empty(check_text) {
+            eprintln!(
+                "the script is empty: add a placement (grid, euclid, pat, poly, ...); nothing written"
+            );
+            return ExitCode::from(2);
+        }
         let take = match record_take(secs, Path::new(out), &opts) {
             Ok(path) => path,
             Err(code) => return code,
         };
         let mut call = vec![
-            script.to_string(),
+            script_arg,
             take.to_string_lossy().into_owned(),
             out_string(Path::new(out)),
         ];
@@ -196,7 +241,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             call.push("--dump-grains".to_string());
             call.push(log.clone());
         }
-        return gk_cli::lang::run(mode, &call, opts.pick);
+        return gk_cli::lang::run(&run_mode, &call, opts.pick);
     }
     // `gk SOURCE OUT -e 'SCRIPT'`: the script goes before the source and output.
     if words.iter().any(|w| w == "-e") {

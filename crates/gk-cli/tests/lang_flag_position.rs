@@ -2,7 +2,7 @@
 //! tip (novice PROGRAM #1912). The tip suggested `-- -e`, which lands in the amc grammar as an
 //! unsupported command, so a user following it hit a second error.
 
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 #[test]
 fn record_rejects_non_positive_or_non_finite_seconds() {
@@ -101,6 +101,69 @@ fn record_rejects_unknown_or_empty_backend_before_recording() {
         !dir.join("recordings").exists(),
         "an invalid --record-backend must not create a take directory"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn record_refuses_empty_out_dump_and_script_before_recording() {
+    let dir = std::env::temp_dir().join(format!("gk-record-empty-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let cases: &[(&str, &[&str], &str)] = &[
+        (
+            "empty OUT",
+            &["--record", "0.1", "-e", "grid 2", ""],
+            "OUT is empty",
+        ),
+        (
+            "empty dump path",
+            &[
+                "--record",
+                "0.1",
+                "-e",
+                "grid 2",
+                "take.wav",
+                "--dump-grains",
+                "",
+            ],
+            "--dump-grains needs a PATH",
+        ),
+        (
+            "empty inline script",
+            &["--record", "0.1", "-e", "", "take.wav"],
+            "the script is empty",
+        ),
+        (
+            "comment-only script",
+            &["--record", "0.1", "-e", "# only a comment", "take.wav"],
+            "the script is empty",
+        ),
+        (
+            "empty stdin script",
+            &["--record", "0.1", "run", "-", "take.wav"],
+            "the script is empty",
+        ),
+    ];
+    for (tag, args, want) in cases {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(Stdio::null())
+            .args(*args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(
+            !err.contains("Recording"),
+            "{tag}: must fail before announcing a recording: {err}"
+        );
+        assert!(
+            !dir.join("recordings").exists(),
+            "{tag}: must not create a take directory"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

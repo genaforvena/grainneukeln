@@ -283,6 +283,13 @@ pub struct Evaluated {
     pub notes: Vec<String>,
 }
 
+/// Whether `text` has no statements (blank lines and comments only): the empty script that the
+/// evaluator refuses as `the script is empty`. Exposed so `gk --record` can refuse before it
+/// records a take.
+pub fn script_is_empty(text: &str) -> bool {
+    gk_lang::split_statements(text).is_empty()
+}
+
 /// Parse and evaluate one script over `source` without rendering: the edit list the script
 /// places, the band, the onsets (detected only when a statement asks for them) and the notes.
 /// An `Err` carries its exit code and message, with the notes folded in first.
@@ -290,7 +297,7 @@ pub fn evaluate(text: &str, source: &Audio, an: &Analysis) -> Result<Evaluated, 
     let mut notes: Vec<String> = Vec::new();
     let script = gk_lang::parse(text);
     notes.extend(script.notes.iter().cloned());
-    if gk_lang::split_statements(text).is_empty() {
+    if script_is_empty(text) {
         let mut full = String::new();
         for note in &notes {
             full.push_str(&format!("note: {note}\n"));

@@ -427,7 +427,11 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
 - An empty SOURCE, OUT, OUTDIR or `--dump-grains` path is refused with exit 2 before anything is
   written (`SOURCE is empty: ...`, `OUT is empty: ...`, `OUTDIR is empty: ...`,
   `--dump-grains needs a PATH`), so an empty argument never writes hidden `.wav`/`.mp3` files in
-  the current folder or searches for an empty string.
+  the current folder or searches for an empty string. `gk --record` refuses an empty OUT,
+  `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin) before
+  opening the mic or creating `recordings/`. A missing OUT name with a trailing separator
+  (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`
+  inside it.
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
   hide it. The note never carries user content to a log.
 

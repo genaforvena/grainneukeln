@@ -469,13 +469,16 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     if out.is_dir() {
         return (out.join("out.wav"), out.join("out.mp3"));
     }
-    match out.extension().and_then(|x| x.to_str()) {
-        Some("wav") => (out.to_path_buf(), out.with_extension("mp3")),
-        Some("mp3") => (out.with_extension("wav"), out.to_path_buf()),
+    // A trailing separator on a missing name (`newdir/`) is not a file stem: without trimming,
+    // appending `.wav` writes hidden `newdir/.wav`. Components also normalises a trailing `/.`.
+    let base = out.components().as_path();
+    match base.extension().and_then(|x| x.to_str()) {
+        Some("wav") => (base.to_path_buf(), base.with_extension("mp3")),
+        Some("mp3") => (base.with_extension("wav"), base.to_path_buf()),
         _ => {
-            let mut wav = out.as_os_str().to_os_string();
+            let mut wav = base.as_os_str().to_os_string();
             wav.push(".wav");
-            let mut mp3 = out.as_os_str().to_os_string();
+            let mut mp3 = base.as_os_str().to_os_string();
             mp3.push(".mp3");
             (PathBuf::from(wav), PathBuf::from(mp3))
         }
