@@ -274,11 +274,128 @@ fn ima_adpcm_to_i16(
     Some(out)
 }
 
+/// One channel's MS ADPCM state: selected coefficient pair, delta, and the previous two
+/// clamped outputs. Mirrors ffmpeg's `adpcm_ms_expand_nibble` arithmetic (division by 64 with
+/// the /4 coefficient table, truncating toward zero).
+struct MsAdpcmState {
+    predictor: usize,
+    delta: i32,
+    sample1: i32,
+    sample2: i32,
+}
+
+impl MsAdpcmState {
+    fn expand(&mut self, nibble: u8) -> i16 {
+        // ffmpeg's tables (libsndfile's divided by 4): {c1, c2} pairs for predictors 0..=6.
+        const COEFF1: [i32; 7] = [64, 128, 0, 48, 60, 115, 98];
+        const COEFF2: [i32; 7] = [0, -64, 0, 16, 0, -52, -58];
+        const ADAPT: [i32; 16] = [
+            230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230,
+        ];
+        let base =
+            (self.sample1 * COEFF1[self.predictor] + self.sample2 * COEFF2[self.predictor]) / 64;
+        let signed = if nibble & 8 != 0 {
+            i32::from(nibble) - 16
+        } else {
+            i32::from(nibble)
+        };
+        let predictor = base + signed * self.delta;
+        self.sample2 = self.sample1;
+        self.sample1 = predictor.clamp(-32768, 32767);
+        let delta = (ADAPT[usize::from(nibble)] * self.delta) >> 8;
+        self.delta = delta.clamp(16, i32::MAX / 768);
+        self.sample1 as i16
+    }
+}
+
+/// Decode MS ADPCM blocks (WAVE_FORMAT_ADPCM, tag 2) to interleaved 16-bit PCM the way
+/// ffmpeg's `adpcm_ms` decoder does. Mono and stereo are the standard WAV layouts: each block
+/// starts with a per-channel header (predictor index byte, then field-major delta/sample1/sample2
+/// i16 arrays) whose sample2 and sample1 are emitted first; mono payload bytes carry two nibbles
+/// high-then-low for the one channel, stereo bytes carry one high nibble per channel (ch0 high,
+/// ch1 low). `data` must hold whole `block_align`-byte blocks; a trailing partial block is dropped.
+fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<Vec<i16>> {
+    if !(1..=2).contains(&channels) {
+        return None;
+    }
+    let header = 7 * channels;
+    if block_align < header || block_align <= 6 * channels {
+        return None;
+    }
+    // Frames per channel in a block, matching ffmpeg's `nb_samples = (block_align - 6*ch)*2/ch`.
+    let frames_per_block = (block_align - 6 * channels) * 2 / channels;
+    let blocks = data.len() / block_align;
+    let frames = blocks.checked_mul(frames_per_block)?;
+    let mut out = Vec::with_capacity(frames.checked_mul(channels)?);
+    for block in data.chunks_exact(block_align) {
+        let pred: [usize; 2] = if channels == 2 {
+            [block[0] as usize, block[1] as usize]
+        } else {
+            [block[0] as usize, 0]
+        };
+        if pred.iter().take(channels).any(|&p| p > 6) {
+            return None;
+        }
+        let delta_at = channels;
+        let s1_at = delta_at + 2 * channels;
+        let s2_at = s1_at + 2 * channels;
+        let read_i16 = |at: usize| -> Option<i32> {
+            Some(i16::from_le_bytes(block[at..at + 2].try_into().ok()?) as i32)
+        };
+        let mut state = [
+            MsAdpcmState {
+                predictor: pred[0],
+                delta: read_i16(delta_at)?,
+                sample1: read_i16(s1_at)?,
+                sample2: read_i16(s2_at)?,
+            },
+            MsAdpcmState {
+                predictor: pred[1],
+                delta: if channels == 2 {
+                    read_i16(delta_at + 2)?
+                } else {
+                    0
+                },
+                sample1: if channels == 2 {
+                    read_i16(s1_at + 2)?
+                } else {
+                    0
+                },
+                sample2: if channels == 2 {
+                    read_i16(s2_at + 2)?
+                } else {
+                    0
+                },
+            },
+        ];
+        for s in state.iter().take(channels) {
+            out.push(s.sample2 as i16);
+        }
+        for s in state.iter().take(channels) {
+            out.push(s.sample1 as i16);
+        }
+        let payload = &block[header..];
+        if channels == 1 {
+            for &byte in payload {
+                out.push(state[0].expand(byte >> 4));
+                out.push(state[0].expand(byte & 0x0f));
+            }
+        } else {
+            for &byte in payload {
+                out.push(state[0].expand(byte >> 4));
+                out.push(state[1].expand(byte & 0x0f));
+            }
+        }
+    }
+    Some(out)
+}
+
 /// Rebuild a WAV as `RIFF` + a canonical 16-byte `fmt ` + `data`, walking the chunk list by the
 /// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
 /// 32-bit PCM in an 18/40-byte WAVEFORMATEX, 64-bit float samples (converted to f32, as soundfile
 /// and ffmpeg do), 8-bit G.711 A-law/μ-law samples (expanded to 16-bit PCM, the tag ffmpeg
-/// decodes), and a cut `data` chunk (whole frames present only). `None` when the bytes are
+/// decodes), IMA and MS ADPCM blocks (expanded to 16-bit PCM, whole blocks only), and a cut
+/// `data` chunk (whole frames present only). `None` when the bytes are
 /// not RIFF/WAVE, no whole frame is left, or the codec/width is not one of these accepted layouts.
 fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
@@ -317,7 +434,24 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if channels == 0 || rate == 0 {
         return None;
     }
-    let (out_tag, out_bits, data): (u16, usize, Vec<u8>) = if tag == 0x0011 {
+    let (out_tag, out_bits, data): (u16, usize, Vec<u8>) = if tag == 0x0002 {
+        // MS ADPCM (WAVE_FORMAT_ADPCM): 4-bit samples in fixed-size blocks, 7 header bytes per
+        // channel (predictor, delta, sample1, sample2), then nibbles. Expanded to 16-bit PCM as
+        // ffmpeg decodes it; a trailing partial block is dropped.
+        if bits != 4 || block_align == 0 {
+            return None;
+        }
+        let whole = &data[..data.len() - data.len() % block_align];
+        if whole.is_empty() {
+            return None;
+        }
+        let pcm = ms_adpcm_to_i16(whole, channels, block_align)?;
+        let mut out = Vec::with_capacity(pcm.len() * 2);
+        for s in pcm {
+            out.extend_from_slice(&s.to_le_bytes());
+        }
+        (1u16, 16, out)
+    } else if tag == 0x0011 {
         // IMA ADPCM (WAVE_FORMAT_DVI_ADPCM): 4-bit samples in fixed-size blocks, 4-byte
         // per-channel header (i16 predictor, u8 step index, pad), then nibbles low-first in
         // 8-nibble runs alternating channels. Expanded to 16-bit PCM, as ffmpeg decodes it;
@@ -1390,6 +1524,93 @@ mod odd_chunk_tests {
                 (a.sample_rate, a.channels),
                 (8000, if i == 0 { 1 } else { 2 })
             );
+            let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(a.samples, want_f32);
+        }
+    }
+
+    #[test]
+    fn ms_adpcm_wavs_decode_like_ffmpeg() {
+        let make = |channels: u16, block: u16, data: &[u8]| -> Vec<u8> {
+            let mut fmt = Vec::new();
+            fmt.extend_from_slice(&0x0002u16.to_le_bytes()); // WAVE_FORMAT_ADPCM
+            fmt.extend_from_slice(&channels.to_le_bytes());
+            fmt.extend_from_slice(&8000u32.to_le_bytes());
+            fmt.extend_from_slice(&8000u32.to_le_bytes());
+            fmt.extend_from_slice(&block.to_le_bytes());
+            fmt.extend_from_slice(&4u16.to_le_bytes());
+            fmt.extend_from_slice(&32u16.to_le_bytes());
+            fmt.extend_from_slice(&0u16.to_le_bytes());
+            fmt.extend_from_slice(&7u16.to_le_bytes());
+            for (a, b) in [
+                (256i16, 0i16),
+                (512, -256),
+                (0, 0),
+                (192, 64),
+                (240, 0),
+                (460, -208),
+                (392, -232),
+            ] {
+                fmt.extend_from_slice(&a.to_le_bytes());
+                fmt.extend_from_slice(&b.to_le_bytes());
+            }
+            let mut body = b"WAVE".to_vec();
+            body.extend_from_slice(b"fmt ");
+            body.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+            body.extend_from_slice(&fmt);
+            body.extend_from_slice(b"data");
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+            let mut out = b"RIFF".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        // Values ffmpeg's adpcm_ms decodes these blocks to. Mono: one 13-byte block
+        // (predictor 5, delta 200, sample1 -1000, sample2 2000) plus a trailing partial block
+        // that must be dropped. Stereo: one 18-byte block (predictors 1/3, field-major header),
+        // payload bytes splitting high nibble to ch0 and low to ch1.
+        let mut mono_data = vec![
+            5, 200, 0, 0x18, 0xfc, 0xd0, 0x07, /* header s1=-1000 s2=2000 */
+            0x07, 0x8f, 0x6c, 0xde, 0x11, 0x22,
+        ];
+        mono_data.extend_from_slice(&[0xaa, 0xbb, 0xcc, 0xdd, 0xee]);
+        let mono = make(1, 13, &mono_data);
+        let mut stereo_data = vec![1, 3];
+        stereo_data.extend_from_slice(&100i16.to_le_bytes());
+        stereo_data.extend_from_slice(&250i16.to_le_bytes());
+        stereo_data.extend_from_slice(&(-3000i16).to_le_bytes());
+        stereo_data.extend_from_slice(&12000i16.to_le_bytes());
+        stereo_data.extend_from_slice(&5000i16.to_le_bytes());
+        stereo_data.extend_from_slice(&(-12000i16).to_le_bytes());
+        stereo_data.extend_from_slice(&[0x08, 0x7f, 0xf0, 0x9a]);
+        let stereo = make(2, 18, &stereo_data);
+        let cases: [(Vec<u8>, u16, Vec<i16>); 2] = [
+            (
+                mono,
+                1,
+                vec![
+                    2000, -1000, -3421, -4081, -7985, -12319, -8711, -14891, -27995, -32768,
+                    -32768, -30247, -24118, -15521,
+                ],
+            ),
+            (
+                stereo,
+                2,
+                vec![
+                    5000, -12000, -3000, 12000, -11000, 4000, -18377, 5250, -25967, 4937, -32768,
+                    1391,
+                ],
+            ),
+        ];
+        for (i, (bytes, channels, want)) in cases.into_iter().enumerate() {
+            let path =
+                std::env::temp_dir().join(format!("gk-audio-ms-{i}-{}.wav", std::process::id()));
+            std::fs::write(&path, bytes).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            let a = a.expect("an MS ADPCM WAV decodes through read_wav");
+            assert_eq!((a.sample_rate, a.channels), (8000, channels));
             let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
             assert_eq!(a.samples, want_f32);
         }
