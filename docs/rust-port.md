@@ -170,7 +170,10 @@ retiring the Python.
 
 Each seam is a crate (or module) with its golden test, landed as its own commit.
 
-## TUI: decisions (porter, 2026-12-07)
+## TUI: decisions (porter, 2026-12-07) — record only
+
+`crates/gk-tui` and the TUI were removed on 2026-12-16 with the legacy `amc` command line
+(Scope above). The decisions are kept as the record of the removed surface.
 
 - Crate `crates/gk-tui`: `app` (model: screen stack, focus, amc line, key dispatch, no terminal state), `keys`
   (the `BINDINGS` table of `tui/app.py`), `help` (`HELP_TEXT` of `tui/screens.py` with Rich markup stripped),
@@ -190,9 +193,17 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
 - Bare `--tui` parses with no positionals (`source`, `dest_dir` and `commands` are optional to clap; the amc run
   refuses a missing one with a usage line, exit 2). A terminal that cannot start exits 1 with the error, not a panic.
 
-## Current state
+## Current state and port history
 
-- Seam 1 (audio I/O) started: `crates/gk-audio` (workspace `Cargo.toml`). WAV decode and encode
+Current state (2026-12-18): the port is shipped as the crates in `crates/` and the gk script
+language (`gk -e`, `gk run`, `gk repl`, `gk lib`, browser build in `web/`). The legacy `amc`
+front end, TUI, cutter, pult, Uxn and series crates were removed on 2026-12-16 (Scope above);
+the parity matrix is the live status list. The seam notes below are the dated record of what
+was measured and against which golden; later seams built on them, so a note that says "still
+to port" or "still open" describes the state on its own date, not today. The measured
+tolerances and version pins in them still hold.
+
+- Seam 1 (audio I/O) started 2026-12-06: `crates/gk-audio`. WAV decode and encode
   via `hound`, f32 scaling as `soundfile` (value / 2^(bits-1)). WAV PCM16/24 is bit-identical to
   the oracle's soundfile golden (`tests/reference/rust-oracle`, GREEN). mp3 decode via `symphonia`
   (pure Rust) is in, with a deterministic error-path test. Decode of mp3, ogg, flac, m4a (AAC) and webm
@@ -213,8 +224,8 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   hallucination fixtures (`tests/reference/hallucination/`).
 - Seam 3 (beat grid): `crates/gk-grid`, pure Rust with no dependencies. `beat_grid_floor`
   (500 ms floor grid below 4 beats) with exact unit tests. Matches `beat_grid_floor_ms` in the
-  hallucination golden on all 25 fixtures (H6, checked through the dump harness). Still to port:
-  integer subdivisions of the grid (M2+).
+  hallucination golden on all 25 fixtures (H6, checked through the dump harness). Integer
+  subdivisions of the grid landed later with the mixers and `l /N`/`*N` (`w` window divider).
 - Seam 4 (grain placement, M1 `rw`): `crates/gk-grains`, pure Rust with no runtime dependencies.
   Ports `rolling_window` (windows of grid entries), `calculate_step` / `beat_interval` and the
   per-window grain count of the `rw` chunk loop; grains start on a seeded random entry of each
@@ -234,12 +245,13 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   in `q_plan::pick_grain`): default env 8 is the default there too. Checked bit-identical to the Python render
   (env 8 rv 0.5, env 8 rv 0, env 0 rv 0.5 on F1: 72720 frames for `m q` ek 3 en 8, 70560 for `m poly` 4;3). pydub
   cuts `[floor(start), floor(start + len))`, one frame longer than the slot sometimes; a reversed grain reverses
-  that whole chunk and keeps the slot's first frames. Still to port: `ss` with env or rv (speed).
+  that whole chunk and keeps the slot's first frames. `ss` with env/rv landed later (parity row Grain
+  envelope: frames equal, max 3 LSB by hand, no oracle golden).
 - Seam 5 (output mix, M1 `rw_nobpf`): `crates/gk-mix`, depends on gk-audio and gk-grains only.
   `render_rw_nobpf` lays each grain as a `length_ms` slot (source slice truncated at the source end,
   rest silent), concatenates in plan order and cuts to `output_ms`. Unit tests: output length, bit-exact
-  slices, truncation and silence, target cut, stereo interleaving. Still open: ms-to-frame rounding
-  (floor chosen; the M1 golden confirms it: frame counts match exactly).
+  slices, truncation and silence, target cut, stereo interleaving. ms-to-frame rounding is floor (the M1
+  golden confirms it: frame counts match exactly).
 - Time stretch (M2, `librosa.effects.time_stretch`): `crates/gk-stretch`, depends on gk-audio only, own
   radix-2 FFT. Matches the four oracle golden cases (sine and grain, rates 0.5 and 2.0) within the fixed
   1e-4 tolerance; the worst case is about 6.7e-5 (librosa 0.11.0, the version the goldens were made with).
@@ -270,8 +282,9 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   Python-matching bytes (max 30 vs Python) to max 5050; floor keeps them. Per-grain `ss` (Python `_create_chunk`)
   stretches each grain slot with `change_tempo`, and `gk-grains::plan_rw_speed` fills each window while its
   stretched output is below the step, as Python `while chunk_total < int(step)` does. F1 `amc l 250 ss 2`
-  gives 77168 frames at seeds 1 and 2, the Python count at the same seeds. No sample-level oracle row for
-  the CLI speed path yet; parity row stays `todo`.
+  gives 77168 frames at seeds 1 and 2, the Python count at the same seeds. The parity row is now
+  verified for the rw path and the single-band `c` path (`ss 2` golden `rw_ss2_golden.json`, head max
+  1 LSB; `quantized_speed` test); other `ss` rates are out of that row's scope.
 - Band-pass (M2, `crates/gk-filter`): `high_pass`, `low_pass` and `band_pass` port pydub 0.25's
   `high_pass_filter`, `low_pass_filter` and `band_pass_filer` on the int16 grid (state from frame 0,
   `int()` truncation toward zero, high-pass clamp before truncation). Self-check against pydub output on
@@ -280,8 +293,9 @@ Each seam is a crate (or module) with its golden test, landed as its own commit.
   `gk-mix::render_rw_nobpf(.., band)` (filter per grain slice before the overlay, as Python does) and
   `gk-cli` parses `c <low> <high>`. Against `tests/reference/band_pass_rw_golden.json`: 74088 frames
   (exact) and the first 4096 int16 samples bit-identical (0 LSB, same head sha256). Verdict stays
-  with oracle (parity row "Band filter string" is still `todo`). Stretched (`ss`) with a band and
-  the two-channel start_cut order are not wired yet.
+  with oracle (parity row "Band filter string" was still `todo` on that date; later verified).
+  Stretched (`ss`) with a band and the two-channel start_cut order landed later and are verified
+  in the parity matrix.
 - Seam 6 slice (M1 CLI, `amc`): `crates/gk-cli` runs decode -> beat_onset_envelope/beat_track
   (tightness 100, trim) -> grid_ms -> plan_rw (sample length 120 ms, divider 4, no target) ->
   render_rw_nobpf -> 16-bit WAV into `DEST_DIR/<stem>_rw.wav`. `--seed` defaults to the clock when
@@ -624,8 +638,9 @@ list, `gk_grid::grid_ms`, `gk_grains::beat_interval`), `evaluate` (parse + `eval
 detected only when a statement asks), `run_script` (the empty/no-grain refusals with their notes, then
 `render`), `render`, `planned_frames` (the 2^29-frame limit), `fit_grain_to_slot`, `apply_taper` and
 `grain_log` (the `place_ms source_ms reversed` columns). It does no file I/O and depends only on
-gk-audio (without `mp3-encode`), gk-feedback, gk-filter, gk-grains, gk-grid, gk-lang, gk-mix,
-gk-onset and gk-stretch, so it checks for `wasm32-unknown-unknown` (`cargo check --target
+gk-audio (without `mp3-encode`), gk-filter, gk-grains, gk-grid, gk-lang, gk-onset and gk-stretch
+(gk-mix and gk-feedback were dependencies when the crate landed; both were removed on 2026-12-16),
+so it checks for `wasm32-unknown-unknown` (`cargo check --target
 wasm32-unknown-unknown -p gk-eval`, 2026-12-15). `crates/gk-cli/src/lang.rs` keeps the file and
 terminal side: reading the script and source, levelling and writing the WAV/MP3, the grain log file,
 the REPL and its preview player. No behaviour change: `tests/lang_pin_check.py` 11/11 SAME after the
