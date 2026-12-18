@@ -1,0 +1,83 @@
+//! `gk lib` bounds extreme flag values instead of asking for an impossible buffer:
+//! a slice longer than the source clamps to the source's end (like the script's `slice`), and a
+//! tiny `--speed` or `--tempo` is refused with exit 2 before `change_tempo` sizes its buffers.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn write_silent_wav(path: &Path, frames: u32) {
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    b.resize(44 + data_len as usize, 0);
+    std::fs::write(path, b).expect("write the fixture WAV");
+}
+
+fn run_lib(base: &Path, extra: &[&str]) -> std::process::Output {
+    let src = base.join("src.wav");
+    write_silent_wav(&src, 22050);
+    let out = base.join("out.wav");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gk"));
+    cmd.arg("lib").arg(&src).arg(&out);
+    cmd.args(extra);
+    cmd.output().expect("the CLI runs")
+}
+
+fn temp_base(tag: &str) -> PathBuf {
+    let base = std::env::temp_dir().join(format!("gk-lib-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp dir");
+    base
+}
+
+#[test]
+fn a_slice_longer_than_the_source_clamps_with_a_note() {
+    let base = temp_base("slice");
+    let run = run_lib(&base, &["--slice", "999999999999"]);
+    assert!(run.status.success(), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("longer than the source (1000 ms)"),
+        "the clamp is named: {stderr:?}"
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains("22050 frames"),
+        "one source-length grain, not an exabyte buffer: {stdout:?}"
+    );
+    assert!(base.join("out.wav").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_tiny_speed_is_refused_before_stretching() {
+    let base = temp_base("speed");
+    let run = run_lib(&base, &["--speed", "0.000001"]);
+    assert_eq!(run.status.code(), Some(2), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("speed is too small"), "{stderr:?}");
+    assert!(!base.join("out.wav").exists(), "nothing written");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_tiny_tempo_is_refused_before_stretching() {
+    let base = temp_base("tempo");
+    let run = run_lib(&base, &["--tempo", "1e-300"]);
+    assert_eq!(run.status.code(), Some(2), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("tempo is too small"), "{stderr:?}");
+    assert!(!base.join("out.wav").exists(), "nothing written");
+    let _ = std::fs::remove_dir_all(&base);
+}

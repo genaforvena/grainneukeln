@@ -291,6 +291,54 @@ fn apply_tempo(mut mix: Audio, tempo: f64) -> Result<Audio, String> {
         .map_err(|e| format!("UNKNOWN: whole-track tempo {tempo} failed: {e}"))
 }
 
+/// Refuse a `--speed` whose per-grain stretch work, or a `--tempo` whose whole-track output, would
+/// run past the script's work and render limits. `change_tempo` sizes its buffers from the ratio, so
+/// a tiny value (`1e-300`, `0.000001`) otherwise asks for an impossible allocation and aborts.
+fn check_stretch_limits(
+    rate: u32,
+    source_frames: usize,
+    slot_frames: usize,
+    grains: usize,
+    speed: f64,
+    tempo: f64,
+) -> Result<(), String> {
+    let mix_frames = if speed == 1.0 {
+        source_frames
+    } else {
+        let per = (slot_frames as f64 / speed).round_ties_even().max(0.0);
+        let total = per * grains as f64;
+        if !total.is_finite() || total > gk_eval::MAX_STRETCH_FRAMES as f64 {
+            let shown = if !total.is_finite() || total >= usize::MAX as f64 {
+                usize::MAX
+            } else {
+                total as usize
+            };
+            return Err(format!(
+                "speed is too small: the stretched grains total {shown} frames ({} s at {rate} Hz), past the {}-frame stretch-work limit; use a larger speed",
+                shown / rate as usize,
+                gk_eval::MAX_STRETCH_FRAMES
+            ));
+        }
+        total as usize
+    };
+    if tempo != 1.0 {
+        let out = mix_frames as f64 / tempo;
+        if !out.is_finite() || out > gk_eval::MAX_RENDER_FRAMES as f64 {
+            let shown = if !out.is_finite() || out >= usize::MAX as f64 {
+                usize::MAX
+            } else {
+                out as usize
+            };
+            return Err(format!(
+                "tempo is too small: the finished mix would be {shown} frames ({} s at {rate} Hz), past the {}-frame limit; use a larger tempo",
+                shown / rate as usize,
+                gk_eval::MAX_RENDER_FRAMES
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
     if words.iter().any(|w| w == "-h" || w == "--help") {
         println!("{HELP}");
@@ -371,7 +419,16 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
             b
         }
     };
-    let grain_len_ms = args.slice.length_ms(beat_ms).max(1);
+    let requested_len_ms = args.slice.length_ms(beat_ms).max(1);
+    // Match the script's `slice`: a grain longer than the source plays to the source's end.
+    // Without the clamp a huge --slice plans a buffer of that length (`999999999999` asks for
+    // exabytes and aborts the process).
+    let grain_len_ms = requested_len_ms.min(total_ms.max(1));
+    if requested_len_ms > total_ms {
+        eprintln!(
+            "note: --slice {requested_len_ms} ms is longer than the source ({total_ms} ms); it plays to the source's end"
+        );
+    }
     let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
     if positions.len() < 4usize.max(args.clusters) {
         println!(
@@ -399,6 +456,17 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
                 ..e
             })
             .collect();
+    if let Err(msg) = check_stretch_limits(
+        rate,
+        source.frames(),
+        gk_mix::ms_to_frames(grain_len_ms, rate),
+        edits.len(),
+        args.speed,
+        args.tempo,
+    ) {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     let band_layers: Vec<Option<(f64, f64)>> = if args.bands.is_empty() {
         vec![None]
     } else {

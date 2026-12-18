@@ -545,6 +545,12 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   `gk_grains::beat_interval` (median of positive grid diffs, half-to-even) of the floored grid, falling
   back to 120 ms when the grid has no interval (the legacy `grain_base_ms`); so `*1` is 500 ms on a floor
   grid and 120 ms on a sub-1000 ms source with no tracked interval.
+- A `--slice` longer than the source is clamped to the source's end with a `note:` on stderr, as the
+  script's `slice` is (a huge value such as `999999999999` used to request an impossible buffer and
+  abort). `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
+  grains would pass the script's stretch-work limit or the finished mix would pass its render-frame
+  limit (`speed is too small ...` / `tempo is too small ...`), instead of allocating an impossible
+  buffer.
 - `--env PCT` is 0..50, as `slice`; out of range is rejected (exit 2), not clamped.
 - `--clusters K` is an integer >= 1 (legacy `lk` was 1..64; 0 is rejected, not clamped); K is then
   clamped to 1..n against the grain count.
