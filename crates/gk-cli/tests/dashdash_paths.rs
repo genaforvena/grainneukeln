@@ -100,6 +100,36 @@ fn dash_prefixed_source_and_output_work_after_double_dash() {
 }
 
 #[test]
+fn dash_prefixed_source_named_like_flags_is_data_after_double_dash() {
+    let dir = temp_dir("flagpaths");
+    write_silent_wav(&dir.join("--help"), 44100);
+    let (code, err) = gk(&dir, &["-e", "grid 2", "--", "--help", "helpout.wav"], None);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("cannot read source --help"),
+        "--help after -- is a SOURCE, not the help flag: {err}"
+    );
+
+    write_silent_wav(&dir.join("--tui"), 44100);
+    let (code, err) = gk(&dir, &["-e", "grid 2", "--", "--tui", "tuiout.wav"], None);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("cannot read source --tui"),
+        "--tui after -- is a SOURCE, not the removed TUI: {err}"
+    );
+
+    write_silent_wav(&dir.join("--replsrc.wav"), 44100);
+    let (code, err) = gk(
+        &dir,
+        &["repl", "--", "--replsrc.wav", "-e"],
+        Some("grid 1\n:q\n"),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.join("-e/001.wav").is_file(), "OUTDIR -e is a path");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn unknown_flag_before_double_dash_is_still_refused() {
     let dir = temp_dir("bogus");
     let src = dir.join("src.wav");

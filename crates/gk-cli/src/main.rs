@@ -74,8 +74,15 @@ struct Options {
 pub fn main_args(raw: &[String]) -> ExitCode {
     let words = &raw[1..];
     // Dispatch on the first positional word so leading global options (`--low-memory`, `--pick 2`,
-    // `--record-device`) work before `-e`, `run`, `repl` or a plain source.
-    let first_pos = positional_words(words).first().cloned();
+    // `--record-device`) work before `-e`, `run`, `repl` or a plain source. Words after `--` are
+    // always data (a SOURCE, OUT or script path), never a command or a flag scan hit.
+    let dash = words.iter().position(|w| w == "--").unwrap_or(words.len());
+    let option_words = &words[..dash];
+    let command_pos = positional_entries(words)
+        .into_iter()
+        .next()
+        .filter(|(i, _)| *i < dash)
+        .map(|(_, w)| w);
     // The removed front ends name their replacement instead of being read as a source and an output.
     if let Some(word) = words.first() {
         let removed = match word.as_str() {
@@ -96,26 +103,26 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // Only the command word is the removed front end: a source, output, script or grain-log
     // path that happens to be named `amc` is an ordinary path.
-    if first_pos.as_deref() == Some("amc") {
+    if command_pos.as_deref() == Some("amc") {
         eprintln!(
             "the amc command line was removed (2026-12-16); every amc setting is a gk script statement now: \
              `gk -e 'SCRIPT' SOURCE OUT.wav` (docs/language.md)"
         );
         return ExitCode::from(2);
     }
-    if words.iter().any(|w| w == "--tui") {
+    if option_words.iter().any(|w| w == "--tui") {
         eprintln!(
             "the terminal UI was removed (2026-12-16); use gk -e/run/repl scripts, or the browser build (web/)"
         );
         return ExitCode::from(2);
     }
     // `gk lib SOURCE OUT.wav [flags]`: the separate library-mixer tool (docs/language.md).
-    if first_pos.as_deref() == Some("lib") {
+    if command_pos.as_deref() == Some("lib") {
         let start = first_positional_index(words).unwrap_or(0);
         return gk_cli::lib_cmd::run(&words[start + 1..], None);
     }
     // A `.gk` script given without `run`: say how to run it rather than falling through to source/out.
-    if let Some(script) = first_pos.as_ref().filter(|w| w.ends_with(".gk")) {
+    if let Some(script) = command_pos.as_ref().filter(|w| w.ends_with(".gk")) {
         let script = script.as_str();
         let photo = positional_words(words).get(1).cloned().unwrap_or_default();
         let photo = photo.as_str();
@@ -128,7 +135,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         }
         return ExitCode::from(2);
     }
-    if words.iter().any(|w| w == "-h" || w == "--help") {
+    if option_words.iter().any(|w| w == "-h" || w == "--help") {
         print!("{HELP}");
         return ExitCode::SUCCESS;
     }
@@ -151,7 +158,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // `gk -e 'SCRIPT' SOURCE OUT` and `gk run FILE SOURCE OUT`: the gk script language (docs/language.md).
     // `--pick N` and `--low-memory` are consumed here; `--dump-grains` stays for lang::run.
-    if opts.record.is_none() && matches!(first_pos.as_deref(), Some("-e" | "run")) {
+    if opts.record.is_none() && matches!(command_pos.as_deref(), Some("-e" | "run")) {
         let start = first_positional_index(words).unwrap_or(0);
         let mode = words[start].clone();
         let rest: Vec<String> = script_words_without(words, start)
@@ -244,12 +251,12 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         return gk_cli::lang::run(&run_mode, &call, opts.pick);
     }
     // `gk SOURCE OUT -e 'SCRIPT'`: the script goes before the source and output.
-    if words.iter().any(|w| w == "-e") {
+    if option_words.iter().any(|w| w == "-e") {
         eprintln!("the script goes before the source and output: gk -e 'SCRIPT' SOURCE OUT.wav");
         return ExitCode::from(2);
     }
     // `gk repl SOURCE OUTDIR`: one script per line over one source (the same evaluator).
-    if first_pos.as_deref() == Some("repl") {
+    if command_pos.as_deref() == Some("repl") {
         // `--pick` and `--low-memory` are global options parsed above; `--play` stays for the REPL.
         let start = first_positional_index(words).unwrap_or(0);
         let rest: Vec<String> = script_words_without(words, start);
