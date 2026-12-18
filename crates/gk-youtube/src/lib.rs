@@ -1,5 +1,5 @@
 //! Input classification, query parsing and the small formatters of Python `youtube/search.py`
-//! (seam 9). Pure Rust, no dependencies. The ranking (`score`: `rank_entries`, `format_result_line`)
+//! (seam 9). Pure Rust. The ranking (`score`: `rank_entries`, `format_result_line`)
 //! and `difflib` (the `SequenceMatcher` ratio it uses) are here. The HTTPS search and download
 //! live in `native` (no external program).
 //!

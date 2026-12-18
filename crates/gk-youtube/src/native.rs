@@ -272,7 +272,7 @@ fn seconds_of(label: &str) -> Option<f64> {
 }
 
 /// Python `search()` without yt-dlp: the results page over HTTPS, its first `n` hits as `Entry`
-/// values, ranked by `rank_entries` exactly as the yt-dlp path does.
+/// values, ranked by `rank_entries` exactly as Python's yt-dlp path did.
 pub fn search(query: &str, n: usize) -> Result<Vec<crate::score::Ranked>, String> {
     let query = query.trim();
     if query.is_empty() {

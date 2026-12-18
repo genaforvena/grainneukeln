@@ -54,7 +54,7 @@ was deleted in `ba13e5e` (tag `python-final` on `67af1f9`) and the legacy front 
 - The YouTube path is native Rust inside the binary (owner order #634, see "Deadline" below). Owner ruled
   against external programs for it, so `yt-dlp` is not a shipped dependency. Capture and playback keep the
   shell-out decisions recorded in "Capture" below. No Python anywhere in the shipped program.
-- URL download works for many videos (native, no external program; the download is wired in the CLI and TUI).
+- URL download works for many videos (native, no external program; the download is wired in the CLI).
   Owner ruling 2026-12-08 (#705): some videos are refused by YouTube (403, a proof-of-origin token is needed).
   Known limit for this release, open follow-up. Probed 12-08: dQw4w9WgXcQ and jNQXAC9IVRw download; 9bZkp7q19f0 and
   aqz-KE-bpKQ are refused by every client tried (MWEB, ANDROID_MUSIC, WEB_CREATOR, TVHTML5, WEB, ANDROID). Probing
@@ -65,8 +65,9 @@ was deleted in `ba13e5e` (tag `python-final` on `67af1f9`) and the legacy front 
   `time gk <url> <dir> amc` = 2 m 08 s real, 17.7 s user. The download (~105 s, network-bound) is most of the wall time;
   the render is ~20 s CPU. A debug build was killed at 4+ minutes in the render, so do not time with debug.
   Output: `/mnt/mishe-scratch/porter-yt/timing-rel2-1729/`.
-- The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The TUI and the CLI are the
-  interfaces; the GUI rows stay in the parity matrix as `dropped (owner)` with the date, so the decision is visible.
+- The PySide6 GUI (`main_window.py`, `ui/`) is **dropped** (owner decision, 2026-12-06). The CLI and the browser
+  build are the interfaces (the TUI was removed 2026-12-16); the GUI rows stay in the parity matrix as
+  `dropped (owner)` with the date, so the decision is visible.
 
 ## What "same" means (the oracle)
 
@@ -368,110 +369,39 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    as data; their generators become Rust or shell.
 2. **YouTube search and download in Rust, inside the binary.** This supersedes "`yt-dlp` stays the downloader".
    Design rules: pure Rust, statically linked, no system library, no bundled C JavaScript engine (a pure-Rust one
-   such as `boa` is fine). TLS is rustls with no OpenSSL; if no pure-Rust TLS provider works, the owner is asked
-   before `ring` is added. Before depending on a YouTube crate (`rusty_ytdl` is the first candidate), its
-   maintenance state is recorded here. `yt-dlp` stays an optional fallback when present, with a clear message when
-   the native path fails, because YouTube changes often. Status 12-08 04:3xZ (porter): `rusty_ytdl` 0.7.4 is not
-   usable as is: its reqwest dependency enables default features, so native-tls and OpenSSL come in. No HTTP or TLS
-   crate is in Cargo.lock. The pure parsers are in `crates/gk-youtube/src/native.rs` (watch-page player JSON, the
-   plain-url audio pick). Owner approved `ring` for rustls on 12-08 09:00Z (order #667). TLS is now in:
-   `crates/gk-youtube/src/http.rs` (ureq 3 with `rustls-no-provider` + `rustls-webpki-roots`; rustls on the ring provider).
-   `native::search(query, n)` fetches the results page over HTTPS and ranks it with `rank_entries`.
-   Live test `live_search_returns_ranked_hits_over_rustls` (ignored, network) failed intermittently: 3 failures in about
-   25 runs, none captured with its error text (the test now prints it). 12-08 09:36Z loop: 2 failures in 20 runs
-   (runs 14, 17), error text lost to a `head` cut; a further 25 runs passed. Cause open; the next failing run must save
-   its full output. The CLI free-text search is native (`gk-cli` `resolve_source_with` takes the search as a parameter;
-   production passes `native::search`, the tests pass the fake yt-dlp). The TUI searcher is native too (`gk-tui/src/run.rs`
-   passes `native::search`). Still on yt-dlp: the download step only.
-   Live check 12-08 04:40Z (curl, dev only): the search page parses to 15 hits (`native::search_hits`), but the watch
-   page's audio formats carry neither `url` nor `signatureCipher`; the stream is `serverAbrStreamingUrl` (SABR). So the
-   plain-url pick finds nothing on a watch page today. The download needs an innertube `/player` call with a client
-   context that returns direct urls, or SABR. That is the next research step, after TLS.
-   Research 12-08 04:49Z (curl, dev only, test video jNQXAC9IVRw): innertube `POST /youtubei/v1/player` with the
-   public key, ANDROID 19.09.37 and IOS 19.09.3 contexts (with and without `visitorData` taken from the watch page)
-   answers `400 Precondition check failed` (`failedPrecondition`). The WEB and TVHTML5 contexts answer
-   `playabilityStatus: UNPLAYABLE, "The page needs to be reloaded"`. No direct url came back from any client. So
-   the direct-url path needs a proof-of-origin token (PO token) or a SABR client. That is not a pure-Rust
-   one-request fetch; the decision on the download path moves to the owner.
-   Research 12-08 14:2xZ (porter, curl, dev only, jNQXAC9IVRw): innertube `/player` with the `ANDROID_VR` client
-   (clientVersion 1.65.10, deviceMake Oculus, deviceModel Quest 3, androidSdkVersion 32, osVersion 12L) answers
-   `LOGIN_REQUIRED "Sign in to confirm you're not a bot"` without visitor data. WITH `visitorData` taken from the watch
-   page (`"visitorData":"..."` in the page HTML, sent in the context and as `X-Goog-Visitor-Id`) it answers OK with 4
-   audio formats carrying plain `url` (itags 139, 140, 249, 251; no signatureCipher). A ranged GET of itag 139 returned
-   206 with the whole 117526-byte file (`ftyp` box, equal to contentLength). So the direct-url path works WITHOUT a PO
-   token. DONE in code: `native::download_audio(video_id)` in `crates/gk-youtube/src/native.rs` (watch page ->
-   visitorData; ANDROID_VR player POST via `http::post_json`; `pick_audio` (highest bitrate, plain url); whole-file GET
-   via `http::get_bytes` with the same User-Agent). Live test `live_audio_download_fetches_a_whole_stream` passes
-   (`cargo test -p gk-youtube --lib -- --ignored live_audio_download`, 13.5 s). CLI WIRED 12-08 14:24Z:
-   `gk_youtube::download_native(url, dest)` writes `<dest>/downloads/<title>.m4a|.webm` (the stream's own container,
-   not Python's mp3: no encoder needed to fetch; the decoder reads both). Live: `gk https://www.youtube.com/watch?v=jNQXAC9IVRw
-   /tmp/porter-yt/out amc m rw` downloaded `Me at the zoo.m4a` (309288 bytes) and wrote the WAV and MP3. Not yet: the TUI
-   (`gk-tui` app.rs still answers `DOWNLOAD_UNSUPPORTED` and runs yt-dlp for search/download on its worker), the
-   free-text search still uses yt-dlp in the TUI, and the `gk-youtube` yt-dlp download path is still compiled in.
-   TUI WIRED 12-08 14:35Z: `App.downloader` (default `no_downloader`, set to `gk_youtube::download_native` in run.rs)
-   runs on a worker thread into `output_dir`, then the file loads as the source (`download_source`, `load_source`).
-   The yt-dlp module (`gk-youtube/src/ytdlp.rs`, its fake-binary test) and `DOWNLOAD_UNSUPPORTED` are deleted; no
-   external program is called anywhere in the workspace. Still open: a second live video and a search hit (only
-   jNQXAC9IVRw has been downloaded live); parity rows 153, 158, 159 still cite yt-dlp (oracle asked to re-verify).
-   SECOND VIDEO FAILS 14:37Z (porter, dQw4w9WgXcQ): the ANDROID_VR player answers OK, and all four audio streams (itags
-   139, 140, 249, 251) answer `403 Forbidden` on their GET, with and without `Range: bytes=0-` (the Range header was
-   tried and reverted: no change). So the failure is per video, not per itag. `download_audio` now tries every plain
-   audio url, highest bitrate first (`native::audio_candidates`), and reports all failures. Cause open: candidate
-   hypotheses are the `n` throttling parameter (not decoded here), a video-specific session check, or the watch-page
-   visitorData. Next experiment: fetch the same video's watch page with the `n` parameter inspected in the stream url
-   (is `n=` present and does the player js need decoding?), or compare a third video. Owner-level decision if the 403
-   is video-wide: a PO token or the SABR path, both out of scope for this release.
-   FINDINGS 12-08 15:00Z (porter, curl and gk): the `n` parameter is absent from the failing urls, so throttle decoding
-   is ruled out. Three videos tested: jNQXAC9IVRw works, dQw4w9WgXcQ and aqz-KE-bpKQ answer 403 to a ranged GET of
-   every ANDROID_VR url (curl, 1 s). The ANDROID (20.10.38) and IOS (20.10.4) player clients answer OK on both failing
-   videos. `download_audio` tries ANDROID, IOS, then ANDROID_VR (`native::PLAYER_CLIENTS`).
-   STALL CAUSE FOUND AND FIXED 12-08 15:36Z (porter): the stall was the 60 s `timeout_global` in `http.rs`. The
-   ANDROID stream of dQw4w9WgXcQ (3.4 MB) arrives in about 108 s, so the cap cut it. Commit 57a579c replaces it with
-   per-phase limits (connect 15 s, response 30 s, body 600 s; ureq 3.6 `timeout_recv_body` is a total budget, not
-   idle). Live: `gk https://www.youtube.com/watch?v=dQw4w9WgXcQ` writes the webm (EBML magic, 3433755 bytes) about
-   2 min after start. IDLE LIMIT 12-08 16:05Z (porter): `http.rs` `read_idle_guarded` reads the body on a worker
-   thread and fails after 30 s without a chunk, so a silent stall no longer waits the 600 s total cap. Unit tests
-   `complete_body_is_returned` and `stalled_body_fails_after_idle_limit_not_total_cap` pass. Live again 16:05Z:
-   `gk <dQw4w9WgXcQ> <dest> amc` wrote `downloads/...webm` of 3433755 bytes (about 1 min).
-   aqz-KE-bpKQ (live 15:37Z, same build): NOT a stall. All 3 clients, 43 candidate urls, each answers
-   `403 Forbidden` in well under a minute; exit 1. So that video is blocked for these clients, per video.
-   FOURTH CLIENT 12-08 15:41Z (porter, live, not kept): WEB_EMBEDDED_PLAYER answers `ERROR: This video is
-   unavailable` for aqz-KE-bpKQ; ANDROID, IOS and ANDROID_VR still 403 (42 s, 32 url answers, log
-   /tmp/porter-trace/yt3/run.log). Reverted, so the client list is unchanged. Next experiment for aqz: TVHTML5 with
-   the watch-page cookies, or accept it as a per-video 403 and test a different public video.
-   THIRD AND CONTROL VIDEOS 12-08 16:23Z (porter, live, 59daece build): dQw4w9WgXcQ downloads (3433755 bytes), jNQXAC9IVRw
-   downloads (`Me at the zoo.m4a`), and 9bZkp7q19f0 fails for all four clients (every candidate url 403; exit 1; log
-   /mnt/mishe-scratch/grainneukeln/live-porter-1620/run.log). So the 403 is per video, not host-wide: the same build and
-   network succeed on two other videos in the same minute. Cause still open (not a stall, not throttling `n`, not a
-   missing `pot` in the urls seen). Next experiment: TVHTML5 with the watch-page cookies on aqz-KE-bpKQ and 9bZkp7q19f0.
-   TVHTML5 AND WEB PROBE 12-08 16:37Z (porter, curl, not kept): with the watch-page cookies and visitorData of
-   9bZkp7q19f0, the TVHTML5 and WEB player requests both answer `playabilityStatus` UNPLAYABLE, reason "The page needs
-   to be reloaded." (no streaming data). The ANDROID request answers OK, with a `serverAbrStreamingUrl` and plain urls
-   that carry no `pot=` parameter, and those urls still answer 403. So the block is most likely a missing PO token
-   (BotGuard attestation) for this video, not a client choice. Not added to `PLAYER_CLIENTS`. Probe files: scratch
-   /mnt/mishe-scratch/grainneukeln/tv-exp. Owner decision if confirmed: a PO token is out of pure-Rust scope for this
-   release; 9bZkp7q19f0 stays a known per-video failure and the gate is the two working videos.
-   aqz-KE-bpKQ with TVHTML5 (same probe, 16:38Z): UNPLAYABLE, "The page needs to be reloaded." Both per-video
-   experiments listed as next steps are now run and negative.
-   MWEB, ANDROID_MUSIC and WEB_CREATOR probe 12-08 16:55Z (porter, curl, scratch `tv-exp2/probe.sh`, not kept): MWEB
-   answers UNPLAYABLE for 9bZkp7q19f0 and also for dQw4w9WgXcQ, which ANDROID serves, so it is not a usable fallback;
-   ANDROID_MUSIC and WEB_CREATOR answer LOGIN_REQUIRED for both. No untested client remains in the cheap set. Next
-   real option is a PO token (BotGuard), which needs the owner decision above.
-   RE-TEST 12-09 05:40Z (porter, release gk at master 4025644 build, live, two videos in parallel): `gk <url> <dest> amc m rw`
-   exits 0 for jNQXAC9IVRw (`Me at the zoo_rw.wav`, 584740 frames at 44100 Hz) and for dQw4w9WgXcQ (webm downloaded,
-   `beats 400 ... grains 301`). Logs /mnt/mishe-scratch/yt-NZ3E/log.txt and /mnt/mishe-scratch/yt-NMEV/log.txt. The
-   per-video 403 for 9bZkp7q19f0 and aqz-KE-bpKQ was not re-run this wake. Work is still open: the two-video result is
-   a sample, not a clean-machine proof.
-   Proof is a live download of one short public video in a
-   manual test, not in CI. Release and tag `v*` are not published by the porter; the owner is told when rc3 is ready.
-   RE-TEST 12-17 22:15Z (porter, debug gk at master 912b1ad, live): `gk -e 'grid 1 | pick 1' <jNQXAC9IVRw> out.wav`
-   exits 0 in 23 s, downloading and writing `out.wav` (75 grains, 843412 frames at 44.1 kHz, 3373692 bytes) and
-   `out.mp3` (767999 bytes); the invalid `pick 1` was dropped with its note and the render still ran. The per-video
-   403s were not re-run; still a sample, not a clean-machine proof.
-   RE-TEST 12-18 07:38Z (release gk at master 71ec8e7, live): the two per-video 403s were re-run and both still
-   answer `403 Forbidden` on every candidate url: `aqz-KE-bpKQ` exits 2 in 37 s and `9bZkp7q19f0` exits 2 in 20 s
-   (logs `/mnt/mishe-scratch/grainneukeln/yt403-20261218/log_{aqz,9b}.txt`). The block is still per video, not host-wide; work stays
-   open as a sample, not a clean-machine proof.
+   such as `boa` is fine). TLS is rustls with no OpenSSL; the owner approved `ring` for rustls on 12-08 09:00Z
+   (order #667). `rusty_ytdl` 0.7.4 was rejected on 12-08: its reqwest dependency enabled default features and
+   pulled in native-tls/OpenSSL.
+   Current state (2026-12-18): search and download are native Rust in `crates/gk-youtube` (`native.rs`, `http.rs`);
+   no external program and no yt-dlp module are compiled in (the TUI was removed 2026-12-16).
+   - HTTPS: ureq 3 with `rustls-no-provider` + `rustls-webpki-roots` (ring provider). Per-phase limits (connect
+     15 s, response 30 s, body 600 s), plus `read_idle_guarded` failing after 30 s without a body chunk so a
+     silent stall does not wait the total cap. Unit tests `complete_body_is_returned` and
+     `stalled_body_fails_after_idle_limit_not_total_cap` pass.
+   - Search: `native::search(query, n)` fetches the results page over HTTPS and ranks with `rank_entries`; the CLI
+     passes it to `resolve_source`. Live test `live_search_returns_ranked_hits_over_rustls` (ignored, network)
+     failed intermittently on 12-08: 3 failures in about 25 runs, then 2 in 20 (runs 14, 17), none captured with
+     its error text because the loop cut it with `head`; a further 25 runs passed. Cause open; a failing run must
+     keep its full output.
+   - Download: `native::download_audio(video_id)` reads `visitorData` from the watch page, POSTs innertube
+     `/player` as the clients in `PLAYER_CLIENTS` (ANDROID 20.10.38, IOS 20.10.4, ANDROID_VR 1.65.10), tries
+     plain-url audio streams highest-bitrate first (`audio_candidates`) and fetches the whole file. CLI
+     `download_native` writes `<dest>/downloads/<title>.m4a|.webm` (the stream's own container, not Python's mp3;
+     the decoder reads both). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
+     `live_audio_download_fetches_a_whole_stream` (13.5 s) and `gk <jNQXAC9IVRw> ... amc m rw` pass.
+   Known limit (owner ruling 2026-12-08 #705): some videos are refused by YouTube with 403 on every candidate url;
+   a proof-of-origin token (BotGuard PO token) is needed and is out of pure-Rust scope for this release. The block
+   is per video, not host-wide: on 12-08, jNQXAC9IVRw and dQw4w9WgXcQ downloaded while 9bZkp7q19f0 and aqz-KE-bpKQ
+   answered 403 for every client tried (ANDROID, IOS, ANDROID_VR, WEB_EMBEDDED_PLAYER; MWEB, ANDROID_MUSIC,
+   WEB_CREATOR and TVHTML5 answered UNPLAYABLE or LOGIN_REQUIRED). The `n` throttle parameter was absent, and the
+   urls carried no `pot=`, so throttle decoding is ruled out. 12-09 05:40Z live re-test (master 4025644, release
+   gk): jNQXAC9IVRw wrote `Me at the zoo_rw.wav` (584740 frames, 44100 Hz) and dQw4w9WgXcQ wrote the webm
+   (3433755 bytes). 12-17 22:15Z live re-test (912b1ad): `gk -e 'grid 1 | pick 1' <jNQXAC9IVRw> out.wav` exited 0
+   in 23 s (75 grains, 843412 frames at 44.1 kHz, out.wav 3373692 bytes, out.mp3 767999 bytes). 12-18 07:38Z
+   live re-test (71ec8e7): aqz-KE-bpKQ exits 2 in 37 s and 9bZkp7q19f0 exits 2 in 20 s, still 403 on every
+   candidate url (logs `/mnt/mishe-scratch/grainneukeln/yt403-20261218/log_{aqz,9b}.txt`).
+   Open: the live download result is a sample, not a clean-machine proof (the live tests are manual, not CI);
+   release and tag `v*` are cut by the operator, not the porter.
 
 | By (UTC) | Work | One row per commit |
 |---|---|---|
