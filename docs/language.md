@@ -252,7 +252,9 @@ the whole source, so a slot string repeats every cycle (`cyc`, default 1 beat): 
 the same one hit per cycle (14 grains each on `real_rhythm_100bpm.wav`), and density comes from hits per cycle, e.g.
 `pat x... cyc 2` is half as dense (7 grains), not from writing more dots. `pat SPEC cyc C` sets the cycle in beats: it only changes a pattern whose own cycle differs from C (tresillo is already 2 beats, so `pat tresillo cyc 2` changes nothing; `x...` is 1 beat, so `cyc 2` halves it). `grid 1 | pat tresillo cyc 1` is the 1-beat form. Replaces the list; a malformed
 name, slot string, `cyc`, `rot` or `acc` leaves the list alone, and an option without a pattern
-(`pat acc 0,-6`) says the options need a pattern before them. `pat SPEC rot N` rotates the
+(`pat acc 0,-6`) says the options need a pattern before them. A bare `pat` says it needs a pattern;
+an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`) names that
+option (`'acc' needs a value (acc K1,K2,...)`) in its `bad pat option` note. `pat SPEC rot N` rotates the
 cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
 (spaces after commas and surrounding quotes are fine, e.g. `acc 3, -3` or `acc "0, -6"`) scales each hit by its accent in dB (negative is quieter): the map is expanded over the
 cycle's slots first (slot k takes map entry K[k mod map_len]), then each hit takes its own slot's

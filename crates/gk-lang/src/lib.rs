@@ -417,6 +417,63 @@ fn pat_args(args: &[String]) -> Option<(&str, Option<f64>, i64, Option<String>)>
     Some((pat_spec(spec), cyc, rot.unwrap_or(0), acc))
 }
 
+/// Why [`pat_args`] rejected the arguments, for the note: names the option that lacks a value or
+/// is not understood instead of only saying the options exist. Called only on the failure path.
+fn pat_option_problem(args: &[String]) -> Option<String> {
+    let (_spec, rest) = args.split_first()?;
+    let (mut cyc, mut rot, mut acc) = (false, false, false);
+    let mut words = rest.iter().peekable();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "cyc" | "rot" | "acc" => {
+                let seen = match word.as_str() {
+                    "cyc" => &mut cyc,
+                    "rot" => &mut rot,
+                    _ => &mut acc,
+                };
+                if *seen {
+                    return Some(format!("'{}' given more than once", word));
+                }
+                *seen = true;
+                if word == "acc" {
+                    let Some(first) = words.next() else {
+                        return Some("'acc' needs a value (acc K1,K2,...)".to_string());
+                    };
+                    if matches!(first.as_str(), "cyc" | "rot" | "acc") {
+                        return Some("'acc' needs a value (acc K1,K2,...)".to_string());
+                    }
+                    while words
+                        .peek()
+                        .is_some_and(|w| !matches!(w.as_str(), "cyc" | "rot" | "acc"))
+                    {
+                        words.next();
+                    }
+                } else {
+                    let Some(value) = words.next() else {
+                        let shape = if word == "cyc" { "cyc C" } else { "rot N" };
+                        return Some(format!("'{}' needs a value ({shape})", word));
+                    };
+                    let ok = if word == "cyc" {
+                        value.parse::<f64>().is_ok_and(|v| v.is_finite())
+                    } else {
+                        value.parse::<i64>().is_ok()
+                    };
+                    if !ok {
+                        let kind = if word == "cyc" {
+                            "a number"
+                        } else {
+                            "a whole number"
+                        };
+                        return Some(format!("'{}' takes {kind}, got '{value}'", word));
+                    }
+                }
+            }
+            other => return Some(format!("unknown pat option '{other}'")),
+        }
+    }
+    None
+}
+
 /// A slot string may be written quoted (`pat "x..x"`, as the docs show) or bare; `words` keeps the
 /// quotes, so take them off here. Quoted and bare forms mean the same pattern.
 fn pat_spec(word: &str) -> &str {
@@ -1666,6 +1723,12 @@ pub fn parse(src: &str) -> Script {
                 // Point at the real trouble first: a known operator or a trailing number glued onto
                 // `pat` reads like a pattern name, so "did you mean 'tresillo'" would blame the
                 // wrong word (novice PROGRAM #2244: `pat tresillo mute 2`).
+                if parts.is_empty() {
+                    script.notes.push(format!(
+                        "{at}: pat needs a pattern (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3"
+                    ));
+                    continue;
+                }
                 let rest = parts.get(2..).map(|r| r.join(" ")).unwrap_or_default();
                 let rest = if rest.is_empty() {
                     String::new()
@@ -1687,7 +1750,9 @@ pub fn parse(src: &str) -> Script {
                                 Ok(_) => String::new(),
                             }
                         }
-                        None => String::new(),
+                        None => pat_option_problem(&parts)
+                            .map(|m| format!(": {m}"))
+                            .unwrap_or_default(),
                     };
                     script.notes.push(format!(
                         "{at}: bad pat option{reason} (dropped); check the pat options: cyc C, rot N, acc K1,K2,..."
@@ -2666,6 +2731,41 @@ mod tests {
                 opt.notes
             );
         }
+    }
+
+    #[test]
+    fn a_pat_option_without_a_value_names_the_option_and_bare_pat_needs_a_pattern() {
+        for (script, reason) in [
+            (
+                "grid 1 | pat tresillo acc",
+                "'acc' needs a value (acc K1,K2,...)",
+            ),
+            ("grid 1 | pat tresillo cyc", "'cyc' needs a value (cyc C)"),
+            ("grid 1 | pat tresillo rot", "'rot' needs a value (rot N)"),
+        ] {
+            let bad = parse(script);
+            assert_eq!(bad.notes.len(), 1, "{script}: {:?}", bad.notes);
+            assert!(bad.notes[0].contains(reason), "{script}: {:?}", bad.notes);
+            assert!(
+                !bad.notes[0].contains("did you mean"),
+                "{script}: {:?}",
+                bad.notes
+            );
+            // The dropped statement leaves the grid's list alone.
+            assert_eq!(
+                evaluate(&bad, 500.0, 2000.0),
+                evaluate(&parse("grid 1"), 500.0, 2000.0)
+            );
+        }
+        // A bare `pat` says it needs a pattern instead of only "not understood".
+        let bare = parse("grid 1 | pat");
+        assert_eq!(bare.notes.len(), 1, "{:?}", bare.notes);
+        assert!(
+            bare.notes[0].contains("pat needs a pattern (dropped)"),
+            "{:?}",
+            bare.notes
+        );
+        assert!(!bare.notes[0].contains("did you mean"), "{:?}", bare.notes);
     }
 
     #[test]
