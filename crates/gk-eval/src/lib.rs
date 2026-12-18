@@ -60,6 +60,54 @@ fn check_stretch_work<'a>(
     Ok(())
 }
 
+/// Refuse a script whose every grain that would play rounds to 0 frames after `speed` (e.g.
+/// `grid 2 | speed 1e300` or `speed 1000000`): `change_tempo` returned an empty grain for each
+/// and the run wrote a silent file with exit 0. `gk lib --speed` already refuses this, naming the
+/// grain frames and rate; the script render now says the same before allocating or writing.
+fn check_speed_does_not_drop_every_grain<'a>(
+    source_frames: usize,
+    edits: impl IntoIterator<Item = &'a Edit>,
+    rate: u32,
+    window_ms: Option<i64>,
+) -> Result<(), String> {
+    let mut playing = 0usize;
+    let mut first_input = 0usize;
+    let mut any_survives = false;
+    for e in edits {
+        if window_ms.is_some_and(|limit| e.place_ms >= limit) {
+            continue;
+        }
+        let start = e.source_ms.unwrap_or(e.place_ms);
+        if start < 0 {
+            continue;
+        }
+        let start_f = gk_lang::ms_to_frames(start, rate);
+        if start_f >= source_frames {
+            continue;
+        }
+        let want = gk_lang::ms_to_frames(e.len_ms.max(1), rate).max(1);
+        let input = want.min(source_frames - start_f);
+        let out = if e.speed_milli > 0 && e.speed_milli != 1000 {
+            (input as f64 / (e.speed_milli as f64 / 1000.0)).round_ties_even()
+        } else {
+            input as f64
+        };
+        playing += 1;
+        if playing == 1 {
+            first_input = input;
+        }
+        if out >= 1.0 {
+            any_survives = true;
+        }
+    }
+    if playing > 0 && !any_survives {
+        return Err(format!(
+            "speed is too large: every grain would round to 0 frames at {rate} Hz (the first plays {first_input} input frames); use a smaller speed"
+        ));
+    }
+    Ok(())
+}
+
 /// What a script needs from its source, computed once per source (a REPL session reuses it).
 pub struct Analysis {
     pub total_ms: f64,
@@ -353,6 +401,7 @@ pub fn render(
     let rate = source.sample_rate;
     let frames = source.frames();
     let end = planned_frames(source, edits)?;
+    check_speed_does_not_drop_every_grain(frames, edits.iter(), rate, None)?;
     // One buffer of the planned length; every grain is clipped to it below, so no index can pass it.
     let mut out = vec![0.0f32; end * ch];
     for e in edits {
@@ -460,6 +509,12 @@ pub fn render_window(
         ));
     }
     check_stretch_work(edits.iter().filter(|e| e.place_ms < window_ms), rate)?;
+    check_speed_does_not_drop_every_grain(
+        frames,
+        edits.iter().filter(|e| e.place_ms < window_ms),
+        rate,
+        Some(window_ms),
+    )?;
     let mut out = vec![0.0f32; end * ch];
     for e in edits {
         if e.place_ms >= window_ms {

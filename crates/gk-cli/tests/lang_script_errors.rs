@@ -176,6 +176,22 @@ fn speed_work_past_the_cap_is_refused_instead_of_hanging() {
 }
 
 #[test]
+fn a_speed_that_rounds_every_grain_to_zero_is_refused_not_written_as_silence() {
+    // `grid 1 | speed 1000000` (or `1e300`) used to keep the run at exit 0 and write a silent
+    // file because every grain's change_tempo came back with 0 frames and was skipped.
+    for (tag, script) in [
+        ("speed-huge", "grid 1 | speed 1e300"),
+        ("speed-large", "grid 1 | speed 1000000"),
+    ] {
+        let (code, err) = run(tag, &["-e", script]);
+        assert_eq!(code, Some(2), "{err}");
+        assert!(err.contains("speed is too large"), "{err}");
+        assert!(err.contains("use a smaller speed"), "{err}");
+        assert!(!err.contains("wrote "), "{err}");
+    }
+}
+
+#[test]
 fn a_stretch_product_that_overflows_is_named_and_unchanged() {
     // Two finite factors whose product is inf used to report "stretch inf" and pile at 0.
     let (code, err) = run(
