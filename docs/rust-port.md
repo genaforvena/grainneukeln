@@ -214,7 +214,9 @@ tolerances and version pins in them still hold.
   since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead pre-skip and the last Ogg
   granule position (gk-audio, since symphonia's Ogg reader leaves both to the caller; Ogg Vorbis untouched).
   All five match `tests/reference/decode_golden.json`
-  (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle.
+  (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle. The golden also covers
+  ALAC in M4A, trimmed Ogg Opus, 64-bit float WAV and 18-byte WAVEFORMATEX PCM32 WAV (oracle 2026-12-18,
+  same frame-exact / 4 LSB head bound).
   A WAV cut short (data shorter than the header claims: a cut download, a crash mid-write) decodes the frames
   present, as Python's readers do (`rebuild_wav` normalizes the chunk walk; porter 2026-12-13: `half.wav`, a
   88244-byte file whose header claims 176400 bytes of data, decodes to 44100 frames, the same count soundfile

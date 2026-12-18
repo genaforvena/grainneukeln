@@ -489,6 +489,16 @@ Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a fail
   decodes at 48 kHz in pydub/ffmpeg, so the native rate is part of the reference): the same rules, written 2026-12-07
   before any Rust decoder exists for them. Frame count exact, head 4 LSB. The Rust dump carries no sample rate, so
   `compare_decode.py` checks frame count, not rate; a rate mismatch shows up as a frame-count FAIL.
+- Layouts added 2026-12-18, written BEFORE these four rows are compared against their golden and with the existing
+  bound unchanged (frame count exact, first 4096 int16 samples `|rust - python| <= 4 LSB`): `alac.m4a` (ffmpeg
+  `-c:a alac`, 11025 frames at 22050), `opus_trim.ogg` (ffmpeg libopus, 24000 frames at 48000, so OpusHead pre-skip
+  and the final granule trim must match pydub/ffmpeg), `pcm_f64le.wav` (64-bit float, 11025 frames at 22050) and
+  `pcm32_fmtex18.wav` (32-bit PCM with an 18-byte WAVEFORMATEX `fmt ` chunk, 11025 frames at 22050). The last two are
+  decoded by the seam-1 reference reader soundfile 0.14.0 (`read(dtype="float32")`, scaled to int16 by
+  `round(x * 32768)` clipped) because pydub cannot read those layouts; the compressed files use pydub/ffmpeg as
+  above. All four come from one deterministic 0.5 s synthetic clip (200 Hz tone plus 8 Hz pulse envelope, 22050 Hz
+  mono, no third-party audio). Generator `tests/reference/make_decode_reference.py` regenerates the golden
+  byte-for-byte; the golden is never regenerated to match a Rust result.
 
 ## Band list on q, poly, lib (`c 0,0;1000,15000`, mono)
 

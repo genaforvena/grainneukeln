@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Rust decode dumps with decode_golden.json (tolerances: TOLERANCES.md "Decode mp3, ogg, flac").
+"""Compare Rust decode dumps with decode_golden.json (tolerances: TOLERANCES.md "Decode mp3, ogg, flac, m4a, webm").
 
 Usage: python3 -I compare_decode.py <dump_dir>
 The dump dir is filled by `GK_DECODE_DUMP_DIR=<dump_dir> cargo test -p gk-audio --test decode_formats`.
