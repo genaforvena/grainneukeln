@@ -977,8 +977,10 @@ sample against ffmpeg 6.1.1 `adpcm_ima_wav` decode (`-f s16le`):
   `samples_per_block=505` mono / 249 stereo).
 - Crafted blocks with random predictors, step indices and nibbles: mono `block_align=256`/spb 505
   and `block_align=8`/spb 9 (3 blocks), stereo 256/249 and 16/9, `spb=0` fallback on both, and
-  trailing partial blocks (4, 5, 12 bytes) all match ffmpeg exactly. FFmpeg likewise drops the
-  partial block.
+  trailing partial blocks (4, 5, 12 bytes) all match ffmpeg exactly. FFmpeg likewise drops a
+  partial block **when its remainder is shorter than the 4*ch header**; correction 2026-12-18
+  16:10Z: a partial remainder with at least the header is decoded by ffmpeg (see the MS ADPCM
+  section below), so this earlier row overstated IMA partial-block parity.
 - Nonstandard `samples_per_block` not `1 mod 8` (mono `ba=6 spb=5`, stereo `ba=12 spb=5`): ffmpeg
   emits only the 1 header sample per block/file while Rust decodes the claimed samples (header
   same, no diff on shared prefix). That layout is not the IMA WAV block format ffmpeg encodes;
@@ -995,3 +997,30 @@ Real CLI probe: ffmpeg-generated 22050 Hz stereo and 8000 Hz mono IMA ADPCM WAVs
 `gk -e 'grid 2'` both exit 0; outputs are pcm_s16le WAVs at the source rate/channels (1.500 s) and
 MP3s at 22050/8000 Hz. MS ADPCM (tag 2) still exits 2 with the readable-WAV error. No tolerance
 or golden changed.
+
+## MS ADPCM WAV decode (oracle review of porter 9698240, 2026-12-18 16:10Z)
+
+Reviewed the diff (`MsAdpcmState::expand`, `ms_adpcm_to_i16`, tag 0x0002 branch in `rebuild_wav`)
+and ran an independent comparison of `read_wav` against ffmpeg 6.1.1 `adpcm_ms` decode
+(`ffmpeg -f s16le`) on generated WAVs (script/files under `/var/tmp/ms-verify`, not committed):
+
+- Whole-block files: **exact match (0 LSB, same length)** on 30/30 ffmpeg-encoded mono and stereo
+  WAVs at 8000/11025/16000/22050/44100 Hz with block sizes 32/256/1024. Unit test
+  `ms_adpcm_wavs_decode_like_ffmpeg` passes.
+- **RED — trailing partial block >= header:** when `data` is cut inside its final block and the
+  remainder has at least the `7*channels`-byte header, ffmpeg decodes that partial block (2 header
+  samples per channel plus the available nibble bytes), while Rust drops the entire partial block.
+  On an 80 x 256-byte mono file: truncating 1 byte gives ffmpeg 39998 samples vs Rust 39500;
+  truncating 7 bytes gives 39986 vs 39500; truncating 249 bytes (7-byte header left) gives 39502 vs
+  39500; truncating 250 bytes (6-byte remainder, shorter than header) gives 39500 on both. So
+  ffmpeg drops only a remainder shorter than the header, not every partial block.
+- The same discrepancy holds for IMA ADPCM: truncating an ffmpeg-encoded 20 x 1024-byte file by
+  1/7/100 bytes gives ffmpeg 40812/40804/40620 samples vs Rust's 19-block count, because the
+  partial remainder is >= the 4-byte header. Earlier IMA review rows only exercised 4/5/12-byte
+  remainders that happen to be below the header.
+- Docs/README/release-notes claim "trailing partial blocks dropped" in parity with ffmpeg; that
+  claim is false for remainders >= header and must be corrected with the code (or recorded as an
+  explicit deviation only if the owner accepts it; match with ffmpeg preferred).
+
+Tolerance unchanged: exact sample-by-sample match to ffmpeg for accepted files. DM sent to porter
+with the failing sizes and repro; seam remains unverified until fixed and re-checked.
