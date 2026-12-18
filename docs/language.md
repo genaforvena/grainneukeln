@@ -26,10 +26,10 @@ is a separate tool with its own slot grid: it builds `gk_grains::Edit` rows and 
 them, because the walk needs measured clusters and its own reverse stream. The removed legacy amc modes
 (`rw`, `q`, `poly`) are no longer rendered; `gk_grains::plan_rw` remains only for the hallucination-grid test.
 
-**Channels (found reading gk-grains `plan_rw_core`, lib.rs:236-262):** `rw` draws the source position once
-per channel per grain, so its grains have no single `src_ms`. Decided: a list is shared by all channels
-unless the mode draws per channel; `rw` yields one edit list per channel. `out_ms` in `rw` is cumulative over
-the whole run (`emitted`, lib.rs:247-258): each grain starts where the previous one ended, across windows.
+**Channels:** one edit list is shared by all channels. Each grain reads the same source position on every
+channel (`gk-mix/src/lib_plan.rs`: every channel reads the same position), and its `out_ms`, `src_ms` and
+`reversed` do not depend on the channel. The legacy per-channel draw (`gk_grains::plan_rw_channels`) is no
+longer called by any mode; the removed 2026-12-16 `rw` mode was its only user.
 
 ## Common wishes (quick answers)
 
@@ -420,9 +420,10 @@ saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random
 
 One seed, one RNG stream, drawn in statement order. The same script, the same source and the same seed
 give the same bytes. With no `seed` statement the seed is 0 (checked: two runs of `gk -e 'grid 2 | pick random'` are
-byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `speed`, `snap`, `stretch`, `gain`) leave the stream alone. `backwards` and `pick random` draw. **Parity caveat:** the existing modes
-draw in their legacy order (per grain in `q`/`poly`/`lib`, per channel in `rw`, see Channels above); the
-desugared scripts keep that order through L2, or the parity rows change bytes (rows 100 and 101).
+byte-identical, and equal to `seed 0`); the one-line form has no `--seed` flag, so write `seed N` in the script. Operators that draw no random numbers (`grid`, `slice`, `euclid`, `pat`, `mute`, `speed`, `snap`, `stretch`, `gain`) leave the stream alone. `backwards` and `pick random` draw. The legacy modes (`rw`, `q`, `poly`) were removed on 2026-12-16, so
+there is no legacy draw order to match; the surviving script pins in `crates/gk-grains` tests and
+`crates/gk-cli/tests/lang_mode_pins.rs` are the regression check (a pin moves only when the oracle re-pins
+on purpose).
 
 ## Examples
 
