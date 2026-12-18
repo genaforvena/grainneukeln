@@ -123,6 +123,9 @@ Example:
 `gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Decided out of v1 (oracle, 2026-12-17):** per-stream band ratios (`pr` bands) and a second source (`source2`): one render-wide `band LOW HIGH` (last wins, `band raw` clears it, shared with `mix`), one source per script. The legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
+`--` ends options in `gk -e`, `gk run`, `gk repl` and `gk lib`: every word after it is taken as a
+positional path, even one that starts with `--` (`gk -e 'grid 2' -- --song.wav --out.wav`). An
+unknown `--flag` before `--` is still refused with exit 2.
 
 SOURCE is read as a local file when it exists or looks like a path (path prefix `./`, `/`, `~/`, a
 trailing slash, or any file extension such as `notes.txt`); a path-like source is never searched on

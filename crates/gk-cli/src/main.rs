@@ -311,6 +311,9 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
                 .ok_or_else(|| format!("{name} needs a value\n{USAGE}"))
         };
         match name {
+            // `--` ends options: everything after it is positional (a source, output or grain-log
+            // path that starts with `--`).
+            "--" if inline.is_none() => break,
             "--low-memory" | "--play" => {}
             "--list-inputs" => o.list_inputs = true,
             "--record" => {
@@ -391,6 +394,12 @@ fn positional_entries(words: &[String]) -> Vec<(usize, String)> {
             None => (w, false),
         };
         match name {
+            "--" => {
+                for (j, word) in words.iter().enumerate().skip(i + 1) {
+                    out.push((j, word.clone()));
+                }
+                break;
+            }
             "--low-memory" | "--play" | "--list-inputs" => {}
             "--record" => {
                 if !inline
@@ -436,6 +445,12 @@ fn script_words(words: &[String]) -> Vec<String> {
     let mut i = 0;
     while i < words.len() {
         let w = words[i].as_str();
+        if w == "--" {
+            // Keep the `--` marker and every word after it so the language reader stops parsing
+            // flags at the same place.
+            out.extend(words[i..].iter().cloned());
+            break;
+        }
         match w.split_once('=').map(|(n, _)| n).unwrap_or(w) {
             "--low-memory" => {}
             "--pick" => {

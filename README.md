@@ -80,6 +80,8 @@ output, is refused with exit 2 and nothing is written. An empty SOURCE, OUT, OUT
 taken as the current folder; `gk --record` also refuses an empty OUT, `--dump-grains` or script
 before opening the microphone. A missing OUT name with a trailing separator (`newdir/`) is taken
 as that name (`newdir.wav` and `newdir.mp3`), not a new folder with hidden `.wav`/`.mp3` files.
+`--` ends options in every form: words after it are paths even when they start with `--`
+(`gk -e 'grid 2' -- --song.wav --out.wav`).
 
 The same script on the same source always gives the same bytes: with no `seed` statement it uses seed 0.
 For a different take each time, write a different seed: `seed 7 | grid 2 | pick random`.

@@ -79,7 +79,11 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     let mut positional: Vec<String> = Vec::new();
     let mut words = args.iter();
     while let Some(w) = words.next() {
-        if w == "--dump-grains" || w.starts_with("--dump-grains=") {
+        if w == "--" {
+            // Everything after `--` is positional, even a path that starts with `--`.
+            positional.extend(words.by_ref().cloned());
+            break;
+        } else if w == "--dump-grains" || w.starts_with("--dump-grains=") {
             if dump.is_some() {
                 eprintln!("--dump-grains given twice: write one grain log per gk");
                 return ExitCode::from(2);
@@ -276,17 +280,23 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     }
     let mut play = false;
     let mut rest: Vec<&String> = Vec::new();
+    let mut options_done = false;
     for a in args {
-        if a == "--play" {
-            play = true;
-        } else {
-            rest.push(a);
+        if !options_done {
+            if a == "--" {
+                options_done = true;
+                continue;
+            }
+            if a == "--play" {
+                play = true;
+                continue;
+            }
+            if a.starts_with("--") {
+                eprintln!("unknown flag {a}\n{USAGE_REPL}");
+                return ExitCode::from(2);
+            }
         }
-    }
-    if rest.iter().any(|w| w.starts_with("--")) {
-        let w = rest.iter().find(|w| w.starts_with("--")).expect("checked");
-        eprintln!("unknown flag {w}\n{USAGE_REPL}");
-        return ExitCode::from(2);
+        rest.push(a);
     }
     let [src, outdir] = rest.as_slice() else {
         eprintln!("{USAGE_REPL}");

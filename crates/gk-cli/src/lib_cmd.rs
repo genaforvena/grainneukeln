@@ -90,6 +90,10 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
             None => (w, None),
         };
         match name {
+            "--" if inline.is_none() => {
+                positional.extend(words[i + 1..].iter().cloned());
+                break;
+            }
             "--policy" => {
                 if policy.is_some() {
                     return Err("--policy given twice".to_string());

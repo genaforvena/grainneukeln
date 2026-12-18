@@ -1,0 +1,115 @@
+//! `--` ends options, so a SOURCE, OUT, OUTDIR or script whose name starts with `--` can be
+//! passed to `gk -e`, `gk run`, `gk repl` and `gk lib`; an unknown `--flag` before `--` is still
+//! refused.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// Mono 16-bit 22050 Hz silent WAV of `frames` zero samples (44-byte header).
+fn write_silent_wav(path: &Path, frames: u32) {
+    let data_len = frames * 2;
+    let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&22050u32.to_le_bytes());
+    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    b.resize(44 + data_len as usize, 0);
+    std::fs::write(path, b).expect("write the fixture WAV");
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("gk-dashdash-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn gk(dir: &Path, args: &[&str], stdin: Option<&str>) -> (Option<i32>, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gk"));
+    cmd.current_dir(dir).args(args);
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
+    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().expect("the CLI runs");
+    if let Some(text) = stdin {
+        child
+            .stdin
+            .as_mut()
+            .expect("piped stdin")
+            .write_all(text.as_bytes())
+            .expect("write stdin");
+    }
+    let out = child.wait_with_output().expect("the CLI finishes");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn dash_prefixed_source_and_output_work_after_double_dash() {
+    let dir = temp_dir("exprun");
+    let src = dir.join("--src.wav");
+    write_silent_wav(&src, 44100);
+    let before = std::fs::read(&src).expect("read source");
+
+    let (code, err) = gk(
+        &dir,
+        &["-e", "grid 2", "--", "--src.wav", "--out.wav"],
+        None,
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.join("--out.wav").is_file(), "OUT written literally");
+    assert!(dir.join("--out.mp3").is_file(), "MP3 written literally");
+    assert_eq!(std::fs::read(&src).expect("read source"), before);
+
+    std::fs::write(dir.join("--script.gk"), "grid 2\n").expect("script file");
+    let (code, err) = gk(
+        &dir,
+        &["run", "--", "--script.gk", "--src.wav", "--runout.wav"],
+        None,
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.join("--runout.wav").is_file());
+
+    let (code, err) = gk(&dir, &["lib", "--", "--src.wav", "--libout.wav"], None);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.join("--libout.wav").is_file());
+
+    let (code, err) = gk(
+        &dir,
+        &["repl", "--", "--src.wav", "--takes"],
+        Some("grid 1\n:q\n"),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.join("--takes/001.wav").is_file());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unknown_flag_before_double_dash_is_still_refused() {
+    let dir = temp_dir("bogus");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let (code, err) = gk(
+        &dir,
+        &["-e", "grid 2", "--bogus", "src.wav", "out.wav"],
+        None,
+    );
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("unknown flag --bogus"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
