@@ -96,6 +96,8 @@ Statements fall into four kinds, and they run left to right:
   it should shape: a `slice` after the last placement changes nothing (gk prints a note saying so),
   while a `slice` before a later placement that places grains shapes that one (`grid 1 | slice 100 | grid 2`
   renders like `slice 100 | grid 2`; a later `euclid 0 8` or empty `mix` places nothing, so the note stays).
+  A `seed` after an operator warns it changes nothing unless a later operator really takes effect: an empty or
+  dropped `mix` or a zero-hit `euclid` does not suppress the note, a working placement or `pick random`/`backwards` does.
 - **Placements** put grains on the timeline: `grid`, `euclid`, `pat`, `poly`. Each replaces whatever
   was placed before.
 - **Transforms** change each grain after it is placed: `pick`, `backwards`, `mirror`, `speed`, `snap`,

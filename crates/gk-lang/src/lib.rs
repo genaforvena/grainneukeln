@@ -789,35 +789,23 @@ fn run(
     // still print. Remember each slice's (position note, clamped note) until a later placement
     // places grains: then emit any clamped note; if none does, emit the position note.
     let mut pending_slices: Vec<(String, Option<String>)> = Vec::new();
+    // A `seed` is only useful if some later operator that takes the seed runs. A later operator
+    // that is syntactically present but does nothing (an empty `mix`, a placement that placed no
+    // grains) does not count as one after it, so the seed warning is deferred until the end, when
+    // each placement's result is known.
+    let mut pending_seeds: Vec<(usize, String)> = Vec::new();
+    let mut fruitful = vec![false; script.statements.len()];
     for (i, s) in script.statements.iter().enumerate() {
         match s.op.as_str() {
             "seed" => {
                 if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
                     rng = v;
                     seed_value = v;
-                    // A seed with no operator after it changes no take: a beginner reads `seed 7` as "use
-                    // seed 7 here", so say where it has to go. But only blame ordering when an operator
-                    // actually precedes it: `seed 7` alone is already at the start, and "move it to the
-                    // start" would strand the newcomer (novice PROGRAM #2621).
-                    let placed_after = script.statements[i + 1..]
-                        .iter()
-                        .any(|t| OPERATORS.contains(&t.op.as_str()));
-                    if !placed_after {
-                        let placed_before = script.statements[..i]
-                            .iter()
-                            .any(|t| OPERATORS.contains(&t.op.as_str()));
-                        if placed_before {
-                            notes.push(format!(
-                                "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
-                                i + 1
-                            ));
-                        } else {
-                            notes.push(format!(
-                                "'seed {v}' (statement {}) changes nothing on its own: no operator follows it; add a placing operator after it, e.g. 'seed {v} | grid 1'",
-                                i + 1
-                            ));
-                        }
-                    }
+                    // A seed with no useful operator after it changes no take: a beginner reads
+                    // `seed 7` as "use seed 7 here", so say where it has to go. The note is
+                    // emitted at the end so a later `mix` that adds no grains or a placement that
+                    // places no grains does not suppress it.
+                    pending_seeds.push((i, v.to_string()));
                 }
             }
             "mix" => {
@@ -863,6 +851,7 @@ fn run(
                     let added = !inner.is_empty();
                     list.extend(inner);
                     if added {
+                        fruitful[i] = true;
                         consume_slice_notes(&mut pending_slices, notes);
                     }
                 }
@@ -949,6 +938,7 @@ fn run(
                             }
                             list = edits;
                             if !list.is_empty() {
+                                fruitful[i] = true;
                                 consume_slice_notes(&mut pending_slices, notes);
                             }
                             cycle = Some(clock);
@@ -969,6 +959,7 @@ fn run(
                     }
                     list = edits;
                     if !list.is_empty() {
+                        fruitful[i] = true;
                         consume_slice_notes(&mut pending_slices, notes);
                     }
                     // One window longer than the source gives one grain at 0 ms: say so, the bytes are the same.
@@ -1000,6 +991,7 @@ fn run(
                             }
                             list = edits;
                             if !list.is_empty() {
+                                fruitful[i] = true;
                                 consume_slice_notes(&mut pending_slices, notes);
                             }
                             if n > 0 {
@@ -1026,6 +1018,7 @@ fn run(
                             }
                             list = edits;
                             if !list.is_empty() {
+                                fruitful[i] = true;
                                 consume_slice_notes(&mut pending_slices, notes);
                             }
                             if let Some(l) = poly_lcm(&counts) {
@@ -1054,6 +1047,7 @@ fn run(
                         }
                         list = edits;
                         if !list.is_empty() {
+                            fruitful[i] = true;
                             consume_slice_notes(&mut pending_slices, notes);
                         }
                         cycle = Some(c);
@@ -1217,6 +1211,35 @@ fn run(
     }
     for (position, _) in pending_slices.drain(..) {
         notes.push(position);
+    }
+    for (i, v) in pending_seeds {
+        let after = &script.statements[i + 1..];
+        let operator_after = after.iter().enumerate().any(|(off, t)| {
+            let op = t.op.as_str();
+            OPERATORS.contains(&op) && (!GRID_PLACEMENTS.contains(&op) || fruitful[i + 1 + off])
+        });
+        if !operator_after {
+            let placed_before = script.statements[..i]
+                .iter()
+                .any(|t| OPERATORS.contains(&t.op.as_str()));
+            let answered = after.iter().any(|t| OPERATORS.contains(&t.op.as_str()));
+            if answered {
+                notes.push(format!(
+                    "'seed {v}' (statement {}) changes nothing: no later operator uses the seed; put 'pick random' or 'backwards' after it",
+                    i + 1
+                ));
+            } else if placed_before {
+                notes.push(format!(
+                    "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
+                    i + 1
+                ));
+            } else {
+                notes.push(format!(
+                    "'seed {v}' (statement {}) changes nothing on its own: no operator follows it; add a placing operator after it, e.g. 'seed {v} | grid 1'",
+                    i + 1
+                ));
+            }
+        }
     }
     list.sort_by_key(|e| e.place_ms);
     list
@@ -3809,6 +3832,32 @@ mod tests {
             !settings_only[0].contains("comes after every operator"),
             "{settings_only:?}"
         );
+        // A later operator that places nothing (an empty or dropped mix, a zero-hit euclid) does
+        // not make the seed take effect, so the seed still gets its note. A later placement or
+        // random transform that works keeps it quiet.
+        for src in [
+            "grid 1 | seed 7 | mix \"\"",
+            "grid 1 | seed 7 | mix \"bogus 3\"",
+            "grid 1 | seed 7 | euclid 0 8",
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert!(
+                notes.iter().any(|n| n.contains("'seed 7' (statement 2)")
+                    && n.contains("no later operator uses the seed")),
+                "{src}: {notes:?}"
+            );
+        }
+        for src in [
+            "grid 1 | seed 7 | mix \"grid 1\"",
+            "grid 1 | seed 7 | pick random",
+            "grid 1 | seed 7 | pat tresillo",
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert!(
+                !notes.iter().any(|n| n.contains("'seed 7'")),
+                "{src}: {notes:?}"
+            );
+        }
     }
 
     #[test]
