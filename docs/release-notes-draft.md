@@ -4,6 +4,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`pick onset` inside a `mix` layer moves its grains:** `gk -e 'mix "pat tresillo | pick onset"' song.mp3 out.wav` used to leave the layer's grains at their own source times because onset detection ran only when the outer script had `pick onset`; the CLI now detects onsets for any quoted `mix` layer that asks (`gk_lang::needs_onsets`), so the mix layer is re-sourced like a top-level `pick onset`. Test `pick_onset_inside_a_mix_layer_moves_the_grains` in `crates/gk-cli/tests/lang_pick_onset.rs`.
+
+- **An extreme `stretch` factor is named in scientific notation:** the pile-up note for `stretch 1e300` printed a 301-digit integer; factors `>= 1e12` or `< 1e-9` now print compactly (`stretch 1e300`). Assertion in `a_stretch_that_piles_grains_at_zero_says_so` (`crates/gk-lang/src/lib.rs`); `docs/language.md` `stretch` says so.
+
 - **A script `speed` too large to leave any grain refuses instead of writing silence:** `gk -e 'grid 2 | speed 1e300'` (or `speed 1000000`) kept exit 0, printed `wrote ... (12 grains ...)`, and wrote a peak-0 WAV and MP3 because every stretched grain rounded to 0 frames and was skipped. The render now exits 2 with `speed is too large: every grain would round to 0 frames at R Hz (the first plays N input frames); use a smaller speed` and writes nothing, matching `gk lib --speed 1e300`; docs/language.md says so. Test `a_speed_that_rounds_every_grain_to_zero_is_refused_not_written_as_silence` in `crates/gk-cli/tests/lang_script_errors.rs`.
 
 - **8-bit G.711 A-law and μ-law WAV files now render:** `gk -e 'grid 2' voice.wav out.wav` (a WAV with format tag 6 or 7, as telephone recordings and old tools write) used to exit 2 with `not a readable WAV (truncated or damaged; the header or audio data is incomplete)`; the chunk-walk fallback now expands both to 16-bit PCM with the exact ITU tables ffmpeg decodes (all 256 codes checked), matching the Python reader. Unit test `eight_bit_g711_alaw_and_mulaw_wavs_decode_like_ffmpeg` in `crates/gk-audio/src/lib.rs`; README and docs/language.md list the codecs.
