@@ -270,3 +270,41 @@ fn reopening_an_outdir_with_only_an_mp3_keeps_that_file() {
     );
     assert!(new_wav && new_mp3, "the new take is 002.wav and 002.mp3");
 }
+
+#[test]
+fn a_take_number_that_names_the_source_skips_to_the_next_free_number() {
+    // A source inside OUTDIR named 002.wav: the first line renders 001.wav, then take 002
+    // collides with the source. The line must not be dropped or overwrite the source; it
+    // renders as 003.wav and the source bytes are untouched.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-src-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let outdir = dir.join("out");
+    std::fs::create_dir_all(&outdir).expect("out dir");
+    let src = outdir.join("002.wav");
+    write_silent_wav(&src, 44100);
+    let before = std::fs::read(&src).expect("read source");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\ngrid 2\n:q\n");
+    let first = outdir.join("001.wav");
+    let third = outdir.join("003.wav");
+    let third_mp3 = outdir.join("003.mp3");
+    let after = std::fs::read(&src).ok();
+    let rendered_first = first.exists();
+    let rendered_third = third.exists() && third_mp3.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert_eq!(
+        after.as_deref(),
+        Some(&before[..]),
+        "the source file is untouched"
+    );
+    assert!(rendered_first, "the first line renders 001.wav: {stderr}");
+    assert!(
+        rendered_third,
+        "the second line skips the source take 002 and renders 003.wav: {stderr}"
+    );
+    assert!(
+        stderr.contains("is the source; skipping to the next free take"),
+        "the collision says why the number was skipped: {stderr}"
+    );
+}

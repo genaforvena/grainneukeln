@@ -135,7 +135,7 @@ rate (8–48 kHz; a source below 8 kHz is resampled up to 8 kHz in the MP3 only)
 
 The REPL (`gk repl SOURCE OUTDIR`)
 is the terminal form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened
-folder is never overwritten, a missing OUTDIR is created, and an OUTDIR that is an existing file is refused with a message saying it is a file, not a folder) and `--play` (a terminal) auditions each render, replacing the previous preview
+folder is never overwritten, a number whose WAV or MP3 path is the source is skipped so the line renders as the next free take, a missing OUTDIR is created, and an OUTDIR that is an existing file is refused with a message saying it is a file, not a folder) and `--play` (a terminal) auditions each render, replacing the previous preview
 (`:stop` silences it). A line starting with `:` is a REPL command, not a script statement: `:help` lists the commands, `:q` (or `:quit`) leaves and `:stop` silences the preview. Any other `:word` is reported as an unknown REPL command with the command list and a did-you-mean for a near miss (`:qu` suggests `:q`); it renders nothing and does not end the session.
 
 ## Evaluation order (decided)

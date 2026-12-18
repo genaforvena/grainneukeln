@@ -342,14 +342,10 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     }
     let outdir = PathBuf::from(outdir);
     // The next free NNN: a reopened directory keeps its earlier takes (they are never overwritten).
+    // A take is a WAV and its MP3: skip a number if either file is already there or either path
+    // names the source (a source inside OUTDIR such as `002.wav`), so the script is written to
+    // the next free number instead of being dropped.
     let mut next = 1usize;
-    // A take is a WAV and its MP3: skip a number if either file is already there, so a leftover
-    // MP3 (or any earlier file with that stem) is not overwritten through the other extension.
-    while outdir.join(format!("{next:03}.wav")).exists()
-        || outdir.join(format!("{next:03}.mp3")).exists()
-    {
-        next += 1;
-    }
     let mut preview = player::Preview::new(play);
     let stdin = std::io::stdin();
     loop {
@@ -384,16 +380,23 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             eprintln!("{}", unknown_repl_command(text));
             continue;
         }
-        let out = outdir.join(format!("{next:03}.wav"));
-        if same_file(&resolved, &out) || same_file(&resolved, &out.with_extension("mp3")) {
-            eprintln!(
-                "refusing to overwrite the source {}: {} is the source; move the source or choose another OUTDIR",
-                resolved.display(),
-                out.display()
-            );
-            next += 1;
-            continue;
-        }
+        let out = loop {
+            let candidate = outdir.join(format!("{next:03}.wav"));
+            let mp3 = candidate.with_extension("mp3");
+            if same_file(&resolved, &candidate) || same_file(&resolved, &mp3) {
+                eprintln!(
+                    "note: {} is the source; skipping to the next free take",
+                    candidate.display()
+                );
+                next += 1;
+                continue;
+            }
+            if candidate.exists() || mp3.exists() {
+                next += 1;
+                continue;
+            }
+            break candidate;
+        };
         match run_one(text, &source, &an, &out, None) {
             Ok(o) => {
                 for note in &o.notes {

@@ -85,7 +85,8 @@ The same script on the same source always gives the same bytes: with no `seed` s
 For a different take each time, write a different seed: `seed 7 | grid 2 | pick random`.
 
 `gk repl SOURCE OUTDIR` is the same loop in the terminal: type one script per line, and each render is
-written as the next free `OUTDIR/001.wav`, `002.wav`, … (`:q` quits, `:stop` silences a `--play`
+written as the next free `OUTDIR/001.wav`, `002.wav`, … (a number whose WAV or MP3 path is the
+source is skipped, so the script renders as the next free take; `:q` quits, `:stop` silences a `--play`
 preview and `:help` lists the commands; `gk repl --play` also plays each take). A line starting
 with `:` that is not one of these commands is refused with a note naming the commands, not run as
 a script. `gk -e -` and `gk run - SOURCE OUT` read the script from standard input.
