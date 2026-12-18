@@ -548,7 +548,9 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   abort). `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
   grains would pass the script's stretch-work limit or the finished mix would pass its render-frame
   limit (`speed is too small ...` / `tempo is too small ...`), instead of allocating an impossible
-  buffer.
+  buffer; a speed so large that every grain rounds to 0 frames or a tempo so large that the finished
+  mix rounds to 0 frames is also refused (`speed is too large ...` / `tempo is too large ...`)
+  instead of writing a silent 0-frame WAV/MP3.
 - `--env PCT` is 0..50, as `slice`; out of range is rejected (exit 2), not clamped.
 - `--clusters K` is an integer >= 1 (legacy `lk` was 1..64; 0 is rejected, not clamped); K is then
   clamped to 1..n against the grain count.

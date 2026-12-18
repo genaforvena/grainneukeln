@@ -96,3 +96,27 @@ fn a_tiny_tempo_is_refused_before_stretching() {
     assert!(!base.join("out.wav").exists(), "nothing written");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn a_huge_speed_is_refused_instead_of_writing_an_empty_file() {
+    let base = temp_base("huge-speed");
+    let run = run_lib(&base, &["--speed", "1e300"]);
+    assert_eq!(run.status.code(), Some(2), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("speed is too large"), "{stderr:?}");
+    assert!(!base.join("out.wav").exists(), "nothing written");
+    assert!(!base.join("out.mp3").exists(), "nothing written");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_huge_tempo_is_refused_instead_of_writing_an_empty_file() {
+    let base = temp_base("huge-tempo");
+    let run = run_lib(&base, &["--tempo", "1e300"]);
+    assert_eq!(run.status.code(), Some(2), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("tempo is too large"), "{stderr:?}");
+    assert!(!base.join("out.wav").exists(), "nothing written");
+    assert!(!base.join("out.mp3").exists(), "nothing written");
+    let _ = std::fs::remove_dir_all(&base);
+}

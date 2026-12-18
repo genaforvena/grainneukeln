@@ -298,16 +298,20 @@ fn apply_tempo(mut mix: Audio, tempo: f64) -> Result<Audio, String> {
 /// a tiny value (`1e-300`, `0.000001`) otherwise asks for an impossible allocation and aborts.
 fn check_stretch_limits(
     rate: u32,
-    source_frames: usize,
     slot_frames: usize,
     grains: usize,
     speed: f64,
     tempo: f64,
 ) -> Result<(), String> {
     let mix_frames = if speed == 1.0 {
-        source_frames
+        slot_frames * grains
     } else {
         let per = (slot_frames as f64 / speed).round_ties_even().max(0.0);
+        if per < 1.0 {
+            return Err(format!(
+                "speed is too large: each {slot_frames}-frame grain would round to 0 frames at {rate} Hz; use a smaller speed"
+            ));
+        }
         let total = per * grains as f64;
         if !total.is_finite() || total > gk_eval::MAX_STRETCH_FRAMES as f64 {
             let shown = if !total.is_finite() || total >= usize::MAX as f64 {
@@ -325,6 +329,11 @@ fn check_stretch_limits(
     };
     if tempo != 1.0 {
         let out = mix_frames as f64 / tempo;
+        if mix_frames > 0 && out.round_ties_even() < 1.0 {
+            return Err(format!(
+                "tempo is too large: the finished mix ({mix_frames} frames) would round to 0 frames at {rate} Hz; use a smaller tempo"
+            ));
+        }
         if !out.is_finite() || out > gk_eval::MAX_RENDER_FRAMES as f64 {
             let shown = if !out.is_finite() || out >= usize::MAX as f64 {
                 usize::MAX
@@ -460,7 +469,6 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
             .collect();
     if let Err(msg) = check_stretch_limits(
         rate,
-        source.frames(),
         gk_mix::ms_to_frames(grain_len_ms, rate),
         edits.len(),
         args.speed,
