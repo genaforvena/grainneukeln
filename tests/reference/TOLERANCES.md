@@ -964,3 +964,34 @@ with `gk -e 'grid 2'` (exit 0): both WAV outputs are pcm_s16le 22050 Hz stereo, 
 MP3 outputs are 22050 Hz stereo, 1.071 s. Negative controls still stand: tags other than 1/3/6/7 and
 widths other than 8 bits for 6/7 still return `None` (unreadable WAV). WAVE_FORMAT_EXTENSIBLE with
 subformat 6/7 resolves through the existing 0xFFFE path. No tolerance or golden changed.
+
+## IMA ADPCM WAV decode (oracle review of porter 65fb2b9, 2026-12-18 15:58Z)
+
+Reviewed the diff (`ima_adpcm_to_i16`, tag 0x0011 branch in `rebuild_wav`: 4-byte per-channel
+header, low-nibble-first 8-nibble runs alternating channels, trailing partial block dropped,
+`samples_per_block == 0` computed from `block_align`) and compared `read_wav` output sample for
+sample against ffmpeg 6.1.1 `adpcm_ima_wav` decode (`-f s16le`):
+
+- ffmpeg-encoded WAVs, mono and stereo, at 8000/11025/16000/22050/44100/48000 Hz: **exact match
+  (0 LSB difference, same length)** in all 12 cases (ffmpeg chose `block_align=1024`,
+  `samples_per_block=505` mono / 249 stereo).
+- Crafted blocks with random predictors, step indices and nibbles: mono `block_align=256`/spb 505
+  and `block_align=8`/spb 9 (3 blocks), stereo 256/249 and 16/9, `spb=0` fallback on both, and
+  trailing partial blocks (4, 5, 12 bytes) all match ffmpeg exactly. FFmpeg likewise drops the
+  partial block.
+- Nonstandard `samples_per_block` not `1 mod 8` (mono `ba=6 spb=5`, stereo `ba=12 spb=5`): ffmpeg
+  emits only the 1 header sample per block/file while Rust decodes the claimed samples (header
+  same, no diff on shared prefix). That layout is not the IMA WAV block format ffmpeg encodes;
+  recorded as behaviour, not a gate.
+- 3-channel IMA ADPCM is refused by ffmpeg (`Invalid number of channels`); Rust decodes it under
+  its general multichannel path.
+
+Gate: the earlier RED `gate` signal was a transient mid-edit compile state (line 266 before the
+function was in the file); HEAD has `ima_adpcm_to_i16` at line 208 and `tools/gate.sh fast` is
+GREEN (fmt, clippy, test, oracle-fmt, oracle-compare). `cargo test -p gk-audio --lib --features
+mp3-encode`: 35/35 passed (30/30 without features).
+
+Real CLI probe: ffmpeg-generated 22050 Hz stereo and 8000 Hz mono IMA ADPCM WAVs rendered with
+`gk -e 'grid 2'` both exit 0; outputs are pcm_s16le WAVs at the source rate/channels (1.500 s) and
+MP3s at 22050/8000 Hz. MS ADPCM (tag 2) still exits 2 with the readable-WAV error. No tolerance
+or golden changed.
