@@ -9,6 +9,14 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 export PATH="$HOME/.cargo/bin:$PATH"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/mnt/mishe-scratch/grainneukeln/target}
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
+# Serialize gate runs: the pre-commit hook and the signal probe can start together on the same
+# shared target dir, and overlapping cargo builds can replace a test binary between build and exec
+# (observed 2026-12-18 20:21Z: gk_query "could not execute process ... No such file or directory").
+mkdir -p "$CARGO_TARGET_DIR" || exit 3
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$CARGO_TARGET_DIR/.gk-gate.lock" || exit 3
+  flock 9 || exit 3
+fi
 cd "$repo" || exit 3
 command -v cargo >/dev/null 2>&1 || { echo "UNKNOWN: cargo not found"; exit 3; }
 [ -f Cargo.toml ] || { echo "UNKNOWN: no Cargo.toml at $repo"; exit 3; }
