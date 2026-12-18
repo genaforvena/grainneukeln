@@ -805,6 +805,9 @@ fn run(
     let mut mix_fates: Vec<Option<SeedFate>> = vec![None; script.statements.len()];
     let mut first_seed_seen = false;
     let mut drew_before_seed = false;
+    // The first draw that found no grains (empty list or no source length), for the seed note
+    // when this script is a `mix` layer whose inner draw did not use the enclosing seed.
+    let mut drawless_draw: Option<String> = None;
     for (i, s) in script.statements.iter().enumerate() {
         match s.op.as_str() {
             "seed" => {
@@ -1088,6 +1091,8 @@ fn run(
                     if !first_seed_seen {
                         drew_before_seed = true;
                     }
+                } else {
+                    drawless_draw.get_or_insert_with(|| "pick random".to_string());
                 }
                 pick_random(&mut list, &mut rng, total_ms);
             }
@@ -1112,6 +1117,13 @@ fn run(
                         if !first_seed_seen {
                             drew_before_seed = true;
                         }
+                    } else {
+                        let label = if s.args.is_empty() {
+                            "backwards".to_string()
+                        } else {
+                            format!("backwards {}", s.args.join(" "))
+                        };
+                        drawless_draw.get_or_insert(label);
                     }
                     backwards(&mut list, &mut rng, p);
                     // A bare `backwards` is the usual way someone asks for "the same rhythm
@@ -1253,16 +1265,27 @@ fn run(
                 replaced_before_use = true;
                 break;
             }
-            if op == "mix" && mix_fates[idx] == Some(SeedFate::ReplacedBeforeDraw) {
-                replaced_before_use = true;
-                break;
-            }
-            if op == "mix" && mix_fates[idx] == Some(SeedFate::UsedBeforeSeed) {
-                // The inner layer drew from this seed before any inner seed, so the seed was
-                // used even if the layer's final grains were later removed (empty result list);
-                // a later seed does not shadow that use.
-                operator_after = true;
-                break;
+            if op == "mix" {
+                match &mix_fates[idx] {
+                    Some(SeedFate::ReplacedBeforeDraw) => {
+                        replaced_before_use = true;
+                        break;
+                    }
+                    Some(SeedFate::UsedBeforeSeed) => {
+                        // The inner layer drew from this seed before any inner seed, so the seed was
+                        // used even if the layer's final grains were later removed (empty result list);
+                        // a later seed does not shadow that use.
+                        operator_after = true;
+                        break;
+                    }
+                    Some(SeedFate::Drawless(draw)) => {
+                        // The mix's inner draw found no grains: name that draw, as for a draw at
+                        // this level; the mix itself does not use the seed.
+                        unused_draw.get_or_insert_with(|| draw.clone());
+                        continue;
+                    }
+                    _ => {}
+                }
             }
             let is_draw = match op {
                 "pick" => t.args.first().map(String::as_str) == Some("random"),
@@ -1328,6 +1351,8 @@ fn run(
         SeedFate::UsedBeforeSeed
     } else if first_seed_seen {
         SeedFate::ReplacedBeforeDraw
+    } else if let Some(draw) = drawless_draw {
+        SeedFate::Drawless(draw)
     } else {
         SeedFate::NoDraw
     };
@@ -1367,10 +1392,13 @@ fn mix_script(args: &[String]) -> Option<Script> {
 }
 
 /// What a `mix` layer does to the enclosing seed before its own randomness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum SeedFate {
     /// No `seed` and no random draw: the layer never looks at the seed.
     NoDraw,
+    /// A random draw found no grains (empty list or no whole ms): the layer names this draw in
+    /// the enclosing seed's note and does not use the seed.
+    Drawless(String),
     /// A draw (`pick random`, `backwards`) happens before any inner `seed`: the enclosing seed
     /// changes the layer.
     UsedBeforeSeed,
@@ -3956,6 +3984,20 @@ mod tests {
             ("euclid 0 8 | seed 7 | backwards", "backwards"),
             ("euclid 0 8 | seed 7 | backwards 0.5", "backwards 0.5"),
             ("grid 1 | seed 7 | euclid 0 8 | pick random", "pick random"),
+            // A mix layer's inner draw that finds no grains is named too, including when the
+            // layer later places grains without ever drawing (`pick random | grid 1`).
+            (
+                "grid 1 | seed 7 | mix \"euclid 0 8 | pick random\"",
+                "pick random",
+            ),
+            (
+                "grid 1 | seed 7 | mix \"euclid 0 8 | backwards 0.5\"",
+                "backwards 0.5",
+            ),
+            (
+                "grid 1 | seed 7 | mix \"pick random | grid 1\"",
+                "pick random",
+            ),
         ] {
             let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
             assert!(
