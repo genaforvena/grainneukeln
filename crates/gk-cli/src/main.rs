@@ -314,6 +314,21 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
             return Err("--record-backend only applies with --record".to_string());
         }
     }
+    if let Some(backend) = &o.record_backend {
+        let allowed: Vec<&str> = gk_capture::BACKENDS.iter().map(|r| r.name).collect();
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        let allowed = {
+            let mut v = allowed;
+            v.insert(0, "native");
+            v
+        };
+        if !allowed.contains(&backend.as_str()) {
+            return Err(format!(
+                "--record-backend takes one of {}, not {backend:?}",
+                allowed.join(", ")
+            ));
+        }
+    }
     Ok(o)
 }
 

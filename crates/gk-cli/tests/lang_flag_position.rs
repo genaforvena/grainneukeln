@@ -62,6 +62,44 @@ fn record_rejects_non_positive_or_non_finite_seconds() {
 }
 
 #[test]
+fn record_rejects_unknown_or_empty_backend_before_recording() {
+    let dir = std::env::temp_dir().join(format!("gk-record-backend-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("take.wav");
+    let out = out.to_string_lossy().into_owned();
+    for (tag, backend) in [("bogus", "bogus"), ("empty", "")] {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args([
+                "--record",
+                "1",
+                "--record-backend",
+                backend,
+                "-e",
+                "grid 1",
+                &out,
+            ])
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            err.contains("--record-backend takes one of pw-record, parecord, ffmpeg, arecord"),
+            "{tag}: {err}"
+        );
+        assert!(
+            !err.contains("Recording"),
+            "{tag}: must fail before announcing a recording: {err}"
+        );
+    }
+    assert!(
+        !dir.join("recordings").exists(),
+        "an invalid --record-backend must not create a take directory"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn script_flag_after_positionals_names_the_real_fix() {
     for args in [
         &["song.wav", "out.wav", "-e", "grid"][..],
