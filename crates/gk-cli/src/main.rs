@@ -332,10 +332,15 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
             "--record-backend" => o.record_backend = Some(take(&mut i, "--record-backend")?),
             "--pick" => {
                 let v = take(&mut i, "--pick")?;
-                o.pick = Some(
-                    v.parse()
-                        .map_err(|_| format!("--pick takes a number, not {v:?}"))?,
-                );
+                let n: i128 = v
+                    .parse()
+                    .map_err(|_| format!("--pick takes a number, not {v:?}"))?;
+                if n < 1 {
+                    return Err(format!("--pick must be >= 1, not {n}"));
+                }
+                let n =
+                    usize::try_from(n).map_err(|_| format!("--pick is too large, not {v:?}"))?;
+                o.pick = Some(n);
             }
             "--dump-grains" => {
                 let v = take(&mut i, "--dump-grains")?;

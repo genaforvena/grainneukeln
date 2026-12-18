@@ -439,3 +439,47 @@ fn leading_global_options_before_the_command_work() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn pick_rejects_non_positive_values_and_names_the_number_error() {
+    let dir = std::env::temp_dir().join(format!("gk-pick-range-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let out = dir.join("out.wav");
+    let out = out.to_string_lossy().into_owned();
+    let cases: &[(&str, &[&str], &str)] = &[
+        ("zero", &["--pick", "0"], "--pick must be >= 1, not 0"),
+        ("zero-inline", &["--pick=0"], "--pick must be >= 1, not 0"),
+        ("negative", &["--pick", "-1"], "--pick must be >= 1, not -1"),
+        (
+            "not-a-number",
+            &["--pick", "abc"],
+            "--pick takes a number, not \"abc\"",
+        ),
+    ];
+    for (tag, flag, want) in cases {
+        let mut args: Vec<String> = flag.iter().map(|w| (*w).to_string()).collect();
+        args.extend([
+            "-e".to_string(),
+            "grid 2".to_string(),
+            fixture.to_string(),
+            out.clone(),
+        ]);
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(
+            !std::path::Path::new(&out).exists(),
+            "{tag}: no output written"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
