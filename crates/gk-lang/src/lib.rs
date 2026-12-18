@@ -891,7 +891,10 @@ fn run(
                     }
                     // `grid 2 | slice 400` renders exactly `grid 2`: the placement already made
                     // its grains. A seed after every operator warns too; a beginner expects it.
-                    if placement_before {
+                    // A placement after the slice consumes it (the slice sets that placement's
+                    // length), so `grid 1 | slice 100 | grid 2` renders like `slice 100 | grid 2`
+                    // and is not a misplaced setting; the earlier grid is replaced silently.
+                    if placement_before && !placement_after {
                         let first = script
                             .statements
                             .iter()
@@ -3783,6 +3786,15 @@ mod tests {
         let (_, chained) =
             evaluate_with_notes(&parse("slice 250 | slice /2 | grid 1"), 500.0, 2000.0, &[]);
         assert!(chained.is_empty(), "{chained:?}");
+        // A slice before a later placement shapes that placement; the earlier grid is replaced
+        // silently, so the slice is not misplaced and the render matches the leading-slice form.
+        let (between, consumed) =
+            evaluate_with_notes(&parse("grid 1 | slice 100 | grid 2"), 500.0, 4000.0, &[]);
+        assert!(consumed.is_empty(), "{consumed:?}");
+        assert_eq!(
+            between,
+            evaluate(&parse("slice 100 | grid 2"), 500.0, 4000.0)
+        );
     }
 
     #[test]
@@ -4152,7 +4164,9 @@ mod tests {
         );
         // A clamped slice after the last placement reaches no grain: print only the position
         // note, not "it plays to the source's end" beside "it does not change grid's grains"
-        // (novice PROGRAM #2718). A placement after the slice does consume it, so both stay.
+        // (novice PROGRAM #2718). A placement after the slice consumes it, so only the length
+        // note stays: the later placement's grains get the slice, so "put slice before grid" is
+        // false there.
         let after = run_notes("grid 1 | pat tresillo | slice 999999999");
         assert_eq!(after.len(), 1, "{after:?}");
         assert!(
@@ -4161,7 +4175,9 @@ mod tests {
         );
         assert!(!after[0].contains("longer than the source"), "{after:?}");
         let later = run_notes("grid 1 | slice 999999999 | grid 2");
-        assert_eq!(later.len(), 2, "{later:?}");
+        assert_eq!(later.len(), 1, "{later:?}");
+        assert!(later[0].contains("longer than the source"), "{later:?}");
+        assert!(!later[0].contains("comes after"), "{later:?}");
         // A slice that fits, or exactly the source, says nothing.
         assert!(run_notes("slice 2000 | grid 2").is_empty());
         assert!(run_notes("slice 250 | grid 2").is_empty());

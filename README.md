@@ -93,7 +93,9 @@ is an `artist - track` search, and `http://` or `https://` URLs are downloaded d
 Statements fall into four kinds, and they run left to right:
 
 - **Settings** (`seed`, `slice`) affect the statements after them. Write `slice` *before* the placement
-  it should shape: a `slice` after `grid` changes nothing (gk prints a note saying so).
+  it should shape: a `slice` after the last placement changes nothing (gk prints a note saying so),
+  while a `slice` before a later placement shapes that one (`grid 1 | slice 100 | grid 2` renders
+  like `slice 100 | grid 2`).
 - **Placements** put grains on the timeline: `grid`, `euclid`, `pat`, `poly`. Each replaces whatever
   was placed before.
 - **Transforms** change each grain after it is placed: `pick`, `backwards`, `mirror`, `speed`, `snap`,
