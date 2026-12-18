@@ -678,6 +678,24 @@ fn note_transform_before_placement(
     }
 }
 
+/// `mirror` and `snap` read the window of the last placement, and `mix` does not set one. A
+/// script whose only placement is inside `mix` has grains but no window, so these used to be
+/// silent no-ops; say why they changed nothing and where the placement belongs.
+fn note_no_window_for_transform(
+    notes: &mut Vec<String>,
+    cycle: Option<Cycle>,
+    list: &[Edit],
+    i: usize,
+    written: &str,
+) {
+    if cycle.is_none() && !list.is_empty() {
+        notes.push(format!(
+            "'{written}' (statement {}): no window outside mix, so it changes nothing; put a placement (grid, euclid, pat or poly) before it, or write it inside the mix quotes",
+            i + 1
+        ));
+    }
+}
+
 /// The script's statements in order. `start.seed` is the seed the stream starts from (0 for a
 /// script, the enclosing script's seed for a `mix`), and a `seed` statement changes it. `mix`
 /// collects the whole-mix settings of every `stretch` and `band` statement (a `mix` shares them,
@@ -1036,12 +1054,16 @@ fn run(
             "mirror" if s.args.is_empty() => {
                 if list.is_empty() {
                     note_transform_before_placement(notes, script, i, "mirror");
+                } else {
+                    note_no_window_for_transform(notes, cycle, &list, i, "mirror");
                 }
                 mirror(&mut list, cycle, total_ms);
             }
             "snap" if s.args.is_empty() => {
                 if list.is_empty() {
                     note_transform_before_placement(notes, script, i, "snap");
+                } else {
+                    note_no_window_for_transform(notes, cycle, &list, i, "snap");
                 }
                 snap(&mut list, cycle);
             }
@@ -3686,6 +3708,41 @@ mod tests {
             ),
             "{inner:?}"
         );
+    }
+
+    #[test]
+    fn mirror_and_snap_after_mix_only_say_there_is_no_window() {
+        // A mix layer adds grains but does not set the window; without a placement outside the
+        // quotes `mirror` and `snap` have nothing to reflect or snap to. They used to leave the
+        // list alone silently; name the statement and where the placement belongs.
+        for (script, written) in [
+            ("mix \"pat x.x.\" | mirror", "mirror"),
+            ("mix \"pat x.x.\" | snap", "snap"),
+        ] {
+            let plain = evaluate(&parse("mix \"pat x.x.\""), 500.0, 2000.0);
+            let (edits, notes) = evaluate_with_notes(&parse(script), 500.0, 2000.0, &[]);
+            assert_eq!(edits, plain, "`{script}` still leaves the list alone");
+            assert_eq!(notes.len(), 1, "one note for `{script}`: {notes:?}");
+            assert!(
+                notes[0].contains(&format!(
+                    "'{written}' (statement 2): no window outside mix, so it changes nothing"
+                )),
+                "{notes:?}"
+            );
+        }
+        // A placement outside the quotes sets the window, so both apply and stay quiet.
+        for script in [
+            "grid 1 | mix \"pat x.x.\" | mirror",
+            "grid 1 | mix \"pat x.x.\" | snap",
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(script), 500.0, 2000.0, &[]);
+            assert!(notes.is_empty(), "`{script}`: {notes:?}");
+        }
+        // Inside the quotes the layer's own placement sets its window, so both work quietly.
+        for script in ["mix \"pat x.x. | mirror\"", "mix \"pat x.x. | snap\""] {
+            let (_, notes) = evaluate_with_notes(&parse(script), 500.0, 2000.0, &[]);
+            assert!(notes.is_empty(), "`{script}`: {notes:?}");
+        }
     }
 
     #[test]
