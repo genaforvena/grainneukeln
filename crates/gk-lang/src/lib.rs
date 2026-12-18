@@ -630,6 +630,16 @@ pub fn evaluate_with_notes(
     evaluate_with_band(script, beat_ms, total_ms, onsets).0
 }
 
+/// A stretch factor shown in a note: plain decimal for ordinary sizes, scientific notation for
+/// extremes, so `stretch 1e300` names `1e300` instead of a 301-digit literal.
+fn format_factor(v: f64) -> String {
+    if v != 0.0 && (v.abs() >= 1e12 || v.abs() < 1e-9) {
+        format!("{v:e}")
+    } else {
+        format!("{v}")
+    }
+}
+
 /// As `evaluate_with_notes`, and the band the script set (`band LOW HIGH`; `band raw` turns it off):
 /// the renderer applies it to each grain, since a band is not part of an edit's position.
 pub fn evaluate_with_band(
@@ -677,7 +687,7 @@ pub fn evaluate_with_band(
         };
         notes.push(format!(
             "stretch {}: {piled} {word} now {verb} at 0 ms; the grains pile up (a smaller factor keeps them apart)",
-            mix.stretch
+            format_factor(mix.stretch)
         ));
     } else if list.is_empty()
         && total_ms.round() > 0.0
@@ -690,7 +700,7 @@ pub fn evaluate_with_band(
         // (oracle edge on #2677: an 8-sample 0.36 ms WAV with `stretch 1` said "stretch 1").
         notes.push(format!(
             "stretch {}: every start time in this {} ms source lands on 0 ms; the grains pile up (a smaller factor keeps them apart)",
-            mix.stretch,
+            format_factor(mix.stretch),
             total_ms.round() as i64
         ));
     }
@@ -2829,6 +2839,13 @@ mod tests {
             &[],
         );
         assert!(calm.is_empty(), "{calm:?}");
+        // A huge factor is named compactly, not expanded to a 301-digit literal.
+        let (_, huge) = evaluate_with_notes(&parse("stretch 1e300"), 500.0, 2000.0, &[]);
+        assert_eq!(huge.len(), 1, "{huge:?}");
+        assert!(
+            huge[0].starts_with("stretch 1e300: every start time"),
+            "{huge:?}"
+        );
     }
 
     #[test]

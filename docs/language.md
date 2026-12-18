@@ -364,7 +364,8 @@ A factor so large that grains that started after 0 ms land on 0 ms gives a note 
 piles every grain at 0 ms): the grains pile up, and gk says so. A factor that would send every start
 time in the source to 0 ms gives the same pile-up note even with no placement (`stretch 10000` on a
 2 s source), naming the factor before the missing-placement refusal; a source whose own rounded
-length is 0 ms (under about 0.5 ms) is not blamed on the factor. Status: written in gk-lang: each start
+length is 0 ms (under about 0.5 ms) is not blamed on the factor. An extreme factor (`>= 1e12` or
+`< 1e-9`) is named in scientific notation (`stretch 1e300`), not as a long digit string. Status: written in gk-lang: each start
 time is divided by R once, after rounding. Several stretches multiply. A stretched grain does not also
 play longer (its length stays the `slice`/`speed` result; use `speed` to change grain length),
 except a filled slot, whose fill is divided too so the grain stays covering its slot (`grid N fill`).
