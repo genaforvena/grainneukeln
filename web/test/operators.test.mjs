@@ -31,4 +31,26 @@ assert.ok(bad.some((l) => l.includes("backwards") && l.includes("0 to 1")), `bac
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 assert.ok(!html.includes("backwards 2"), "index.html has no backwards 2 example");
 
+// Every operator gk's page shows has a card, and the cards teach the real syntax:
+// grid N is beats per window (not a divisor), slice sets grain length, gain is the
+// 16th operator (the page once showed an empty gain card and the explainer called it
+// unknown).
+const OPERATORS = [
+  "grid", "slice", "pick", "euclid", "pat", "poly", "mute", "backwards",
+  "mirror", "mix", "band", "gain", "ss", "speed", "snap", "stretch",
+];
+assert.deepEqual(Object.keys(OP_TEXT).sort(), [...OPERATORS].sort(), "every operator has card text");
+assert.ok(OP_TEXT.grid.includes("grid 2") && !OP_TEXT.grid.includes("DIV"), `grid card: ${OP_TEXT.grid}`);
+assert.ok(OP_TEXT.slice.includes("slice 250"), `slice card: ${OP_TEXT.slice}`);
+assert.ok(OP_TEXT.gain.includes("gain 0.5"), `gain card: ${OP_TEXT.gain}`);
+
+// The explainer accepts gain (scale) and refuses gain 0, and describes stretch as
+// moving grain starts rather than stretching the whole take.
+const gainLines = explainScript("grid 1 | gain 0.5", null);
+assert.ok(gainLines.every((l) => !l.includes("I don't know") && !l.includes("dropped")), gainLines.join(" | "));
+assert.ok(gainLines[1].includes("gain 0.5") && gainLines[1].includes("scaled"), gainLines[1]);
+assert.ok(explainScript("grid 1 | gain 0", null)[1].includes("dropped"), "gain 0 dropped");
+const stretchLine = explainScript("grid 1 | stretch 0.7", null)[1];
+assert.ok(stretchLine.includes("start times") && !stretchLine.includes("whole take"), stretchLine);
+
 console.log("operators.test: ok");

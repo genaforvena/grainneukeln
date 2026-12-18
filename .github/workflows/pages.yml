@@ -36,8 +36,11 @@ jobs:
           ./wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen \
             --target web --out-dir web/pkg --out-name gk_web \
             target/wasm32-unknown-unknown/release/gk_web.wasm
-      - name: node test (state helpers)
-        run: node web/test/state.test.mjs
+      - name: node test (state helpers, operator cards, examples and explainer)
+        run: |
+          node web/test/state.test.mjs
+          node web/test/operators.test.mjs
+          node web/test/examples-explain.test.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

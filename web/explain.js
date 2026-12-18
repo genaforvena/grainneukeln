@@ -10,7 +10,8 @@
 
 export const KNOWN = new Set([
   "seed", "grid", "slice", "pick", "euclid", "pat", "poly", "mute",
-  "backwards", "mirror", "mix", "band", "speed", "ss", "snap", "stretch",
+  "backwards", "mirror", "mix", "band", "gain", "speed", "ss", "snap",
+  "stretch",
 ]);
 
 // Statement splitting mirrors the language: `|` and newlines separate, a `#`
@@ -151,6 +152,13 @@ export function explainScript(script, result) {
       case "band":
         lines.push(`band ${args.join(" ")}: the grains are filtered to that frequency band.`);
         break;
+      case "gain": {
+        const g = num(args[0]);
+        lines.push(g != null && g > 0
+          ? `gain ${args[0]}: each grain's level is scaled by ${g} before the layers are mixed (the whole export is still loudness-normalised, so this changes balance within a mix).`
+          : `\u201C${seg}\u201D: gain takes one positive number (gain 0.5); this is dropped.`);
+        break;
+      }
       case "speed": case "ss": {
         const f = num(args[0]);
         lines.push(f != null ? `speed ${args[0]}: grains play at ${f}× speed (${f < 1 ? "slower and longer" : f > 1 ? "faster and shorter" : "their own length"}).` : `\u201C${seg}\u201D: speed needs a factor like speed 0.9; this is dropped.`);
@@ -161,7 +169,7 @@ export function explainScript(script, result) {
         break;
       case "stretch": {
         const f = num(args[0]);
-        lines.push(f != null && f > 0 ? `stretch ${args[0]}: the whole take's timing is scaled by ${f} (below 1 makes it longer and slower).` : `\u201C${seg}\u201D: stretch needs a factor like stretch 1.3; this is dropped.`);
+        lines.push(f != null && f > 0 ? `stretch ${args[0]}: grain start times are divided by ${f} (below 1 spreads them out and makes the take longer; above 1 bunches them up); grain lengths are unchanged.` : `\u201C${seg}\u201D: stretch needs a factor like stretch 1.3; this is dropped.`);
         break;
       }
       default:
