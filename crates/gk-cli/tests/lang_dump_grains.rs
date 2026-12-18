@@ -158,6 +158,63 @@ fn a_second_dump_grains_flag_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_failed_output_write_leaves_no_grain_log_behind() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-blocked-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let blocker = dir.join("blocker");
+    std::fs::write(&blocker, b"x").expect("write blocker file");
+    let out = blocker.join("out.wav");
+    let log = dir.join("grains.txt");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("cannot write"), "{stderr:?}");
+    assert!(!log.exists(), "a failed render must not leave a grain log");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failed_grain_log_write_leaves_no_audio_behind() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-blocked-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let blocker = dir.join("blocker");
+    std::fs::write(&blocker, b"x").expect("write blocker file");
+    let out = dir.join("out.wav");
+    let log = blocker.join("grains.txt");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("-e")
+        .arg("grid 1 | pat tresillo")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("cannot write grain log"), "{stderr:?}");
+    assert!(!out.exists(), "a failed grain log must not leave the WAV");
+    assert!(!dir.join("out.mp3").exists(), "nor the MP3");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_dangling_grain_log_symlink_to_the_output_is_refused() {

@@ -114,6 +114,8 @@ runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dro
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
 for the grain log is created, and a second `--dump-grains` in one command is refused with exit 2 (one log per run).
+The log is written after the WAV/MP3: if the output write fails no log is left behind, and if the log write
+fails the audio just written is removed (exit 3).
 Example:
 `gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Decided out of v1 (oracle, 2026-12-17):** per-stream band ratios (`pr` bands) and a second source (`source2`): one render-wide `band LOW HIGH` (last wins, `band raw` clears it, shared with `mix`), one source per script. The legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`

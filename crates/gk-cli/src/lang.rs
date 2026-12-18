@@ -369,32 +369,12 @@ fn run_script(
     dump: Option<&Path>,
 ) -> Result<Outcome, (u8, String)> {
     let o = gk_eval::run_script(text, source, an, dump.is_some())?;
-    if let Some(path) = dump {
-        if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            if let Err(e) = fs::create_dir_all(dir) {
-                return Err((
-                    3,
-                    format!(
-                        "UNKNOWN: cannot write grain log {}: the directory {} could not be created: {}",
-                        path.display(),
-                        dir.display(),
-                        gk_audio::plain_io(&e)
-                    ),
-                ));
-            }
-        }
-        if let Err(e) = fs::write(path, gk_eval::grain_log(&o.edits)) {
-            return Err((
-                3,
-                format!(
-                    "UNKNOWN: cannot write grain log {}: {}",
-                    path.display(),
-                    gk_audio::plain_io(&e)
-                ),
-            ));
-        }
-    }
-    let (wav, summary) = write_wav_mp3(out, o.audio, o.grains)?;
+    let (wav, summary) = write_wav_mp3_and_dump(
+        out,
+        o.audio,
+        o.grains,
+        dump.map(|path| (path, gk_eval::grain_log(&o.edits))),
+    )?;
     Ok(Outcome {
         wav,
         grains: o.grains,
@@ -445,6 +425,52 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
         }
     }
     matches!((norm(a, 0), norm(b, 0)), (Some(x), Some(y)) if x == y)
+}
+
+/// Level, quantise, write the WAV and its MP3, then write the optional grain log. The log is
+/// written only after the audio succeeds, so a failed render leaves no log behind; if the log
+/// itself fails, the audio just written is removed so a failed run leaves neither half.
+pub(crate) fn write_wav_mp3_and_dump(
+    out: &Path,
+    audio: Audio,
+    grains: usize,
+    dump: Option<(&Path, String)>,
+) -> Result<(PathBuf, String), (u8, String)> {
+    let (wav, summary) = write_wav_mp3(out, audio, grains)?;
+    if let Some((path, content)) = dump {
+        if let Err((code, msg)) = write_grain_log(path, &content) {
+            let _ = fs::remove_file(&wav);
+            let _ = fs::remove_file(wav.with_extension("mp3"));
+            return Err((code, msg));
+        }
+    }
+    Ok((wav, summary))
+}
+
+fn write_grain_log(path: &Path, content: &str) -> Result<(), (u8, String)> {
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = fs::create_dir_all(dir) {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write grain log {}: the directory {} could not be created: {}",
+                    path.display(),
+                    dir.display(),
+                    gk_audio::plain_io(&e)
+                ),
+            ));
+        }
+    }
+    fs::write(path, content).map_err(|e| {
+        (
+            3,
+            format!(
+                "UNKNOWN: cannot write grain log {}: {}",
+                path.display(),
+                gk_audio::plain_io(&e)
+            ),
+        )
+    })
 }
 
 pub(crate) fn write_wav_mp3(

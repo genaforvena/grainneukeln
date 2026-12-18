@@ -172,3 +172,50 @@ fn a_huge_tempo_is_refused_instead_of_writing_an_empty_file() {
     assert!(!base.join("out.mp3").exists(), "nothing written");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn a_failed_output_write_leaves_no_grain_log_behind() {
+    let base = temp_base("blocked-out");
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").expect("write blocker file");
+    let src = base.join("src.wav");
+    write_silent_wav(&src, 22050);
+    let out = blocker.join("out.wav");
+    let log = base.join("grains.txt");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("lib")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("cannot write"), "{stderr:?}");
+    assert!(!log.exists(), "a failed render must not leave a grain log");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_failed_grain_log_write_leaves_no_audio_behind() {
+    let base = temp_base("blocked-log");
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").expect("write blocker file");
+    let src = base.join("src.wav");
+    write_silent_wav(&src, 22050);
+    let out = base.join("out.wav");
+    let log = blocker.join("grains.txt");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("lib")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(3), "run: {run:?}");
+    assert!(!out.exists(), "a failed grain log must not leave the WAV");
+    assert!(!base.join("out.mp3").exists(), "nor the MP3");
+    let _ = std::fs::remove_dir_all(&base);
+}

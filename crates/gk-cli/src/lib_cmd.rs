@@ -4,7 +4,6 @@
 //! legacy three-column log (`--dump-grains`). Writes the WAV and MP3 beside it through the same
 //! level-and-write path as `gk -e`.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -520,18 +519,7 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if let Some(path) = &args.dump {
-        if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            if let Err(e) = fs::create_dir_all(dir) {
-                eprintln!(
-                    "UNKNOWN: cannot write grain log {}: the directory {} could not be created: {}",
-                    path.display(),
-                    dir.display(),
-                    gk_audio::plain_io(&e)
-                );
-                return ExitCode::from(3);
-            }
-        }
+    let log = args.dump.as_ref().map(|_| {
         let mut log = String::new();
         for e in &edits {
             log.push_str(&format!(
@@ -541,16 +529,14 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
                 u8::from(e.reversed)
             ));
         }
-        if let Err(e) = fs::write(path, log) {
-            eprintln!(
-                "UNKNOWN: cannot write grain log {}: {}",
-                path.display(),
-                gk_audio::plain_io(&e)
-            );
-            return ExitCode::from(3);
-        }
-    }
-    match crate::lang::write_wav_mp3(Path::new(&args.out), audio, edits.len()) {
+        log
+    });
+    match crate::lang::write_wav_mp3_and_dump(
+        Path::new(&args.out),
+        audio,
+        edits.len(),
+        args.dump.as_deref().zip(log),
+    ) {
         Ok((_, summary)) => {
             println!("{summary}");
             ExitCode::SUCCESS
