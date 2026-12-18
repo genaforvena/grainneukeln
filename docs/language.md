@@ -581,7 +581,9 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
 
 OUT writes the matching WAV and MP3, refuses to overwrite the source or output, creates a missing folder,
 and rejects an unknown `--flag` with exit 2, as `gk -e` does. An empty source (0 frames) is refused with
-exit 2 (`the source has no audio (0 frames) ...`) instead of writing a padded 1 ms grain.
+exit 2 (`the source has no audio (0 frames) ...`) instead of writing a padded 1 ms grain; a source shorter
+than 0.5 ms (e.g. 1 frame, whose length rounds to 0 ms) is refused the same way
+(`the source is shorter than 0.5 ms ...`) instead of padding it into a 1 ms grain.
 
 ```
 gk lib song.mp3 out.wav                              # sim, 6 clusters (bot ls)

@@ -418,6 +418,17 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
     }
     let rate = source.sample_rate;
     let total_ms = pydub_len_ms(source.frames(), rate);
+    if total_ms == 0 {
+        // A 1-frame source has audio, but under half a millisecond it rounds to 0 ms like an empty
+        // one; do not pad it into a 1 ms grain with a misleading `source (0 ms)` note.
+        eprintln!(
+            "the source is shorter than 0.5 ms ({} frame{} at {} Hz), so there is nothing to mix; nothing written",
+            source.frames(),
+            if source.frames() == 1 { "" } else { "s" },
+            rate
+        );
+        return ExitCode::from(2);
+    }
     let (_tempo, frames) = {
         let mono = gk_onset::mono(&source.samples, source.channels);
         let env = gk_onset::beat_onset_envelope(&mono, rate);
@@ -440,7 +451,7 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
     // Match the script's `slice`: a grain longer than the source plays to the source's end.
     // Without the clamp a huge --slice plans a buffer of that length (`999999999999` asks for
     // exabytes and aborts the process).
-    let grain_len_ms = requested_len_ms.min(total_ms.max(1));
+    let grain_len_ms = requested_len_ms.min(total_ms);
     if requested_len_ms > total_ms {
         eprintln!(
             "note: --slice {requested_len_ms} ms is longer than the source ({total_ms} ms); it plays to the source's end"

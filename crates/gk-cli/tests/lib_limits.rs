@@ -85,6 +85,34 @@ fn an_empty_source_is_refused_instead_of_writing_a_padded_silent_grain() {
 }
 
 #[test]
+fn a_sub_millisecond_source_is_refused_instead_of_writing_a_padded_grain() {
+    let base = temp_base("sub-ms");
+    let src = base.join("one-frame.wav");
+    write_silent_wav(&src, 1);
+    let out = base.join("out.wav");
+    let log = base.join("grains.txt");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("lib")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    assert_eq!(run.status.code(), Some(2), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("shorter than 0.5 ms") && stderr.contains("nothing written"),
+        "{stderr:?}"
+    );
+    assert!(!stderr.contains("longer than the source"), "{stderr:?}");
+    assert!(!out.exists(), "nothing written");
+    assert!(!base.join("out.mp3").exists(), "nothing written");
+    assert!(!log.exists(), "the grain log is not written");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn a_tiny_speed_is_refused_before_stretching() {
     let base = temp_base("speed");
     let run = run_lib(&base, &["--speed", "0.000001"]);
