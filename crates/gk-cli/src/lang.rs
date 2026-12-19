@@ -123,7 +123,19 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     let [text_arg, src, out] = positional.as_slice() else {
         // `gk -e 'a' -e 'b' SOURCE OUT` reaches here with the second `-e` as a positional word
         // (only the first is the mode), and a bare usage line did not say what was wrong.
-        if positional.iter().any(|w| w == "-e" || w == "run") {
+        let has_e = positional.iter().any(|w| w == "-e");
+        let has_run = positional.iter().any(|w| w == "run");
+        if mode == "run" && has_e {
+            // `gk run -e 'grid 4 | pat clave' SRC OUT`: run takes a file, not an inline script
+            // (novice PROGRAM #2797: the old text told the user to join statements already joined).
+            eprintln!(
+                "run takes a script file path, not -e: -e already holds a script, so drop run (gk -e 'SCRIPT' SOURCE OUT.wav)"
+            );
+        } else if mode == "-e" && has_run {
+            eprintln!(
+                "-e already holds a script; run takes a script file path, so use one or the other (gk -e 'SCRIPT' SOURCE OUT.wav or gk run FILE SOURCE OUT.wav)"
+            );
+        } else if has_e || has_run {
             eprintln!(
                 "one script per gk: write both statements in one script, joined with | or a newline"
             );

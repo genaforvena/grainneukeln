@@ -65,6 +65,26 @@ fn second_e_says_one_script_per_gk() {
 }
 
 #[test]
+fn run_with_e_says_drop_run_not_join_statements() {
+    // Novice PROGRAM #2797: the script already uses |, so the duplicate-script hint was nonsense.
+    let (code, err) = run("run-e", &["run", "-e", "grid 4 | pat clave"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("drop run"), "{err}");
+    assert!(err.contains("not -e"), "{err}");
+    assert!(!err.contains("one script per gk"), "{err}");
+    assert!(!err.contains("usage:"), "{err}");
+}
+
+#[test]
+fn e_with_run_says_use_one_or_the_other() {
+    let (code, err) = run("e-run", &["-e", "grid 2", "run", "script.gk"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("use one or the other"), "{err}");
+    assert!(!err.contains("one script per gk"), "{err}");
+    assert!(!err.contains("usage:"), "{err}");
+}
+
+#[test]
 fn unknown_flag_after_out_is_rejected_not_written() {
     // Novice PROGRAM #2614: `--bogus` after OUT was silently taken as the output name
     // (`--bogus.wav`, exit 0) instead of the amc form's unknown-flag rejection.
