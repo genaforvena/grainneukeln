@@ -133,6 +133,35 @@ fn missing_out_with_trailing_separator_writes_stem_not_hidden_files() {
 }
 
 #[test]
+fn dotfile_wav_and_mp3_out_names_keep_their_name_and_swap_the_other() {
+    for (out_name, wav_name, mp3_name, forbidden) in [
+        (".wav", ".wav", ".mp3", ".wav.wav"),
+        (".mp3", ".wav", ".mp3", ".mp3.wav"),
+    ] {
+        let (dir, src) = setup(out_name.trim_start_matches('.'));
+        let out = dir.join(out_name);
+        let run = gk(&[
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out.as_os_str(),
+        ]);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let wav_exists = dir.join(wav_name).exists();
+        let mp3_exists = dir.join(mp3_name).exists();
+        let forbidden_exists = dir.join(forbidden).exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            run.status.success(),
+            "render failed for {out_name}: {stderr}"
+        );
+        assert!(wav_exists, "{wav_name} written for OUT {out_name}");
+        assert!(mp3_exists, "{mp3_name} written for OUT {out_name}");
+        assert!(!forbidden_exists, "{forbidden} must not be written");
+    }
+}
+
+#[test]
 fn empty_out_dump_and_outdir_are_refused_without_writing() {
     let (dir, src) = setup("empty");
     let cli = env!("CARGO_BIN_EXE_gk");

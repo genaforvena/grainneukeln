@@ -502,6 +502,13 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     // A trailing separator on a missing name (`newdir/`) is not a file stem: without trimming,
     // appending `.wav` writes hidden `newdir/.wav`. Components also normalises a trailing `/.`.
     let base = out.components().as_path();
+    // Rust's Path::extension treats a bare dotfile (`.wav`) as having no extension, though its
+    // name ends in `.wav`; name the pair directly so OUT `.wav` keeps `.wav` and gets `.mp3`.
+    match base.file_name().and_then(|n| n.to_str()) {
+        Some(".wav") => return (base.to_path_buf(), base.with_file_name(".mp3")),
+        Some(".mp3") => return (base.with_file_name(".wav"), base.to_path_buf()),
+        _ => {}
+    }
     match base.extension().and_then(|x| x.to_str()) {
         Some("wav") => (base.to_path_buf(), base.with_extension("mp3")),
         Some("mp3") => (base.with_extension("wav"), base.to_path_buf()),
