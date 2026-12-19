@@ -526,6 +526,18 @@ pub fn run(words: &[String]) -> ExitCode {
             args.slice_written
         );
     }
+    // A grain shorter than one sample at a low sample rate (e.g. a 1 ms slice at 400 Hz) would
+    // render zero frames while the run still exits 0 with an empty WAV/MP3; refuse it instead,
+    // like a slice that rounds to 0 ms.
+    let slot_frames = gk_mix::ms_to_frames(grain_len_ms, rate);
+    if slot_frames == 0 {
+        eprintln!(
+            "--slice {} is {grain_len_ms} ms, shorter than one frame at {rate} Hz ({} ms); use a larger slice",
+            args.slice_written,
+            1000.0 / rate as f64
+        );
+        return ExitCode::from(2);
+    }
     let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
     if positions.len() < 4usize.max(args.clusters) {
         println!(
@@ -553,13 +565,7 @@ pub fn run(words: &[String]) -> ExitCode {
                 ..e
             })
             .collect();
-    if let Err(msg) = check_stretch_limits(
-        rate,
-        gk_mix::ms_to_frames(grain_len_ms, rate),
-        edits.len(),
-        args.speed,
-        args.tempo,
-    ) {
+    if let Err(msg) = check_stretch_limits(rate, slot_frames, edits.len(), args.speed, args.tempo) {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }

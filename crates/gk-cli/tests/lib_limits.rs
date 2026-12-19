@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn write_silent_wav(path: &Path, frames: u32) {
+    write_silent_wav_at(path, frames, 22050);
+}
+
+fn write_silent_wav_at(path: &Path, frames: u32, rate: u32) {
     let data_len = frames * 2;
     let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
     b.extend_from_slice(b"RIFF");
@@ -14,8 +18,8 @@ fn write_silent_wav(path: &Path, frames: u32) {
     b.extend_from_slice(&16u32.to_le_bytes());
     b.extend_from_slice(&1u16.to_le_bytes());
     b.extend_from_slice(&1u16.to_le_bytes());
-    b.extend_from_slice(&22050u32.to_le_bytes());
-    b.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+    b.extend_from_slice(&rate.to_le_bytes());
+    b.extend_from_slice(&(rate * 2).to_le_bytes());
     b.extend_from_slice(&2u16.to_le_bytes());
     b.extend_from_slice(&16u16.to_le_bytes());
     b.extend_from_slice(b"data");
@@ -72,6 +76,36 @@ fn a_slice_that_rounds_to_zero_ms_is_refused_before_rendering() {
             "{tag}: {stderr:?}"
         );
         assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+        assert!(!base.join("out.mp3").exists(), "{tag}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_slice_shorter_than_one_frame_at_a_low_rate_is_refused_instead_of_writing_empty_audio() {
+    let base = temp_base("slice-zero-frames");
+    let out = base.join("out.wav");
+    for (tag, frames, rate, flag) in [
+        ("default at 1 Hz", 1, 1, "*1"),
+        ("1 ms at 400 Hz", 400, 400, "1ms"),
+    ] {
+        let src = base.join(format!("src-{frames}.wav"));
+        write_silent_wav_at(&src, frames, rate);
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .arg("lib")
+            .arg(&src)
+            .arg(&out)
+            .args(["--slice", flag])
+            .output()
+            .expect("the CLI runs");
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            stderr.contains(&format!("shorter than one frame at {rate} Hz"))
+                && stderr.contains(&format!("--slice {flag}")),
+            "{tag}: {stderr:?}"
+        );
+        assert!(!out.exists(), "{tag}: nothing written");
         assert!(!base.join("out.mp3").exists(), "{tag}: nothing written");
     }
     let _ = std::fs::remove_dir_all(&base);
