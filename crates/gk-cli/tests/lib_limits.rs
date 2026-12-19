@@ -78,6 +78,38 @@ fn a_slice_that_rounds_to_zero_ms_is_refused_before_rendering() {
 }
 
 #[test]
+fn a_non_finite_slice_form_names_finiteness_and_huge_forms_keep_the_written_text() {
+    let base = temp_base("slice-forms");
+    for (tag, flag, want) in [
+        (
+            "divisor",
+            "/1e309",
+            "divisor must be a finite positive number",
+        ),
+        (
+            "times",
+            "*1e309",
+            "beat count must be a finite positive number",
+        ),
+    ] {
+        let run = run_lib(&base, &["--slice", flag]);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
+        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+    }
+    let run = run_lib(&base, &["--slice", "*1e300"]);
+    assert!(run.status.success(), "huge slice clamps: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("note: --slice *1e300 is longer than the source (1000 ms)")
+            && !stderr.contains("9223372036854775807"),
+        "{stderr:?}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn an_empty_source_is_refused_instead_of_writing_a_padded_silent_grain() {
     let base = temp_base("empty");
     let src = base.join("empty.wav");

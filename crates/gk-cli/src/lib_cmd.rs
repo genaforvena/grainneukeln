@@ -148,7 +148,12 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     let n: f64 = d
                         .parse()
                         .map_err(|_| format!("--slice form {v:?} is not /N"))?;
-                    if !n.is_finite() || n <= 0.0 {
+                    if !n.is_finite() {
+                        return Err(format!(
+                            "--slice {v:?}: divisor must be a finite positive number"
+                        ));
+                    }
+                    if n <= 0.0 {
                         return Err(format!("--slice {v:?}: divisor must be positive"));
                     }
                     Slice::Divide(n)
@@ -156,7 +161,12 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     let n: f64 = m
                         .parse()
                         .map_err(|_| format!("--slice form {v:?} is not *N"))?;
-                    if !n.is_finite() || n <= 0.0 {
+                    if !n.is_finite() {
+                        return Err(format!(
+                            "--slice {v:?}: beat count must be a finite positive number"
+                        ));
+                    }
+                    if n <= 0.0 {
                         return Err(format!("--slice {v:?}: beat count must be positive"));
                     }
                     Slice::Times(n)
@@ -495,7 +505,8 @@ pub fn run(words: &[String]) -> ExitCode {
     let grain_len_ms = requested_len_ms.min(total_ms);
     if requested_len_ms > total_ms {
         eprintln!(
-            "note: --slice {requested_len_ms} ms is longer than the source ({total_ms} ms); it plays to the source's end"
+            "note: --slice {} is longer than the source ({total_ms} ms); it plays to the source's end",
+            args.slice_written
         );
     }
     let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
