@@ -1066,7 +1066,35 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
         walk(&mut cur, &abs, 0)?;
         Some(cur)
     }
-    matches!((norm(a), norm(b)), (Some(x), Some(y)) if x == y)
+    match (norm(a), norm(b)) {
+        (Some(x), Some(y)) => same_spelling(&x, &y, cfg!(any(windows, target_os = "macos"))),
+        _ => false,
+    }
+}
+
+/// Compare two normalised paths as the target filesystem would. Windows and default macOS
+/// volumes are case-insensitive, so `out.MP3` and `out.mp3` name one file even before either
+/// exists; a byte-only check let `--dump-grains out.MP3` pass preflight and then replace the
+/// render's own MP3 on those targets. Linux keeps the exact spelling (two distinct files).
+fn same_spelling(a: &Path, b: &Path, case_insensitive: bool) -> bool {
+    if !case_insensitive {
+        return a == b;
+    }
+    let mut ac = a.components();
+    let mut bc = b.components();
+    loop {
+        match (ac.next(), bc.next()) {
+            (None, None) => return true,
+            (Some(x), Some(y)) => {
+                if x.as_os_str().to_string_lossy().to_lowercase()
+                    != y.as_os_str().to_string_lossy().to_lowercase()
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
 }
 
 /// Refuse an OUT or `--dump-grains` path that would replace the script file, or a
@@ -1478,6 +1506,25 @@ fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn case_only_spelling_is_one_file_only_on_case_insensitive_targets() {
+        let dir = temp_dir("case-fold");
+        let lower = dir.join("out.mp3");
+        let upper = dir.join("out.MP3");
+        assert!(
+            same_spelling(&lower, &upper, true),
+            "Windows/macOS fold case"
+        );
+        assert!(
+            !same_spelling(&lower, &upper, false),
+            "Linux keeps out.mp3 and out.MP3 apart"
+        );
+        assert!(!same_spelling(&lower, &dir.join("other.MP3"), true));
+        let sub = dir.join("sub").join("out.MP3");
+        assert!(!same_spelling(&lower, &sub, true));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_script_source_is_recognised_but_search_text_and_existing_paths_are_not() {
