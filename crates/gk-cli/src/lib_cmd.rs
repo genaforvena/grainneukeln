@@ -395,7 +395,9 @@ fn check_stretch_limits(
 }
 
 pub fn run(words: &[String]) -> ExitCode {
-    if words.iter().any(|w| w == "-h" || w == "--help") {
+    // Help is only the first word: `gk lib -- src.wav --help` puts `--help` after `--`, where every
+    // word is a literal positional path (same rule as `gk -e`, `gk run` and `gk repl`).
+    if matches!(words.first().map(String::as_str), Some("-h" | "--help")) {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }

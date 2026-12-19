@@ -118,6 +118,16 @@ fn dash_prefixed_source_named_like_flags_is_data_after_double_dash() {
         "--tui after -- is a SOURCE, not the removed TUI: {err}"
     );
 
+    // `gk lib` used to scan every word for `-h`/`--help` before parsing, so `-- --help` printed
+    // help instead of taking `--help` as the OUT word (the `--` rule says every later word is a path).
+    write_silent_wav(&dir.join("--libsrc.wav"), 44100);
+    let (code, err) = gk(&dir, &["lib", "--", "--libsrc.wav", "--help"], None);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        dir.join("--help.wav").is_file() && dir.join("--help.mp3").is_file(),
+        "OUT --help after -- is written literally, not read as the help flag: {err}"
+    );
+
     write_silent_wav(&dir.join("--replsrc.wav"), 44100);
     let (code, err) = gk(
         &dir,
