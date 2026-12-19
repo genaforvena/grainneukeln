@@ -158,6 +158,21 @@ fn record_refuses_empty_out_dump_and_script_before_recording() {
             &["--record", "0.1", "-e", ";", "take.wav"],
             "the script placed no grains: add a placement",
         ),
+        (
+            "empty mix layer",
+            &["--record", "0.1", "-e", "mix \"\"", "take.wav"],
+            "the script placed no grains: 'mix \"\"' added no grains",
+        ),
+        (
+            "mix with a dropped inner statement",
+            &["--record", "0.1", "-e", "mix \"bogus 1\"", "take.wav"],
+            "the script placed no grains: 'mix \"bogus 1\"' added no grains",
+        ),
+        (
+            "euclid with zero hits",
+            &["--record", "0.1", "-e", "euclid 0 8", "take.wav"],
+            "the script placed no grains: 'euclid 0 8' has 0 hits (a rest; write hits > 0 for grains)",
+        ),
     ];
     for (tag, args, want) in cases {
         let run = Command::new(env!("CARGO_BIN_EXE_gk"))

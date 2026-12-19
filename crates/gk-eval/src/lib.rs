@@ -293,28 +293,52 @@ pub fn script_is_empty(text: &str) -> bool {
 /// The refusal a script that cannot place any grain earns before a source is read or a take
 /// recorded: the parse notes for its dropped statements followed by the evaluator's own
 /// `the script placed no grains: add a placement ...` line (`bogus 3`, `pick random`, `;`).
-/// `None` when a surviving statement is a placement (`grid`, `euclid`, `pat`, `poly` or `mix`)
-/// or a `slice`, which with no placement fills an implicit two-beat grid (docs/language.md);
-/// these need the source's beat grid to know whether they place anything.
+/// `None` when a surviving statement can place grains (`gk_lang::can_place`): a placement, a
+/// `slice` (which with no placement fills an implicit two-beat grid), a `euclid` with hits > 0,
+/// or a `mix` whose inner script can. Those need the source's beat grid to know whether they
+/// place anything; deterministic empties (`euclid 0 N`, an empty or dropped `mix` layer) are
+/// refused here with the same line the evaluator would print.
 /// Exposed so `gk --record` refuses before opening the mic and creates no `recordings/`.
 pub fn placement_error(text: &str) -> Option<String> {
     let script = gk_lang::parse(text);
-    let has_placement = script.statements.iter().any(|s| {
-        matches!(
-            s.op.as_str(),
-            "grid" | "euclid" | "pat" | "poly" | "mix" | "slice"
-        )
-    });
-    if has_placement {
+    if gk_lang::can_place(&script) {
         return None;
     }
     let mut full = String::new();
     for note in &script.notes {
         full.push_str(&format!("note: {note}\n"));
     }
-    full.push_str(
-        "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written",
-    );
+    let reason = match script
+        .statements
+        .iter()
+        .rev()
+        .find(|s| matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix"))
+    {
+        Some(p) => {
+            let stmt = if p.args.is_empty() {
+                p.op.clone()
+            } else {
+                format!("{} {}", p.op, p.args.join(" "))
+            };
+            if p.op == "euclid"
+                && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0)
+            {
+                format!(
+                    "the script placed no grains: '{stmt}' has 0 hits (a rest; write hits > 0 for grains); nothing written"
+                )
+            } else if p.op == "mix" {
+                format!(
+                    "the script placed no grains: '{stmt}' added no grains; nothing written"
+                )
+            } else {
+                "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
+                    .to_string()
+            }
+        }
+        None => "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
+            .to_string(),
+    };
+    full.push_str(&reason);
     Some(full)
 }
 
@@ -1259,5 +1283,24 @@ mod tests {
         assert!(placement_error("slice 200").is_none());
         assert!(placement_error("slice 200 | pick random").is_none());
         assert!(placement_error("slice 200 | backwards 0.5").is_none());
+        // A surviving placement that is deterministically empty is refused with its own line.
+        let rest = placement_error("euclid 0 8").expect("zero hits place nothing");
+        assert!(
+            rest.contains("the script placed no grains: 'euclid 0 8' has 0 hits (a rest; write hits > 0 for grains); nothing written"),
+            "{rest}"
+        );
+        let empty_mix = placement_error(r#"mix """#).expect("an empty mix layer adds no grains");
+        assert!(
+            empty_mix.contains(
+                "the script placed no grains: 'mix \"\"' added no grains; nothing written"
+            ),
+            "{empty_mix}"
+        );
+        // A mix whose inner script can place (a placement or `slice`) is accepted; a dropped inner
+        // statement is not.
+        assert!(placement_error(r#"mix "grid 1""#).is_none());
+        assert!(placement_error(r#"mix "slice 200""#).is_none());
+        assert!(placement_error(r#"mix "bogus 1""#).is_some());
+        assert!(placement_error(r#"mix "pick random""#).is_some());
     }
 }

@@ -1470,6 +1470,25 @@ fn mix_script(args: &[String]) -> Option<Script> {
     Some(sub)
 }
 
+/// Whether a surviving statement can place grains without knowing the source: a placement, a
+/// `slice` (which with no placement fills an implicit two-beat grid), a `euclid` with hits > 0
+/// (`euclid 0 N` is a deterministic rest), or a `mix` whose inner script can place (an empty or
+/// dropped layer adds none). Used by `gk --record` before opening the mic; a placement that may
+/// still place nothing at a particular source (`pat` hits past the end, `grid` with no beat) is
+/// accepted here and reported after the take.
+pub fn can_place(script: &Script) -> bool {
+    script.statements.iter().any(|s| match s.op.as_str() {
+        "grid" | "pat" | "poly" | "slice" => true,
+        "euclid" => s
+            .args
+            .first()
+            .and_then(|w| w.parse::<i64>().ok())
+            .is_some_and(|k| k > 0),
+        "mix" => mix_script(&s.args).is_some_and(|sub| can_place(&sub)),
+        _ => false,
+    })
+}
+
 /// What a `mix` layer does to the enclosing seed before its own randomness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SeedFate {
