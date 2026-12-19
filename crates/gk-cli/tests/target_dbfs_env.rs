@@ -104,3 +104,15 @@ fn target_dbfs_and_peak_dbfs_environments_change_the_export() {
         "a capped target must say what limited it: {stderr}"
     );
 }
+
+#[test]
+fn a_quiet_target_not_capped_by_the_ceiling_does_not_blame_the_ceiling() {
+    // target -80 with the default -1 peak is limited by int16 sample flooring, not the ceiling;
+    // the note must not claim GRAINNEUKELN_PEAK_DBFS prevented it.
+    let (rms, _peak, stderr) = render_levels("quiet", Some("-80"), None);
+    assert!(rms <= -70.0, "quiet target rendered near -80 dBFS: {rms}");
+    assert!(
+        !stderr.contains("not reached") && !stderr.contains("PEAK_DBFS"),
+        "uncapped quiet target must not blame the peak ceiling: {stderr}"
+    );
+}

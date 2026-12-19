@@ -109,14 +109,22 @@ mod gain_tests {
 /// Python `normalize_loudness(seg)` with the module defaults overridable by
 /// `GRAINNEUKELN_TARGET_DBFS` and `GRAINNEUKELN_PEAK_DBFS`: target RMS, peak ceiling, gain in place.
 /// Silence is left as it is. Returns a note for stderr when an explicit target could not be reached
-/// because the peak ceiling capped the gain (novice PROGRAM #2742).
+/// because the peak ceiling capped the gain (novice PROGRAM #2742); a quiet target that is not
+/// capped misses only through int16 sample flooring and gets no misleading ceiling note.
 pub fn normalize_loudness_with_note(samples: &mut [f32]) -> Option<String> {
     let target_override = env_override("GRAINNEUKELN_TARGET_DBFS");
     let target = target_override.unwrap_or(TARGET_DBFS);
     let peak = env_level("GRAINNEUKELN_PEAK_DBFS", PEAK_DBFS);
+    let rms_before = rms_dbfs(samples);
     let gain = normalize_gain_db(samples, target, peak)?;
     apply_gain_db(samples, gain);
     let target_override = target_override?;
+    // Only the peak ceiling can explain an unreached target. A quiet target that is not capped
+    // still misses by a fraction of a dB because int16 `audioop.mul` floors each sample, so
+    // do not blame the ceiling there (`GRAINNEUKELN_TARGET_DBFS=-80` with default peak).
+    if gain >= target - rms_before {
+        return None;
+    }
     let achieved = rms_dbfs(samples);
     if (achieved - target).abs() <= 0.05 {
         return None;
