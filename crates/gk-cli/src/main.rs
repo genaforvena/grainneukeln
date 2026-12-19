@@ -253,11 +253,10 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 return ExitCode::from(code);
             }
         }
-        // `run -` reads the script from stdin; read it here and pass the text inline so the
-        // evaluator does not wait for a second EOF, and an empty script is refused before the take.
-        let (run_mode, script_arg, check_text) = if mode == "-e" {
-            ("-e".to_string(), script.to_string(), script.to_string())
-        } else if script == "-" {
+        // `-e -` and `run -` read the script from stdin; read it here and pass the text inline so
+        // the evaluator does not wait for a second EOF, and an empty or placement-free script is
+        // refused before the take.
+        let (run_mode, script_arg, check_text) = if script == "-" {
             match std::io::read_to_string(std::io::stdin()) {
                 Ok(text) => {
                     let arg = text.clone();
@@ -271,6 +270,8 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             }
+        } else if mode == "-e" {
+            ("-e".to_string(), script.to_string(), script.to_string())
         } else {
             match fs::read_to_string(script) {
                 Ok(text) => ("run".to_string(), script.to_string(), text),

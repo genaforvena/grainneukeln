@@ -127,6 +127,7 @@ leaves existing audio untouched, and a failed output write leaves no log and rem
 Example:
 `gk -e 'grid 1 | pat tresillo | snap' song.mp3 out/tres.wav`. **Decided out of v1 (oracle, 2026-12-17):** per-stream band ratios (`pr` bands) and a second source (`source2`): one render-wide `band LOW HIGH` (last wins, `band raw` clears it, shared with `mix`), one source per script. The legacy `amc` command line was removed on 2026-12-16, so the script forms in the table below are the only surface.
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
+(the same holds with `--record`: `gk --record -e - OUT.wav` and `gk --record run - OUT.wav` read the script before the mic opens, so a bad script refuses before a take is recorded)
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
 `--` ends options in `gk -e`, `gk run`, `gk repl` and `gk lib`: every word after it is taken as a
 positional path, even one that starts with `-` (`gk -e 'grid 2' -- --song.wav --out.wav`). An

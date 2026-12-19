@@ -2,6 +2,7 @@
 //! tip (novice PROGRAM #1912). The tip suggested `-- -e`, which lands in the amc grammar as an
 //! unsupported command, so a user following it hit a second error.
 
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
@@ -256,6 +257,63 @@ fn record_refuses_empty_out_dump_and_script_before_recording() {
             "{tag}: must not create a take directory"
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn record_dash_e_dash_reads_the_script_from_stdin_before_the_mic() {
+    let dir = std::env::temp_dir().join(format!("gk-record-stdin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&dir)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "-", "take.wav"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run the CLI");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"grid 1\n")
+        .expect("write the script");
+    let run = child.wait_with_output().expect("the run ends");
+    let err = String::from_utf8_lossy(&run.stderr);
+    // The stdin script is parsed as `grid 1`; with no capture backend the run stops at the mic
+    // instead of dropping `-` as an unknown operator. A bad stdin script is refused before the mic.
+    assert!(
+        err.contains("Record failed: no capture backend"),
+        "stdin script was not read before the mic: {err}"
+    );
+    assert!(
+        !err.contains("unknown operator '-'"),
+        "the stdin placeholder was evaluated as a script: {err}"
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&dir)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "-", "take.wav"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run the CLI");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"bogus 3\n")
+        .expect("write the script");
+    let run = child.wait_with_output().expect("the run ends");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "bad stdin script: {run:?}");
+    assert!(
+        err.contains("the script placed no grains"),
+        "bad stdin script was not checked before the mic: {err}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
