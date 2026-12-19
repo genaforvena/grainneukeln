@@ -178,6 +178,17 @@ fn record_refuses_empty_out_dump_and_script_before_recording() {
             &["--record", "0.1", "-e", "euclid 0 8", "take.wav"],
             "the script placed no grains: 'euclid 0 8' has 0 hits (a rest; write hits > 0 for grains)",
         ),
+        (
+            "mute removes every grain",
+            &[
+                "--record",
+                "0.1",
+                "-e",
+                "pat x... | mute 1",
+                "take.wav",
+            ],
+            "mute removed every grain: nothing to write",
+        ),
     ];
     for (tag, args, want) in cases {
         let run = Command::new(env!("CARGO_BIN_EXE_gk"))

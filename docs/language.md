@@ -455,11 +455,12 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin) before
   opening the mic or creating `recordings/`. A non-empty script whose surviving statements cannot
   place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`,
-  or a `slice` after such a placement — a `slice` fills the implicit grid only when no placement
-  statement survives) is refused the same way with its parse notes and the evaluator's
-  `the script placed no grains: ...`
-  line (a zero-hit `euclid` or empty `mix` names itself; otherwise `add a placement ...`), because
-  it could only drop its statements after the take. A missing OUT name with a trailing separator
+  a placement that empties itself like `pat x... | mute 1` or `grid 2 | mute 1`, or a `slice`
+  after such a placement — a `slice` fills the implicit grid only when no placement statement
+  survives) is refused the same way with its parse notes and the evaluator's
+  `the script placed no grains: ...` line, or `mute removed every grain: nothing to write` when
+  the `mute` removed every placement (a zero-hit `euclid` or empty `mix` names itself; otherwise
+  `add a placement ...`), because it could only drop its statements after the take. A missing OUT name with a trailing separator
   (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`
   inside it.
 - `gk --record SECONDS` accepts only `0 < SECONDS <= 3600` (a take longer than one hour is

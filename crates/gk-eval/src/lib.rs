@@ -167,25 +167,9 @@ pub fn run_script_window(
         mut notes,
     } = evaluate(text, source, an)?;
     if edits.is_empty() {
-        // Same script without its `mute` statements: if that places grains, mute removed them all.
         let script = gk_lang::parse(text);
-        let unmuted = gk_lang::Script {
-            statements: script
-                .statements
-                .iter()
-                .filter(|s| s.op != "mute")
-                .map(|s| gk_lang::Stmt {
-                    line: s.line,
-                    op: s.op.clone(),
-                    args: s.args.clone(),
-                })
-                .collect(),
-            notes: Vec::new(),
-        };
         let (total_ms, beat_ms) = (an.total_ms, an.beat_ms);
-        let mut msg = if script.statements.iter().any(|s| s.op == "mute")
-            && !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, &onsets).is_empty()
-        {
+        let mut msg = if mute_removed_everything(&script, beat_ms, total_ms, &onsets) {
             "mute removed every grain: nothing to write".to_string()
         } else if !(beat_ms.is_finite() && beat_ms > 0.0) {
             // No beat interval (a source under the floor grid's 1 s, novice PROGRAM #2615):
@@ -274,6 +258,33 @@ pub fn run_script_window(
     })
 }
 
+/// The same script without its `mute` statements: when that places grains, the muted script
+/// removed every one of them (`pat x....... | mute 1`).
+fn mute_removed_everything(
+    script: &gk_lang::Script,
+    beat_ms: f64,
+    total_ms: f64,
+    onsets: &[i64],
+) -> bool {
+    if !script.statements.iter().any(|s| s.op == "mute") {
+        return false;
+    }
+    let unmuted = gk_lang::Script {
+        statements: script
+            .statements
+            .iter()
+            .filter(|s| s.op != "mute")
+            .map(|s| gk_lang::Stmt {
+                line: s.line,
+                op: s.op.clone(),
+                args: s.args.clone(),
+            })
+            .collect(),
+        notes: Vec::new(),
+    };
+    !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, onsets).is_empty()
+}
+
 /// One script turned into what the render needs: its edit list, its band (if any), the onset
 /// list it may reference, and the notes of the parse and evaluation.
 pub struct Evaluated {
@@ -293,20 +304,32 @@ pub fn script_is_empty(text: &str) -> bool {
 /// The refusal a script that cannot place any grain earns before a source is read or a take
 /// recorded: the parse notes for its dropped statements followed by the evaluator's own
 /// `the script placed no grains: add a placement ...` line (`bogus 3`, `pick random`, `;`).
-/// `None` when a surviving statement can place grains (`gk_lang::can_place`): a placement, a
-/// `slice` (which with no placement fills an implicit two-beat grid), a `euclid` with hits > 0,
-/// or a `mix` whose inner script can. Those need the source's beat grid to know whether they
-/// place anything; deterministic empties (`euclid 0 N`, an empty or dropped `mix` layer) are
-/// refused here with the same line the evaluator would print.
+/// `None` when the script can place grains: a placement, a `slice` (which with no placement
+/// fills an implicit two-beat grid), a `euclid` with hits > 0, or a `mix` whose inner script can.
+/// The placements and `mute` are evaluated on a synthetic 500 ms beat and 10 s source so a
+/// script that places syntactically but empties itself (`pat x....... | mute 1`, `grid 2 |
+/// mute 1`) is refused here too, before the mic is opened.
 /// Exposed so `gk --record` refuses before opening the mic and creates no `recordings/`.
 pub fn placement_error(text: &str) -> Option<String> {
     let script = gk_lang::parse(text);
-    if gk_lang::can_place(&script) {
+    // Placements and mutes depend on beat numbers, not the measured length; any positive beat
+    // and a non-empty source classify a script that empties itself.
+    const BEAT_MS: f64 = 500.0;
+    const TOTAL_MS: f64 = 10_000.0;
+    if gk_lang::can_place(&script)
+        && !gk_lang::evaluate_with_notes(&script, BEAT_MS, TOTAL_MS, &[])
+            .0
+            .is_empty()
+    {
         return None;
     }
     let mut full = String::new();
     for note in &script.notes {
         full.push_str(&format!("note: {note}\n"));
+    }
+    if mute_removed_everything(&script, BEAT_MS, TOTAL_MS, &[]) {
+        full.push_str("mute removed every grain: nothing to write");
+        return Some(full);
     }
     let reason = match script
         .statements
@@ -1311,5 +1334,13 @@ mod tests {
         // A placement that can place keeps a later slice a no-op rather than blocking the run.
         assert!(placement_error("grid 1 | slice 200").is_none());
         assert!(placement_error(r#"mix "euclid 0 8" | mix "slice 200""#).is_none());
+        // A mute that removes every grain is refused here too, with the evaluator's line.
+        let muted = placement_error("pat x... | mute 1").expect("mute removes the only hit");
+        assert!(
+            muted.contains("mute removed every grain: nothing to write"),
+            "{muted}"
+        );
+        assert!(placement_error("grid 2 | mute 1").is_some());
+        assert!(placement_error("pat x..x | mute 1").is_none());
     }
 }
