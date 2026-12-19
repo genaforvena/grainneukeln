@@ -83,6 +83,20 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         .next()
         .filter(|(i, _)| *i < dash)
         .map(|(_, w)| w);
+    // A leading `-h`/`--help` (before the command word) asks for the global help, even when the next
+    // word is a command (`gk --help lib`, `gk --help script.gk`) or names a removed front end.
+    // `gk lib --help` keeps asking for the lib help: there the flag follows the command word; the
+    // later scan still covers a trailing `gk src -h out`.
+    if let Some(h) = option_words.iter().position(|w| w == "-h" || w == "--help") {
+        let command_at = positional_entries(words)
+            .into_iter()
+            .find(|(i, w)| *i < dash && !matches!(w.as_str(), "-h" | "--help"))
+            .map(|(i, _)| i);
+        if command_at.is_none_or(|c| h < c) {
+            print!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+    }
     // The removed front ends name their replacement instead of being read as a source and an output.
     if let Some(word) = words.first() {
         let removed = match word.as_str() {

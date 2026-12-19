@@ -548,3 +548,41 @@ fn lib_accepts_global_pick_and_low_memory_in_any_position() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn leading_help_wins_over_command_dispatch_but_lib_help_stays_lib() {
+    let global = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(args)
+            .output()
+            .expect("run the CLI")
+    };
+    for args in [
+        ["--help", "lib"].as_slice(),
+        ["-h", "lib"].as_slice(),
+        ["--help", "some.gk"].as_slice(),
+        ["--help", "amc"].as_slice(),
+        ["--help", "cut"].as_slice(),
+        ["--help", "--tui"].as_slice(),
+        ["--tui", "--help"].as_slice(),
+    ] {
+        let run = global(args);
+        let out = String::from_utf8_lossy(&run.stdout);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(0), "{args:?}: {err}");
+        assert!(
+            out.starts_with("Granular rhythm-driven resynthesis") && out.contains("Usage: gk -e"),
+            "{args:?}: global help expected, got {out:?}"
+        );
+    }
+    // `gk lib --help` still asks the lib command for its own help.
+    let run = global(&["lib", "--help"]);
+    let out = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{out:?}");
+    assert!(out.starts_with("gk lib —"), "lib help expected: {out:?}");
+    // `--tui` alone still names its removal.
+    let run = global(&["--tui"]);
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2));
+    assert!(err.contains("terminal UI was removed"), "{err:?}");
+}
