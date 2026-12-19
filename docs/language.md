@@ -460,7 +460,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   survives) is refused the same way with its parse notes and the evaluator's
   `the script placed no grains: ...` line, or `mute removed every grain: nothing to write` when
   the `mute` removed every placement (a zero-hit `euclid` or empty `mix` names itself; otherwise
-  `add a placement ...`), because it could only drop its statements after the take. A missing OUT name with a trailing separator
+  `add a placement ...`), because it could only drop its statements after the take. A placement
+  that may still land on a longer source (a sparse `pat ....x cyc 30`, whose first hit is past
+  10 s) is not refused: the pre-check looks one cycle of the longest `pat` ahead. A missing OUT name with a trailing separator
   (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`
   inside it.
 - `gk --record SECONDS` accepts only `0 < SECONDS <= 3600` (a take longer than one hour is

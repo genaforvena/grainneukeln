@@ -1470,6 +1470,35 @@ fn mix_script(args: &[String]) -> Option<Script> {
     Some(sub)
 }
 
+/// The longest cycle (in beats) any surviving `pat` sets, including a `pat` inside a `mix` layer;
+/// 0.0 when no `pat` resolves. `gk --record`'s pre-check uses it to pick a synthetic source long
+/// enough to see a sparse pattern's first hit (`pat ....x cyc 30` places its hit at 24 beats).
+pub fn max_pat_cycle_beats(script: &Script) -> f64 {
+    let mut max = 0.0_f64;
+    for s in &script.statements {
+        match s.op.as_str() {
+            "pat" => {
+                if let Some((spec, cyc, rot, acc)) = pat_args(&s.args) {
+                    if let Ok((_, cycle_beats, _)) =
+                        crate::pattern::resolve_pattern(spec, cyc, rot, acc.as_deref())
+                    {
+                        if cycle_beats.is_finite() && cycle_beats > max {
+                            max = cycle_beats;
+                        }
+                    }
+                }
+            }
+            "mix" => {
+                if let Some(sub) = mix_script(&s.args) {
+                    max = max.max(max_pat_cycle_beats(&sub));
+                }
+            }
+            _ => {}
+        }
+    }
+    max
+}
+
 /// Whether a surviving statement can place grains without knowing the source: a placement, a
 /// `euclid` with hits > 0 (`euclid 0 N` is a deterministic rest), or a `mix` whose inner script
 /// can place (an empty or dropped layer adds none). A `slice` fills an implicit two-beat grid

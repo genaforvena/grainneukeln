@@ -316,8 +316,15 @@ pub fn placement_error(text: &str) -> Option<String> {
     // and a non-empty source classify a script that empties itself.
     const BEAT_MS: f64 = 500.0;
     const TOTAL_MS: f64 = 10_000.0;
+    // A `pat` with a long cycle can place its first hit after 10 s (`pat ....x cyc 30` places its
+    // hits at 12 s on a longer source), so look far enough for one cycle of the longest pattern.
+    // Bounded at 16384 beats (over two hours at 500 ms): past any allowed recording, and a grid
+    // still stays well under the 65536-grain cap.
+    const MAX_SYNTHETIC_BEATS: f64 = 16_384.0;
+    let max_cycle = gk_lang::max_pat_cycle_beats(&script);
+    let total_ms = TOTAL_MS.max((max_cycle.min(MAX_SYNTHETIC_BEATS) + 1.0) * BEAT_MS);
     if gk_lang::can_place(&script)
-        && !gk_lang::evaluate_with_notes(&script, BEAT_MS, TOTAL_MS, &[])
+        && !gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[])
             .0
             .is_empty()
     {
@@ -327,7 +334,7 @@ pub fn placement_error(text: &str) -> Option<String> {
     for note in &script.notes {
         full.push_str(&format!("note: {note}\n"));
     }
-    if mute_removed_everything(&script, BEAT_MS, TOTAL_MS, &[]) {
+    if mute_removed_everything(&script, BEAT_MS, total_ms, &[]) {
         full.push_str("mute removed every grain: nothing to write");
         return Some(full);
     }
@@ -1302,6 +1309,14 @@ mod tests {
         assert!(placement_error("grid 1").is_none());
         assert!(placement_error("bogus 3 | grid 1").is_none());
         assert!(placement_error(r#"mix "pat tresillo""#).is_none());
+        // A sparse pattern whose first hit lands after 10 s still places grains on a longer
+        // source (`pat ....x cyc 30` places 12 on a 2-minute file), so it is not refused before
+        // recording, including through a `mix` layer; a mute that removes its hits still refuses.
+        assert!(placement_error("pat ....x cyc 30").is_none());
+        assert!(placement_error("pat ...x cyc 100").is_none());
+        assert!(placement_error(r#"mix "pat ....x cyc 30""#).is_none());
+        assert!(placement_error("pat ....x cyc 30 | mute 2").is_none());
+        assert!(placement_error("pat x cyc 30 | mute 1").is_some());
         // `slice` with no placement fills an implicit two-beat grid, so it can place grains.
         assert!(placement_error("slice 200").is_none());
         assert!(placement_error("slice 200 | pick random").is_none());
