@@ -467,6 +467,14 @@ pub fn run(words: &[String]) -> ExitCode {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }
+    // Refuse a doomed grain log before resolving the source (a YouTube search/download) or
+    // rendering the whole mix; the same structural and writability checks as `-e`/`run`.
+    if let Some(d) = &args.dump {
+        if let Err((code, msg)) = crate::lang::preflight_grain_log(d) {
+            eprintln!("{msg}");
+            return ExitCode::from(code);
+        }
+    }
     let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), args.pick) {
         Ok(p) => p,
         Err(msg) => {

@@ -578,3 +578,56 @@ fn record_script_forwards_dump_grains() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+#[test]
+fn a_doomed_grain_log_is_refused_before_the_source_is_resolved() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-early-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let missing = dir.join("missing.wav");
+    let dumps = dir.join("dumps");
+    let log = format!("{}{}", dumps.display(), std::path::MAIN_SEPARATOR);
+    for (name, args) in [
+        (
+            "expr",
+            vec![
+                "-e".to_string(),
+                "grid 2".to_string(),
+                missing.display().to_string(),
+                dir.join("expr.wav").display().to_string(),
+                "--dump-grains".to_string(),
+                log.clone(),
+            ],
+        ),
+        (
+            "lib",
+            vec![
+                "lib".to_string(),
+                missing.display().to_string(),
+                dir.join("lib.wav").display().to_string(),
+                "--dump-grains".to_string(),
+                log.clone(),
+            ],
+        ),
+    ] {
+        let run = Command::new(cli)
+            .args(&args)
+            .output()
+            .expect("the CLI runs");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(3), "{name}: {err}");
+        assert!(
+            err.contains("cannot write grain log") && err.contains("names a folder"),
+            "{name}: the grain-log path must be refused first: {err}"
+        );
+        assert!(
+            !err.contains("cannot read source"),
+            "{name}: the source must not be resolved before the grain-log check: {err}"
+        );
+    }
+    assert!(!dumps.exists(), "the refused grain log creates no folder");
+    assert!(!dir.join("expr.wav").exists());
+    assert!(!dir.join("lib.wav").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

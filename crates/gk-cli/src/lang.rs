@@ -211,6 +211,14 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }
+    // A grain-log path that can only fail (folder spelling, directory, file parent, read-only
+    // parent) must not cost a script read, a source resolve/download or a full render first.
+    if let Some(d) = &dump {
+        if let Err((code, msg)) = preflight_grain_log(d) {
+            eprintln!("{msg}");
+            return ExitCode::from(code);
+        }
+    }
     let text = if text_arg == "-" {
         match std::io::read_to_string(std::io::stdin()) {
             Ok(t) => t,
