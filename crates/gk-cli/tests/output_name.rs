@@ -33,8 +33,12 @@ fn gk(args: &[&std::ffi::OsStr]) -> std::process::Output {
 }
 
 fn setup(tag: &str) -> (PathBuf, PathBuf) {
+    // Tests run in parallel threads of one binary, so the PID alone is not unique: a shared
+    // tag (`mp3`) let the dotfile test's cleanup delete the render's folder mid-write.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir: PathBuf =
-        std::env::temp_dir().join(format!("gk-outname-{tag}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("gk-outname-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     let src = dir.join("src.wav");
