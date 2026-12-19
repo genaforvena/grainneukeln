@@ -396,4 +396,29 @@ fn consumed_option_values_are_paths_not_help_or_double_dash() {
         "`-e` as a grain-log path is not a misplaced script flag: {err}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+
+    // A global flag after a `--` consumed as the grain-log path is still a global flag: the option
+    // terminator has not been seen, so the language reader must not report `unknown flag`.
+    let dir = temp_dir("valuedashglobal");
+    write_silent_wav(&dir.join("src.wav"), 44100);
+    let (code, err) = gk(
+        &dir,
+        &[
+            "-e",
+            "grid 2",
+            "--dump-grains",
+            "--",
+            "--low-memory",
+            "src.wav",
+            "out.wav",
+        ],
+        None,
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.join("out.wav").is_file(), "OUT written: {err}");
+    assert!(
+        dir.join("--").is_file(),
+        "grain log written to the literal -- path"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

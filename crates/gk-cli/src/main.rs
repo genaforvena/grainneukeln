@@ -636,16 +636,30 @@ fn script_words(words: &[String]) -> Vec<String> {
     let mut i = 0;
     while i < words.len() {
         let w = words[i].as_str();
-        if w == "--" {
+        let (name, inline) = match w.split_once('=') {
+            Some((n, _)) => (n, true),
+            None => (w, false),
+        };
+        if name == "--" && !inline {
             // Keep the `--` marker and every word after it so the language reader stops parsing
             // flags at the same place.
             out.extend(words[i..].iter().cloned());
             break;
         }
-        match w.split_once('=').map(|(n, _)| n).unwrap_or(w) {
+        match name {
             "--low-memory" => {}
             "--pick" => {
-                if !w.contains('=') {
+                if !inline {
+                    i += 1;
+                }
+            }
+            // `--dump-grains PATH` stays for the language reader; keep its value attached even when
+            // it is `--` or `--low-memory`, rather than mistaking it for the option terminator or a
+            // global flag.
+            "--dump-grains" if !inline => {
+                out.push(w.to_string());
+                if let Some(v) = words.get(i + 1) {
+                    out.push(v.clone());
                     i += 1;
                 }
             }
