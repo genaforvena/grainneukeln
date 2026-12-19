@@ -281,12 +281,15 @@ fn record_dash_e_dash_reads_the_script_from_stdin_before_the_mic() {
         .write_all(b"grid 1\n")
         .expect("write the script");
     let run = child.wait_with_output().expect("the run ends");
+    let out_text = String::from_utf8_lossy(&run.stdout);
     let err = String::from_utf8_lossy(&run.stderr);
-    // The stdin script is parsed as `grid 1`; with no capture backend the run stops at the mic
-    // instead of dropping `-` as an unknown operator. A bad stdin script is refused before the mic.
+    // The stdin script is parsed as `grid 1`: the pre-check passes and the run reaches the mic
+    // announcement instead of dropping `-` as an unknown operator. How capture then fails (or
+    // succeeds) differs by platform: Linux has no backend on PATH, Windows has no input device,
+    // macOS may open a native take. A bad stdin script is refused before the mic.
     assert!(
-        err.contains("Record failed: no capture backend"),
-        "stdin script was not read before the mic: {err}"
+        out_text.contains("Recording 0.1s"),
+        "stdin script was not read before the mic: stdout={out_text} stderr={err}"
     );
     assert!(
         !err.contains("unknown operator '-'"),
