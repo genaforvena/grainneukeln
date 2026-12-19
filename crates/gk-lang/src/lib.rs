@@ -2245,14 +2245,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                 .into(),
         ),
         // The evaluator reads hits and steps as two integers; anything else used to be a silent no-op.
-        "euclid" if !euclid_args_parse(args) => Some(
-            format!("euclid takes hits and steps as two whole numbers with 0 <= hits <= steps and 1 <= steps <= {EUCLID_MAX_STEPS} (euclid 3 8); the list is unchanged"),
-        ),
+        "euclid" if !euclid_args_parse(args) => Some(euclid_argument_note(args)),
         // A non-numeric or zero grid used to empty the list without a word; `grid` alone is 2 beats.
-        "grid" if grid_args(args).is_none() => Some(
-            "grid takes a whole number of beats above 0 (grid 2), optionally followed by fill (grid 2 fill); the list is unchanged"
-                .into(),
-        ),
+        "grid" if grid_args(args).is_none() => Some(grid_argument_note(args)),
         // The seed is a setting, not an operator: a bad one used to keep the old seed silently.
         "seed" if !matches!(args, [v] if v.parse::<u64>().is_ok()) => Some(
             "seed takes one whole number (seed 7); the seed is unchanged".into(),
@@ -2314,6 +2309,129 @@ fn grid_args(args: &[String]) -> Option<(Option<&str>, bool)> {
         [] => Some((None, fill)),
         [n] if n.parse::<i64>().is_ok_and(|v| v > 0) => Some((Some(n), fill)),
         _ => None,
+    }
+}
+
+/// What to call a bad argument word in a note: a plain number word ("two") is called that, and a
+/// quoted token for anything else, so the writer sees the exact word that was refused.
+fn number_word(word: &str) -> Option<i64> {
+    Some(match word.to_ascii_lowercase().as_str() {
+        "one" => 1,
+        "two" => 2,
+        "three" => 3,
+        "four" => 4,
+        "five" => 5,
+        "six" => 6,
+        "seven" => 7,
+        "eight" => 8,
+        "nine" => 9,
+        "ten" => 10,
+        "eleven" => 11,
+        "twelve" => 12,
+        "thirteen" => 13,
+        "fourteen" => 14,
+        "fifteen" => 15,
+        "sixteen" => 16,
+        "seventeen" => 17,
+        "eighteen" => 18,
+        "nineteen" => 19,
+        "twenty" => 20,
+        "thirty" => 30,
+        "forty" => 40,
+        "fifty" => 50,
+        "sixty" => 60,
+        "seventy" => 70,
+        "eighty" => 80,
+        "ninety" => 90,
+        _ => return None,
+    })
+}
+
+/// `not the word 'two'` for a spelled-out number, `not 'xyz'` otherwise.
+fn not_this_word(word: &str) -> String {
+    if number_word(word).is_some() {
+        format!("not the word '{word}'")
+    } else {
+        format!("not '{word}'")
+    }
+}
+
+/// A note naming which `euclid` argument is wrong, what was written, and one valid rewrite.
+/// `euclid_args_parse(args)` is false when this is called.
+fn euclid_argument_note(args: &[String]) -> String {
+    if args.len() != 2 {
+        let count = args.len();
+        let plural = if count == 1 { "number" } else { "numbers" };
+        return format!(
+            "euclid needs 2 numbers, hits and steps (you wrote {count} {plural}); try euclid 3 8; the list is unchanged"
+        );
+    }
+    let (kw, nw) = (&args[0], &args[1]);
+    let (k, n) = match (kw.parse::<i64>(), nw.parse::<i64>()) {
+        (Ok(k), Ok(n)) => (k, n),
+        (Err(_), Ok(_)) => {
+            let what = not_this_word(kw);
+            return format!(
+                "euclid hits must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
+            );
+        }
+        (Ok(_), Err(_)) => {
+            let what = not_this_word(nw);
+            return format!(
+                "euclid steps must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
+            );
+        }
+        (Err(_), Err(_)) => {
+            let (a, b) = (not_this_word(kw), not_this_word(nw));
+            return format!(
+                "euclid hits and steps must be whole numbers, {a}, {b} (write e.g. euclid 3 8); the list is unchanged"
+            );
+        }
+    };
+    let steps = n.clamp(1, EUCLID_MAX_STEPS);
+    if !(1..=EUCLID_MAX_STEPS).contains(&n) {
+        let hits = k.clamp(0, steps);
+        return format!(
+            "euclid steps must be between 1 and {EUCLID_MAX_STEPS} (you wrote {n}); try euclid {hits} {steps}; the list is unchanged"
+        );
+    }
+    let hits = k.clamp(0, steps);
+    format!(
+        "euclid hits must be between 0 and {steps} (you wrote {k}); try euclid {hits} {steps}; the list is unchanged"
+    )
+}
+
+/// A note naming the word or number that kept a `grid` statement from being a whole number of
+/// beats above 0, and one valid rewrite. `grid_args(args)` is None when this is called.
+fn grid_argument_note(args: &[String]) -> String {
+    let fill = args.last().is_some_and(|word| word == "fill");
+    let suffix = if fill { " fill" } else { "" };
+    let length = if fill { &args[..args.len() - 1] } else { args };
+    match length {
+        [] => unreachable!("grid fill parses as a valid grid"),
+        [word] => {
+            if let Some(n) = number_word(word).or_else(|| word.parse::<i64>().ok()) {
+                if n <= 0 {
+                    return format!(
+                        "grid needs a whole number of beats above 0 (you wrote {n}); write grid 2{suffix}; the list is unchanged"
+                    );
+                }
+            }
+            let what = if number_word(word).is_some() {
+                format!("not the word '{word}'")
+            } else {
+                format!("not '{word}'")
+            };
+            format!(
+                "grid needs a whole number of beats, {what} (write grid 2{suffix}); the list is unchanged"
+            )
+        }
+        [..] => {
+            let count = length.len();
+            format!(
+                "grid takes one number of beats and an optional fill (you wrote {count} words); write grid 2 or grid 2 fill; the list is unchanged"
+            )
+        }
     }
 }
 
@@ -4501,16 +4619,92 @@ mod tests {
         let s = parse("grid 1 | euclid 3 0 | euclid 9 8 | seed x | seed");
         assert_eq!(s.statements.len(), 1, "only grid runs");
         assert_eq!(s.notes.len(), 4, "{:?}", s.notes);
-        assert!(s.notes[0].starts_with("'euclid 3 0' (statement 2): euclid takes hits"));
-        assert!(s.notes[1].starts_with("'euclid 9 8' (statement 3): euclid takes hits"));
+        assert!(s.notes[0].starts_with(
+            "'euclid 3 0' (statement 2): euclid steps must be between 1 and 1024 (you wrote 0)"
+        ));
+        assert!(s.notes[1].starts_with(
+            "'euclid 9 8' (statement 3): euclid hits must be between 0 and 8 (you wrote 9)"
+        ));
         assert!(s.notes[2].starts_with("'seed x' (statement 4): seed takes one whole number"));
         assert!(s.notes[3].starts_with("'seed' (statement 5): seed takes one whole number"));
         let g = parse("grid 0 | grid x");
         assert_eq!(g.statements.len(), 0, "{:?}", g.statements);
-        assert!(g.notes[0].starts_with("'grid 0' (statement 1): grid takes a whole number"));
-        assert!(g.notes[1].starts_with("'grid x' (statement 2): grid takes a whole number"));
+        assert!(g.notes[0].starts_with(
+            "'grid 0' (statement 1): grid needs a whole number of beats above 0 (you wrote 0)"
+        ));
+        assert!(g.notes[1]
+            .starts_with("'grid x' (statement 2): grid needs a whole number of beats, not 'x'"));
         // Valid forms stay silent, and zero hits is a rest, not an error.
         assert!(parse("seed 7 | grid | euclid 0 8").notes.is_empty());
+    }
+
+    #[test]
+    fn bad_euclid_and_grid_arguments_name_the_word_and_one_fix() {
+        // Novice findings #2802 and #2803: the note names which argument is wrong, quotes what
+        // was written (including a spelled-out number), and suggests a rewrite that would work.
+        let e = parse("grid 2 | euclid 3");
+        assert_eq!(
+            e.notes,
+            ["'euclid 3' (statement 2): euclid needs 2 numbers, hits and steps (you wrote 1 number); try euclid 3 8; the list is unchanged (dropped)"]
+        );
+        let e = parse("euclid 3 8 extra");
+        assert_eq!(
+            e.notes,
+            ["'euclid 3 8 extra' (statement 1): euclid needs 2 numbers, hits and steps (you wrote 3 numbers); try euclid 3 8; the list is unchanged (dropped)"]
+        );
+        let e = parse("euclid 3 99999999");
+        assert_eq!(
+            e.notes,
+            ["'euclid 3 99999999' (statement 1): euclid steps must be between 1 and 1024 (you wrote 99999999); try euclid 3 1024; the list is unchanged (dropped)"]
+        );
+        let e = parse("euclid 9 8");
+        assert_eq!(
+            e.notes,
+            ["'euclid 9 8' (statement 1): euclid hits must be between 0 and 8 (you wrote 9); try euclid 8 8; the list is unchanged (dropped)"]
+        );
+        let e = parse("euclid -1 8");
+        assert_eq!(
+            e.notes,
+            ["'euclid -1 8' (statement 1): euclid hits must be between 0 and 8 (you wrote -1); try euclid 0 8; the list is unchanged (dropped)"]
+        );
+        let e = parse("euclid two 8");
+        assert!(
+            e.notes[0].contains("euclid hits must be a whole number, not the word 'two'"),
+            "{:?}",
+            e.notes
+        );
+        let e = parse("euclid 3 two");
+        assert!(
+            e.notes[0].contains("euclid steps must be a whole number, not the word 'two'"),
+            "{:?}",
+            e.notes
+        );
+        let e = parse("euclid a b");
+        assert!(
+            e.notes[0].contains("euclid hits and steps must be whole numbers, not 'a', not 'b'"),
+            "{:?}",
+            e.notes
+        );
+        let g = parse("grid two");
+        assert_eq!(
+            g.notes,
+            ["'grid two' (statement 1): grid needs a whole number of beats, not the word 'two' (write grid 2); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid two fill");
+        assert_eq!(
+            g.notes,
+            ["'grid two fill' (statement 1): grid needs a whole number of beats, not the word 'two' (write grid 2 fill); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2.5");
+        assert_eq!(
+            g.notes,
+            ["'grid 2.5' (statement 1): grid needs a whole number of beats, not '2.5' (write grid 2); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2 3");
+        assert_eq!(
+            g.notes,
+            ["'grid 2 3' (statement 1): grid takes one number of beats and an optional fill (you wrote 2 words); write grid 2 or grid 2 fill; the list is unchanged (dropped)"]
+        );
     }
 
     #[test]
