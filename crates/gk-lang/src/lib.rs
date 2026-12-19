@@ -2258,6 +2258,17 @@ fn slice_argument_note(args: &[String]) -> String {
             }
         }
     }
+    // A valid slice setting followed by more words (`slice /2 grid 2`, `slice /2 env 40 grid 2`)
+    // is two statements typed without a separator: name the real fix (novice bot finding #2812).
+    let has_extra = if args.get(1).is_some_and(|w| w == "env") {
+        args.len() > 3 && parse_slice(&args[..3], 1000.0).is_some()
+    } else {
+        args.len() > 1 && parse_slice(&args[..1], 1000.0).is_some()
+    };
+    if has_extra {
+        return "slice is one statement: separate statements with '|' or a newline (e.g. 'slice /2 | grid 2'); put slice before grid so it sets the grain length; the slice is unchanged"
+            .into();
+    }
     "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8); put slice before grid so it sets the grain length; the slice is unchanged"
         .into()
 }
@@ -4327,6 +4338,25 @@ mod tests {
             s.notes,
             ["'slice 250 env 80' (statement 2): env is 0-50; you wrote 80 (try env 8); put slice before grid so it sets the grain length; the slice is unchanged (dropped)"]
         );
+        // Words after a complete slice statement are a missing `|`, not a bad length (#2812).
+        for (script, statement) in [
+            ("slice /2 grid 2", "'slice /2 grid 2' (statement 1)"),
+            (
+                "slice /2 env 40 grid 2",
+                "'slice /2 env 40 grid 2' (statement 1)",
+            ),
+            ("slice /2 speed 0.8", "'slice /2 speed 0.8' (statement 1)"),
+        ] {
+            let s = parse(script);
+            assert!(s.statements.is_empty(), "{script}");
+            assert_eq!(s.notes.len(), 1, "{script}: {:?}", s.notes);
+            assert!(s.notes[0].starts_with(statement), "{script}: {:?}", s.notes);
+            assert!(
+                s.notes[0].contains("separate statements with '|' or a newline"),
+                "{script}: {:?}",
+                s.notes
+            );
+        }
     }
 
     #[test]
