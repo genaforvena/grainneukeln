@@ -662,11 +662,16 @@ pub fn preflight_out(out: &str) -> Result<(), String> {
     if trimmed.is_empty() {
         return Ok(());
     }
-    match fs::metadata(trimmed) {
-        Ok(m) if !m.is_dir() => Err(format!(
-            "{trimmed} is a file, not a folder; remove it or choose another name"
+    match first_file_component(Path::new(trimmed)) {
+        Some(NonFolder::File(p)) => Err(format!(
+            "{} is a file, not a folder; remove it or choose another name",
+            p.display()
         )),
-        _ => Ok(()),
+        Some(blocker @ NonFolder::BrokenLink { .. }) => Err(format!(
+            "{}; remove it or choose another name",
+            blocker.describe()
+        )),
+        None => Ok(()),
     }
 }
 

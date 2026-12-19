@@ -115,6 +115,35 @@ fn a_broken_symlink_where_an_output_folder_must_be_is_named() {
 
 #[cfg(unix)]
 #[test]
+fn a_broken_symlink_named_as_a_folder_out_is_refused() {
+    let (base, src, link) = broken_symlink_base("outfolder");
+    let mut out = link.as_os_str().to_os_string();
+    out.push("/");
+    let out = std::path::PathBuf::from(out);
+    let res = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "grid 2"])
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert_eq!(res.status.code(), Some(2), "exit: {res:?}");
+    assert!(
+        stderr.contains(&format!(
+            "{} is a broken symlink (it points to missing-folder, which does not exist), not a folder; remove it or choose another name",
+            link.display()
+        )),
+        "stderr does not name the broken symlink: {stderr}"
+    );
+    assert!(
+        !base.join("broken.wav").exists() && !base.join("broken.mp3").exists(),
+        "nothing is written beside the link: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_grain_log_under_a_broken_symlink_is_refused_before_audio_or_recording() {
     let (base, src, link) = broken_symlink_base("log");
     let log = link.join("grains.tsv");
