@@ -944,7 +944,7 @@ fn run(
                     if let Some((edits, clock)) = filled_grid(2.0, beat_ms, length_ms, total_ms, grain) {
                         list = edits;
                         cycle = Some(clock);
-                    } else {
+                    } else if beat_ms.is_finite() && beat_ms > 0.0 && length_ms > 0.0 {
                         notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
                     }
                 }
@@ -967,7 +967,7 @@ fn run(
                                 consume_slice_notes(&mut pending_slices, notes);
                             }
                             cycle = Some(clock);
-                        } else {
+                        } else if beats.is_finite() && beats > 0.0 && beat_ms.is_finite() && beat_ms > 0.0 && length_ms > 0.0 {
                             notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
                         }
                         continue;
@@ -1076,7 +1076,7 @@ fn run(
                             consume_slice_notes(&mut pending_slices, notes);
                         }
                         cycle = Some(c);
-                    } else if pat_resolves(&s.args) {
+                    } else if beat_ms.is_finite() && beat_ms > 0.0 && pat_resolves(&s.args) {
                         notes.push(format!(
                             "'pat {}': more than {PAT_MAX_SLOTS} slots over this source (a shorter cyc or a longer pattern); the list is unchanged",
                             s.args.join(" ")
@@ -2452,6 +2452,21 @@ mod tests {
         .map(|e| e.place_ms)
         .collect();
         assert_eq!(tre, [0, 750, 1500]);
+    }
+
+    #[test]
+    fn a_short_source_with_no_beat_does_not_claim_a_slot_overflow() {
+        // A source under the 1 s floor grid has beat_ms 0: pat and grid fill place nothing, and
+        // the evaluator must not blame a 65536-slot cap for the missing beat; the caller names it
+        // (`no beat was found in a 0.1 s source; nothing written`).
+        for text in ["pat tresillo", "pat x.. acc 1e300", "grid 1 fill"] {
+            let (edits, notes) = evaluate_with_notes(&parse(text), 0.0, 100.0, &[]);
+            assert!(edits.is_empty(), "{text}: {edits:?}");
+            assert!(
+                !notes.iter().any(|n| n.contains("65536")),
+                "{text}: {notes:?}"
+            );
+        }
     }
 
     #[test]
