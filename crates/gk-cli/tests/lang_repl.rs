@@ -83,7 +83,7 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
         &[],
         &src,
         &outdir,
-        b":help\n:frob\n:qu\n:stop\ngrid 2\n:q\ngrid 1\n",
+        b":help\n:frob\n:qu\n:h\n:he\n:stop\ngrid 2\n:q\ngrid 1\n",
     );
     let rendered_first = outdir.join("001.wav").exists();
     let rendered_second = outdir.join("002.wav").exists();
@@ -93,6 +93,14 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
     assert!(
         stderr.contains("':qu' is not a REPL command; did you mean ':q'?"),
         "{stderr}"
+    );
+    assert!(
+        stderr.contains("':h' is not a REPL command; did you mean ':help'?"),
+        "a prefix of :help suggests :help, not :q (which quits): {stderr}"
+    );
+    assert!(
+        stderr.contains("':he' is not a REPL command; did you mean ':help'?"),
+        "a prefix of :help suggests :help, not :q (which quits): {stderr}"
     );
     assert!(
         stderr.contains("':frob' is not a REPL command; the REPL commands are"),

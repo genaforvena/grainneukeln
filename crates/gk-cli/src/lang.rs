@@ -55,16 +55,35 @@ fn read_repl_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>
 }
 
 /// An unknown `:command` line in the REPL: say it is a REPL command, not a script operator, list
-/// the real commands, and suggest the nearest one (`:qu` -> `:q`).
+/// the real commands, and suggest the nearest one (`:qu` -> `:q`, `:he` -> `:help`).
 fn unknown_repl_command(text: &str) -> String {
     let cmd = text.split_whitespace().next().unwrap_or(text);
+    const NAMES: [&str; 4] = [":q", ":quit", ":stop", ":help"];
     let hint = if cmd == text {
-        [":q", ":quit", ":stop", ":help"]
+        // A known command the user kept typing (`:qu`, `:quit!`) trims to that command; a prefix
+        // of a command (`:h`, `:he`, `:st`) suggests the command it starts. This beats a shorter
+        // typo: `:h` is one edit from `:q`, but `:q` would quit the session.
+        let command = NAMES
             .iter()
-            .map(|name| (*name, edit_distance(cmd, name)))
-            .filter(|(_, d)| *d <= 2)
-            .min_by_key(|(_, d)| *d)
-            .map(|(name, _)| format!("did you mean '{name}'?"))
+            .filter(|name| cmd.starts_with(*name))
+            .max_by_key(|name| name.len())
+            .copied()
+            .or_else(|| {
+                NAMES
+                    .iter()
+                    .filter(|name| name.starts_with(cmd))
+                    .min_by_key(|name| name.len())
+                    .copied()
+            })
+            .or_else(|| {
+                NAMES
+                    .iter()
+                    .map(|name| (*name, edit_distance(cmd, name)))
+                    .filter(|(_, d)| *d <= 2)
+                    .min_by_key(|(name, d)| (*d, std::cmp::Reverse(common_prefix_len(cmd, name))))
+                    .map(|(name, _)| name)
+            });
+        command.map(|name| format!("did you mean '{name}'?"))
     } else {
         None
     };
@@ -75,6 +94,10 @@ fn unknown_repl_command(text: &str) -> String {
         }
         None => format!("'{text}' is not a REPL command; {tail}"),
     }
+}
+
+fn common_prefix_len(a: &str, b: &str) -> usize {
+    a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
 }
 
 /// Levenshtein distance between two short command names (chars, not bytes).
