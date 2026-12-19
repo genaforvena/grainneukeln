@@ -38,6 +38,7 @@ struct Args {
     clusters: usize,
     seed: u64,
     slice: Slice,
+    slice_written: String,
     env: f64,
     speed: f64,
     tempo: f64,
@@ -68,6 +69,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     let mut clusters: Option<(usize, String)> = None;
     let mut seed: Option<(u64, String)> = None;
     let mut slice: Option<Slice> = None;
+    let mut slice_written: Option<String> = None;
     let mut env: Option<(f64, String)> = None;
     let mut speed: Option<(f64, String)> = None;
     let mut tempo: Option<(f64, String)> = None;
@@ -169,6 +171,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     Slice::Ms(n)
                 };
                 slice = Some(parsed);
+                slice_written = Some(v);
             }
             "--env" => {
                 if env.is_some() {
@@ -293,6 +296,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         clusters: clusters.map(|c| c.0).unwrap_or(6),
         seed: seed.map(|s| s.0).unwrap_or(0),
         slice: slice.unwrap_or(Slice::Times(1.0)),
+        slice_written: slice_written.unwrap_or_else(|| "*1".to_string()),
         env: env.map(|e| e.0).unwrap_or(8.0),
         speed: speed.map(|s| s.0).unwrap_or(1.0),
         tempo: tempo.map(|t| t.0).unwrap_or(1.0),
@@ -477,7 +481,14 @@ pub fn run(words: &[String]) -> ExitCode {
             b
         }
     };
-    let requested_len_ms = args.slice.length_ms(beat_ms).max(1);
+    let requested_len_ms = args.slice.length_ms(beat_ms);
+    if requested_len_ms <= 0 {
+        eprintln!(
+            "--slice {} rounds to 0 ms (one beat is {beat_ms} ms); use a larger slice",
+            args.slice_written
+        );
+        return ExitCode::from(2);
+    }
     // Match the script's `slice`: a grain longer than the source plays to the source's end.
     // Without the clamp a huge --slice plans a buffer of that length (`999999999999` asks for
     // exabytes and aborts the process).

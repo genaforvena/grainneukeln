@@ -577,7 +577,9 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   grid and 120 ms on a sub-1000 ms source with no tracked interval.
 - A `--slice` longer than the source is clamped to the source's end with a `note:` on stderr, as the
   script's `slice` is (a huge value such as `999999999999` used to request an impossible buffer and
-  abort). `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
+  abort). A `--slice` form that rounds to 0 ms (`--slice /1000000`, `--slice *1e-300`) exits 2 with
+  `rounds to 0 ms (one beat is N ms); use a larger slice` and writes nothing, matching the script's
+  refusal of a zero-length `slice`. `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
   grains would pass the script's stretch-work limit or the finished mix would pass its render-frame
   limit (`speed is too small ...` / `tempo is too small ...`), instead of allocating an impossible
   buffer; a speed so large that every grain rounds to 0 frames or a tempo so large that the finished

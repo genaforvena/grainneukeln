@@ -61,6 +61,23 @@ fn a_slice_longer_than_the_source_clamps_with_a_note() {
 }
 
 #[test]
+fn a_slice_that_rounds_to_zero_ms_is_refused_before_rendering() {
+    let base = temp_base("slice-zero");
+    for (tag, flag) in [("divide", "/1000000"), ("times", "*1e-300")] {
+        let run = run_lib(&base, &["--slice", flag]);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            stderr.contains("rounds to 0 ms") && stderr.contains("one beat is 500 ms"),
+            "{tag}: {stderr:?}"
+        );
+        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+        assert!(!base.join("out.mp3").exists(), "{tag}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn an_empty_source_is_refused_instead_of_writing_a_padded_silent_grain() {
     let base = temp_base("empty");
     let src = base.join("empty.wav");
