@@ -118,10 +118,10 @@ The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line scr
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement, before the `wrote ...` summary so the note is not hidden under a success line (novice PROGRAM #2732). An OUT ending in `.wav` or `.mp3` keeps that name for the matching file and replaces the extension for the other (`friend.mp3` gives `friend.mp3` and `friend.wav`); an OUT that is an existing folder gets `out.wav` and `out.mp3` inside it; any other OUT name gets the two extensions. A missing output folder is created automatically. An OUT written with a trailing folder separator that names an existing file (`out.wav/`) is refused with exit 2 (`out.wav is a file, not a folder; remove it or choose another name`) before any audio is written or replaced, in `gk -e`, `gk run`, `gk lib` and `gk --record`. Add
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
-for the grain log is created, and a grain-log path naming a folder (`--dump-grains dumps/`, `dumps/.`, `dumps/..`, `.` or `..`), an existing directory, or a path under a file is refused before any audio is written or replaced because it names a folder, not a file (write `dumps/log.tsv`); `gk --record` applies the same check before opening the mic. A second `--dump-grains` in one command is refused with exit 2 (one log per run).
+for the grain log is created, and a grain-log path naming a folder (`--dump-grains dumps/`, `dumps/.`, `dumps/..`, `.` or `..`), an existing directory, or a path under a file or broken symlink is refused before any audio is written or replaced because it names a folder, not a file (write `dumps/log.tsv`); `gk --record` applies the same check before opening the mic. A second `--dump-grains` in one command is refused with exit 2 (one log per run).
 The WAV and MP3 are written to hidden staging files beside the targets and moved into place only after both
 encodings succeed; existing targets are moved aside first and restored if the second move fails (for example
-a locked WAV on Windows), so a blocked path names that path and neither file is replaced (exit 3).
+a locked WAV on Windows), so a blocked path names that path and neither file is replaced (exit 3); a folder component that is a file or a broken symlink is named (a broken symlink says where it points).
 The grain log is staged beside its target before any audio is written: a blocked log path names the log and
 leaves existing audio untouched, and a failed output write leaves no log and removes the staged log (exit 3).
 Example:
@@ -152,7 +152,7 @@ rate (8–48 kHz; a source below 8 kHz is resampled up to 8 kHz in the MP3 only)
 
 The REPL (`gk repl SOURCE OUTDIR`)
 is the terminal form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened
-folder is never overwritten, a number whose WAV or MP3 path is the source is skipped so the line renders as the next free take, a missing OUTDIR is created, and an OUTDIR that is an existing file is refused with a message saying it is a file, not a folder) and `--play` (a terminal) auditions each render, replacing the previous preview
+folder is never overwritten, a number whose WAV or MP3 path is the source is skipped so the line renders as the next free take, a missing OUTDIR is created, and an OUTDIR that is an existing file is refused with a message saying it is a file, not a folder (a broken symlink there is named as such, never the raw `File exists`)) and `--play` (a terminal) auditions each render, replacing the previous preview
 (`:stop` silences it). A line starting with `:` is a REPL command, not a script statement: `:help` lists the commands, `:q` (or `:quit`) leaves and `:stop` silences the preview. Any other `:word` is reported as an unknown REPL command with the command list and a did-you-mean for a near miss (`:qu` suggests `:q`, `:he` suggests `:help`); it renders nothing and does not end the session. A line that is not valid UTF-8 is dropped with a note and the session goes on (unlike `gk -e -` and `gk run -`, which refuse a non-UTF-8 stdin script with exit 2).
 
 ## Evaluation order (decided)

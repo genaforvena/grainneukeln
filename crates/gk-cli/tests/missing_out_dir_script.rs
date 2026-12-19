@@ -69,3 +69,120 @@ fn a_grain_log_under_a_file_says_the_file_is_not_a_folder() {
     );
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[cfg(unix)]
+fn broken_symlink_base(tag: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let base = std::env::temp_dir().join(format!("gk-broken-link-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let src = base.join("src.wav");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/seam2_click_120bpm_22050.wav"
+    );
+    std::fs::copy(source, &src).expect("copy source");
+    let link = base.join("broken");
+    std::os::unix::fs::symlink("missing-folder", &link).expect("dangling symlink");
+    (base, src, link)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_symlink_where_an_output_folder_must_be_is_named() {
+    let (base, src, link) = broken_symlink_base("out");
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "grid 2"])
+        .arg(&src)
+        .arg(link.join("out.wav"))
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "exit: {out:?}");
+    assert!(
+        stderr.contains(&format!(
+            "{} is a broken symlink (it points to missing-folder, which does not exist), not a folder",
+            link.display()
+        )),
+        "stderr does not name the broken symlink: {stderr}"
+    );
+    assert!(!stderr.contains("File exists"), "raw errno in: {stderr}");
+    assert!(
+        !base.join("out.wav").exists() && !base.join("out.mp3").exists(),
+        "nothing is written: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_grain_log_under_a_broken_symlink_is_refused_before_audio_or_recording() {
+    let (base, src, link) = broken_symlink_base("log");
+    let log = link.join("grains.tsv");
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&base)
+        .args(["-e", "grid 2"])
+        .arg(&src)
+        .arg("out.wav")
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "exit: {out:?}");
+    assert!(
+        stderr.contains("is a broken symlink") && stderr.contains("missing-folder"),
+        "stderr does not name the broken symlink: {stderr}"
+    );
+    assert!(
+        !base.join("out.wav").exists(),
+        "no audio is written: {stderr}"
+    );
+
+    // `gk --record` must refuse the same log before opening the mic or creating recordings/.
+    let rec = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&base)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "grid 2", "take.wav"])
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&rec.stderr);
+    assert_eq!(rec.status.code(), Some(3), "record exit: {rec:?}");
+    assert!(
+        stderr.contains("is a broken symlink") && stderr.contains("missing-folder"),
+        "record stderr does not name the broken symlink: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Recording"),
+        "no recording started: {stderr}"
+    );
+    assert!(
+        !base.join("recordings").exists(),
+        "no take directory created"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_symlink_as_repl_outdir_is_named() {
+    let (base, src, link) = broken_symlink_base("repl");
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["repl"])
+        .arg(&src)
+        .arg(&link)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "exit: {out:?}");
+    assert!(
+        stderr.contains(&format!(
+            "{} is a broken symlink (it points to missing-folder, which does not exist), not a folder",
+            link.display()
+        )),
+        "stderr does not name the broken symlink: {stderr}"
+    );
+    assert!(!stderr.contains("File exists"), "raw errno in: {stderr}");
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -389,10 +389,9 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                 eprintln!("{outdir} is a file, not a folder; give a folder name or delete the file")
             }
             _ => match first_file_component(Path::new(outdir)) {
-                Some(blocker) => eprintln!(
-                    "{} is a file, not a folder; remove it or choose another folder",
-                    blocker.display()
-                ),
+                Some(blocker) => {
+                    eprintln!("{}; remove it or choose another folder", blocker.describe())
+                }
                 None => eprintln!("cannot create {outdir}: {}", gk_audio::plain_io(&e)),
             },
         }
@@ -588,15 +587,60 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     }
 }
 
-/// The first existing path component of `path` that is not a directory (a plain file sitting
-/// where a folder must be), so `create_dir_all` failures can say what is in the way.
-fn first_file_component(path: &Path) -> Option<PathBuf> {
+/// What sits where a folder must be: a plain file, or a symlink whose target is missing (so
+/// `create_dir_all` fails with `File exists` without naming the link, and preflight checks
+/// that follow symlinks must not mistake it for a folder that can be created).
+enum NonFolder {
+    File(PathBuf),
+    /// A symlink whose target does not resolve (dangling or looping).
+    BrokenLink {
+        path: PathBuf,
+        target: Option<PathBuf>,
+    },
+}
+
+impl NonFolder {
+    fn describe(&self) -> String {
+        match self {
+            NonFolder::File(path) => format!("{} is a file, not a folder", path.display()),
+            NonFolder::BrokenLink {
+                path,
+                target: Some(target),
+            } => format!(
+                "{} is a broken symlink (it points to {}, which does not exist), not a folder",
+                path.display(),
+                target.display()
+            ),
+            NonFolder::BrokenLink { path, target: None } => {
+                format!("{} is a broken symlink, not a folder", path.display())
+            }
+        }
+    }
+}
+
+/// The first existing path component of `path` that cannot serve as a folder (a plain file, a
+/// symlink to a file, or a broken symlink), so `create_dir_all` failures can say what is in
+/// the way. Existing directories and symlinks to directories pass.
+fn first_file_component(path: &Path) -> Option<NonFolder> {
     let mut cur = PathBuf::new();
     for comp in path.components() {
         cur.push(comp.as_os_str());
-        if let Ok(m) = fs::metadata(&cur) {
-            if !m.is_dir() {
-                return Some(cur);
+        match fs::metadata(&cur) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Some(NonFolder::File(cur)),
+            Err(_) => {
+                // `metadata` follows symlinks; a broken link looks like a missing path there,
+                // yet `create_dir_all` fails on it instead of creating the folder.
+                if let Ok(m) = fs::symlink_metadata(&cur) {
+                    if m.file_type().is_symlink() {
+                        return Some(NonFolder::BrokenLink {
+                            target: fs::read_link(&cur).ok(),
+                            path: cur,
+                        });
+                    }
+                }
+                // A missing component means nothing deeper exists yet and `create_dir_all`
+                // will create the whole suffix; keep walking so Windows prefixes are skipped.
             }
         }
     }
@@ -772,8 +816,8 @@ pub fn preflight_grain_log(path: &Path) -> Result<(), (u8, String)> {
             return Err((
                 3,
                 format!(
-                    "UNKNOWN: cannot write grain log {shown}: {} is a file, not a folder; remove it or choose another path",
-                    blocker.display()
+                    "UNKNOWN: cannot write grain log {shown}: {}; remove it or choose another path",
+                    blocker.describe()
                 ),
             ));
         }
@@ -788,10 +832,9 @@ fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> 
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
             let why = match first_file_component(dir) {
-                Some(blocker) => format!(
-                    "{} is a file, not a folder; remove it or choose another path",
-                    blocker.display()
-                ),
+                Some(blocker) => {
+                    format!("{}; remove it or choose another path", blocker.describe())
+                }
                 None => format!(
                     "the directory {} could not be created: {}",
                     dir.display(),
@@ -835,10 +878,9 @@ pub(crate) fn write_wav_mp3(
         if let Err(e) = fs::create_dir_all(dir) {
             // Name the directory that failed, as the amc path does (novice finding #1004).
             let why = match first_file_component(dir) {
-                Some(blocker) => format!(
-                    "{} is a file, not a folder; remove it or choose another path",
-                    blocker.display()
-                ),
+                Some(blocker) => {
+                    format!("{}; remove it or choose another path", blocker.describe())
+                }
                 None => format!(
                     "the directory {} could not be created: {}",
                     dir.display(),
