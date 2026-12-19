@@ -278,7 +278,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         // A non-empty script with no statement that can place grains (`bogus 3`, `pick random`,
         // `mix ""`, `euclid 0 8`) would record a whole take and then fail; parse it here and refuse
         // before opening the mic.
-        if let Some(msg) = gk_eval::placement_error(check_text) {
+        if let Some(msg) = gk_eval::placement_error_for_seconds(check_text, Some(secs)) {
             eprintln!("{msg}");
             return ExitCode::from(2);
         }

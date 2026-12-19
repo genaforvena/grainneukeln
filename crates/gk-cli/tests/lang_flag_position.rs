@@ -67,6 +67,47 @@ fn record_rejects_non_positive_or_non_finite_seconds() {
 }
 
 #[test]
+fn record_pre_check_uses_the_requested_length_for_dense_pat() {
+    let dir = std::env::temp_dir().join(format!("gk-record-dense-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("take.wav");
+    let out = out.to_string_lossy().into_owned();
+    // 1 s at the synthetic 500 ms beat is 6667 slots: fits the 65536 cap, so the pre-check must
+    // not refuse it (with the old fixed 10 s source it saw 66667 slots and refused).
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&dir)
+        .env("PATH", "/nonexistent")
+        .stdin(Stdio::null())
+        .args(["--record", "1", "-e", "pat x cyc 0.0003", &out])
+        .output()
+        .expect("run the CLI");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        err.contains("no capture backend found"),
+        "dense pat must pass the pre-check and reach recording: {err}"
+    );
+    assert!(!err.contains("placed no grains"), "{err}");
+    // A pattern with no hits is still refused before recording, with its parse note.
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&dir)
+        .env("PATH", "/nonexistent")
+        .stdin(Stdio::null())
+        .args(["--record", "1", "-e", "pat ....", &out])
+        .output()
+        .expect("run the CLI");
+    assert_eq!(run.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        err.contains("pattern \"....\" has no hits")
+            && err.contains("the script placed no grains: add a placement"),
+        "{err}"
+    );
+    assert!(!err.contains("Recording"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn record_rejects_unknown_or_empty_backend_before_recording() {
     let dir = std::env::temp_dir().join(format!("gk-record-backend-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

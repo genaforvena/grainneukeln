@@ -464,7 +464,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   the `mute` removed every placement (a zero-hit `euclid` or empty `mix` names itself; otherwise
   `add a placement ...`), because it could only drop its statements after the take. A placement
   that may still land on a longer source (a sparse `pat ....x cyc 30`, whose first hit is past
-  10 s) is not refused: the pre-check looks one cycle of the longest `pat` ahead. A missing OUT name with a trailing separator
+  10 s) is not refused: the pre-check looks one cycle of the longest `pat` ahead. The synthetic
+  source is the requested take length (10 s when unknown), so a dense placement that fits a short
+  take is accepted (`--record 1 -e 'pat x cyc 0.0003'` places 6667 grains on a 1 s take); a slot
+  overflow or a `pat` cycle past the pre-check's 16384-beat clamp is left to the real run's
+  evaluator note instead of being refused as having no placement. A missing OUT name with a trailing separator
   (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`
   inside it.
 - `gk --record SECONDS` accepts only `0 < SECONDS <= 3600` (a take longer than one hour is

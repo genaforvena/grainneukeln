@@ -306,11 +306,21 @@ pub fn script_is_empty(text: &str) -> bool {
 /// `the script placed no grains: add a placement ...` line (`bogus 3`, `pick random`, `;`).
 /// `None` when the script can place grains: a placement, a `slice` (which with no placement
 /// fills an implicit two-beat grid), a `euclid` with hits > 0, or a `mix` whose inner script can.
-/// The placements and `mute` are evaluated on a synthetic 500 ms beat and 10 s source so a
-/// script that places syntactically but empties itself (`pat x....... | mute 1`, `grid 2 |
-/// mute 1`) is refused here too, before the mic is opened.
+/// The placements and `mute` are evaluated on a synthetic 500 ms beat and the requested
+/// recording length (10 s when unknown) so a script that places syntactically but empties itself
+/// (`pat x....... | mute 1`, `grid 2 | mute 1`) is refused here too, before the mic is opened.
 /// Exposed so `gk --record` refuses before opening the mic and creates no `recordings/`.
 pub fn placement_error(text: &str) -> Option<String> {
+    placement_error_for_seconds(text, None)
+}
+
+/// `placement_error` with the length of the take the user asked for (`--record SECONDS`): the
+/// synthetic source is that long, so a dense placement that fits in a short take
+/// (`--record 1 -e 'pat x cyc 0.0003'`, 6667 slots) is not refused because it would overflow on
+/// a default 10 s one. `None` means the pre-check cannot rule the script out (a slot overflow
+/// or a `pat` cycle past the synthetic clamp depends on the measured beat and source), so the
+/// actual run after recording reports it with its own note.
+pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<String> {
     let script = gk_lang::parse(text);
     // Placements and mutes depend on beat numbers, not the measured length; any positive beat
     // and a non-empty source classify a script that empties itself.
@@ -321,17 +331,35 @@ pub fn placement_error(text: &str) -> Option<String> {
     // Bounded at 16384 beats (over two hours at 500 ms): past any allowed recording, and a grid
     // still stays well under the 65536-grain cap.
     const MAX_SYNTHETIC_BEATS: f64 = 16_384.0;
+    let base_ms = seconds
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .map_or(TOTAL_MS, |s| (s * 1000.0).min(3_600_000.0));
     let max_cycle = gk_lang::max_pat_cycle_beats(&script);
-    let total_ms = TOTAL_MS.max((max_cycle.min(MAX_SYNTHETIC_BEATS) + 1.0) * BEAT_MS);
-    if gk_lang::can_place(&script)
-        && !gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[])
-            .0
-            .is_empty()
-    {
-        return None;
+    let total_ms = base_ms.max((max_cycle.min(MAX_SYNTHETIC_BEATS) + 1.0) * BEAT_MS);
+    let mut eval_notes = Vec::new();
+    if gk_lang::can_place(&script) {
+        let (edits, notes) = gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[]);
+        if !edits.is_empty() {
+            return None;
+        }
+        eval_notes = notes;
+        // A slot overflow or a cycle past the clamp is a property of the synthetic source, not
+        // proof the script places nothing on the real take (a shorter source or another beat can
+        // fit it): let the run after recording give the evaluator's note.
+        let capped = gk_lang::PAT_MAX_SLOTS.to_string();
+        if max_cycle > MAX_SYNTHETIC_BEATS
+            || eval_notes
+                .iter()
+                .any(|n| n.contains(&capped) || n.contains("too long to represent"))
+        {
+            return None;
+        }
     }
     let mut full = String::new();
     for note in &script.notes {
+        full.push_str(&format!("note: {note}\n"));
+    }
+    for note in &eval_notes {
         full.push_str(&format!("note: {note}\n"));
     }
     if mute_removed_everything(&script, BEAT_MS, total_ms, &[]) {
@@ -361,8 +389,9 @@ pub fn placement_error(text: &str) -> Option<String> {
                     "the script placed no grains: '{stmt}' added no grains; nothing written"
                 )
             } else {
-                "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
-                    .to_string()
+                format!(
+                    "the script placed no grains: '{stmt}' put no hits in one cycle; nothing written"
+                )
             }
         }
         None => "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
@@ -1357,5 +1386,18 @@ mod tests {
         );
         assert!(placement_error("grid 2 | mute 1").is_some());
         assert!(placement_error("pat x..x | mute 1").is_none());
+        // A dense `pat` overflowing the default 10 s synthetic source is not refused for a
+        // shorter take: 1 s at 500 ms/beat fits 6667 slots (observed with the real 1 s clip).
+        assert!(placement_error("pat x cyc 0.0003").is_none());
+        assert!(placement_error_for_seconds("pat x cyc 0.0003", Some(1.0)).is_none());
+        // A `pat` whose first hit lands past the synthetic clamp cannot be ruled out.
+        assert!(placement_error("pat ..........x cyc 20000").is_none());
+        // A pattern with no hits in any cycle is dropped at parse and refused with its note.
+        let no_hits = placement_error("pat ....").expect("no hits in any cycle");
+        assert!(
+            no_hits.contains("pattern \"....\" has no hits")
+                && no_hits.contains("the script placed no grains: add a placement"),
+            "{no_hits}"
+        );
     }
 }
