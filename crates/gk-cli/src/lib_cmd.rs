@@ -417,15 +417,39 @@ fn check_stretch_limits(
     Ok(())
 }
 
+/// Whether `-h`/`--help` is a flag before an option-position `--`, skipping words consumed as
+/// values by earlier options (mirrors `parse_args`): `--dump-grains --help` names a PATH, not help.
+fn help_requested(words: &[String]) -> bool {
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i].as_str();
+        let (name, inline) = match w.split_once('=') {
+            Some((n, _)) => (n, true),
+            None => (w, false),
+        };
+        match name {
+            "--" if !inline => return false,
+            "-h" | "--help" if !inline => return true,
+            "--policy" | "--clusters" | "--seed" | "--slice" | "--env" | "--speed" | "--tempo"
+            | "--backwards" | "--dump-grains" | "--pick"
+                if !inline =>
+            {
+                i += 1;
+            }
+            "--band" if !inline => i += 2,
+            "--band" => i += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
 pub fn run(words: &[String]) -> ExitCode {
     // A help word before `--` asks for the lib usage, even after a global option (`gk --low-memory
     // lib --help`, `gk lib --low-memory --help`); `gk lib -- --help` puts `--help` after `--`, where
     // every word is a literal positional path (same rule as `gk -e`, `gk run` and `gk repl`).
-    if words
-        .iter()
-        .take_while(|w| w.as_str() != "--")
-        .any(|w| w == "-h" || w == "--help")
-    {
+    if help_requested(words) {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }

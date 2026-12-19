@@ -141,6 +141,10 @@ refused with exit 2 (`unknown flag -x`, `unknown flag --bogus`). Flags that take
 `--play only applies to gk repl`. A single-valued flag given twice (`--pick`, `--record`,
 `--record-device`, `--record-backend`, `--dump-grains`) is refused with exit 2 and names the flag
 (`--pick given twice`), before a mic is opened or any output is written, as `gk lib` already did.
+A value-taking flag takes the next word verbatim, even when it looks like a flag or the terminator:
+`--dump-grains --help` writes the grain log to a file named `--help` (it does not print help), and
+`--record-device -- -e 'SCRIPT' OUT.wav` uses `--` as the device name and still reads `-e` as the
+script command; use `--flag=VALUE` when the value starts with `-`.
 `--list-inputs` lists capture backends and sources and exits,
 with or without a SOURCE/OUT, before or after the command word in every form including `gk lib`.
 

@@ -76,8 +76,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // Dispatch on the first positional word so leading global options (`--low-memory`, `--pick 2`,
     // `--record-device`) work before `-e`, `run`, `repl` or a plain source. Words after `--` are
     // always data (a SOURCE, OUT or script path), never a command or a flag scan hit.
-    let dash = words.iter().position(|w| w == "--").unwrap_or(words.len());
-    let option_words = &words[..dash];
+    let (dash, consumed) = option_scan(words);
     let command_pos = positional_entries(words)
         .into_iter()
         .next()
@@ -86,8 +85,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // A leading `-h`/`--help` (before the command word) asks for the global help, even when the next
     // word is a command (`gk --help lib`, `gk --help script.gk`) or names a removed front end.
     // `gk lib --help` keeps asking for the lib help: there the flag follows the command word; the
-    // later scan still covers a trailing `gk src -h out`.
-    if let Some(h) = option_words.iter().position(|w| w == "-h" || w == "--help") {
+    // later scan still covers a trailing `gk src -h out`. A help word consumed as an option value
+    // (`--dump-grains --help`) is a path, not a help request.
+    if let Some(h) = first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")) {
         let command_at = positional_entries(words)
             .into_iter()
             .find(|(i, w)| *i < dash && !matches!(w.as_str(), "-h" | "--help"))
@@ -115,7 +115,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }
-    if option_words.iter().any(|w| w == "--tui") {
+    if first_flag_index(words, &consumed, dash, |w| w == "--tui").is_some() {
         eprintln!(
             "the terminal UI was removed (2026-12-16); use gk -e/run/repl scripts, or the browser build (web/)"
         );
@@ -138,17 +138,19 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // `gk lib --help` does: `gk -e --help`, `gk run --help`, `gk repl --help` and with global
     // options before or between them (`gk repl --play --help`, `gk -e --low-memory --help`).
     // Without this, the global scan below caught the word first and printed the top-level help.
-    // Words after `--` are data and never reach here (`option_words` stops at `--`).
+    // Words after an option-position `--` are data and never reach here.
     if matches!(command_pos.as_deref(), Some("-e" | "run" | "repl"))
-        && !option_words
-            .iter()
-            .any(|w| w == "--record" || w.starts_with("--record="))
+        && first_flag_index(words, &consumed, dash, |w| {
+            w == "--record" || w.starts_with("--record=")
+        })
+        .is_none()
     {
         let start = first_positional_index(words).unwrap_or(0);
-        let help_after = option_words
+        let help_after = words[..dash]
             .iter()
+            .enumerate()
             .skip(start + 1)
-            .any(|w| w == "-h" || w == "--help");
+            .any(|(i, w)| !consumed[i] && matches!(w.as_str(), "-h" | "--help"));
         if help_after {
             let mode = words[start].as_str();
             let help = ["--help".to_string()];
@@ -181,7 +183,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         }
         return ExitCode::from(2);
     }
-    if option_words.iter().any(|w| w == "-h" || w == "--help") {
+    if first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some() {
         print!("{HELP}");
         return ExitCode::SUCCESS;
     }
@@ -194,7 +196,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     };
     // `--play` is the REPL's audition flag; the other commands took it as a silent no-op or
     // reported "unknown flag" even though the global parser knows the word.
-    if command_pos.as_deref() != Some("repl") && option_words.iter().any(|w| w == "--play") {
+    if command_pos.as_deref() != Some("repl")
+        && first_flag_index(words, &consumed, dash, |w| w == "--play").is_some()
+    {
         eprintln!("--play only applies to gk repl");
         return ExitCode::from(2);
     }
@@ -220,10 +224,8 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         let pos: Vec<String> = entries.iter().map(|(_, w)| w.clone()).collect();
         // Every word after `--` is positional data, so a first positional `-e` or `run` there is
         // a script word, not the command word (and never opens the mic by surprise).
-        let command_after_dash = words
-            .iter()
-            .position(|w| w == "--")
-            .is_some_and(|d| entries.first().is_some_and(|(i, _)| *i > d));
+        let command_after_dash =
+            dash < words.len() && entries.first().is_some_and(|(i, _)| *i > dash);
         let (mode, script, out) = match pos.as_slice() {
             [m, script, out] if !command_after_dash && (m == "-e" || m == "run") => {
                 (m.as_str(), script.as_str(), out.as_str())
@@ -339,7 +341,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         return gk_cli::lang::run(&run_mode, &call, opts.pick);
     }
     // `gk SOURCE OUT -e 'SCRIPT'`: the script goes before the source and output.
-    if option_words.iter().any(|w| w == "-e") {
+    if first_flag_index(words, &consumed, dash, |w| w == "-e").is_some() {
         eprintln!("the script goes before the source and output: gk -e 'SCRIPT' SOURCE OUT.wav");
         return ExitCode::from(2);
     }
@@ -507,6 +509,59 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
         }
     }
     Ok(o)
+}
+
+/// Where the options end and which words are values consumed by a value-taking flag, mirroring
+/// `parse_options`: a flag's value is consumed verbatim even when it looks like `-h`, `--help`
+/// or `--`, so a raw scan must not mistake it for a flag or the end of options.
+/// Returns the index of the option-position `--` (or `words.len()`) and a mask of consumed words.
+fn option_scan(words: &[String]) -> (usize, Vec<bool>) {
+    let mut consumed = vec![false; words.len()];
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i].as_str();
+        let (name, inline) = match w.split_once('=') {
+            Some((n, _)) => (n, true),
+            None => (w, false),
+        };
+        match name {
+            "--" if !inline => return (i, consumed),
+            "--record" => {
+                if !inline
+                    && words
+                        .get(i + 1)
+                        .and_then(|n| n.parse::<f64>().ok())
+                        .is_some()
+                {
+                    i += 1;
+                    consumed[i] = true;
+                }
+            }
+            "--record-device" | "--record-backend" | "--pick" | "--dump-grains"
+                if !inline && i + 1 < words.len() =>
+            {
+                i += 1;
+                consumed[i] = true;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (words.len(), consumed)
+}
+
+/// First word before `dash` that satisfies `pred` and is a flag (not a consumed option value).
+fn first_flag_index(
+    words: &[String],
+    consumed: &[bool],
+    dash: usize,
+    pred: impl Fn(&str) -> bool,
+) -> Option<usize> {
+    words[..dash]
+        .iter()
+        .enumerate()
+        .find(|(i, w)| !consumed[*i] && pred(w.as_str()))
+        .map(|(i, _)| i)
 }
 
 /// The positional words with their indices after removing option flags and their values

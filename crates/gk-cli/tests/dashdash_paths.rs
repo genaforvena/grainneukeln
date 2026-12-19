@@ -240,3 +240,132 @@ fn record_does_not_take_a_command_word_from_after_double_dash() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn consumed_option_values_are_paths_not_help_or_double_dash() {
+    // `--dump-grains --`: the `--` is the grain-log PATH, not the end of options; SOURCE and OUT
+    // after it still run the script.
+    let dir = temp_dir("valueterm");
+    write_silent_wav(&dir.join("src.wav"), 44100);
+    let (code, err) = gk(
+        &dir,
+        &["-e", "grid 2", "--dump-grains", "--", "src.wav", "out.wav"],
+        None,
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.join("out.wav").is_file(), "OUT written: {err}");
+    assert!(
+        dir.join("--").is_file(),
+        "grain log written to the literal -- path"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // `--dump-grains --help`: `--help` is the grain-log PATH, not a help request, in the script
+    // form both trailing and leading, and in `gk lib`.
+    for (tag, args) in [
+        (
+            "trailing",
+            &[
+                "-e",
+                "grid 2",
+                "src.wav",
+                "out.wav",
+                "--dump-grains",
+                "--help",
+            ][..],
+        ),
+        (
+            "leading",
+            &[
+                "--dump-grains",
+                "--help",
+                "-e",
+                "grid 2",
+                "src.wav",
+                "out.wav",
+            ][..],
+        ),
+        (
+            "lib",
+            &["lib", "src.wav", "out.wav", "--dump-grains", "--help"][..],
+        ),
+    ] {
+        let dir = temp_dir(&format!("valuehelp-{tag}"));
+        write_silent_wav(&dir.join("src.wav"), 44100);
+        let (code, err) = gk(&dir, args, None);
+        assert_eq!(code, Some(0), "{tag}: {err}");
+        assert!(
+            dir.join("out.wav").is_file(),
+            "{tag}: help printed instead of rendering: {err}"
+        );
+        assert!(
+            dir.join("--help").is_file(),
+            "{tag}: grain log written to the literal --help path: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // `--record-device --`: the `--` is the device value, so `-e` is still the script command.
+    let dir = temp_dir("devicedash");
+    let (code, err) = gk(
+        &dir,
+        &["--record", "1", "--record-device", "--", "-e", "grid 2", ""],
+        None,
+    );
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("OUT is empty"),
+        "reached the record OUT check: {err}"
+    );
+    assert!(
+        !err.contains("usage: gk --record"),
+        "`--` consumed as the device value is not the option terminator: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // A consumed option value never triggers the help, removed TUI or repl-only scans.
+    let dir = temp_dir("valuescans");
+    let (code, err) = gk(
+        &dir,
+        &[
+            "--record-device",
+            "--help",
+            "-e",
+            "grid 2",
+            "src.wav",
+            "out.wav",
+        ],
+        None,
+    );
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("--record-device only applies with --record"),
+        "`--help` as a device value is not a help request: {err}"
+    );
+    let (code, err) = gk(
+        &dir,
+        &[
+            "--record",
+            "1",
+            "--record-device",
+            "--play",
+            "-e",
+            "grid 2",
+            "",
+        ],
+        None,
+    );
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("OUT is empty"),
+        "`--play` as a device value is not a repl-only flag: {err}"
+    );
+    write_silent_wav(&dir.join("src.wav"), 44100);
+    let (code, err) = gk(&dir, &["--dump-grains", "-e", "src.wav", "out.wav"], None);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("needs a script"),
+        "`-e` as a grain-log path is not a misplaced script flag: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
