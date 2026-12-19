@@ -482,13 +482,18 @@ pub fn run(words: &[String]) -> ExitCode {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
-    let args = match parse_args(words) {
+    let mut args = match parse_args(words) {
         Ok(a) => a,
         Err(msg) => {
             eprintln!("{msg}");
             return ExitCode::from(2);
         }
     };
+    args.source = crate::lang::expand_tilde(&args.source);
+    args.out = crate::lang::expand_tilde(&args.out);
+    args.dump = args
+        .dump
+        .map(|d| PathBuf::from(crate::lang::expand_tilde(&d.to_string_lossy())));
     if args.list_inputs {
         return crate::list_inputs_exit();
     }

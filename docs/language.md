@@ -159,7 +159,9 @@ with or without a SOURCE/OUT, before or after the command word in every form inc
 A command-line argument that is not valid UTF-8 (a script, path, option value or flag word) is refused with exit 2 and names its position and lossy text (`argument 2 is not valid UTF-8: 'grid 1�' (gk takes UTF-8 script text, paths and options)`), instead of a Rust panic (exit 101) from `std::env::args()`; this differs from the REPL, which drops a bad line and goes on (test `non_utf8_argument_is_refused_cleanly` in `crates/gk-cli/tests/argv_utf8.rs`).
 
 SOURCE is read as a local file when it exists or looks like a path (path prefix `./`, `/`, `~/`, a
-trailing slash, or any file extension such as `notes.txt`); a path-like source is never searched on
+trailing slash, or any file extension such as `notes.txt`); a leading `~/` (or a bare `~`) in
+SOURCE, OUT, OUTDIR, a `run` script FILE or `--dump-grains` is expanded to the user's home folder
+even when quoted (`'~/song.wav'`), while `~user` is left literal; a path-like source is never searched on
 YouTube and a missing or non-audio one stops with `cannot read source …`. Only other text is an
 `artist - track` search; `http://` and `https://` URLs are downloaded directly. Accepted source
 formats are WAV (8- to 32-bit PCM, 32/64-bit float, 8-bit G.711 A-law/μ-law, IMA ADPCM or mono/stereo MS ADPCM, one or more channels), MP3, OGG (Vorbis or Opus),

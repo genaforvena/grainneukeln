@@ -289,6 +289,15 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 return ExitCode::from(2);
             }
         };
+        // A quoted `~/...` OUT, script FILE or grain-log path is expanded like the shell would
+        // have before quoting (novice PROGRAM #2827); `-e` holds script text, not a path.
+        let out = gk_cli::lang::expand_tilde(out);
+        let script = if mode == "run" && script != "-" {
+            gk_cli::lang::expand_tilde(script)
+        } else {
+            script.to_string()
+        };
+        let dump_grains = opts.dump_grains.as_deref().map(gk_cli::lang::expand_tilde);
         // Refuse the argument errors the script runner would report before opening the mic:
         // recording first would print "Recording", create recordings/ and save a take only to
         // have lang::run reject OUT, --dump-grains or the script itself.
@@ -296,17 +305,17 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             eprintln!("OUT is empty: give a file or folder name, like out.wav");
             return ExitCode::from(2);
         }
-        if let Err((code, msg)) = gk_cli::lang::preflight_out(out) {
+        if let Err((code, msg)) = gk_cli::lang::preflight_out(&out) {
             eprintln!("{msg}");
             return ExitCode::from(code);
         }
-        if opts.dump_grains.as_deref().is_some_and(str::is_empty) {
+        if dump_grains.as_deref().is_some_and(str::is_empty) {
             eprintln!("--dump-grains needs a PATH");
             return ExitCode::from(2);
         }
         // A grain log that names a folder or an existing directory (or sits under a file) can
         // only fail after the take; refuse it before opening the mic, like the empty path above.
-        if let Some(log) = opts.dump_grains.as_deref() {
+        if let Some(log) = dump_grains.as_deref() {
             if let Err((code, msg)) = gk_cli::lang::preflight_grain_log(Path::new(log)) {
                 eprintln!("{msg}");
                 return ExitCode::from(code);
@@ -332,7 +341,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         } else if mode == "-e" {
             ("-e".to_string(), script.to_string(), script.to_string())
         } else {
-            match fs::read_to_string(script) {
+            match fs::read_to_string(&script) {
                 Ok(text) => ("run".to_string(), script.to_string(), text),
                 Err(e) => {
                     eprintln!("cannot read script {script}: {}", gk_audio::plain_io(&e));
@@ -355,28 +364,28 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
         let script_file = if mode == "run" && script != "-" {
-            Some(Path::new(script))
+            Some(Path::new(&script))
         } else {
             None
         };
         if let Err(msg) = gk_cli::lang::check_script_output_conflicts(
             script_file,
-            out,
-            opts.dump_grains.as_deref().map(Path::new),
+            &out,
+            dump_grains.as_deref().map(Path::new),
         ) {
             eprintln!("{msg}");
             return ExitCode::from(2);
         }
-        let take = match record_take(secs, Path::new(out), &opts) {
+        let take = match record_take(secs, Path::new(&out), &opts) {
             Ok(path) => path,
             Err(code) => return code,
         };
         let mut call = vec![
             script_arg,
             take.to_string_lossy().into_owned(),
-            out_string(Path::new(out)),
+            out_string(Path::new(&out)),
         ];
-        if let Some(log) = &opts.dump_grains {
+        if let Some(log) = &dump_grains {
             call.push("--dump-grains".to_string());
             call.push(log.clone());
         }

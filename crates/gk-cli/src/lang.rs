@@ -22,6 +22,30 @@ const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script pe
 const REPL_HELP: &str =
     "REPL commands: :help (this list), :q or :quit (quit), :stop (silence the preview)";
 
+/// Expand a leading `~/` (or a bare `~`) to the user's home folder, so a quoted path such as
+/// `'~/song.wav'` means the same as the unquoted one the shell would have expanded. A `~user`
+/// prefix is left alone (gk has no user database). On Windows `~\` is accepted too.
+pub fn expand_tilde(text: &str) -> String {
+    let rest = if text == "~" {
+        Some("")
+    } else if let Some(r) = text.strip_prefix("~/") {
+        Some(r)
+    } else {
+        text.strip_prefix("~\\").filter(|_| cfg!(windows))
+    };
+    let Some(rest) = rest else {
+        return text.to_string();
+    };
+    let Some(home) = std::env::home_dir() else {
+        return text.to_string();
+    };
+    if rest.is_empty() {
+        home.to_string_lossy().into_owned()
+    } else {
+        home.join(rest).to_string_lossy().into_owned()
+    }
+}
+
 /// Name unexpected positional words instead of printing the bare usage line. `after` is the
 /// positional they followed (`OUT` or `OUTDIR`), `shape` says what the command takes.
 pub fn extra_words(after: &str, shape: &str, extras: &[String]) -> String {
@@ -203,7 +227,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
                 None => words.next().cloned(),
             };
             match path {
-                Some(p) if !p.is_empty() => dump = Some(PathBuf::from(p)),
+                Some(p) if !p.is_empty() => dump = Some(PathBuf::from(expand_tilde(&p))),
                 _ => {
                     eprintln!("--dump-grains needs a PATH");
                     return ExitCode::from(2);
@@ -283,6 +307,15 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         }
         return ExitCode::from(2);
     };
+    // Expand a quoted `~/...` path the shell did not get to expand (novice PROGRAM #2827).
+    // `-e` holds script text, not a path, so only a `run` FILE and the audio paths are expanded.
+    let text_arg = if mode == "run" && text_arg != "-" {
+        expand_tilde(text_arg)
+    } else {
+        text_arg.clone()
+    };
+    let src = expand_tilde(src);
+    let out = expand_tilde(out);
     if src.trim().is_empty() {
         eprintln!("SOURCE is empty: give an audio file, a URL or search words");
         return ExitCode::from(2);
@@ -291,7 +324,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!("OUT is empty: give a file or folder name, like out.wav");
         return ExitCode::from(2);
     }
-    if let Err((code, msg)) = preflight_out(out) {
+    if let Err((code, msg)) = preflight_out(&out) {
         eprintln!("{msg}");
         return ExitCode::from(code);
     }
@@ -317,7 +350,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     } else if mode == "-e" {
         text_arg.clone()
     } else {
-        match fs::read_to_string(text_arg) {
+        match fs::read_to_string(&text_arg) {
             Ok(t) => t,
             Err(e) => {
                 eprintln!("cannot read script {text_arg}: {}", gk_audio::plain_io(&e));
@@ -332,11 +365,11 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     // three collisions are decidable from the paths alone, so refuse them before resolving
     // SOURCE: a URL download or YouTube search must not run for a doomed command.
     let script_file = if mode == "run" && text_arg != "-" {
-        Some(Path::new(text_arg))
+        Some(Path::new(&text_arg))
     } else {
         None
     };
-    if let Err(msg) = check_script_output_conflicts(script_file, out, dump.as_deref()) {
+    if let Err(msg) = check_script_output_conflicts(script_file, &out, dump.as_deref()) {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }
@@ -350,7 +383,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         return ExitCode::from(2);
     }
     // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
-    let resolved = match crate::source::resolve(src, Path::new(out), pick) {
+    let resolved = match crate::source::resolve(&src, Path::new(&out), pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
@@ -361,7 +394,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     };
     // Never write over the source: `gk -e ... song.mp3 song.wav` would otherwise replace the
     // source song.mp3 with the render's MP3 beside song.wav.
-    let (wav_path, mp3_path) = output_paths(Path::new(out));
+    let (wav_path, mp3_path) = output_paths(Path::new(&out));
     for target in [&wav_path, &mp3_path] {
         if same_file(&resolved, target) {
             eprintln!(
@@ -390,7 +423,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         }
     };
     let an = analyse(&source);
-    match run_one(&text, &source, &an, Path::new(out), dump.as_deref()) {
+    match run_one(&text, &source, &an, Path::new(&out), dump.as_deref()) {
         Ok(o) => {
             for note in &o.notes {
                 eprintln!("note: {note}");
@@ -483,12 +516,14 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         }
         return ExitCode::from(2);
     };
-    if script_as_source(src) {
+    let src = expand_tilde(src);
+    let outdir = expand_tilde(outdir);
+    if script_as_source(&src) {
         eprintln!(
             "gk repl takes SOURCE OUTDIR, not a script: '{src}' is a script.\n  \
              Type scripts one per line after the prompt, or run this one with:\n  \
              {} SOURCE {}/out.wav",
-            script_run_command(src),
+            script_run_command(&src),
             outdir.trim_end_matches(['/', '\\'])
         );
         return ExitCode::from(2);
@@ -508,12 +543,12 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     }
     // Check OUTDIR before resolving SOURCE: a YouTube search or download (and its `downloads/`
     // folder) must not run for a folder that cannot take a take.
-    if let Err(msg) = preflight_outdir(outdir) {
+    if let Err(msg) = preflight_outdir(&outdir) {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }
     // SOURCE may be a local file, a URL or search text: resolve it once, beside OUTDIR.
-    let resolved = match crate::source::resolve(src, Path::new(outdir), pick) {
+    let resolved = match crate::source::resolve(&src, Path::new(&outdir), pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
@@ -532,11 +567,11 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     let an = analyse(&source);
     // Fail at start, not at the first render: a missing OUTDIR would otherwise print a write error per
     // line, and the next free NNN scan below already reads the directory.
-    if let Err(e) = fs::create_dir_all(outdir) {
+    if let Err(e) = fs::create_dir_all(&outdir) {
         eprintln!("cannot create {outdir}: {}", gk_audio::plain_io(&e));
         return ExitCode::from(2);
     }
-    let outdir = PathBuf::from(outdir);
+    let outdir = PathBuf::from(&outdir);
     // A newly created folder inherits the ancestor that `preflight_outdir` probed; probe the
     // folder itself too so a restrictive default ACL still fails at start, not per script line.
     if let Err(e) = probe_writable_dir(&outdir) {
@@ -1506,6 +1541,22 @@ fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tilde_expands_to_home() {
+        let Some(home) = std::env::home_dir() else {
+            return;
+        };
+        assert_eq!(
+            expand_tilde("~/x.wav"),
+            home.join("x.wav").to_string_lossy()
+        );
+        assert_eq!(expand_tilde("~"), home.to_string_lossy());
+        assert_eq!(expand_tilde("~other/x"), "~other/x");
+        assert_eq!(expand_tilde("/abs/x"), "/abs/x");
+        assert_eq!(expand_tilde("a/~/b"), "a/~/b");
+        assert_eq!(expand_tilde("Mr. Brightside"), "Mr. Brightside");
+    }
 
     #[test]
     fn case_only_spelling_is_one_file_only_on_case_insensitive_targets() {

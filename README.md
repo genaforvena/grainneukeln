@@ -96,7 +96,9 @@ with `:` that is not one of these commands is refused with a note naming the com
 a script. `gk -e -` and `gk run - SOURCE OUT` read the script from standard input.
 
 SOURCE is a local file when it names an existing path or looks like one (a path prefix such as `./`,
-`/` or `~/`, a trailing slash, or any file extension, not only audio). A path-like source is never
+`/` or `~/`, a trailing slash, or any file extension, not only audio). A leading `~/` (or a bare
+`~`) in SOURCE, OUT, OUTDIR, a script file or `--dump-grains` is expanded to your home folder even
+when quoted, so `'~/song.wav'` works like the unquoted shell path; `~user` is not expanded. A path-like source is never
 searched on YouTube: if it is missing or not audio, gk stops with `cannot read source …`. Other text
 is an `artist - track` search, and `http://` or `https://` URLs are downloaded directly.
 Accepted source formats are WAV (8- to 32-bit PCM, 32/64-bit float, 8-bit G.711 A-law/μ-law, IMA ADPCM or mono/stereo MS ADPCM, one or more channels), MP3, OGG
