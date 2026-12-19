@@ -363,6 +363,12 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!("--play needs a terminal: piped input is export-only");
         return ExitCode::from(2);
     }
+    // Check OUTDIR before resolving SOURCE: a YouTube search or download (and its `downloads/`
+    // folder) must not run for a folder that cannot take a take.
+    if let Err(msg) = preflight_outdir(outdir) {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     // SOURCE may be a local file, a URL or search text: resolve it once, beside OUTDIR.
     let resolved = match crate::source::resolve(src, Path::new(outdir), pick) {
         Ok(p) => p,
@@ -384,22 +390,12 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     // Fail at start, not at the first render: a missing OUTDIR would otherwise print a write error per
     // line, and the next free NNN scan below already reads the directory.
     if let Err(e) = fs::create_dir_all(outdir) {
-        match fs::metadata(outdir) {
-            Ok(m) if !m.is_dir() => {
-                eprintln!("{outdir} is a file, not a folder; give a folder name or delete the file")
-            }
-            _ => match first_file_component(Path::new(outdir)) {
-                Some(blocker) => {
-                    eprintln!("{}; remove it or choose another folder", blocker.describe())
-                }
-                None => eprintln!("cannot create {outdir}: {}", gk_audio::plain_io(&e)),
-            },
-        }
+        eprintln!("cannot create {outdir}: {}", gk_audio::plain_io(&e));
         return ExitCode::from(2);
     }
     let outdir = PathBuf::from(outdir);
-    // `create_dir_all` succeeds when OUTDIR already exists even if it is read-only, so probe it:
-    // otherwise the session only fails at the first render (and exits 0 afterwards).
+    // A newly created folder inherits the ancestor that `preflight_outdir` probed; probe the
+    // folder itself too so a restrictive default ACL still fails at start, not per script line.
     if let Err(e) = probe_writable_dir(&outdir) {
         eprintln!(
             "cannot write in {}: {}; choose a writable folder",
@@ -567,6 +563,58 @@ fn probe_writable_dir(dir: &Path) -> std::io::Result<()> {
         std::io::ErrorKind::AlreadyExists,
         "no free probe name",
     ))
+}
+
+/// Refuse a REPL OUTDIR before SOURCE is resolved: an existing non-folder, a file or broken
+/// symlink in the path, or the nearest existing folder refusing a new file. Does not create the
+/// folder, so a failed source lookup leaves no empty OUTDIR behind.
+fn preflight_outdir(outdir: &str) -> Result<(), String> {
+    let path = Path::new(outdir);
+    match fs::metadata(path) {
+        Ok(m) if !m.is_dir() => {
+            return Err(format!(
+                "{outdir} is a file, not a folder; give a folder name or delete the file"
+            ))
+        }
+        Ok(_) => {
+            if let Err(e) = probe_writable_dir(path) {
+                return Err(format!(
+                    "cannot write in {}: {}; choose a writable folder",
+                    path.display(),
+                    gk_audio::plain_io(&e)
+                ));
+            }
+            return Ok(());
+        }
+        Err(_) => {
+            if let Some(blocker) = first_file_component(path) {
+                return Err(format!(
+                    "{}; remove it or choose another folder",
+                    blocker.describe()
+                ));
+            }
+        }
+    }
+    let mut existing = path;
+    while !existing.exists() {
+        match existing.parent() {
+            Some(p) if !p.as_os_str().is_empty() => existing = p,
+            _ => {
+                existing = Path::new(".");
+                break;
+            }
+        }
+    }
+    if existing.is_dir() {
+        if let Err(e) = probe_writable_dir(existing) {
+            return Err(format!(
+                "cannot write in {}: {}; choose a writable folder",
+                existing.display(),
+                gk_audio::plain_io(&e)
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Refuse the `recordings` folder before the mic opens when a file blocks it or the nearest

@@ -355,3 +355,42 @@ fn a_broken_symlink_as_repl_outdir_is_named() {
     assert!(!stderr.contains("File exists"), "raw errno in: {stderr}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn repl_refuses_an_unusable_outdir_before_resolving_the_source() {
+    let base = std::env::temp_dir().join(format!("gk-repl-order-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let outfile = base.join("outfile");
+    std::fs::write(&outfile, b"keep").expect("outfile");
+    // A directory as SOURCE is refused by source resolution; with the order fixed the OUTDIR
+    // error wins, so a YouTube search/download cannot start for a folder that cannot take a take.
+    let src = base.join("as_dir");
+    std::fs::create_dir_all(&src).expect("source dir");
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["repl"])
+        .arg(&src)
+        .arg(&outfile)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "exit: {out:?}");
+    assert!(
+        stderr.contains(&format!(
+            "{} is a file, not a folder; give a folder name or delete the file",
+            outfile.display()
+        )),
+        "stderr does not name the OUTDIR blocker: {stderr}"
+    );
+    assert!(
+        !stderr.contains("cannot read source"),
+        "source was resolved before OUTDIR was refused: {stderr}"
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "no search/download output before the refusal: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(std::fs::read(&outfile).expect("outfile"), b"keep");
+    let _ = std::fs::remove_dir_all(&base);
+}
