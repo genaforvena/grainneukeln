@@ -26,7 +26,9 @@ Defaults: --policy sim --clusters 6 --seed 0 --slice *1 --env 8 --speed 1.0 --te
 --band may repeat (positive LOW < HIGH); each flag adds one band layer to every grain slot.
 --speed is the per-grain legacy `ss` tempo change (slot lengths change); --tempo is the
 whole-track pitch-preserving change on the finished mix.
---dump-grains writes `place_ms source_ms reversed` on the pre-speed, pre-tempo slot grid.";
+--dump-grains writes `place_ms source_ms reversed` on the pre-speed, pre-tempo slot grid.
+--pick N chooses search result N (1-based, default 1) when SOURCE is a search query;
+--low-memory is accepted for compatibility and changes nothing.";
 
 /// Parsed flags; positionals are SOURCE and OUT.wav.
 struct Args {
@@ -42,6 +44,7 @@ struct Args {
     backwards: f64,
     bands: Vec<(f64, f64)>,
     dump: Option<PathBuf>,
+    pick: Option<usize>,
 }
 
 enum Slice {
@@ -71,6 +74,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     let mut backwards: Option<(f64, String)> = None;
     let mut bands: Vec<(f64, f64)> = Vec::new();
     let mut dump: Option<PathBuf> = None;
+    let mut pick: Option<(usize, String)> = None;
     let mut positional: Vec<String> = Vec::new();
     let mut i = 0;
     let value = |i: &mut usize, flag: &str, inline: Option<&str>| -> Result<String, String> {
@@ -240,6 +244,22 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 }
                 bands.push((lo, hi));
             }
+            "--low-memory" => {}
+            "--pick" => {
+                if pick.is_some() {
+                    return Err("--pick given twice".to_string());
+                }
+                let v = value(&mut i, name, inline)?;
+                let n: i128 = v
+                    .parse()
+                    .map_err(|_| format!("--pick takes a number, not {v:?}"))?;
+                if n < 1 {
+                    return Err(format!("--pick must be >= 1, not {n}"));
+                }
+                let n =
+                    usize::try_from(n).map_err(|_| format!("--pick is too large, not {v:?}"))?;
+                pick = Some((n, v));
+            }
             "--dump-grains" => {
                 if dump.is_some() {
                     return Err("--dump-grains given twice: write one grain log per gk".to_string());
@@ -279,6 +299,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         backwards: backwards.map(|b| b.0).unwrap_or(0.0),
         bands,
         dump,
+        pick: pick.map(|p| p.0),
     })
 }
 
@@ -359,7 +380,7 @@ fn check_stretch_limits(
     Ok(())
 }
 
-pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
+pub fn run(words: &[String]) -> ExitCode {
     if words.iter().any(|w| w == "-h" || w == "--help") {
         println!("{HELP}");
         return ExitCode::SUCCESS;
@@ -371,7 +392,7 @@ pub fn run(words: &[String], pick: Option<usize>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), pick) {
+    let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), args.pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {

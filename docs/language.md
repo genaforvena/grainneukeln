@@ -549,6 +549,7 @@ run 2026-12-17 on gk built from c5f9bcd: all five cases PASS exactly (5 of 5, ex
 gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
                       [--slice LEN] [--env PCT] [--speed R] [--tempo R]
                       [--backwards P] [--band LOW HIGH]... [--dump-grains PATH]
+                      [--pick N] [--low-memory]
 ```
 
 What it does: the same measured, clustered, sequenced walk as `docs/ALGORITHMS.md` §6. The beat grid is
@@ -610,7 +611,9 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   (whole-track stretch). Pinned to the legacy slot grid; no true-output-start golden.
 
 OUT writes the matching WAV and MP3, refuses to overwrite the source or output, creates a missing folder,
-and rejects an unknown `--flag` with exit 2, as `gk -e` does. An empty source (0 frames) is refused with
+and rejects an unknown `--flag` with exit 2, as `gk -e` does. The global `--pick N` (which search result
+to use when SOURCE is a search query or URL) and `--low-memory` (accepted for compatibility, no effect)
+work in any position, before or after `lib`, as they do for `-e`, `run` and `repl`. An empty source (0 frames) is refused with
 exit 2 (`the source has no audio (0 frames) ...`) instead of writing a padded 1 ms grain; a source shorter
 than 0.5 ms (e.g. 1 frame, whose length rounds to 0 ms) is refused the same way
 (`the source is shorter than 0.5 ms ...`) instead of padding it into a 1 ms grain.

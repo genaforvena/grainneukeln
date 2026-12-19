@@ -117,9 +117,17 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     // `gk lib SOURCE OUT.wav [flags]`: the separate library-mixer tool (docs/language.md).
+    // Only the command word is dropped: leading global options (`--pick`, `--low-memory`) stay in
+    // the argument list so `lib` accepts them in either position, like `-e`/`run`/`repl`.
     if command_pos.as_deref() == Some("lib") {
         let start = first_positional_index(words).unwrap_or(0);
-        return gk_cli::lib_cmd::run(&words[start + 1..], None);
+        let rest: Vec<String> = words
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != start)
+            .map(|(_, w)| w.clone())
+            .collect();
+        return gk_cli::lib_cmd::run(&rest);
     }
     // A `.gk` script given without `run`: say how to run it rather than falling through to source/out.
     if let Some(script) = command_pos.as_ref().filter(|w| w.ends_with(".gk")) {

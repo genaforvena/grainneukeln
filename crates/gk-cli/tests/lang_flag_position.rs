@@ -483,3 +483,68 @@ fn pick_rejects_non_positive_values_and_names_the_number_error() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn lib_accepts_global_pick_and_low_memory_in_any_position() {
+    let dir = std::env::temp_dir().join(format!("gk-lib-global-flags-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let cases: &[(&str, &[&str], &[&str])] = &[
+        ("plain", &[], &[]),
+        ("lead-lowmem", &["--low-memory"], &[]),
+        ("trail-lowmem", &[], &["--low-memory"]),
+        ("lead-pick", &["--pick", "2"], &[]),
+        ("trail-pick", &[], &["--pick", "2"]),
+    ];
+    for (tag, leading, trailing) in cases {
+        let out = dir.join(format!("{tag}.wav"));
+        let mut call: Vec<String> = leading.iter().map(|w| (*w).to_string()).collect();
+        call.extend([
+            "lib".to_string(),
+            fixture.to_string(),
+            out.to_string_lossy().into_owned(),
+        ]);
+        call.extend(trailing.iter().map(|w| (*w).to_string()));
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&call)
+            .output()
+            .expect("run the CLI");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{tag}: {err}");
+        assert!(out.is_file(), "{tag}: the render is written");
+    }
+    let base = std::fs::read(dir.join("plain.wav")).expect("plain render");
+    for tag in ["lead-lowmem", "trail-lowmem", "lead-pick", "trail-pick"] {
+        let bytes = std::fs::read(dir.join(format!("{tag}.wav"))).expect("render");
+        assert_eq!(base, bytes, "{tag}: flags do not change the render");
+    }
+    // An invalid `--pick` is refused in either position, not dropped when written before `lib`.
+    for (tag, leading) in [("leading", true), ("trailing", false)] {
+        let out = dir.join(format!("bad-{tag}.wav"));
+        let mut call: Vec<String> = Vec::new();
+        if leading {
+            call.extend(["--pick".to_string(), "0".to_string()]);
+        }
+        call.extend([
+            "lib".to_string(),
+            fixture.to_string(),
+            out.to_string_lossy().into_owned(),
+        ]);
+        if !leading {
+            call.extend(["--pick".to_string(), "0".to_string()]);
+        }
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&call)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains("--pick must be >= 1, not 0"), "{tag}: {err}");
+        assert!(!out.exists(), "{tag}: no output written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
