@@ -207,9 +207,9 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!("OUT is empty: give a file or folder name, like out.wav");
         return ExitCode::from(2);
     }
-    if let Err(msg) = preflight_out(out) {
+    if let Err((code, msg)) = preflight_out(out) {
         eprintln!("{msg}");
-        return ExitCode::from(2);
+        return ExitCode::from(code);
     }
     // A grain-log path that can only fail (folder spelling, directory, file parent, read-only
     // parent) must not cost a script read, a source resolve/download or a full render first.
@@ -674,35 +674,98 @@ pub fn preflight_record_dir(dir: &Path) -> Result<(), String> {
 /// (`victim.wav/`). `output_paths` trims the separator for a missing folder name, so without
 /// this check the trimmed name would replace the existing file instead of refusing like any
 /// other path that names a file as a folder.
-pub fn preflight_out(out: &str) -> Result<(), String> {
+pub fn preflight_out(out: &str) -> Result<(), (u8, String)> {
     let path = Path::new(out);
-    if !ends_with_separator(path) && !names_a_folder(path) {
-        return Ok(());
-    }
-    // Drop the trailing folder-style part (`out.wav/`, `out.wav/.`, `out.wav/..`) so the folder
-    // it names is checked for a file or broken symlink in the way.
-    let trimmed = if ends_with_separator(path) {
-        out.trim_end_matches(std::path::is_separator)
-    } else {
-        match out.rfind(std::path::is_separator) {
-            Some(i) => &out[..i],
-            None => "",
+    if ends_with_separator(path) || names_a_folder(path) {
+        // Drop the trailing folder-style part (`out.wav/`, `out.wav/.`, `out.wav/..`) so the
+        // folder it names is checked for a file or broken symlink in the way.
+        let trimmed = if ends_with_separator(path) {
+            out.trim_end_matches(std::path::is_separator)
+        } else {
+            match out.rfind(std::path::is_separator) {
+                Some(i) => &out[..i],
+                None => "",
+            }
+        };
+        if !trimmed.is_empty() {
+            match first_file_component(Path::new(trimmed)) {
+                Some(NonFolder::File(p)) => {
+                    return Err((
+                        2,
+                        format!(
+                            "{} is a file, not a folder; remove it or choose another name",
+                            p.display()
+                        ),
+                    ))
+                }
+                Some(blocker @ NonFolder::BrokenLink { .. }) => {
+                    return Err((
+                        2,
+                        format!("{}; remove it or choose another name", blocker.describe()),
+                    ))
+                }
+                None => {}
+            }
         }
-    };
-    if trimmed.is_empty() {
-        return Ok(());
     }
-    match first_file_component(Path::new(trimmed)) {
-        Some(NonFolder::File(p)) => Err(format!(
-            "{} is a file, not a folder; remove it or choose another name",
-            p.display()
-        )),
-        Some(blocker @ NonFolder::BrokenLink { .. }) => Err(format!(
-            "{}; remove it or choose another name",
-            blocker.describe()
-        )),
-        None => Ok(()),
+    // An output path whose write can only fail is refused before the source is resolved, so a
+    // URL download or YouTube search does not run and the mix does not render first. The exit
+    // code and message match the write path (`write_wav_mp3`): a folder component that is a
+    // file or broken symlink, a target that is itself a directory, or a read-only folder (or a
+    // missing folder whose nearest existing ancestor is read-only). Nothing is created: the
+    // checks only probe an existing folder and remove the probe at once.
+    let (wav, mp3) = output_paths(path);
+    if let Some(dir) = wav.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Some(blocker) = first_file_component(dir) {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write {}: {}; remove it or choose another path",
+                    wav.display(),
+                    blocker.describe()
+                ),
+            ));
+        }
     }
+    for target in [&wav, &mp3] {
+        if target.is_dir() {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write {}: {}",
+                    target.display(),
+                    gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
+                ),
+            ));
+        }
+    }
+    let parent = wav
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut existing = parent;
+    while !existing.exists() {
+        match existing.parent() {
+            Some(p) if !p.as_os_str().is_empty() => existing = p,
+            _ => {
+                existing = Path::new(".");
+                break;
+            }
+        }
+    }
+    if existing.is_dir() {
+        if let Err(e) = probe_writable_dir(existing) {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write {}: {}; choose a writable folder",
+                    wav.display(),
+                    gk_audio::plain_io(&e)
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).

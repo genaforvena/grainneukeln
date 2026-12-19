@@ -432,3 +432,116 @@ fn repl_refuses_an_unusable_outdir_before_resolving_the_source() {
     assert_eq!(std::fs::read(&outfile).expect("outfile"), b"keep");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn output_write_blockers_are_refused_before_the_source_is_resolved() {
+    let base = std::env::temp_dir().join(format!("gk-out-preflight-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").expect("blocker file");
+    let missing = base.join("missing.wav");
+    let url = std::ffi::OsStr::new("https://127.0.0.1:1/x");
+
+    // A file where the output folder must be: `gk -e`, `gk run` and `gk lib` refuse the output
+    // path before resolving SOURCE, with the same exit 3 and message the write reports.
+    let blocked_out = blocker.join("out.wav");
+    for (tag, args) in [
+        (
+            "gk -e",
+            vec![
+                "-e".as_ref(),
+                "grid 2".as_ref(),
+                url,
+                blocked_out.as_os_str(),
+            ],
+        ),
+        ("gk lib", vec!["lib".as_ref(), url, blocked_out.as_os_str()]),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(3), "{tag}: {run:?}");
+        assert!(
+            stderr.contains("UNKNOWN: cannot write")
+                && stderr.contains(&format!(
+                    "{} is a file, not a folder; remove it or choose another path",
+                    blocker.display()
+                )),
+            "{tag}: {stderr}"
+        );
+        assert!(
+            !stderr.contains("cannot read source") && !stderr.contains("Downloading"),
+            "{tag}: SOURCE was resolved before the output refusal: {stderr}"
+        );
+        assert!(!base.join("downloads").exists(), "{tag}: downloads created");
+    }
+
+    // A directory sitting at the MP3 target names the MP3, and does it before SOURCE.
+    let mp3_dir = base.join("mp3block");
+    std::fs::create_dir_all(mp3_dir.join("out.mp3")).expect("mp3 dir");
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "grid 2"])
+        .arg(&missing)
+        .arg(mp3_dir.join("out.wav"))
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(3), "mp3 dir: {run:?}");
+    assert!(
+        stderr.contains("cannot write")
+            && stderr.contains("out.mp3")
+            && !stderr.contains("out.wav"),
+        "the error must name the MP3 target only: {stderr}"
+    );
+    assert!(
+        !stderr.contains("cannot read source"),
+        "source was resolved before the MP3 refusal: {stderr}"
+    );
+
+    // `gk --record` refuses the same blocked output before opening the mic or creating recordings/.
+    let rec = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&base)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "grid 2"])
+        .arg(blocker.join("take.wav"))
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&rec.stderr);
+    assert_eq!(rec.status.code(), Some(3), "record: {rec:?}");
+    assert!(
+        stderr.contains("is a file, not a folder") && !stderr.contains("Recording"),
+        "record did not refuse the output before the mic: {stderr}"
+    );
+    assert!(!base.join("recordings").exists(), "no recordings/ folder");
+
+    #[cfg(unix)]
+    {
+        // A read-only output folder is refused before SOURCE, too.
+        use std::os::unix::fs::PermissionsExt;
+        let locked = base.join("locked");
+        std::fs::create_dir_all(&locked).expect("locked dir");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555))
+            .expect("chmod locked");
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(["-e", "grid 2"])
+            .arg(&missing)
+            .arg(locked.join("out.wav"))
+            .output()
+            .expect("run the CLI");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+        assert_eq!(run.status.code(), Some(3), "read-only: {run:?}");
+        assert!(
+            stderr.contains("cannot write") && stderr.contains("permission denied"),
+            "read-only stderr: {stderr}"
+        );
+        assert!(
+            !stderr.contains("cannot read source"),
+            "source was resolved before the read-only refusal: {stderr}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -463,9 +463,9 @@ pub fn run(words: &[String]) -> ExitCode {
     if args.list_inputs {
         return crate::list_inputs_exit();
     }
-    if let Err(msg) = crate::lang::preflight_out(&args.out) {
+    if let Err((code, msg)) = crate::lang::preflight_out(&args.out) {
         eprintln!("{msg}");
-        return ExitCode::from(2);
+        return ExitCode::from(code);
     }
     // Refuse a doomed grain log before resolving the source (a YouTube search/download) or
     // rendering the whole mix; the same structural and writability checks as `-e`/`run`.
