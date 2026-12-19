@@ -191,12 +191,19 @@ fn a_read_only_repl_outdir_is_refused_at_start() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .expect("spawn repl");
-    child
+    // The repl refuses the outdir before reading stdin, so it may exit before the write lands.
+    if let Err(e) = child
         .stdin
         .as_mut()
         .expect("stdin")
         .write_all(b"grid 2\n:q\n")
-        .expect("write script");
+    {
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::BrokenPipe,
+            "unexpected stdin write error: {e}"
+        );
+    }
     let out = child.wait_with_output().expect("run repl");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "exit: {out:?}");
