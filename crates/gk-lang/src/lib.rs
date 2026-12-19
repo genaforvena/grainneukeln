@@ -794,6 +794,9 @@ fn run(
     // that list, the note is stale (novice PROGRAM: `grid 999999999999 | pat tresillo` said
     // "1 grain" while pat wrote many): remember its slot and drop it on replacement.
     let mut grid_overflow_note: Option<usize> = None;
+    // A bare `grid` says what its default is; if a later placement replaces its list, rewrite
+    // that note to say the grid has no effect instead of advising "write 'grid 1'" (novice #2793).
+    let mut bare_grid_note: Option<usize> = None;
     // A `slice` written after a placement only matters if a later placement actually places
     // grains. A later statement that looks like a placement but places none (`mix "bogus 3"`,
     // `mix ""`, `grid 0` dropped at parse) does not consume the slice, so the position note must
@@ -953,14 +956,22 @@ fn run(
             "grid" => {
                 if let Some((n, fill)) = grid_args(&s.args) {
                     let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
+                    let bare = s.args.is_empty();
                     // Say what a bare `grid` means: the docs default was a real point of confusion (novice PROGRAM #2548).
-                    if s.args.is_empty() {
+                    let push_bare = |notes: &mut Vec<String>, bare_grid_note: &mut Option<usize>| {
                         notes.push("'grid' with no number is 'grid 2' (two beats per window); write 'grid 1' for one grain per beat".to_string());
-                    }
+                        *bare_grid_note = Some(notes.len() - 1);
+                    };
                     if fill {
                         if let Some((edits, clock)) = filled_grid(beats, beat_ms, length_ms, total_ms, grain) {
-                            if let Some(idx) = grid_overflow_note.take() {
-                                notes.remove(idx);
+                            note_grid_replaced(
+                                notes,
+                                &mut grid_overflow_note,
+                                &mut bare_grid_note,
+                                "grid",
+                            );
+                            if bare {
+                                push_bare(notes, &mut bare_grid_note);
                             }
                             list = edits;
                             if !list.is_empty() {
@@ -968,20 +979,29 @@ fn run(
                                 consume_slice_notes(&mut pending_slices, notes);
                             }
                             cycle = Some(clock);
-                        } else if beats.is_finite() && beats > 0.0 && beat_ms.is_finite() && beat_ms > 0.0 && length_ms > 0.0 {
-                            notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
+                        } else {
+                            if bare {
+                                push_bare(notes, &mut bare_grid_note);
+                            }
+                            if beats.is_finite() && beats > 0.0 && beat_ms.is_finite() && beat_ms > 0.0 && length_ms > 0.0 {
+                                notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
+                            }
                         }
                         continue;
                     }
                     let Some(edits) = grid_starts(n, beat_ms, total_ms, grain) else {
+                        if bare {
+                            push_bare(notes, &mut bare_grid_note);
+                        }
                         notes.push(format!(
                             "'grid {}': more than {PAT_MAX_SLOTS} grains over this source; the list is unchanged",
                             if s.args.is_empty() { "2".to_string() } else { s.args.join(" ") }
                         ));
                         continue;
                     };
-                    if let Some(idx) = grid_overflow_note.take() {
-                        notes.remove(idx);
+                    note_grid_replaced(notes, &mut grid_overflow_note, &mut bare_grid_note, "grid");
+                    if bare {
+                        push_bare(notes, &mut bare_grid_note);
                     }
                     list = edits;
                     if !list.is_empty() {
@@ -1012,9 +1032,12 @@ fn run(
                 if let (Some(k), Some(n)) = (k, n) {
                     match euclid_places(k, n, beat_ms, total_ms, grain) {
                         Some(edits) => {
-                            if let Some(idx) = grid_overflow_note.take() {
-                                notes.remove(idx);
-                            }
+                            note_grid_replaced(
+                                notes,
+                                &mut grid_overflow_note,
+                                &mut bare_grid_note,
+                                "euclid",
+                            );
                             list = edits;
                             if !list.is_empty() {
                                 fruitful[i] = true;
@@ -1039,9 +1062,12 @@ fn run(
                 if let Some(counts) = poly_counts(&s.args) {
                     match poly_places(&counts, beat_ms, total_ms, grain) {
                         Some(edits) => {
-                            if let Some(idx) = grid_overflow_note.take() {
-                                notes.remove(idx);
-                            }
+                            note_grid_replaced(
+                                notes,
+                                &mut grid_overflow_note,
+                                &mut bare_grid_note,
+                                "poly",
+                            );
                             list = edits;
                             if !list.is_empty() {
                                 fruitful[i] = true;
@@ -1068,9 +1094,12 @@ fn run(
                     if let Some((edits, c)) =
                         pat_grid(spec, cyc, rot, acc.as_deref(), beat_ms, total_ms, grain)
                     {
-                        if let Some(idx) = grid_overflow_note.take() {
-                            notes.remove(idx);
-                        }
+                        note_grid_replaced(
+                            notes,
+                            &mut grid_overflow_note,
+                            &mut bare_grid_note,
+                            "pat",
+                        );
                         list = edits;
                         if !list.is_empty() {
                             fruitful[i] = true;
@@ -1379,6 +1408,34 @@ fn run(
         SeedFate::NoDraw
     };
     (list, fate)
+}
+
+/// A later placement replaced the grid's list: drop its "window longer than the source" note and
+/// rewrite a bare `grid` default note to say the grid had no effect instead of advising `grid 1`.
+fn note_grid_replaced(
+    notes: &mut Vec<String>,
+    overflow: &mut Option<usize>,
+    bare: &mut Option<usize>,
+    by: &str,
+) {
+    let mut bare_idx = bare.take();
+    if let Some(idx) = overflow.take() {
+        if notes.get(idx).is_some() {
+            notes.remove(idx);
+        }
+        if let Some(b) = bare_idx.as_mut() {
+            if *b > idx {
+                *b -= 1;
+            }
+        }
+    }
+    if let Some(idx) = bare_idx {
+        if let Some(note) = notes.get_mut(idx) {
+            *note = format!(
+                "'grid' with no number is 'grid 2' (two beats per window); a later {by} replaces its list, so this grid has no effect"
+            );
+        }
+    }
 }
 
 /// A later placement that placed grains consumed the pending `slice` before it: emit the notes
@@ -2894,6 +2951,44 @@ mod tests {
         );
         assert_eq!(list.len(), 1);
         assert_eq!(notes.len(), 1, "{notes:?}");
+
+        // A bare `grid` replaced by a later placement must not advise writing 'grid 1' (novice #2793).
+        for (script, by) in [
+            ("grid | pat tresillo", "pat"),
+            ("grid | euclid 3 8", "euclid"),
+            ("grid | poly 4 against 3", "poly"),
+            ("grid | grid 4", "grid"),
+        ] {
+            let (list, notes) = evaluate_with_notes(&parse(script), 500.0, 10_000.0, &[]);
+            assert!(!list.is_empty(), "{script}");
+            assert_eq!(notes.len(), 1, "{script}: {notes:?}");
+            assert!(
+                notes[0].contains(&format!(
+                    "a later {by} replaces its list, so this grid has no effect"
+                )),
+                "{script}: {notes:?}"
+            );
+            assert!(!notes[0].contains("write 'grid 1'"), "{script}: {notes:?}");
+        }
+        // A dropped later pattern leaves the grid playing, so the original advice stays.
+        let (list, notes) = evaluate_with_notes(&parse("grid | pat nosuch"), 500.0, 10_000.0, &[]);
+        assert_eq!(list.len(), 10);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("write 'grid 1'"), "{notes:?}");
+        // A prior long-window note is dropped and a bare grid's note tracks the placement that wins.
+        let (_, notes) = evaluate_with_notes(
+            &parse("grid 999999 | grid | pat tresillo"),
+            500.0,
+            10_000.0,
+            &[],
+        );
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("a later pat replaces its list"),
+            "{notes:?}"
+        );
+        let (_, notes) = evaluate_with_notes(&parse("grid 999999 | grid 4"), 500.0, 10_000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
     }
 
     #[test]
