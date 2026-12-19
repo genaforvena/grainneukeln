@@ -2297,7 +2297,7 @@ fn slice_argument_note(args: &[String]) -> String {
             if let Ok(v) = pct.strip_suffix('%').unwrap_or(pct).parse::<i64>() {
                 if !(0..=50).contains(&v) {
                     return format!(
-                        "env is 0-50; you wrote {v} (try env 8); put slice before grid so it sets the grain length; the slice is unchanged"
+                        "env is 0-50; you wrote {v} (try env 8); the slice is unchanged"
                     );
                 }
             }
@@ -2305,7 +2305,7 @@ fn slice_argument_note(args: &[String]) -> String {
     }
     // A suffix is attached to its number: `slice 250ms`, `env 12%`; a space is not a statement.
     if args.len() == 2 && args[1] == "ms" && parse_slice(&args[..1], 1000.0).is_some() {
-        return "write the 'ms' suffix attached: slice 250ms (not slice 250 ms); put slice before grid so it sets the grain length; the slice is unchanged"
+        return "write the 'ms' suffix attached: slice 250ms (not slice 250 ms); the slice is unchanged"
             .into();
     }
     if args.len() == 4
@@ -2313,7 +2313,7 @@ fn slice_argument_note(args: &[String]) -> String {
         && args[3] == "%"
         && parse_slice(&args[..3], 1000.0).is_some()
     {
-        return "write the '%' suffix attached: env 12% (not env 12 %); put slice before grid so it sets the grain length; the slice is unchanged"
+        return "write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
             .into();
     }
     // A valid slice setting followed by another operator (`slice /2 grid 2`, `slice /2 env 40 grid 2`)
@@ -2328,10 +2328,10 @@ fn slice_argument_note(args: &[String]) -> String {
         .is_some_and(|w| OPERATORS.contains(&w.as_str()) || SETTINGS.contains(&w.as_str()))
         && complete.is_some_and(|prefix| parse_slice(prefix, 1000.0).is_some());
     if has_extra {
-        return "slice is one statement: separate statements with '|' or a newline (e.g. 'slice /2 | grid 2'); put slice before grid so it sets the grain length; the slice is unchanged"
+        return "slice is one statement: separate statements with '|' or a newline (e.g. 'slice /2 | grid 2'); the slice is unchanged"
             .into();
     }
-    "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8); put slice before grid so it sets the grain length; the slice is unchanged"
+    "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8); the slice is unchanged"
         .into()
 }
 
@@ -4414,7 +4414,7 @@ mod tests {
         let s = parse("grid 1 | slice 250 env 80");
         assert_eq!(
             s.notes,
-            ["'slice 250 env 80' (statement 2): env is 0-50; you wrote 80 (try env 8); put slice before grid so it sets the grain length; the slice is unchanged (dropped)"]
+            ["'slice 250 env 80' (statement 2): env is 0-50; you wrote 80 (try env 8); the slice is unchanged (dropped)"]
         );
         // Words after a complete slice statement are a missing `|`, not a bad length (#2812).
         for (script, statement) in [
@@ -4473,11 +4473,16 @@ mod tests {
         assert!(s.notes[1].starts_with("'pick 0' (statement 3): pick takes random or onset"));
         assert!(s.notes[2].starts_with("'pick random 2' (statement 4): pick takes random or onset"));
         assert!(s.notes[3].starts_with("'slice' (statement 5): slice takes a length"));
-        assert!(
-            s.notes[3].contains("put slice before grid"),
-            "{:?}",
-            s.notes[3]
-        );
+        // A malformed slice was already before the grid in `slice 0 | grid 1`; do not tell the
+        // writer to move it when the argument is what stopped it.
+        for script in ["slice 0 | grid 1", "pat x | slice 0", "grid 1 | slice"] {
+            let s = parse(script);
+            assert!(
+                s.notes.iter().all(|n| !n.contains("put slice before grid")),
+                "{script}: {:?}",
+                s.notes
+            );
+        }
         assert!(parse("grid 1 | pick random | pick onset").notes.is_empty());
     }
 
