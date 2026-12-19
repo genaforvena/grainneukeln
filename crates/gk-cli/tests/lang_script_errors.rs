@@ -488,3 +488,61 @@ fn a_single_source_names_the_missing_out_for_lib_and_repl() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_script_or_file_without_source_or_out_names_what_is_missing() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-missing-arg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(std::process::Stdio::null())
+            .args(args)
+            .output()
+            .expect("the CLI runs")
+    };
+    for (args, want_shape, want_hint) in [
+        (
+            &["-e", "grid 2"][..],
+            "gk -e 'grid 2' is missing SOURCE and OUT.wav",
+            "gk -e 'grid 2' SOURCE OUT.wav",
+        ),
+        (
+            &["-e", "grid 2", "song.wav"][..],
+            "gk -e 'grid 2' SOURCE is missing OUT.wav",
+            "gk -e 'grid 2' song.wav out.wav",
+        ),
+        (
+            &["run", "script.gk"][..],
+            "gk run script.gk is missing SOURCE and OUT.wav",
+            "gk run script.gk SOURCE OUT.wav",
+        ),
+        (
+            &["run", "script.gk", "song.wav"][..],
+            "gk run script.gk SOURCE is missing OUT.wav",
+            "gk run script.gk song.wav out.wav",
+        ),
+    ] {
+        let done = run(args);
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        let out = String::from_utf8_lossy(&done.stdout);
+        assert!(err.contains(want_shape), "{args:?}: {err}");
+        assert!(err.contains(want_hint), "{args:?}: {err}");
+        assert!(!err.contains("usage:"), "{args:?}: {err}");
+        assert!(!err.contains("Searching YouTube"), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+    }
+    // No script at all still gets the command's usage line.
+    let done = run(&["-e"]);
+    assert_eq!(done.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(
+        err.starts_with("usage: gk -e 'SCRIPT' SOURCE OUT.wav"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

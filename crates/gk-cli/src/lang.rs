@@ -228,6 +228,25 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
                     &positional[3..]
                 )
             );
+        } else if !positional.is_empty() {
+            // A script and at most SOURCE given: name the argument still missing instead of
+            // printing only the usage line, and show the finished command with what was typed.
+            let command = if mode == "-e" {
+                format!("gk -e '{}'", positional[0])
+            } else {
+                format!("gk run {}", positional[0])
+            };
+            if let Some(src) = positional.get(1) {
+                eprintln!(
+                    "{command} SOURCE is missing OUT.wav: name the audio output file after SOURCE:\n  \
+                     {command} {src} out.wav"
+                );
+            } else {
+                eprintln!(
+                    "{command} is missing SOURCE and OUT.wav: name the audio file or URL and the output file:\n  \
+                     {command} SOURCE OUT.wav"
+                );
+            }
         } else {
             eprintln!("{usage}");
         }
