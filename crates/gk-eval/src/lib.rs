@@ -275,6 +275,7 @@ fn mute_removed_everything(
             .iter()
             .filter(|s| s.op != "mute")
             .map(|s| gk_lang::Stmt {
+                number: s.number,
                 line: s.line,
                 op: s.op.clone(),
                 args: s.args.clone(),

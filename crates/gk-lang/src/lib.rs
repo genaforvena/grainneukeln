@@ -741,7 +741,7 @@ fn note_transform_before_placement(
     if !placement_before {
         notes.push(format!(
             "'{written}' (statement {}): no grains placed yet, so it changes nothing; put it after a placement (grid, euclid, pat, poly or mix)",
-            i + 1
+            script.statements[i].number
         ));
     }
 }
@@ -753,13 +753,13 @@ fn note_no_window_for_transform(
     notes: &mut Vec<String>,
     cycle: Option<Cycle>,
     list: &[Edit],
-    i: usize,
+    number: usize,
     written: &str,
 ) {
     if cycle.is_none() && !list.is_empty() {
         notes.push(format!(
             "'{written}' (statement {}): no window outside mix, so it changes nothing; put a placement (grid, euclid, pat or poly) before it, or write it inside the mix quotes",
-            i + 1
+            number
         ));
     }
 }
@@ -790,6 +790,10 @@ fn run(
     let mut seed_value = seed0;
     let mut rng: u64 = seed0;
     let mut cycle: Option<Cycle> = None;
+    // The statement that owns the current list, for the slice-after placement note: the last
+    // non-mix placement that set the list, or `mix` when it is the only placement. Naming the
+    // first placement blamed grid after pat had replaced its list.
+    let mut list_owner: Option<&'static str> = None;
     // A grid overflow note describes the grains that grid placed. If a later placement replaces
     // that list, the note is stale (novice PROGRAM: `grid 999999999999 | pat tresillo` said
     // "1 grain" while pat wrote many): remember its slot and drop it on replacement.
@@ -858,7 +862,7 @@ fn run(
                     if list.len() + inner.len() > PAT_MAX_SLOTS {
                         notes.push(format!(
                             "'mix' (statement {}): more than {PAT_MAX_SLOTS} grains in the merged list; the list is unchanged",
-                            i + 1
+                            s.number
                         ));
                         continue;
                     }
@@ -870,17 +874,20 @@ fn run(
                     notes.extend(
                         sub.notes
                             .iter()
-                            .map(|n| format!("statement {}'s inner mix: {n}", i + 1)),
+                            .map(|n| format!("statement {}'s inner mix: {n}", s.number)),
                     );
                     notes.extend(
                         inner_notes
                             .into_iter()
-                            .map(|n| format!("statement {}'s inner mix: {n}", i + 1)),
+                            .map(|n| format!("statement {}'s inner mix: {n}", s.number)),
                     );
                     let added = !inner.is_empty();
                     list.extend(inner);
                     if added {
                         fruitful[i] = true;
+                        if list_owner.is_none() {
+                            list_owner = Some("mix");
+                        }
                         consume_slice_notes(&mut pending_slices, notes);
                     }
                 }
@@ -925,16 +932,11 @@ fn run(
                     // length), so `grid 1 | slice 100 | grid 2` renders like `slice 100 | grid 2`
                     // and is not a misplaced setting; the earlier grid is replaced silently.
                     if placement_before {
-                        let first = script
-                            .statements
-                            .iter()
-                            .find(|t| GRID_PLACEMENTS.contains(&t.op.as_str()))
-                            .map(|t| t.op.as_str())
-                            .unwrap_or("grid");
+                        let owner = list_owner.unwrap_or("grid");
                         let position = format!(
-                            "'slice {}' (statement {}) comes after {first}, so it does not change {first}'s grains; put slice before {first} to change them",
+                            "'slice {}' (statement {}) comes after {owner}, so it does not change {owner}'s grains; put slice before {owner} to change them",
                             s.args.join(" "),
-                            i + 1
+                            s.number
                         );
                         pending_slices.push((position, clamped_note));
                     }
@@ -974,6 +976,7 @@ fn run(
                                 push_bare(notes, &mut bare_grid_note);
                             }
                             list = edits;
+                            list_owner = Some("grid");
                             if !list.is_empty() {
                                 fruitful[i] = true;
                                 consume_slice_notes(&mut pending_slices, notes);
@@ -1004,6 +1007,7 @@ fn run(
                         push_bare(notes, &mut bare_grid_note);
                     }
                     list = edits;
+                    list_owner = Some("grid");
                     if !list.is_empty() {
                         fruitful[i] = true;
                         consume_slice_notes(&mut pending_slices, notes);
@@ -1039,6 +1043,7 @@ fn run(
                                 "euclid",
                             );
                             list = edits;
+                            list_owner = Some("euclid");
                             if !list.is_empty() {
                                 fruitful[i] = true;
                                 consume_slice_notes(&mut pending_slices, notes);
@@ -1069,6 +1074,7 @@ fn run(
                                 "poly",
                             );
                             list = edits;
+                            list_owner = Some("poly");
                             if !list.is_empty() {
                                 fruitful[i] = true;
                                 consume_slice_notes(&mut pending_slices, notes);
@@ -1101,6 +1107,7 @@ fn run(
                             "pat",
                         );
                         list = edits;
+                        list_owner = Some("pat");
                         if !list.is_empty() {
                             fruitful[i] = true;
                             consume_slice_notes(&mut pending_slices, notes);
@@ -1226,7 +1233,7 @@ fn run(
                 if list.is_empty() {
                     note_transform_before_placement(notes, script, i, "mirror");
                 } else {
-                    note_no_window_for_transform(notes, cycle, &list, i, "mirror");
+                    note_no_window_for_transform(notes, cycle, &list, s.number, "mirror");
                 }
                 mirror(&mut list, cycle, total_ms);
             }
@@ -1234,7 +1241,7 @@ fn run(
                 if list.is_empty() {
                     note_transform_before_placement(notes, script, i, "snap");
                 } else {
-                    note_no_window_for_transform(notes, cycle, &list, i, "snap");
+                    note_no_window_for_transform(notes, cycle, &list, s.number, "snap");
                 }
                 snap(&mut list, cycle);
             }
@@ -1285,7 +1292,7 @@ fn run(
                         notes.push(format!(
                             "'stretch {}' (statement {}): combined with the stretch factors before it the factor {why}; the stretch is unchanged",
                             s.args.join(" "),
-                            i + 1
+                            s.number
                         ));
                     }
                 }
@@ -1302,6 +1309,7 @@ fn run(
         notes.push(position);
     }
     for (i, v) in pending_seeds {
+        let number = script.statements[i].number;
         let after = &script.statements[i + 1..];
         // A later seed (at top level or inside a later mix, before any random draw in that
         // mix) replaces this seed before any operator uses it, so this seed changes nothing.
@@ -1370,29 +1378,29 @@ fn run(
             if replaced_before_use && answered {
                 notes.push(format!(
                     "'seed {v}' (statement {}): a later seed replaces it before any operator uses it; remove one",
-                    i + 1
+                    number
                 ));
             } else if answered {
                 if let Some(draw) = unused_draw {
                     notes.push(format!(
                         "'seed {v}' (statement {}): the later '{draw}' draws no grains (the list is empty or the source has no length), so no seed is used; place grains before it",
-                        i + 1
+                        number
                     ));
                 } else {
                     notes.push(format!(
                         "'seed {v}' (statement {}) changes nothing: no later operator uses the seed; put 'pick random' or 'backwards' after it",
-                        i + 1
+                        number
                     ));
                 }
             } else if placed_before {
                 notes.push(format!(
                     "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
-                    i + 1
+                    number
                 ));
             } else {
                 notes.push(format!(
                     "'seed {v}' (statement {}) changes nothing on its own: no operator follows it; add a placing operator after it, e.g. 'seed {v} | grid 1'",
-                    i + 1
+                    number
                 ));
             }
         }
@@ -1881,6 +1889,10 @@ pub const SETTINGS: &[&str] = &["seed"];
 /// One statement: the operator name and its raw argument words (quotes kept for `mix`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stmt {
+    /// 1-based position in the script as written, counting dropped statements too. Notes that
+    /// name a statement must use this, not the surviving-statement index: `bogus 3 | grid 1 |
+    /// seed 7` writes seed 7 as statement 3.
+    pub number: usize,
     pub line: usize,
     pub op: String,
     pub args: Vec<String>,
@@ -2195,6 +2207,7 @@ pub fn parse(src: &str) -> Script {
                 last_placement = Some(index + 1);
             }
             script.statements.push(Stmt {
+                number: index + 1,
                 line,
                 op,
                 args: parts,
@@ -4621,6 +4634,84 @@ mod tests {
     }
 
     #[test]
+    fn evaluator_notes_count_dropped_statements_and_slice_names_the_surviving_placement() {
+        // A dropped statement is still a written statement: runtime notes must number later
+        // statements as written (`bogus 3 | grid 1 | seed 7` has seed 7 as statement 3).
+        let (_, notes) =
+            evaluate_with_notes(&parse("bogus 3 | grid 1 | slice 250"), 500.0, 4000.0, &[]);
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("'slice 250' (statement 3) comes after grid")),
+            "{notes:?}"
+        );
+        let (_, notes) =
+            evaluate_with_notes(&parse("grid 1 | bogus 3 | seed 7"), 500.0, 4000.0, &[]);
+        assert!(
+            notes.iter().any(|n| n.contains("'seed 7' (statement 3)")),
+            "{notes:?}"
+        );
+        let (_, notes) =
+            evaluate_with_notes(&parse("bogus 3 | pick random | grid 1"), 500.0, 4000.0, &[]);
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("'pick random' (statement 2)")),
+            "{notes:?}"
+        );
+        // The slice-after note names the placement whose list actually plays, not the first one:
+        // a later pat replaces grid, and a later grid replaces pat.
+        let (_, notes) = evaluate_with_notes(
+            &parse("grid 2 | pat tresillo | slice 250"),
+            500.0,
+            4000.0,
+            &[],
+        );
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("'slice 250' (statement 3) comes after pat")
+                && notes[0].contains("does not change pat's grains"),
+            "{notes:?}"
+        );
+        let (_, notes) = evaluate_with_notes(
+            &parse("pat tresillo | grid 2 | slice 250"),
+            500.0,
+            4000.0,
+            &[],
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("'slice 250' (statement 3) comes after grid")),
+            "{notes:?}"
+        );
+        let (_, notes) = evaluate_with_notes(
+            &parse("grid 1 | pat tresillo | mix \"pat bembe\" | slice 250"),
+            500.0,
+            4000.0,
+            &[],
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("'slice 250' (statement 4) comes after pat")),
+            "{notes:?}"
+        );
+        // A mix as the only placement still names mix.
+        let (_, notes) = evaluate_with_notes(
+            &parse("mix \"pat tresillo\" | slice 250"),
+            500.0,
+            4000.0,
+            &[],
+        );
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("'slice 250' (statement 2) comes after mix"),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
     fn a_grain_transform_before_a_placement_says_it_changes_nothing() {
         // A grain transform applies to the list built so far. Written before any placement the
         // list is empty, so the statement used to be dropped silently while the later placement
@@ -5069,7 +5160,7 @@ mod tests {
         let after = run_notes("grid 1 | pat tresillo | slice 999999999");
         assert_eq!(after.len(), 1, "{after:?}");
         assert!(
-            after[0].contains("'slice 999999999' (statement 3) comes after grid"),
+            after[0].contains("'slice 999999999' (statement 3) comes after pat"),
             "{after:?}"
         );
         assert!(!after[0].contains("longer than the source"), "{after:?}");

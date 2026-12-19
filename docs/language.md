@@ -107,7 +107,9 @@ length, so `slice 5000000 | grid 1` on 24 s took a minute and 1.3 GiB before it 
 printed when the slice is before a placement or a later placement that places grains consumes it; a clamped
 slice after the last placement prints only the position note that it comes after the placement (PROGRAM #2718).
 A `mix` whose inner script is dropped or empty does not consume the slice, so the position note still prints
-and the bytes stay the earlier placement's. A zero-hit `euclid 0 8` is a real placement that empties the
+and the bytes stay the earlier placement's. The position note names the placement whose list actually plays:
+`grid 2 | pat tresillo | slice 250` says the slice comes after `pat` (which replaced the grid's list), and
+`pat tresillo | grid 2 | slice 250` after `grid`. A zero-hit `euclid 0 8` is a real placement that empties the
 list: it prints the position note and the run stops with "the script placed no grains: 'euclid 0 8' has 0
 hits (a rest; write hits > 0 for grains); nothing written".
 `stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
@@ -446,7 +448,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   one to twenty and tens to ninety are recognised as number words in the note.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
-  gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`).
+  gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
+  dropped statement still counts: runtime notes number later statements as written, so
+  `bogus 3 | grid 1 | seed 7` names `seed 7` as statement 3, not 2.
 
 - A failure that needs the source (unreadable file, unsupported format, no beat grid) **fails the whole
   script**. A dropped source gives silent wrong output.
