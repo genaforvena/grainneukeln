@@ -160,15 +160,23 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         }
     }
     // A `.gk` script given without `run`: say how to run it rather than falling through to source/out.
-    if let Some(script) = command_pos.as_ref().filter(|w| w.ends_with(".gk")) {
+    // Uses the positional words, so a script path written after `--` (`gk -- -typo.gk`) gets the
+    // same hint, with `--` in the suggested command when the path starts with `-`.
+    let pos = positional_words(words);
+    if let Some(script) = pos.first().filter(|w| w.ends_with(".gk")) {
         let script = script.as_str();
-        let photo = positional_words(words).get(1).cloned().unwrap_or_default();
+        let photo = pos.get(1).cloned().unwrap_or_default();
         let photo = photo.as_str();
+        let run_cmd = if script.starts_with('-') {
+            format!("gk run -- {script} SOURCE OUT.wav")
+        } else {
+            format!("gk run {script} SOURCE OUT.wav")
+        };
         if photo.is_empty() || photo == "--" {
-            eprintln!("{script} is a gk script: run it with gk run {script} SOURCE OUT.wav");
+            eprintln!("{script} is a gk script: run it with {run_cmd}");
         } else {
             eprintln!(
-                "{script} is a gk script: run it with gk run {script} SOURCE OUT.wav (here {photo} is not a SOURCE yet; give OUT.wav too)"
+                "{script} is a gk script: run it with {run_cmd} (here {photo} is not a SOURCE yet; give OUT.wav too)"
             );
         }
         return ExitCode::from(2);
@@ -345,9 +353,10 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // A plain `gk SOURCE OUT` has nothing to render any more: name the script form.
     // Three or more positionals is the script written without `-e` (`gk 'SCRIPT' SOURCE OUT`): quote the
     // script the user actually typed instead of swallowing it into a second script (novice PROGRAM #2693).
-    let pos = positional_words(words);
+    // A first word starting with `-` (only reachable after `--`) is a path, not a script, so it gets
+    // the plain usage line instead of `gk -e '-x' ...` (which could never run as printed).
     if let (Some(src), Some(dest)) = (pos.first(), pos.get(1)) {
-        if !src.starts_with("--") {
+        if src == "-" || !src.starts_with('-') {
             if pos.len() >= 3 {
                 let script = src;
                 let rest = pos[1..].join(" ");

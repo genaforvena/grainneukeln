@@ -155,6 +155,60 @@ fn unknown_flag_before_double_dash_is_still_refused() {
 }
 
 #[test]
+fn script_hint_after_double_dash_points_at_run_and_dash_paths_get_usage() {
+    let dir = temp_dir("hintdash");
+    // A `.gk` file after `--` is a script path, not inline script text: `gk -- typo.gk a.wav`
+    // used to suggest `gk -e 'grid 2 | pick random' typo.gk a.wav`, reading the script as audio.
+    for (args, want) in [
+        (
+            &["--", "typo.gk", "a.wav"][..],
+            "gk run typo.gk SOURCE OUT.wav",
+        ),
+        (
+            &["--", "typo.gk", "a.wav", "out.wav"][..],
+            "gk run typo.gk SOURCE OUT.wav",
+        ),
+        (
+            &["--", "-typo.gk", "a.wav", "out.wav"][..],
+            "gk run -- -typo.gk SOURCE OUT.wav",
+        ),
+        (
+            &["--", "--typo.gk", "a.wav"][..],
+            "gk run -- --typo.gk SOURCE OUT.wav",
+        ),
+    ] {
+        let (code, err) = gk(&dir, args, None);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(
+            err.contains("is a gk script") && err.contains(want),
+            "{args:?}: expected the run hint {want:?}, got {err}"
+        );
+        assert!(
+            !err.contains("missing -e") && !err.contains("needs a script"),
+            "{args:?}: script path given as an inline-script example: {err}"
+        );
+    }
+    // A dash-prefixed first positional (only possible after `--`) is a path, not a script to quote
+    // into `-e`; `gk -e '-x' ...` could never run as printed.
+    for args in [
+        &["--", "-x", "a.wav", "out.wav"][..],
+        &["--", "-e", "grid 2", "a.wav", "out.wav"][..],
+    ] {
+        let (code, err) = gk(&dir, args, None);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(
+            err.starts_with("usage: gk -e 'SCRIPT' SOURCE OUT.wav"),
+            "{args:?}: expected the plain usage line, got {err}"
+        );
+        assert!(
+            !err.contains("is missing -e before the script"),
+            "{args:?}: dash-prefixed path quoted as a script: {err}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn record_does_not_take_a_command_word_from_after_double_dash() {
     let dir = temp_dir("recorddash");
     // `--record 1 -- -e 'grid 2' take.wav`: `-e` is positional data after `--`, so this is three
