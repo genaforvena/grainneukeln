@@ -314,3 +314,28 @@ fn a_take_number_that_names_the_source_skips_to_the_next_free_number() {
         "the collision says why the number was skipped: {stderr}"
     );
 }
+
+#[test]
+fn a_line_that_is_not_utf8_is_dropped_and_the_session_goes_on() {
+    // Invalid bytes used to end the REPL silently (exit 0, no note, later lines lost). A bad line
+    // is dropped with a note like any other bad statement, and the next line still renders.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-utf8-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("out");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2 \xff\n\ngrid 2\n:q\n");
+    let rendered_first = outdir.join("001.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(
+        stderr.contains("that line is not valid UTF-8; dropped"),
+        "the bad line says why it was dropped: {stderr}"
+    );
+    assert!(
+        rendered_first,
+        "the line after the bad one renders as 001.wav: {stderr}"
+    );
+}

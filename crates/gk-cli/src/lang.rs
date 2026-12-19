@@ -380,11 +380,26 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             eprint!("gk> ");
             let _ = std::io::stderr().flush();
         }
-        let mut line = String::new();
-        match stdin.lock().read_line(&mut line) {
-            Ok(0) | Err(_) => break,
+        let mut raw = Vec::new();
+        match stdin.lock().read_until(b'\n', &mut raw) {
+            Ok(0) => break,
             Ok(_) => {}
+            Err(e) => {
+                eprintln!("cannot read the script line: {}", gk_audio::plain_io(&e));
+                break;
+            }
         }
+        let line = match String::from_utf8(raw) {
+            Ok(s) => s,
+            Err(_) => {
+                // A bad byte in one line drops that line like any other bad statement; the session
+                // keeps reading, the same way `gk -e -` and `gk run -` report invalid UTF-8.
+                eprintln!(
+                    "note: that line is not valid UTF-8; dropped (a script line must be UTF-8 text)"
+                );
+                continue;
+            }
+        };
         let trimmed = line.trim();
         let text = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed);
         if text.is_empty() || text.starts_with('#') {
