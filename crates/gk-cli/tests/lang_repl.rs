@@ -196,6 +196,36 @@ fn reopening_a_nonempty_outdir_keeps_its_takes() {
     assert!(second, "the new take is 002.wav");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_broken_symlink_at_a_take_number_is_kept_and_the_next_number_is_used() {
+    // `exists()` follows a dangling symlink and says false, so the REPL chose 001.wav and its
+    // atomic rename replaced the user's symlink. An occupied take name is skipped like any file.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-symlink-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("out");
+    std::fs::create_dir_all(&outdir).expect("out dir");
+    let dangling = outdir.join("001.wav");
+    std::os::unix::fs::symlink("missing-target.wav", &dangling).expect("dangling symlink");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\n:q\n");
+    let is_still_link = std::fs::symlink_metadata(&dangling)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    let target_absent = !outdir.join("missing-target.wav").exists();
+    let no_mp3 = !outdir.join("001.mp3").exists();
+    let second = outdir.join("002.wav").exists() && outdir.join("002.mp3").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(is_still_link, "the dangling symlink is not replaced");
+    assert!(target_absent, "the symlink target is not written");
+    assert!(no_mp3, "001.mp3 is not written beside the kept symlink");
+    assert!(second, "the take renders as 002.wav and 002.mp3: {stderr}");
+}
+
 #[test]
 fn play_needs_a_terminal_and_piped_input_stays_export_only() {
     let cli = Path::new(env!("CARGO_BIN_EXE_gk"));

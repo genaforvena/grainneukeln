@@ -468,7 +468,9 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                 next += 1;
                 continue;
             }
-            if candidate.exists() || mp3.exists() {
+            // `symlink_metadata` also sees a broken symlink (`exists()` follows it and says no),
+            // so a stray dangling link at a take number is kept instead of replaced by the render.
+            if fs::symlink_metadata(&candidate).is_ok() || fs::symlink_metadata(&mp3).is_ok() {
                 next += 1;
                 continue;
             }
