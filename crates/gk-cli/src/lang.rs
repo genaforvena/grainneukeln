@@ -714,6 +714,15 @@ pub(crate) fn write_wav_mp3_and_dump(
 /// Create the log's parent directory and write its content to a hidden sibling, so a blocked
 /// log path fails before any audio is written or replaced.
 fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> {
+    if ends_with_separator(path) {
+        let shown = path.display();
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write grain log {shown}: it ends with a folder separator, so it names a folder, not a file; write a file path such as {shown}log.tsv"
+            ),
+        ));
+    }
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
             let why = match first_file_component(dir) {
@@ -935,6 +944,11 @@ fn restore_target(target: &Path, backup: &Path, existed: bool) {
     if existed {
         let _ = fs::rename(backup, target);
     }
+}
+
+fn ends_with_separator(path: &Path) -> bool {
+    let s = path.as_os_str().to_string_lossy();
+    s.ends_with('/') || (cfg!(windows) && s.ends_with('\\'))
 }
 
 /// A hidden staging name beside `target` for the all-or-nothing audio write.

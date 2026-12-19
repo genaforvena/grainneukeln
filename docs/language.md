@@ -118,7 +118,7 @@ The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line scr
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement, before the `wrote ...` summary so the note is not hidden under a success line (novice PROGRAM #2732). An OUT ending in `.wav` or `.mp3` keeps that name for the matching file and replaces the extension for the other (`friend.mp3` gives `friend.mp3` and `friend.wav`); an OUT that is an existing folder gets `out.wav` and `out.mp3` inside it; any other OUT name gets the two extensions. A missing output folder is created automatically. Add
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
-for the grain log is created, and a second `--dump-grains` in one command is refused with exit 2 (one log per run).
+for the grain log is created, and a grain-log path ending in a folder separator (`--dump-grains dumps/`) is refused before any audio is written or replaced because it names a folder, not a file (write `dumps/log.tsv`); a second `--dump-grains` in one command is refused with exit 2 (one log per run).
 The WAV and MP3 are written to hidden staging files beside the targets and moved into place only after both
 encodings succeed; existing targets are moved aside first and restored if the second move fails (for example
 a locked WAV on Windows), so a blocked path names that path and neither file is replaced (exit 3).
