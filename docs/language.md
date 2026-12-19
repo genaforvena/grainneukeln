@@ -447,8 +447,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
   `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin) before
   opening the mic or creating `recordings/`. A non-empty script whose surviving statements cannot
-  place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`)
-  is refused the same way with its parse notes and the evaluator's `the script placed no grains: ...`
+  place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`,
+  or a `slice` after such a placement — a `slice` fills the implicit grid only when no placement
+  statement survives) is refused the same way with its parse notes and the evaluator's
+  `the script placed no grains: ...`
   line (a zero-hit `euclid` or empty `mix` names itself; otherwise `add a placement ...`), because
   it could only drop its statements after the take. A missing OUT name with a trailing separator
   (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`

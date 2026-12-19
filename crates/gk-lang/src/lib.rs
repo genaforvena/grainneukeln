@@ -1471,14 +1471,23 @@ fn mix_script(args: &[String]) -> Option<Script> {
 }
 
 /// Whether a surviving statement can place grains without knowing the source: a placement, a
-/// `slice` (which with no placement fills an implicit two-beat grid), a `euclid` with hits > 0
-/// (`euclid 0 N` is a deterministic rest), or a `mix` whose inner script can place (an empty or
-/// dropped layer adds none). Used by `gk --record` before opening the mic; a placement that may
-/// still place nothing at a particular source (`pat` hits past the end, `grid` with no beat) is
-/// accepted here and reported after the take.
+/// `euclid` with hits > 0 (`euclid 0 N` is a deterministic rest), or a `mix` whose inner script
+/// can place (an empty or dropped layer adds none). A `slice` fills an implicit two-beat grid
+/// only when no placement statement survives anywhere in the script (`euclid 0 8 | slice 200`,
+/// `mix "" | slice 200` call `slice` after a placement so it changes no grains), matching the
+/// evaluator's `implicit_fill`. Used by `gk --record` before opening the mic; a placement that
+/// may still place nothing at a particular source (`pat` hits past the end, `grid` with no beat)
+/// is accepted here and reported after the take.
 pub fn can_place(script: &Script) -> bool {
+    let has_placement = script
+        .statements
+        .iter()
+        .any(|s| matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix"));
+    if !has_placement {
+        return script.statements.iter().any(|s| s.op == "slice");
+    }
     script.statements.iter().any(|s| match s.op.as_str() {
-        "grid" | "pat" | "poly" | "slice" => true,
+        "grid" | "pat" | "poly" => true,
         "euclid" => s
             .args
             .first()

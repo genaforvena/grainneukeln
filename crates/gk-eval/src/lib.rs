@@ -1302,5 +1302,14 @@ mod tests {
         assert!(placement_error(r#"mix "slice 200""#).is_none());
         assert!(placement_error(r#"mix "bogus 1""#).is_some());
         assert!(placement_error(r#"mix "pick random""#).is_some());
+        // `slice` fills an implicit grid only when no placement statement survives: after an
+        // empty placement (`euclid 0 8`, `mix ""`) it changes no grains and nothing is placed.
+        assert!(placement_error("euclid 0 8 | slice 200").is_some());
+        assert!(placement_error("slice 200 | euclid 0 8").is_some());
+        assert!(placement_error(r#"mix "" | slice 200"#).is_some());
+        assert!(placement_error(r#"mix "euclid 0 8 | slice 200""#).is_some());
+        // A placement that can place keeps a later slice a no-op rather than blocking the run.
+        assert!(placement_error("grid 1 | slice 200").is_none());
+        assert!(placement_error(r#"mix "euclid 0 8" | mix "slice 200""#).is_none());
     }
 }
