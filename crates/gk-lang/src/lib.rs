@@ -2039,6 +2039,19 @@ fn display_text(s: &str) -> String {
     out
 }
 
+/// Whether a surviving non-grid placement can put grains in the list at all, as far as the
+/// text alone says: `euclid 0 N` is a rest and an empty or dropped `mix` adds nothing.
+fn placement_adds_grains(op: &str, parts: &[String]) -> bool {
+    match op {
+        "euclid" => parts
+            .first()
+            .and_then(|w| w.parse::<i64>().ok())
+            .is_some_and(|hits| hits > 0),
+        "mix" => mix_script(parts).is_some_and(|sub| can_place(&sub)),
+        _ => true,
+    }
+}
+
 /// The first `mix` statement inside a `mix "SCRIPT"` argument, as `(inner statement number,
 /// text as written)`: the nested-mix note names that inner statement, not the outer mix
 /// (novice PROGRAM #2630). `None` when the argument is not one quoted script or holds no mix.
@@ -2204,7 +2217,12 @@ pub fn parse(src: &str) -> Script {
                 }
                 last_placement = None;
             } else if matches!(op.as_str(), "euclid" | "pat" | "poly" | "mix") {
-                last_placement = Some(index + 1);
+                // A placement that can place nothing (`euclid 0 8`, an empty or dropped `mix`)
+                // leaves the list as it was: a grid after it replaces the earlier list, or
+                // nothing at all, and must not claim that empty statement placed a list.
+                if placement_adds_grains(&op, &parts) {
+                    last_placement = Some(index + 1);
+                }
             }
             script.statements.push(Stmt {
                 number: index + 1,
@@ -3133,6 +3151,37 @@ mod tests {
             .notes
             .iter()
             .any(|n| n.contains("grid replaces the list placed by statement 1")));
+        // A placement that places nothing (a zero-hit euclid, an empty or dropped mix) has no
+        // list to replace: a grid after it stays silent, or names the earlier list that is
+        // really replaced.
+        for silent in [
+            "euclid 0 8 | grid 1",
+            "mix \"\" | grid 1",
+            "mix \"bogus 1\" | grid 1",
+            "mix \"euclid 0 8\" | grid 1",
+        ] {
+            assert!(
+                parse(silent)
+                    .notes
+                    .iter()
+                    .all(|n| !n.contains("grid replaces")),
+                "{silent}: {:?}",
+                parse(silent).notes
+            );
+        }
+        let earlier = parse("pat tresillo | euclid 0 8 | grid 1");
+        assert!(
+            earlier
+                .notes
+                .iter()
+                .any(|n| n.contains("grid replaces the list placed by statement 1")),
+            "{:?}",
+            earlier.notes
+        );
+        assert!(parse("grid 1 | euclid 0 8 | grid 2")
+            .notes
+            .iter()
+            .all(|n| !n.contains("grid replaces")));
     }
 
     #[test]
