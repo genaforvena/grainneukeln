@@ -218,6 +218,51 @@ fn a_read_only_repl_outdir_is_refused_at_start() {
 
 #[cfg(unix)]
 #[test]
+fn a_grain_log_under_a_read_only_folder_is_refused_before_recording() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!("gk-readonly-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let src = base.join("src.wav");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/seam2_click_120bpm_22050.wav"
+    );
+    std::fs::copy(source, &src).expect("copy source");
+    let locked = base.join("locked");
+    std::fs::create_dir_all(&locked).expect("locked dir");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555))
+        .expect("chmod locked");
+    let log = locked.join("log.tsv");
+    let rec = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&base)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "grid 2", "take.wav"])
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&rec.stderr);
+    assert_eq!(rec.status.code(), Some(3), "record exit: {rec:?}");
+    assert!(
+        stderr.contains("cannot write grain log") && stderr.contains("permission denied"),
+        "stderr does not name the unwritable log: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Recording"),
+        "no recording started: {stderr}"
+    );
+    assert!(
+        !base.join("recordings").exists(),
+        "no take directory created"
+    );
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))
+        .expect("restore locked");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_broken_symlink_as_repl_outdir_is_named() {
     let (base, src, link) = broken_symlink_base("repl");
     let out = Command::new(env!("CARGO_BIN_EXE_gk"))

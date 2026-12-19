@@ -857,6 +857,33 @@ pub fn preflight_grain_log(path: &Path) -> Result<(), (u8, String)> {
             ));
         }
     }
+    // Structure checks pass in a read-only folder, but the write still fails after `--record`
+    // has opened the mic. Probe the nearest existing ancestor so a doomed take is refused first.
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut existing = parent;
+    while !existing.exists() {
+        match existing.parent() {
+            Some(p) if !p.as_os_str().is_empty() => existing = p,
+            _ => {
+                existing = Path::new(".");
+                break;
+            }
+        }
+    }
+    if existing.is_dir() {
+        if let Err(e) = probe_writable_dir(existing) {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write grain log {shown}: {}; choose a writable folder",
+                    gk_audio::plain_io(&e)
+                ),
+            ));
+        }
+    }
     Ok(())
 }
 
