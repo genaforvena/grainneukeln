@@ -463,7 +463,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   script/OUT/`--dump-grains` collision (`refusing to overwrite the script ...`,
   `refusing to overwrite the output ...`), and a grain-log path that names a folder, an existing
   directory or a path under a file (exit 3, `cannot write grain log ...`), before opening the mic
-  or creating `recordings/`. A non-empty script whose surviving statements cannot
+  or creating `recordings/`. The `recordings/` folder itself is checked the same way: an existing
+  unwritable one or a file in its place is refused with exit 1 (`Record failed: cannot write in
+  ./recordings: ...; choose a writable folder` or `./recordings is a file, not a folder; ...`) before
+  `● Recording` or any capture. A non-empty script whose surviving statements cannot
   place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`,
   a placement that empties itself like `pat x... | mute 1` or `grid 2 | mute 1`, or a `slice`
   after such a placement — a `slice` fills the implicit grid only when no placement statement

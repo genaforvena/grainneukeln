@@ -624,6 +624,10 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
             .unwrap_or(Path::new("."))
     };
     let rec_dir = base.join("recordings");
+    if let Err(msg) = gk_cli::lang::preflight_record_dir(&rec_dir) {
+        eprintln!("Record failed: {msg}");
+        return Err(ExitCode::from(1));
+    }
     if let Err(e) = fs::create_dir_all(&rec_dir) {
         eprintln!("Record failed: {e}");
         return Err(ExitCode::from(1));

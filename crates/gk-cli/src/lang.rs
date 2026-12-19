@@ -569,6 +569,38 @@ fn probe_writable_dir(dir: &Path) -> std::io::Result<()> {
     ))
 }
 
+/// Refuse the `recordings` folder before the mic opens when a file blocks it or the nearest
+/// existing ancestor refuses a new file (read-only folder, ACL), so a take is not recorded only
+/// to fail saving.
+pub fn preflight_record_dir(dir: &Path) -> Result<(), String> {
+    if let Some(blocker) = first_file_component(dir) {
+        return Err(format!(
+            "{}; remove it or choose another folder",
+            blocker.describe()
+        ));
+    }
+    let mut existing = dir;
+    while !existing.exists() {
+        match existing.parent() {
+            Some(p) if !p.as_os_str().is_empty() => existing = p,
+            _ => {
+                existing = Path::new(".");
+                break;
+            }
+        }
+    }
+    if existing.is_dir() {
+        if let Err(e) = probe_writable_dir(existing) {
+            return Err(format!(
+                "cannot write in {}: {}; choose a writable folder",
+                existing.display(),
+                gk_audio::plain_io(&e)
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Refuse an OUT written with a trailing folder separator that names an existing file
 /// (`victim.wav/`). `output_paths` trims the separator for a missing folder name, so without
 /// this check the trimmed name would replace the existing file instead of refusing like any

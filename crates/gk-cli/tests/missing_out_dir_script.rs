@@ -263,6 +263,78 @@ fn a_grain_log_under_a_read_only_folder_is_refused_before_recording() {
 
 #[cfg(unix)]
 #[test]
+fn a_read_only_recordings_folder_is_refused_before_recording() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!("gk-readonly-recdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let recordings = base.join("recordings");
+    std::fs::create_dir_all(&recordings).expect("recordings dir");
+    std::fs::set_permissions(&recordings, std::fs::Permissions::from_mode(0o555))
+        .expect("chmod recordings");
+    let rec = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&base)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "grid 2", "take.wav"])
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&rec.stderr);
+    assert_eq!(rec.status.code(), Some(1), "record exit: {rec:?}");
+    assert!(
+        stderr.contains("cannot write in") && stderr.contains("recordings"),
+        "stderr does not name the unwritable recordings folder: {stderr}"
+    );
+    assert!(
+        stderr.contains("permission denied") && stderr.contains("choose a writable folder"),
+        "stderr does not give the writable-folder advice: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Recording"),
+        "no recording started: {stderr}"
+    );
+    assert!(
+        std::fs::read_dir(&recordings)
+            .expect("read recordings")
+            .next()
+            .is_none(),
+        "no take written in recordings"
+    );
+    assert!(!base.join("take.wav").exists(), "no output written");
+    std::fs::set_permissions(&recordings, std::fs::Permissions::from_mode(0o755))
+        .expect("restore recordings");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_file_named_recordings_is_refused_before_recording() {
+    let base = std::env::temp_dir().join(format!("gk-file-recdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let recordings = base.join("recordings");
+    std::fs::write(&recordings, b"keep").expect("recordings file");
+    let rec = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&base)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "grid 2", "take.wav"])
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&rec.stderr);
+    assert_eq!(rec.status.code(), Some(1), "record exit: {rec:?}");
+    assert!(
+        stderr.contains("recordings is a file, not a folder"),
+        "stderr does not say what blocks the folder: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Recording"),
+        "no recording started: {stderr}"
+    );
+    assert_eq!(std::fs::read(&recordings).expect("read file"), b"keep");
+    assert!(!base.join("take.wav").exists(), "no output written");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_broken_symlink_as_repl_outdir_is_named() {
     let (base, src, link) = broken_symlink_base("repl");
     let out = Command::new(env!("CARGO_BIN_EXE_gk"))
