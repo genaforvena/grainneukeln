@@ -550,6 +550,74 @@ fn lib_accepts_global_pick_and_low_memory_in_any_position() {
 }
 
 #[test]
+fn boolean_flags_refuse_inline_values_and_play_only_applies_to_repl() {
+    let dir = std::env::temp_dir().join(format!("gk-bool-flags-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let script = dir.join("grid.gk");
+    std::fs::write(&script, "grid 2\n").expect("script file");
+    let out = dir.join("out.wav");
+    let out = out.to_string_lossy().into_owned();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(args)
+            .output()
+            .expect("run the CLI")
+    };
+    let out_s = out.as_str();
+    let script_s = script.to_str().expect("utf8 script path");
+    // No-value flags must not swallow an inline value (`--low-memory=1` used to run).
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &["--low-memory=1", "-e", "grid 2", fixture, out_s],
+            "--low-memory takes no value",
+        ),
+        (
+            &["--play=1", "-e", "grid 2", fixture, out_s],
+            "--play takes no value",
+        ),
+        (&["--list-inputs=1"], "--list-inputs takes no value"),
+        (
+            &["--low-memory=1", "lib", fixture, out_s],
+            "--low-memory takes no value",
+        ),
+        (
+            &["--play=1", "lib", fixture, out_s],
+            "--play takes no value",
+        ),
+    ];
+    for (args, want) in cases {
+        let got = run(args);
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(err.contains(want), "{args:?}: {err}");
+        assert!(!dir.join("out.wav").exists(), "{args:?}: no output written");
+    }
+    // `--play` belongs to `gk repl`; the other commands refused it as "unknown flag" or ignored it.
+    for args in [
+        ["--play", "-e", "grid 2", fixture, out_s].as_slice(),
+        ["-e", "grid 2", fixture, out_s, "--play"].as_slice(),
+        ["run", script_s, fixture, out_s, "--play"].as_slice(),
+        ["lib", fixture, out_s, "--play"].as_slice(),
+        ["--play", "lib", fixture, out_s].as_slice(),
+    ] {
+        let got = run(args);
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            err.contains("--play only applies to gk repl"),
+            "{args:?}: {err}"
+        );
+    }
+    assert!(!std::path::Path::new(&out).exists(), "no output written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn leading_help_wins_over_command_dispatch_but_lib_help_stays_lib() {
     let global = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gk"))

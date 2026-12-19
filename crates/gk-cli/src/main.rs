@@ -193,6 +193,12 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // `--play` is the REPL's audition flag; the other commands took it as a silent no-op or
+    // reported "unknown flag" even though the global parser knows the word.
+    if command_pos.as_deref() != Some("repl") && option_words.iter().any(|w| w == "--play") {
+        eprintln!("--play only applies to gk repl");
+        return ExitCode::from(2);
+    }
     // `--list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
     if opts.list_inputs {
         let holders = gk_capture::who_holds_capture();
@@ -368,6 +374,9 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
             // `--` ends options: everything after it is positional (a source, output or grain-log
             // path that starts with `--`).
             "--" if inline.is_none() => break,
+            "--low-memory" | "--play" | "--list-inputs" if inline.is_some() => {
+                return Err(format!("{name} takes no value"));
+            }
             "--low-memory" | "--play" => {}
             "--list-inputs" => o.list_inputs = true,
             "--record" => {

@@ -257,7 +257,17 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 }
                 bands.push((lo, hi));
             }
-            "--low-memory" => {}
+            "--low-memory" => {
+                if inline.is_some() {
+                    return Err("--low-memory takes no value".to_string());
+                }
+            }
+            "--play" => {
+                if inline.is_some() {
+                    return Err("--play takes no value".to_string());
+                }
+                return Err("--play only applies to gk repl".to_string());
+            }
             "--pick" => {
                 if pick.is_some() {
                     return Err("--pick given twice".to_string());
