@@ -398,6 +398,16 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         return ExitCode::from(2);
     }
     let outdir = PathBuf::from(outdir);
+    // `create_dir_all` succeeds when OUTDIR already exists even if it is read-only, so probe it:
+    // otherwise the session only fails at the first render (and exits 0 afterwards).
+    if let Err(e) = probe_writable_dir(&outdir) {
+        eprintln!(
+            "cannot write in {}: {}; choose a writable folder",
+            outdir.display(),
+            gk_audio::plain_io(&e)
+        );
+        return ExitCode::from(2);
+    }
     // The next free NNN: a reopened directory keeps its earlier takes (they are never overwritten).
     // A take is a WAV and its MP3: skip a number if either file is already there or either path
     // names the source (a source inside OUTDIR such as `002.wav`), so the script is written to
@@ -532,6 +542,31 @@ fn run_script(
         summary,
         notes: o.notes,
     })
+}
+
+/// Check that a directory accepts a new file by creating and removing a hidden probe beside the
+/// takes. Permission bits alone miss ACLs, read-only mounts and ownership.
+fn probe_writable_dir(dir: &Path) -> std::io::Result<()> {
+    let pid = std::process::id();
+    for n in 0..1000u32 {
+        let probe = dir.join(format!(".gk-write-probe-{pid}-{n}"));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+        {
+            Ok(_) => {
+                let _ = fs::remove_file(&probe);
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free probe name",
+    ))
 }
 
 /// Refuse an OUT written with a trailing folder separator that names an existing file
