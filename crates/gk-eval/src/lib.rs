@@ -290,6 +290,31 @@ pub fn script_is_empty(text: &str) -> bool {
     gk_lang::split_statements(text).is_empty()
 }
 
+/// The refusal a script that cannot place any grain earns before a source is read or a take
+/// recorded: the parse notes for its dropped statements followed by the evaluator's own
+/// `the script placed no grains: add a placement ...` line (`bogus 3`, `slice 200` with no
+/// placement, `;`). `None` when a surviving statement is a placement (`grid`, `euclid`, `pat`,
+/// `poly` or `mix`), which needs the source's beat grid to know whether it places anything.
+/// Exposed so `gk --record` refuses before opening the mic and creates no `recordings/`.
+pub fn placement_error(text: &str) -> Option<String> {
+    let script = gk_lang::parse(text);
+    let has_placement = script
+        .statements
+        .iter()
+        .any(|s| matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix"));
+    if has_placement {
+        return None;
+    }
+    let mut full = String::new();
+    for note in &script.notes {
+        full.push_str(&format!("note: {note}\n"));
+    }
+    full.push_str(
+        "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written",
+    );
+    Some(full)
+}
+
 /// Parse and evaluate one script over `source` without rendering: the edit list the script
 /// places, the band, the onsets (detected only when a statement asks for them) and the notes.
 /// An `Err` carries its exit code and message, with the notes folded in first.
@@ -1203,5 +1228,29 @@ mod tests {
         // And `None` is the full take.
         let none = run_script_window("grid 1", &src, &an, false, None).expect("none");
         assert_eq!(none.audio.samples, full.audio.samples);
+    }
+
+    #[test]
+    fn placement_error_refuses_scripts_without_a_placement_and_keeps_dropped_notes() {
+        let dropped = placement_error("bogus 3").expect("unknown operator has no placement");
+        assert!(
+            dropped.contains("note: 'bogus 3' (statement 1): unknown operator 'bogus' (dropped)"),
+            "{dropped}"
+        );
+        assert!(
+            dropped.contains("the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"),
+            "{dropped}"
+        );
+        let no_place = placement_error("slice 200").expect("slice alone places nothing");
+        assert!(
+            no_place.contains("the script placed no grains: add a placement"),
+            "{no_place}"
+        );
+        assert!(placement_error(";").is_some());
+        // A surviving placement may still place nothing without a beat grid, so it is not refused
+        // here; a dropped statement beside one is reported by the evaluator, not this pre-check.
+        assert!(placement_error("grid 1").is_none());
+        assert!(placement_error("bogus 3 | grid 1").is_none());
+        assert!(placement_error(r#"mix "pat tresillo""#).is_none());
     }
 }

@@ -143,6 +143,21 @@ fn record_refuses_empty_out_dump_and_script_before_recording() {
             &["--record", "0.1", "run", "-", "take.wav"],
             "the script is empty",
         ),
+        (
+            "all statements dropped",
+            &["--record", "0.1", "-e", "bogus 3", "take.wav"],
+            "the script placed no grains: add a placement",
+        ),
+        (
+            "statement with no placement",
+            &["--record", "0.1", "-e", "slice 200", "take.wav"],
+            "the script placed no grains: add a placement",
+        ),
+        (
+            "semicolon is not a placement",
+            &["--record", "0.1", "-e", ";", "take.wav"],
+            "the script placed no grains: add a placement",
+        ),
     ];
     for (tag, args, want) in cases {
         let run = Command::new(env!("CARGO_BIN_EXE_gk"))

@@ -446,7 +446,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   the current folder or searches for an empty string. `gk --record` refuses an empty or missing OUT
   (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
   `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin) before
-  opening the mic or creating `recordings/`. A missing OUT name with a trailing separator
+  opening the mic or creating `recordings/`. A non-empty script with no surviving placement
+  (`bogus 3`, `slice 200`, `;`) is refused the same way with its parse notes and
+  `the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written`,
+  because it could only drop its statements after the take. A missing OUT name with a trailing separator
   (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`
   inside it.
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
