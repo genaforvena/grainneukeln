@@ -82,12 +82,17 @@ fn record_pre_check_uses_the_requested_length_for_dense_pat() {
         .args(["--record", "1", "-e", "pat x cyc 0.0003", &out])
         .output()
         .expect("run the CLI");
+    let out_text = String::from_utf8_lossy(&run.stdout);
     let err = String::from_utf8_lossy(&run.stderr);
+    // Reaching `record_take` prints the Recording line before capture is planned; how capture
+    // then fails differs by platform (Linux: no backend on PATH, Windows: no input device from the
+    // native backend, macOS: a capture stream error or a real take).
     assert!(
-        err.contains("no capture backend found"),
-        "dense pat must pass the pre-check and reach recording: {err}"
+        out_text.contains("Recording 1s"),
+        "dense pat must pass the pre-check and reach recording: stdout={out_text} stderr={err}"
     );
     assert!(!err.contains("placed no grains"), "{err}");
+    assert_ne!(run.status.code(), Some(2), "{err}");
     // A pattern with no hits is still refused before recording, with its parse note.
     let run = Command::new(env!("CARGO_BIN_EXE_gk"))
         .current_dir(&dir)
