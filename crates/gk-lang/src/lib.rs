@@ -1779,12 +1779,35 @@ pub struct Script {
     pub notes: Vec<String>,
 }
 
+/// Scripts may arrive with Windows (CRLF) or classic-Mac (CR) line endings. `str::lines` only
+/// splits on LF, so a CR-only script was one statement and an end-of-line comment swallowed the
+/// rest of the file; normalize both to LF before splitting. Borrows unchanged scripts.
+fn normalize_newlines(src: &str) -> std::borrow::Cow<'_, str> {
+    if !src.contains('\r') {
+        return std::borrow::Cow::Borrowed(src);
+    }
+    let mut out = String::with_capacity(src.len());
+    let mut chars = src.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            out.push('\n');
+        } else {
+            out.push(ch);
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 /// Split a script into `(line_number, statement_text)` pairs, honouring comments and quotes.
 ///
-/// `|` and newlines separate statements. `;` does not: it stays in the statement text, and
-/// [`parse`] drops that statement with a note saying so (novice PROGRAM: `grid 2; pat tresillo`
-/// used to blame `grid 2`, which is valid).
+/// `|` and newlines (LF, CRLF or a lone CR) separate statements. `;` does not: it stays in the
+/// statement text, and [`parse`] drops that statement with a note saying so (novice PROGRAM:
+/// `grid 2; pat tresillo` used to blame `grid 2`, which is valid).
 pub fn split_statements(src: &str) -> Vec<(usize, String)> {
+    let src = normalize_newlines(src);
     let mut out = Vec::new();
     for (idx, raw_line) in src.lines().enumerate() {
         let line_no = idx + 1;
@@ -1905,11 +1928,12 @@ fn nested_inner_mix(args: &[String]) -> Option<(usize, String)> {
 
 /// Parse a whole script. Never fails: a statement that cannot be named is dropped with a note.
 pub fn parse(src: &str) -> Script {
+    let src = normalize_newlines(src);
     let mut script = Script::default();
     let is_file = src.lines().count() > 1;
     // Statement number (1-based) of the last placement, which a later `grid` would replace.
     let mut last_placement: Option<usize> = None;
-    for (index, (line, text)) in split_statements(src).into_iter().enumerate() {
+    for (index, (line, text)) in split_statements(&src).into_iter().enumerate() {
         let mut parts = words(&text);
         if parts.is_empty() {
             continue;
@@ -3902,6 +3926,28 @@ mod tests {
         assert_eq!(ops, ["grid", "pick", "stretch"]);
         assert_eq!(s.statements[1].args, ["random"]);
         assert!(s.notes.is_empty());
+    }
+
+    #[test]
+    fn cr_and_crlf_line_endings_separate_statements_and_end_comments() {
+        // Windows (CRLF) and classic Mac (lone CR) scripts must parse like LF scripts; `str::lines`
+        // alone left a CR-only file as one statement, so a `#` comment swallowed the rest.
+        let lf = parse("grid 1\n# comment\npat tresillo\n");
+        for variant in [
+            parse("grid 1\r\n# comment\r\npat tresillo\r\n"),
+            parse("grid 1\r# comment\rpat tresillo\r"),
+        ] {
+            assert_eq!(variant.statements, lf.statements);
+            assert_eq!(variant.notes, lf.notes);
+        }
+        let cr_only = parse("badop\rpat tresillo\r");
+        assert_eq!(cr_only.statements.len(), 1);
+        assert_eq!(cr_only.statements[0].op, "pat");
+        assert!(cr_only.notes[0].contains("'badop'"));
+        // A lone CR still marks a multi-line file, so notes name the line.
+        let noted = parse("badop\rgrid 1\r");
+        assert!(noted.notes[0].contains("line 1"), "{:?}", noted.notes);
+        assert_eq!(noted.statements.len(), 1);
     }
 
     #[test]
