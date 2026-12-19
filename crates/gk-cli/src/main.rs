@@ -420,6 +420,13 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
                 )
             }
             other if other.starts_with("--") => return Err(format!("unknown flag {other}")),
+            other
+                if other.starts_with('-')
+                    && other != "-"
+                    && !(other == "-e" && inline.is_none()) =>
+            {
+                return Err(format!("unknown flag {other}"));
+            }
             _ => {}
         }
         i += 1;
@@ -485,6 +492,7 @@ fn positional_entries(words: &[String]) -> Vec<(usize, String)> {
                 }
             }
             _ if w.starts_with("--") => {}
+            _ if w.starts_with('-') && w != "-" && w != "-e" => {}
             _ => out.push((i, w.to_string())),
         }
         i += 1;

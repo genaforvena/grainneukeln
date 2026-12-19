@@ -127,7 +127,8 @@ Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE O
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
 `--` ends options in `gk -e`, `gk run`, `gk repl` and `gk lib`: every word after it is taken as a
 positional path, even one that starts with `-` (`gk -e 'grid 2' -- --song.wav --out.wav`). An
-unknown flag (a word starting with `-` other than the `-` stdin placeholder) before `--` is still
+unknown flag (a word starting with `-` other than the `-` stdin placeholder) before the
+command word or before `--` is still
 refused with exit 2 (`unknown flag -x`, `unknown flag --bogus`). Flags that take no value
 (`--low-memory`, `--play`, `--list-inputs`) refuse an inline value with `--low-memory takes no value`
 (exit 2), and `--play` is a `gk repl` option: `gk -e`, `gk run` and `gk lib` refuse it with

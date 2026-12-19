@@ -618,6 +618,46 @@ fn boolean_flags_refuse_inline_values_and_play_only_applies_to_repl() {
 }
 
 #[test]
+fn leading_single_dash_unknown_flags_are_refused_with_the_script_hint() {
+    // docs/language.md: any word starting with `-` (other than the `-` stdin placeholder) before
+    // `--` is an unknown flag. Leading `-x` used to reach the `-e` hint or dispatch instead.
+    let dir = std::env::temp_dir().join(format!("gk-dash-flag-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let out = dir.join("out.wav");
+    let out_s = out.to_string_lossy().into_owned();
+    let cases: &[&[&str]] = &[
+        &["-x"],
+        &["-x", "-e", "grid 2", fixture, &out_s],
+        &["--low-memory", "-x", "-e", "grid 2", fixture, &out_s],
+        &["-x", "lib", fixture, &out_s],
+        &["--low-memory", "-x", "repl", fixture, &out_s],
+    ];
+    for args in cases {
+        let got = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(*args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            err.contains("unknown flag -x"),
+            "{args:?}: expected unknown flag -x, got {err:?}"
+        );
+        assert!(
+            !err.contains("missing -e"),
+            "{args:?}: no dispatch hint expected: {err:?}"
+        );
+    }
+    assert!(!out.exists(), "no output written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn leading_help_wins_over_command_dispatch_but_lib_help_stays_lib() {
     let global = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gk"))
