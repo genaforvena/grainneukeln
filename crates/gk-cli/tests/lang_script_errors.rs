@@ -47,6 +47,22 @@ fn run(tag: &str, args: &[&str]) -> (Option<i32>, String) {
 }
 
 #[test]
+fn pat_list_answers_with_the_pattern_table_and_drops() {
+    // Novice LANGUAGE #2828: `pat list` was an unknown-pattern error with no in-program list.
+    let (code, err) = run("pat-list", &["-e", "grid 2 | pat list"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("pat list places no grains"),
+        "the note says what pat list does: {err}"
+    );
+    assert!(err.contains("tresillo"), "the table names patterns: {err}");
+    assert!(
+        err.contains("hits x X 1 # o") && err.contains("rests . - _ 0"),
+        "the table shows the slot characters: {err}"
+    );
+}
+
+#[test]
 fn semicolon_is_named_not_blamed_on_the_first_operator() {
     let (code, err) = run("semicolon", &["-e", "grid 2; pat tresillo"]);
     // Nothing places grains once the statement is dropped, so the run ends with the usual

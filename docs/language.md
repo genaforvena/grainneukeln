@@ -336,8 +336,51 @@ and the list is unchanged.
 The same 65536-grain cap applies to the placed slots of `euclid`, `poly` and `grid` over the whole source
 (`poly` on a 20-minute source with many streams, or `grid` on a very long source), with a note naming the
 limit and the list unchanged.
-The built-in pattern names (cycle in beats, slot skeleton): `tresillo` (2, `x..x..x.`), `cinquillo` (2, `x.xx.xx.`), `bembe` (4, `x.xx.x.xx.x.`), `bell6` (2, `x.xx.x`), `clave32` (4, `x..x..x...x.x...`), `clave23` (4, `..x.x...x..x..x.`), `rumba32` (4, `x..x...x..x.x...`), `bossa` (4, `x..x..x...x..x..`), `shiko` (4, `x...x.x...x.x...`), `soukous` (4, `x..x..x...xx....`), `gnawa` (4, `xxxxxxxxxxxx`), `maqsum` (2, `xx.xx.x.`), `teental` (4, `xxxxxxxxxxxxxxxx`), `jhaptal` (2.5, `xxxxxxxxxx`), `rupak` (1.75, `xxxxxxx`), `keherwa` (2, `xxxxxxxx`), `dadra` (1.5, `xxxxxx`), `adi` (2, `x...x.x.`), `khandachapu` (1.25, `x.x..`), `misrachapu` (1.75, `x..x.x.`), `colotomic` (4, `x.x.x.x.x.x.x.x.`), `aksak9` (2.25, `+2,2,2,3`), `aksak7` (1.75, `+2,2,3`), `aksak5` (1.25, `+2,3`), `jajinmori` (4, `x..x..x..x..`), `buleria` (4, `..x..x.x.x.x`), `freylekhs` (2, `+3,3,2`), `polka2` (1, `x.x.`), `reel` (2, `x...x...`), `jig` (2, `x..x..`), `polska` (2, `+3,2,3`), `tarantella` (2, `xxxxxx`), `waltz3` (1, `x..`), `habanera` (2, `x..x.x.x`), `surdo` (1, `xx`), `sesquialtera` (4, `x..xx.x.xx..`), `huayno` (1, `x.xx`), `sheshohasht` (2, `x..x.x`).
-`pat list` is not a script operator: in a script `pat list` is an unknown pattern and is dropped with a note; use the names above.
+The built-in pattern names are below (38 entries; cycle in beats, slot skeleton, hits/slots, and
+whether the pattern carries its own accent map). `gk patterns` (or `:patterns` in the REPL) prints
+the same table with each pattern's one-line description and the slot characters; in a script,
+`pat list` is dropped with that table as a note because it places no grains.
+
+| name | skeleton | hits/slots | cycle (beats) | acc |
+|---|---|---|---|---|
+| `adi` | `x...x.x.` | 3/8 | 2 |  |
+| `aksak5` | `x.x..` | 2/5 | 1.25 |  |
+| `aksak7` | `x.x.x..` | 3/7 | 1.75 |  |
+| `aksak9` | `x.x.x.x..` | 4/9 | 2.25 |  |
+| `bell6` | `x.xx.x` | 4/6 | 2 |  |
+| `bembe` | `x.xx.x.xx.x.` | 7/12 | 4 | acc |
+| `bossa` | `x..x..x...x..x..` | 5/16 | 4 |  |
+| `buleria` | `..x..x.x.x.x` | 5/12 | 4 | acc |
+| `cinquillo` | `x.xx.xx.` | 5/8 | 2 |  |
+| `clave23` | `..x.x...x..x..x.` | 5/16 | 4 |  |
+| `clave32` | `x..x..x...x.x...` | 5/16 | 4 |  |
+| `colotomic` | `x.x.x.x.x.x.x.x.` | 8/16 | 4 | acc |
+| `dadra` | `xxxxxx` | 6/6 | 1.5 | acc |
+| `freylekhs` | `x..x..x.` | 3/8 | 2 |  |
+| `gnawa` | `xxxxxxxxxxxx` | 12/12 | 4 | acc |
+| `habanera` | `x..x.x.x` | 4/8 | 2 | acc |
+| `huayno` | `x.xx` | 3/4 | 1 | acc |
+| `jajinmori` | `x..x..x..x..` | 4/12 | 4 | acc |
+| `jhaptal` | `xxxxxxxxxx` | 10/10 | 2.5 | acc |
+| `jig` | `x..x..` | 2/6 | 2 | acc |
+| `keherwa` | `xxxxxxxx` | 8/8 | 2 | acc |
+| `khandachapu` | `x.x..` | 2/5 | 1.25 |  |
+| `maqsum` | `xx.xx.x.` | 5/8 | 2 | acc |
+| `misrachapu` | `x..x.x.` | 3/7 | 1.75 |  |
+| `polka2` | `x.x.` | 2/4 | 1 | acc |
+| `polska` | `x..x.x..` | 3/8 | 2 |  |
+| `reel` | `x...x...` | 2/8 | 2 | acc |
+| `rumba32` | `x..x...x..x.x...` | 5/16 | 4 |  |
+| `rupak` | `xxxxxxx` | 7/7 | 1.75 | acc |
+| `sesquialtera` | `x..xx.x.xx..` | 6/12 | 4 | acc |
+| `sheshohasht` | `x..x.x` | 3/6 | 2 | acc |
+| `shiko` | `x...x.x...x.x...` | 5/16 | 4 |  |
+| `soukous` | `x..x..x...xx....` | 5/16 | 4 |  |
+| `surdo` | `xx` | 2/2 | 1 | acc |
+| `tarantella` | `xxxxxx` | 6/6 | 2 | acc |
+| `teental` | `xxxxxxxxxxxxxxxx` | 16/16 | 4 | acc |
+| `tresillo` | `x..x..x.` | 3/8 | 2 |  |
+| `waltz3` | `x..` | 1/3 | 1 | acc |
 To get fewer hits (there is no `sparse` operator): use a smaller K in `euclid K N`, a longer cycle for the same
 hits (`pat x... cyc 2` instead of `pat x...`), or `mute` the beats you do not want (`grid 2 | pat tresillo | mute 1`).
 Writing `sparse` is dropped with a note that says the same (novice LANGUAGE #2708).

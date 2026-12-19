@@ -332,6 +332,30 @@ pub fn pattern_list() -> Result<Vec<String>, String> {
         .collect()
 }
 
+/// The user-facing pattern reference: the named library rows plus the slot-string alphabet and
+/// the `pat` options. One source for `gk patterns`, the REPL `:patterns` command and a `pat list`
+/// note, so all three say the same thing.
+pub fn pattern_help() -> String {
+    let mut out = format!(
+        "Built-in pattern names for `pat NAME` ({} entries, cycle in beats):\n",
+        NAMED_PATTERNS.len()
+    );
+    match pattern_list() {
+        Ok(rows) => {
+            for row in rows {
+                out.push_str(&row);
+                out.push('\n');
+            }
+        }
+        Err(e) => out.push_str(&format!("  (pattern table unavailable: {e})\n")),
+    }
+    out.push_str(
+        "Slot string for `pat SLOTS`: hits x X 1 # o, rests . - _ 0; spaces, | , ; are ignored.\n\
+         Additive meter: `pat +2,2,3`. Options: `cyc C` (beats), `rot N` (slots), `acc K1,K2,...` (dB).\n",
+    );
+    out
+}
+
 fn named(name: &str) -> Option<&'static Named> {
     let key = name.trim().to_lowercase();
     NAMED_PATTERNS.iter().find(|n| n.name == key)

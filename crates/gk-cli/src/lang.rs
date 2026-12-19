@@ -20,7 +20,12 @@ const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads
 const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)";
 const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script per line; :help lists commands, :q leaves, :stop silences the preview; each line writes the next free OUTDIR/NNN.wav)";
 const REPL_HELP: &str =
-    "REPL commands: :help (this list), :q or :quit (quit), :stop (silence the preview)";
+    "REPL commands: :help (this list), :patterns (list built-in pattern names and slot characters), :q or :quit (quit), :stop (silence the preview)";
+
+/// The built-in pattern table, slot alphabet and options (`gk patterns` and REPL `:patterns`).
+pub fn patterns_text() -> String {
+    gk_lang::pattern::pattern_help()
+}
 
 /// Expand a leading `~/` (or a bare `~`) to the user's home folder, so a quoted path such as
 /// `'~/song.wav'` means the same as the unquoted one the shell would have expanded. A `~user`
@@ -136,7 +141,7 @@ fn read_repl_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>
 /// the real commands, and suggest the nearest one (`:qu` -> `:q`, `:he` -> `:help`).
 fn unknown_repl_command(text: &str) -> String {
     let cmd = text.split_whitespace().next().unwrap_or(text);
-    const NAMES: [&str; 4] = [":q", ":quit", ":stop", ":help"];
+    const NAMES: [&str; 5] = [":q", ":quit", ":stop", ":help", ":patterns"];
     let hint = if cmd == text {
         // A known command the user kept typing (`:qu`, `:quit!`) trims to that command; a prefix
         // of a command (`:h`, `:he`, `:st`) suggests the command it starts. This beats a shorter
@@ -165,7 +170,7 @@ fn unknown_repl_command(text: &str) -> String {
     } else {
         None
     };
-    let tail = "the REPL commands are :help (this list), :q (quit) and :stop (silence the preview)";
+    let tail = "the REPL commands are :help (this list), :patterns (pattern names), :q (quit) and :stop (silence the preview)";
     match hint {
         Some(hint) => {
             format!("'{text}' is not a REPL command; {hint} {tail}")
@@ -627,6 +632,10 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         }
         if text == ":help" {
             eprintln!("{REPL_HELP}");
+            continue;
+        }
+        if text == ":patterns" {
+            eprint!("{}", patterns_text());
             continue;
         }
         if text.starts_with(':') {

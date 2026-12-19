@@ -26,13 +26,15 @@ Usage: gk -e 'SCRIPT' SOURCE OUT.wav [--dump-grains PATH]
                              [--band LOW HIGH]... [--dump-grains PATH]
        gk --record [SECONDS] -e 'SCRIPT' OUT.wav
        gk --list-inputs
+       gk patterns
        gk --help
 
 Scripts (the gk language, docs/language.md): `gk -e 'SCRIPT' SOURCE OUT.wav` runs one line, `gk run FILE
 SOURCE OUT.wav` runs a file, `gk repl SOURCE OUTDIR` runs one script per line and writes OUTDIR/001.wav,
 002.wav, ... A script without `seed N` uses seed 0; `-` as the script reads it from stdin. `--dump-grains
 PATH` writes the edit list as `place_ms source_ms reversed` lines. Every render writes a 16-bit WAV and an
-MP3 with the same stem.
+MP3 with the same stem. `gk patterns` lists the built-in `pat NAME` rhythms and the slot characters
+(the REPL has the same list as `:patterns`).
 
 SOURCE is a local audio file (WAV, MP3, FLAC, Ogg, M4A, WebM), a YouTube URL, or `artist - track` search
 text. `--pick N` chooses search result N (1-based, default 1).
@@ -128,6 +130,11 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             "the terminal UI was removed (2026-12-16); use gk -e/run/repl scripts, or the browser build (web/)"
         );
         return ExitCode::from(2);
+    }
+    // `gk patterns`: print the built-in `pat` names, slot alphabet and options; no source needed.
+    if command_pos.as_deref() == Some("patterns") {
+        print!("{}", gk_cli::lang::patterns_text());
+        return ExitCode::SUCCESS;
     }
     // `gk lib SOURCE OUT.wav [flags]`: the separate library-mixer tool (docs/language.md).
     // Only the command word is dropped: leading global options (`--pick`, `--low-memory`) stay in

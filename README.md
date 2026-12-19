@@ -91,7 +91,8 @@ For a different take each time, write a different seed: `seed 7 | grid 2 | pick 
 `gk repl SOURCE OUTDIR` is the same loop in the terminal: type one script per line, and each render is
 written as the next free `OUTDIR/001.wav`, `002.wav`, … (a number whose WAV or MP3 path is the
 source is skipped, so the script renders as the next free take; `:q` quits, `:stop` silences a `--play`
-preview and `:help` lists the commands; `gk repl --play` also plays each take). A line starting
+preview, `:help` lists the commands and `:patterns` lists the built-in pattern names; `gk repl --play`
+also plays each take). A line starting
 with `:` that is not one of these commands is refused with a note naming the commands, not run as
 a script. `gk -e -` and `gk run - SOURCE OUT` read the script from standard input.
 
@@ -149,8 +150,9 @@ Export loudness-normalizes the whole mix to -16 dBFS RMS (peak-capped at -1 dBFS
 rhythm with every grain backwards, write a bare `backwards`; it prints a reminder pointing at
 `mirror`, because the two names are easy to swap.
 
-The pattern library (`tresillo`, `bembe`, aksak meters and more) is documented in
-[docs/language.md](docs/language.md), so you can copy a name into a `pat`.
+The pattern library (`tresillo`, `bembe`, aksak meters and more) is listed by `gk patterns`, which
+also prints the slot characters for `pat SLOTS` and the `cyc`/`rot`/`acc` options; the REPL has the
+same list as `:patterns`, and [docs/language.md](docs/language.md) has the table with notes.
 
 The full reference — every argument, its limits and its exact behaviour — is
 [docs/language.md](docs/language.md).

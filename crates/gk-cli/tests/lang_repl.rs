@@ -116,6 +116,30 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
 }
 
 #[test]
+fn repl_patterns_command_lists_names_and_slot_characters() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-patterns-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("out");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b":patterns\n:q\n");
+    let rendered = outdir.join("001.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(
+        stderr.contains("Built-in pattern names") && stderr.contains("tresillo"),
+        ":patterns prints the pattern table: {stderr}"
+    );
+    assert!(
+        stderr.contains("hits x X 1 # o") && stderr.contains("rests . - _ 0"),
+        ":patterns prints the slot characters: {stderr}"
+    );
+    assert!(!rendered, ":patterns is informational and renders no take");
+}
+
+#[test]
 fn classic_mac_cr_line_endings_separate_repl_lines() {
     // A lone CR ends a line like LF/CRLF in scripts; in the REPL it must also end a line, so
     // `:q` on its own CR-separated line quits instead of being evaluated as a script statement.

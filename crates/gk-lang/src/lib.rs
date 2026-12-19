@@ -2184,6 +2184,16 @@ pub fn parse(src: &str) -> Script {
                 } else {
                     format!("'{written}' (statement {})", index + 1)
                 };
+                // `pat list` is the natural guess for "show me the pattern names" (novice LANGUAGE
+                // #2828): answer with the table instead of a slot-character error.
+                if parts.as_slice() == ["list"] {
+                    script.notes.push(format!(
+                        "{at}: pat list places no grains; the built-in pattern names and slot characters are:\n{}",
+                        crate::pattern::pattern_help()
+                    ));
+                    script.dropped.push(index + 1);
+                    continue;
+                }
                 // Point at the real trouble first: a known operator or a trailing number glued onto
                 // `pat` reads like a pattern name, so "did you mean 'tresillo'" would blame the
                 // wrong word (novice PROGRAM #2244: `pat tresillo mute 2`).
@@ -2262,7 +2272,7 @@ pub fn parse(src: &str) -> Script {
                     },
                 };
                 script.notes.push(format!(
-                    "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}"
+                    "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}; `gk patterns` (REPL `:patterns`) lists the built-in names and slot characters"
                 ));
                 script.dropped.push(index + 1);
                 continue;
