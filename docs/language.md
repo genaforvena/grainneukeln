@@ -598,7 +598,8 @@ then a distance-weighted Markov chain over the clusters (`sim` stays near the cu
 jumps far) picks a random grain within each cluster until
 `M = max(1, round(total_ms / grain_len))` grains are emitted, rounded half-to-even
 (`round_ties_even`, as the old main.rs); the output is those grains in order. Stereo is measured on the
-channel mean and rendered per channel. Fewer than `max(4, K)` grains is a degraded run and says so.
+channel mean and rendered per channel. Fewer than `max(4, K)` grains is a degraded run and says so
+with a `note:` on stderr, like the script's notes.
 
 Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`, `--slice *1` (one beat),
 `--env 8`, `--speed 1.0`, `--tempo 1.0`, `--backwards 0`, no band, no grain log.

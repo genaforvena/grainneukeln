@@ -556,7 +556,7 @@ pub fn run(words: &[String]) -> ExitCode {
     }
     let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
     if positions.len() < 4usize.max(args.clusters) {
-        println!(
+        eprintln!(
             "note: degraded run: {} grains on the grid, fewer than max(4, {})",
             positions.len(),
             args.clusters

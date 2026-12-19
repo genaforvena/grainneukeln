@@ -65,6 +65,25 @@ fn a_slice_longer_than_the_source_clamps_with_a_note() {
 }
 
 #[test]
+fn a_degraded_lib_run_prints_its_note_on_stderr() {
+    let base = temp_base("degraded-note");
+    let run = run_lib(&base, &["--clusters", "100"]);
+    assert!(run.status.success(), "run: {run:?}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("note: degraded run:"),
+        "the degraded note belongs on stderr like every other note: {stderr:?}"
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        !stdout.contains("note:"),
+        "stdout carries only the result line: {stdout:?}"
+    );
+    assert!(stdout.contains("wrote"), "{stdout:?}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn a_slice_that_rounds_to_zero_ms_is_refused_before_rendering() {
     let base = temp_base("slice-zero");
     for (tag, flag) in [("divide", "/1000000"), ("times", "*1e-300")] {
