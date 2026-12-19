@@ -393,3 +393,59 @@ fn extra_positional_words_are_named_for_plain_and_record_forms() {
     assert!(err.contains("needs a script"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_script_passed_as_source_is_refused_before_any_search() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-script-source-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(std::process::Stdio::null())
+            .args(args)
+            .output()
+            .expect("the CLI runs")
+    };
+    for (args, want_shape, want_hint) in [
+        (
+            &["lib", "grid 2", "out.wav"][..],
+            "gk lib takes SOURCE OUT.wav, not a script",
+            "gk -e 'grid 2' SOURCE out.wav",
+        ),
+        (
+            &["lib", "grid 2"][..],
+            "gk lib takes SOURCE OUT.wav, not a script",
+            "gk -e 'grid 2' SOURCE OUT.wav",
+        ),
+        (
+            &["repl", "grid 2", "takes"][..],
+            "gk repl takes SOURCE OUTDIR, not a script",
+            "gk -e 'grid 2' SOURCE takes",
+        ),
+        (
+            &["repl", "grid 2"][..],
+            "gk repl takes SOURCE OUTDIR, not a script",
+            "gk -e 'grid 2' SOURCE OUT.wav",
+        ),
+    ] {
+        let done = run(args);
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        let out = String::from_utf8_lossy(&done.stdout);
+        assert!(err.contains(want_shape), "{args:?}: {err}");
+        assert!(err.contains(want_hint), "{args:?}: {err}");
+        assert!(err.contains("'grid 2' is a script"), "{args:?}: {err}");
+        assert!(!out.contains("Searching YouTube"), "{args:?}: {out}");
+        assert!(!dir.join("downloads").exists(), "{args:?}");
+    }
+    // An existing source file whose name happens to be an operator stays a path, not a script.
+    std::fs::write(dir.join("grid"), b"").expect("fixture source");
+    let done = run(&["lib", "grid", "out.wav"]);
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(!err.contains("not a script"), "{err}");
+    assert!(!err.contains("Searching YouTube"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

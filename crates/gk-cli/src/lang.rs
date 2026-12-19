@@ -33,6 +33,18 @@ pub fn extra_words(after: &str, shape: &str, extras: &[String]) -> String {
     )
 }
 
+/// True when a command word handed to a source-taking command (`gk lib`, `gk repl`) is a gk
+/// script rather than a path or search phrase: it parses to at least one valid statement, and no
+/// existing path has that name (`grid` the file stays a source). Ordinary search text such as
+/// `Mr. Brightside`, `pat benatar` or `grid of thrones` does not parse, so it still searches.
+pub fn script_as_source(word: &str) -> bool {
+    let text = word.trim();
+    if text.is_empty() || Path::new(word).exists() {
+        return false;
+    }
+    !gk_lang::parse(text).statements.is_empty()
+}
+
 /// Read one REPL line: LF, CRLF and a lone CR all end a line, like the statement splitter does
 /// for script files and stdin. A CRLF leaves the LF as an empty next line, which the REPL skips.
 fn read_repl_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>> {
@@ -388,7 +400,14 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         rest.push(a);
     }
     let [src, outdir] = rest.as_slice() else {
-        if rest.len() > 2 {
+        if rest.len() == 1 && script_as_source(rest[0]) {
+            let script = rest[0];
+            eprintln!(
+                "gk repl takes SOURCE OUTDIR, not a script: '{script}' is a script (OUTDIR is missing).\n  \
+                 Type scripts one per line after the prompt, or run this one with:\n  \
+                 gk -e '{script}' SOURCE OUT.wav"
+            );
+        } else if rest.len() > 2 {
             eprintln!(
                 "{}",
                 extra_words(
@@ -402,6 +421,14 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         }
         return ExitCode::from(2);
     };
+    if script_as_source(src) {
+        eprintln!(
+            "gk repl takes SOURCE OUTDIR, not a script: '{src}' is a script.\n  \
+             Type scripts one per line after the prompt, or run this one with:\n  \
+             gk -e '{src}' SOURCE {outdir}"
+        );
+        return ExitCode::from(2);
+    }
     if src.is_empty() {
         eprintln!("SOURCE is empty: give an audio file, a URL or search words");
         return ExitCode::from(2);
@@ -1379,6 +1406,40 @@ fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_script_source_is_recognised_but_search_text_and_existing_paths_are_not() {
+        for word in [
+            "grid",
+            "grid 2",
+            "pat tresillo",
+            "seed 7",
+            "grid 2 | pat tresillo",
+            "slice 200 | grid 2",
+            "euclid 3 8",
+        ] {
+            assert!(script_as_source(word), "should be a script: {word:?}");
+        }
+        for word in [
+            "",
+            "Mr. Brightside",
+            "artist - track",
+            "pat benatar",
+            "grid of thrones",
+            "song.wav",
+            "https://youtu.be/x",
+        ] {
+            assert!(!script_as_source(word), "should not be a script: {word:?}");
+        }
+        let dir = temp_dir("script-source");
+        let path = dir.join("grid");
+        fs::write(&path, b"").unwrap();
+        assert!(
+            !script_as_source(path.to_str().unwrap()),
+            "an existing file named grid is a source path"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("gk-install-{tag}-{}", std::process::id()));

@@ -311,6 +311,13 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     let (source, out) = match positional.as_slice() {
         [source, out] => (source.clone(), out.clone()),
         _ if list_inputs => (String::new(), String::new()),
+        [only] if crate::lang::script_as_source(only) => {
+            return Err(format!(
+                "gk lib takes SOURCE OUT.wav, not a script: '{only}' is a script (OUT.wav is missing).\n  \
+                 gk lib clusters and walks one source; to run the script, use:\n  \
+                 gk -e '{only}' SOURCE OUT.wav"
+            ))
+        }
         [] | [_] => return Err(USAGE.to_string()),
         [_, _, extras @ ..] => {
             return Err(crate::lang::extra_words(
@@ -320,6 +327,13 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
             ))
         }
     };
+    if !list_inputs && crate::lang::script_as_source(&source) {
+        return Err(format!(
+            "gk lib takes SOURCE OUT.wav, not a script: '{source}' is a script.\n  \
+             gk lib clusters and walks one source; to run the script, use:\n  \
+             gk -e '{source}' SOURCE {out}"
+        ));
+    }
     if !list_inputs {
         if source.is_empty() {
             return Err("SOURCE is empty: give an audio file, a URL or search words".to_string());
