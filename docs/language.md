@@ -106,7 +106,8 @@ note (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed
 length, so `slice 5000000 | grid 1` on 24 s took a minute and 1.3 GiB before it finished). That length note is only
 printed when the slice is before a placement or a later placement that places grains consumes it; a clamped
 slice after the last placement prints only the position note that it comes after the placement (PROGRAM #2718).
-A `mix` whose inner script is dropped or empty does not consume the slice, so the position note still prints
+A script that ends up placing no grains (a zero-hit `euclid 0 8`, a `mute` that takes every grain, a `mix`
+that adds none) prints no length note either, since nothing plays to the source's end. A `mix` whose inner script is dropped or empty does not consume the slice, so the position note still prints
 and the bytes stay the earlier placement's. The position note names the placement whose list actually plays:
 `grid 2 | pat tresillo | slice 250` says the slice comes after `pat` (which replaced the grid's list), and
 `pat tresillo | grid 2 | slice 250` after `grid`. A zero-hit `euclid 0 8` is a real placement that empties the

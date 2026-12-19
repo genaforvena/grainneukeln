@@ -811,6 +811,10 @@ fn run(
     // still print. Remember each slice's (position note, clamped note) until a later placement
     // places grains: then emit any clamped note; if none does, emit the position note.
     let mut pending_slices: Vec<(String, Option<String>)> = Vec::new();
+    // Indices in `notes` of "slice is longer than the source; it plays to the source's end"
+    // notes for this run. If the run ends with no grains (a zero-hit euclid, a mute that takes
+    // every grain), nothing plays to the source's end, so those notes are dropped.
+    let mut clamped_notes: Vec<usize> = Vec::new();
     // A `seed` is only useful if some later operator that takes the seed runs. A later operator
     // that is syntactically present but does nothing (an empty `mix`, a placement that placed no
     // grains) does not count as one after it, so the seed warning is deferred until the end, when
@@ -893,7 +897,7 @@ fn run(
                         if list_owner.is_none() {
                             list_owner = Some("mix");
                         }
-                        consume_slice_notes(&mut pending_slices, notes);
+                        consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
                     }
                 }
             }
@@ -928,6 +932,7 @@ fn run(
                     });
                     if let Some(note) = &clamped_note {
                         if !placement_before {
+                            clamped_notes.push(notes.len());
                             notes.push(note.clone());
                         }
                     }
@@ -992,7 +997,7 @@ fn run(
                             list_owner = Some("grid");
                             if !list.is_empty() {
                                 fruitful[i] = true;
-                                consume_slice_notes(&mut pending_slices, notes);
+                                consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
                             }
                             cycle = Some(clock);
                         } else {
@@ -1025,7 +1030,7 @@ fn run(
                     list_owner = Some("grid");
                     if !list.is_empty() {
                         fruitful[i] = true;
-                        consume_slice_notes(&mut pending_slices, notes);
+                        consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
                     }
                     // One window longer than the source gives one grain at 0 ms: say so, the bytes are the same.
                     // The note is only kept if this list is still the one that plays (a later placement
@@ -1062,7 +1067,7 @@ fn run(
                             list_owner = Some("euclid");
                             if !list.is_empty() {
                                 fruitful[i] = true;
-                                consume_slice_notes(&mut pending_slices, notes);
+                                consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
                             }
                             if n > 0 {
                                 cycle = Some(Cycle {
@@ -1094,7 +1099,7 @@ fn run(
                             list_owner = Some("poly");
                             if !list.is_empty() {
                                 fruitful[i] = true;
-                                consume_slice_notes(&mut pending_slices, notes);
+                                consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
                             }
                             if let Some(l) = poly_lcm(&counts) {
                                 cycle = Some(Cycle {
@@ -1128,7 +1133,7 @@ fn run(
                         list_owner = Some("pat");
                         if !list.is_empty() {
                             fruitful[i] = true;
-                            consume_slice_notes(&mut pending_slices, notes);
+                            consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
                         }
                         cycle = Some(c);
                     } else if beat_ms.is_finite() && beat_ms > 0.0 && pat_resolves(&s.args) {
@@ -1423,6 +1428,15 @@ fn run(
             }
         }
     }
+    if list.is_empty() && !clamped_notes.is_empty() {
+        clamped_notes.sort_unstable();
+        clamped_notes.dedup();
+        for idx in clamped_notes.drain(..).rev() {
+            if idx < notes.len() {
+                notes.remove(idx);
+            }
+        }
+    }
     list.sort_by_key(|e| e.place_ms);
     let fate = if drew_before_seed {
         SeedFate::UsedBeforeSeed
@@ -1493,9 +1507,14 @@ fn note_grid_replaces_placement(
 
 /// A later placement that placed grains consumed the pending `slice` before it: emit the notes
 /// that only apply then (a slice clamped to the source end), and drop the position note.
-fn consume_slice_notes(pending: &mut Vec<(String, Option<String>)>, notes: &mut Vec<String>) {
+fn consume_slice_notes(
+    pending: &mut Vec<(String, Option<String>)>,
+    notes: &mut Vec<String>,
+    clamped_notes: &mut Vec<usize>,
+) {
     for (_, clamped) in pending.drain(..) {
         if let Some(note) = clamped {
+            clamped_notes.push(notes.len());
             notes.push(note);
         }
     }
@@ -5221,6 +5240,16 @@ mod tests {
         assert_eq!(later.len(), 1, "{later:?}");
         assert!(later[0].contains("longer than the source"), "{later:?}");
         assert!(!later[0].contains("comes after"), "{later:?}");
+        // A run that ends with no grains writes nothing, so "it plays to the source's end" is
+        // false: a zero-hit euclid, a mute that takes every grain, or a mix layer that adds none
+        // drops the length note (the slice itself is still clamped).
+        assert!(run_notes("slice 999999999999 | euclid 0 8").is_empty());
+        assert!(run_notes("slice 999999999999 | grid 1 | mute 1").is_empty());
+        assert!(run_notes("slice 999999999999 | mute 1").is_empty());
+        assert!(run_notes("grid 1 | slice 999999999999 | pat x... | mute 1").is_empty());
+        assert!(run_notes("slice 999999999999 | mix \"euclid 0 8\"").is_empty());
+        let mixed = run_notes("grid 1 | mix \"slice 999999999999 | euclid 0 8\"");
+        assert!(mixed.is_empty(), "{mixed:?}");
         // A slice that fits, or exactly the source, says nothing.
         assert!(run_notes("slice 2000 | grid 2").is_empty());
         assert!(run_notes("slice 250 | grid 2").is_empty());
