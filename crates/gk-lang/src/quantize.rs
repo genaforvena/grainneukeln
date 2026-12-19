@@ -101,6 +101,20 @@ pub fn slot_time_beats_ms(beat_ms: f64, cycle_beats: f64, slots: f64, index: f64
     ((index * cycle_beats) / slots) * beat_ms
 }
 
+/// Number of slots whose start is before `total_ms`, with a relative epsilon so a slot that lands
+/// exactly on the source end (rounded a hair above an integer) stays out. An absolute 1e-9 erased
+/// the one slot at 0 when the slot was much longer than the source (`pat x cyc 1e290`).
+pub(crate) fn slots_started_before_end(total_ms: f64, slot_ms: f64) -> f64 {
+    if !(total_ms.is_finite() && total_ms > 0.0) || !(slot_ms.is_finite() && slot_ms > 0.0) {
+        return 0.0;
+    }
+    let slots = total_ms / slot_ms;
+    if !slots.is_finite() {
+        return slots;
+    }
+    (slots * (1.0 - 1e-9)).ceil()
+}
+
 /// As [`grid_slots_started_before_end`], keeping each hit's slot index in the unrounded grid: callers
 /// that key something (an accent map) by slot index cannot recover it from the rounded millisecond
 /// once the slot is shorter than a millisecond or rounds across a boundary.
@@ -117,10 +131,10 @@ pub fn grid_hit_slots_started_before_end(
     let n = pattern.len();
     let cycle_ms = beat_period * cycle_beats;
     let slot_ms = cycle_ms / n as f64;
-    if slot_ms <= 0.0 {
+    if !(slot_ms.is_finite() && slot_ms > 0.0) {
         return Vec::new();
     }
-    let num_slots = (total_ms / slot_ms - 1e-9).ceil().max(0.0) as usize;
+    let num_slots = slots_started_before_end(total_ms, slot_ms) as usize;
     (0..num_slots)
         .filter(|i| pattern[i % n] != 0)
         .map(|i| {
@@ -293,6 +307,15 @@ mod tests {
         let p = vec![1u8; 16];
         let hits = grid_slots(500.0, &p, 250.0, 4.0);
         assert_eq!(hits, vec![0.0, 125.0]);
+    }
+
+    #[test]
+    fn a_slot_longer_than_the_source_still_places_its_first_hit() {
+        // Ratio total/slot ~ 1e-289: the old absolute 1e-9 epsilon made the count 0 and lost the
+        // hit at 0 ms (`pat x cyc 1e290` placed no grains).
+        let hits = grid_hit_slots_started_before_end(500.0, &[1], 8000.0, 1e290);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0], (0, 0.0));
     }
 
     #[test]

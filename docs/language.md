@@ -293,6 +293,9 @@ on the grain, so the `--dump-grains` log is the same with and without it, like `
 A pattern and a placement are capped so an absurd script returns instead of hanging: an additive meter
 summing past 1048576 slots (`pat +9999999999,1`) is not understood, and a `pat` that would place more
 than 65536 slots over the source (`pat x cyc 0.00001`) is refused with a note and the list is unchanged.
+A cycle much longer than the source still places its first hit at 0 ms (`pat x cyc 1e290` places 1
+grain); a cycle whose length in ms overflows is dropped with a note naming the cycle (`pat x cyc 1e306`)
+and the list is unchanged.
 The same 65536-grain cap applies to the placed slots of `euclid`, `poly` and `grid` over the whole source
 (`poly` on a 20-minute source with many streams, or `grid` on a very long source), with a note naming the
 limit and the list unchanged.

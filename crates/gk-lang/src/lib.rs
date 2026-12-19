@@ -166,7 +166,7 @@ pub fn euclid_places(
     if !(slot_ms.is_finite() && slot_ms > 0.0) {
         return Some(Vec::new());
     }
-    let num_slots_f = (total_ms / slot_ms - 1e-9).ceil().max(0.0);
+    let num_slots_f = crate::quantize::slots_started_before_end(total_ms, slot_ms);
     let hits_per_cycle = pattern.iter().filter(|&&b| b != 0).count();
     if hits_per_cycle == 0 || num_slots_f <= 0.0 {
         return Some(Vec::new());
@@ -258,7 +258,7 @@ pub fn poly_places(counts: &[i64], beat_ms: f64, total_ms: f64, grain: Grain) ->
     if !(slot_ms.is_finite() && slot_ms > 0.0) {
         return Some(Vec::new());
     }
-    let num_cycles = ((total_ms / beat_ms) - 1e-9).ceil().max(0.0);
+    let num_cycles = crate::quantize::slots_started_before_end(total_ms, beat_ms);
     if !num_cycles.is_finite() || num_cycles > PAT_MAX_SLOTS as f64 {
         return None;
     }
@@ -348,7 +348,8 @@ fn pat_grid(
         crate::pattern::resolve_pattern(spec, cyc, rot, acc).ok()?;
     let cycle_ms = beat_ms * cycle_beats;
     let slot_ms = cycle_ms / pattern.len() as f64;
-    if !(slot_ms.is_finite() && slot_ms > 0.0) || (total_ms / slot_ms).ceil() > PAT_MAX_SLOTS as f64
+    if !(slot_ms.is_finite() && slot_ms > 0.0)
+        || crate::quantize::slots_started_before_end(total_ms, slot_ms) > PAT_MAX_SLOTS as f64
     {
         return None;
     }
@@ -1077,10 +1078,21 @@ fn run(
                         }
                         cycle = Some(c);
                     } else if beat_ms.is_finite() && beat_ms > 0.0 && pat_resolves(&s.args) {
-                        notes.push(format!(
-                            "'pat {}': more than {PAT_MAX_SLOTS} slots over this source (a shorter cyc or a longer pattern); the list is unchanged",
-                            s.args.join(" ")
-                        ));
+                        let cycle_too_long = crate::pattern::resolve_pattern(
+                            spec, cyc, rot, acc.as_deref(),
+                        )
+                        .is_ok_and(|(_, cycle_beats, _)| !(beat_ms * cycle_beats).is_finite());
+                        if cycle_too_long {
+                            notes.push(format!(
+                                "'pat {}': the cycle is too long to represent at this tempo; the list is unchanged",
+                                s.args.join(" ")
+                            ));
+                        } else {
+                            notes.push(format!(
+                                "'pat {}': more than {PAT_MAX_SLOTS} slots over this source (a shorter cyc or a longer pattern); the list is unchanged",
+                                s.args.join(" ")
+                            ));
+                        }
                     }
                 }
             }
@@ -2491,6 +2503,30 @@ mod tests {
             Grain::default_for(500.0)
         )
         .is_some_and(|e| e.len() == 100));
+    }
+
+    #[test]
+    fn a_cycle_longer_than_the_source_keeps_its_hit_and_an_unrepresentable_one_says_so() {
+        // A cycle much longer than the source still has a hit at 0 ms. The absolute 1e-9 slot
+        // epsilon used to zero the slot count and report "put no hits inside this source".
+        for text in ["pat x cyc 1e290", "pat x cyc 1e305"] {
+            let (edits, notes) = evaluate_with_notes(&parse(text), 500.0, 8000.0, &[]);
+            assert_eq!(
+                edits.iter().map(|e| e.place_ms).collect::<Vec<_>>(),
+                [0],
+                "{text}"
+            );
+            assert!(notes.is_empty(), "{text}: {notes:?}");
+        }
+        // `beat_ms * cyc` overflows f64: name the cycle, not the 65536-slot cap.
+        let (edits, notes) =
+            evaluate_with_notes(&parse("grid 2 | pat x cyc 1e306"), 500.0, 8000.0, &[]);
+        assert_eq!(edits.len(), 8, "the grid's list is kept");
+        assert!(
+            notes.iter().any(|n| n.contains("cycle is too long")),
+            "{notes:?}"
+        );
+        assert!(!notes.iter().any(|n| n.contains("65536")), "{notes:?}");
     }
 
     #[test]
