@@ -397,16 +397,27 @@ pub fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
 /// and silences a layer that export normalisation would otherwise lift back to full scale.
 const MIN_GAIN_AMPLIFICATION: f64 = 1e-30;
 
+/// How a render scales every grain's accent*`gain` factor before mixing into f32.
+#[derive(Clone, Copy)]
+enum GainNorm {
+    /// No rescaling: the original per-grain f32 multiply, keeping existing bytes exact.
+    Original,
+    /// Divide every grain's factor by one common finite maximum.
+    Scale(f64),
+    /// The common maximum is not representable in f64 (an absurd dB accent overflowed
+    /// `powf`), so normalise in log10 space; `LogShift(max_log)` holds the largest log10.
+    LogShift(f64),
+}
+
 /// Common divisor for over-unity (or extreme tiny) grain amplifications when the script uses
-/// `gain`. Exports are loudness-normalised, which is invariant to scaling the whole mix: dividing
-/// every grain's accent*`gain` factor by one common factor keeps the relative balance while
-/// stopping an over-unity `gain` from pushing the mix past full scale into the export's int16
-/// clip before normalisation (and keeping an extreme `gain` finite in f32). Scripts with no
-/// `gain` (including accent-only scripts) return 1.0, so their samples and pinned bytes stay exact.
-fn gain_scale(edits: &[Edit]) -> f64 {
-    if !edits.iter().any(|e| e.gain != 1.0) {
-        return 1.0;
-    }
+/// `gain`, or for an extreme finite dB accent whose factor overflows f32 (or underflows below
+/// 1e-30). Dividing every grain's accent*`gain` factor by one common factor keeps the relative
+/// balance while stopping an over-unity `gain` or extreme `acc` from pushing the mix past full
+/// scale into the export's int16 clip before normalisation (and keeping extreme factors finite
+/// in f32). Ordinary accent-only scripts return [`GainNorm::Original`], so their samples and
+/// pinned bytes stay exact.
+fn gain_norm(edits: &[Edit]) -> GainNorm {
+    let has_gain = edits.iter().any(|e| e.gain != 1.0);
     let max_amp = edits
         .iter()
         .map(|e| {
@@ -418,27 +429,42 @@ fn gain_scale(edits: &[Edit]) -> f64 {
             accent * e.gain
         })
         .fold(0.0_f64, f64::max);
-    if max_amp.is_finite() && (max_amp > 1.0 || (max_amp > 0.0 && max_amp < MIN_GAIN_AMPLIFICATION))
-    {
-        1.0 / max_amp
+    if max_amp.is_finite() {
+        let over = max_amp > f32::MAX as f64 || (has_gain && max_amp > 1.0);
+        let tiny = max_amp > 0.0 && max_amp < MIN_GAIN_AMPLIFICATION;
+        if over || tiny {
+            return GainNorm::Scale(1.0 / max_amp);
+        }
+        return GainNorm::Original;
+    }
+    // A finite dB accent can still overflow f64 `powf`; compare exponents instead. An accent
+    // of 0 dB has log10 factor 0, so `accent_db/20 + log10(gain)` covers both terms.
+    let max_log = edits
+        .iter()
+        .map(|e| e.accent_db / 20.0 + e.gain.log10())
+        .fold(f64::NEG_INFINITY, f64::max);
+    if max_log.is_finite() {
+        GainNorm::LogShift(max_log)
     } else {
-        1.0
+        GainNorm::Original
     }
 }
 
 /// One grain's linear amplitude factor: accent (dB) times `gain`, divided by the render's common
-/// `scale` when it is not 1.0. At scale 1.0 the arithmetic is the original f32 multiply, keeping
-/// existing bytes and goldens exact.
-fn grain_gain_factor(e: &Edit, scale: f64) -> f32 {
+/// scale when it is not 1.0. [`GainNorm::Original`] keeps the original f32 arithmetic, so
+/// existing bytes and goldens stay exact.
+fn grain_gain_factor(e: &Edit, norm: GainNorm) -> f32 {
     let accent = if e.accent_db != 0.0 {
         10f64.powf(e.accent_db / 20.0)
     } else {
         1.0
     };
-    if scale == 1.0 {
-        accent as f32 * e.gain as f32
-    } else {
-        (accent * e.gain * scale) as f32
+    match norm {
+        GainNorm::Original => accent as f32 * e.gain as f32,
+        GainNorm::Scale(scale) => (accent * e.gain * scale) as f32,
+        GainNorm::LogShift(max_log) => {
+            10f64.powf(e.accent_db / 20.0 + e.gain.log10() - max_log) as f32
+        }
     }
 }
 
@@ -459,7 +485,8 @@ pub fn render(
     let end = planned_frames(source, edits)?;
     check_speed_does_not_drop_every_grain(frames, edits.iter(), rate, None)?;
     // One buffer of the planned length; every grain is clipped to it below, so no index can pass it.
-    let scale = gain_scale(edits);
+    let norm = gain_norm(edits);
+    let scaled = !matches!(norm, GainNorm::Original);
     let mut out = vec![0.0f32; end * ch];
     for e in edits {
         let start = e.source_ms.unwrap_or(e.place_ms);
@@ -505,12 +532,12 @@ pub fn render(
             continue;
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
-        if e.accent_db != 0.0 || e.gain != 1.0 || scale != 1.0 {
+        if e.accent_db != 0.0 || e.gain != 1.0 || scaled {
             // The `acc` accent (dB, the same dB-to-factor step amc uses) and the `gain` factor
             // multiply the shaped grain on the float samples so nothing is quantized twice. At
             // gain 1.0 the accent factor is unchanged, so existing goldens stay byte-exact; a
             // non-unit render scale still has to reach default-gain grains.
-            let factor = grain_gain_factor(e, scale);
+            let factor = grain_gain_factor(e, norm);
             for sample in &mut grain.samples {
                 *sample *= factor;
             }
@@ -568,7 +595,8 @@ pub fn render_window(
         rate,
         Some(window_ms),
     )?;
-    let scale = gain_scale(edits);
+    let norm = gain_norm(edits);
+    let scaled = !matches!(norm, GainNorm::Original);
     let mut out = vec![0.0f32; end * ch];
     for e in edits {
         if e.place_ms >= window_ms {
@@ -617,8 +645,8 @@ pub fn render_window(
             continue;
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
-        if e.accent_db != 0.0 || e.gain != 1.0 || scale != 1.0 {
-            let factor = grain_gain_factor(e, scale);
+        if e.accent_db != 0.0 || e.gain != 1.0 || scaled {
+            let factor = grain_gain_factor(e, norm);
             for sample in &mut grain.samples {
                 *sample *= factor;
             }
@@ -874,6 +902,55 @@ mod tests {
         let ratio = mixed.samples[4] / mixed.samples[0];
         let want = 20.0 / 10.0 * 1e-10;
         assert!((ratio - want).abs() < 1e-13, "{ratio} vs {want}");
+    }
+
+    #[test]
+    fn an_extreme_accent_is_rescaled_instead_of_overflowing_f32() {
+        // An accent is a gain on the grain; export normalisation undoes a constant scale. A huge
+        // finite dB accent overflowed f32 and clipped to a square wave before normalisation.
+        let src = ramp(100);
+        let mut notes = Vec::new();
+        let mut huge = edit(0, 10, 4, false);
+        huge.accent_db = 1000.0;
+        let out = render(&src, &[huge], None, &mut notes).expect("within the limit");
+        let base =
+            render(&src, &[edit(0, 10, 4, false)], None, &mut notes).expect("within the limit");
+        assert!(out.samples.iter().all(|x| x.is_finite()));
+        for (i, got) in out.samples[..4].iter().enumerate() {
+            let want = base.samples[i];
+            assert!((got - want).abs() < 1e-3, "{got} vs {want}");
+        }
+        // Relative balance survives: 1000 dB vs 900 dB stays 1e-5 after scaling to the largest.
+        let mut huge = edit(0, 10, 4, false);
+        huge.accent_db = 1000.0;
+        let mut big = edit(4, 20, 4, false);
+        big.accent_db = 900.0;
+        let mixed = render(&src, &[huge, big], None, &mut notes).expect("within the limit");
+        assert!(mixed.samples.iter().all(|x| x.is_finite()));
+        let ratio = f64::from(mixed.samples[4]) / f64::from(mixed.samples[0]);
+        let want = 20.0 / 10.0 * 1e-5;
+        assert!((ratio - want).abs() < 1e-12, "{ratio} vs {want}");
+
+        // A dB value whose factor overflows f64 `powf` normalises in log space just the same.
+        let mut huge = edit(0, 10, 4, false);
+        huge.accent_db = 1e10;
+        let mut big = edit(4, 20, 4, false);
+        big.accent_db = 1e10 - 100.0;
+        let mixed = render(&src, &[huge, big], None, &mut notes).expect("within the limit");
+        assert!(mixed.samples.iter().all(|x| x.is_finite()));
+        let ratio = f64::from(mixed.samples[4]) / f64::from(mixed.samples[0]);
+        let want = 20.0 / 10.0 * 1e-5;
+        assert!((ratio - want).abs() < 1e-12, "{ratio} vs {want}");
+
+        // A tiny extreme accent (below 1e-30) is lifted by the same common scale instead of
+        // vanishing to silence before normalisation.
+        let mut tiny = edit(0, 10, 4, false);
+        tiny.accent_db = -1000.0;
+        let out = render(&src, &[tiny], None, &mut notes).expect("within the limit");
+        for (i, got) in out.samples[..4].iter().enumerate() {
+            let want = base.samples[i];
+            assert!((got - want).abs() < 1e-3, "{got} vs {want}");
+        }
     }
 
     #[test]
