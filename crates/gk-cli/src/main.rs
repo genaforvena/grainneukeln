@@ -423,6 +423,14 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                         &pos[2..]
                     )
                 );
+            } else if looks_like_script(src) {
+                // `gk 'grid 2' out.wav`: the first word is a script, so the missing word is SOURCE,
+                // not a script to fill in.
+                eprintln!(
+                    "gk {src} {dest} is missing SOURCE: name the audio file or URL before OUT.wav:\n  \
+                     gk -e '{src}' SOURCE {dest}\n\
+                     (or see docs/language.md for every operator)"
+                );
             } else {
                 eprintln!(
                     "gk {src} {dest} needs a script: a scriptless render was the amc command line, removed 2026-12-16.\n\

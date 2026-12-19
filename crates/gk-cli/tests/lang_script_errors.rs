@@ -379,5 +379,17 @@ fn extra_positional_words_are_named_for_plain_and_record_forms() {
         assert!(!err.contains("Recording"), "{args:?}: {err}");
         assert!(!dir.join("recordings").exists(), "{args:?}");
     }
+    // A bare script and OUT names the missing SOURCE instead of calling the script a source.
+    for args in [&["grid 2", "out.wav"][..], &["grid", "out.wav"][..]] {
+        let done = run(args);
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        assert!(err.contains("is missing SOURCE"), "{args:?}: {err}");
+        assert!(!err.contains("needs a script"), "{args:?}: {err}");
+    }
+    let done = run(&["song.wav", "out.wav"]);
+    assert_eq!(done.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(err.contains("needs a script"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
