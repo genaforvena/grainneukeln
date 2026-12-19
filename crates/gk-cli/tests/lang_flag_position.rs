@@ -708,6 +708,70 @@ fn boolean_flags_refuse_inline_values_and_play_only_applies_to_repl() {
 }
 
 #[test]
+fn list_inputs_works_in_lib_and_refuses_an_inline_value() {
+    // `--list-inputs` lists capture sources and exits from every command form; with `gk lib` it
+    // used to be refused as an unknown flag instead, while the other commands accepted it.
+    let dir = std::env::temp_dir().join(format!("gk-lib-list-inputs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let out = dir.join("out.wav");
+    let out_s = out.to_string_lossy().into_owned();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .args(args)
+            .output()
+            .expect("run the CLI")
+    };
+    for args in [
+        ["--list-inputs", "lib"].as_slice(),
+        ["lib", "--list-inputs"].as_slice(),
+        ["--list-inputs", "lib", fixture, out_s.as_str()].as_slice(),
+        ["lib", "--list-inputs", fixture, out_s.as_str()].as_slice(),
+    ] {
+        let got = run(args);
+        let stdout = String::from_utf8_lossy(&got.stdout);
+        let err = String::from_utf8_lossy(&got.stderr);
+        // Linux with no PATH backend exits 1; macOS and Windows always have the native rung (0).
+        assert!(
+            matches!(got.status.code(), Some(0) | Some(1)),
+            "{args:?}: {err}"
+        );
+        assert!(
+            stdout.contains("capture backends (best first):"),
+            "{args:?}: {stdout}"
+        );
+        assert!(
+            !err.contains("unknown flag") && !err.contains("cannot read source"),
+            "{args:?}: {err}"
+        );
+    }
+    assert!(!out.exists(), "listing writes no render");
+    for args in [
+        ["--list-inputs=1", "lib"].as_slice(),
+        ["lib", "--list-inputs=1"].as_slice(),
+    ] {
+        let got = run(args);
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            err.contains("--list-inputs takes no value"),
+            "{args:?}: {err}"
+        );
+    }
+    let got = run(&["--list-inputs", "lib", "--bogus"]);
+    assert_eq!(got.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&got.stderr);
+    assert!(err.contains("unknown flag --bogus"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn leading_single_dash_unknown_flags_are_refused_with_the_script_hint() {
     // docs/language.md: any word starting with `-` (other than the `-` stdin placeholder) before
     // `--` is an unknown flag. Leading `-x` used to reach the `-e` hint or dispatch instead.

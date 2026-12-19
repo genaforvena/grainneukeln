@@ -46,6 +46,7 @@ struct Args {
     bands: Vec<(f64, f64)>,
     dump: Option<PathBuf>,
     pick: Option<usize>,
+    list_inputs: bool,
 }
 
 enum Slice {
@@ -77,6 +78,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     let mut bands: Vec<(f64, f64)> = Vec::new();
     let mut dump: Option<PathBuf> = None;
     let mut pick: Option<(usize, String)> = None;
+    let mut list_inputs = false;
     let mut positional: Vec<String> = Vec::new();
     let mut i = 0;
     let value = |i: &mut usize, flag: &str, inline: Option<&str>| -> Result<String, String> {
@@ -257,6 +259,12 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 }
                 bands.push((lo, hi));
             }
+            "--list-inputs" => {
+                if inline.is_some() {
+                    return Err("--list-inputs takes no value".to_string());
+                }
+                list_inputs = true;
+            }
             "--low-memory" => {
                 if inline.is_some() {
                     return Err("--low-memory takes no value".to_string());
@@ -300,18 +308,22 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         }
         i += 1;
     }
-    let [source, out] = positional.as_slice() else {
-        return Err(USAGE.to_string());
+    let (source, out) = match positional.as_slice() {
+        [source, out] => (source.clone(), out.clone()),
+        _ if list_inputs => (String::new(), String::new()),
+        _ => return Err(USAGE.to_string()),
     };
-    if source.is_empty() {
-        return Err("SOURCE is empty: give an audio file, a URL or search words".to_string());
-    }
-    if out.is_empty() {
-        return Err("OUT is empty: give a file or folder name, like out.wav".to_string());
+    if !list_inputs {
+        if source.is_empty() {
+            return Err("SOURCE is empty: give an audio file, a URL or search words".to_string());
+        }
+        if out.is_empty() {
+            return Err("OUT is empty: give a file or folder name, like out.wav".to_string());
+        }
     }
     Ok(Args {
-        source: source.clone(),
-        out: out.clone(),
+        source,
+        out,
         policy_contrast: policy.map(|p| p.0).unwrap_or(false),
         clusters: clusters.map(|c| c.0).unwrap_or(6),
         seed: seed.map(|s| s.0).unwrap_or(0),
@@ -324,6 +336,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         bands,
         dump,
         pick: pick.map(|p| p.0),
+        list_inputs,
     })
 }
 
@@ -423,6 +436,9 @@ pub fn run(words: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if args.list_inputs {
+        return crate::list_inputs_exit();
+    }
     let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), args.pick) {
         Ok(p) => p,
         Err(msg) => {

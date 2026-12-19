@@ -192,13 +192,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // `--list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
     if opts.list_inputs {
-        let holders = gk_capture::who_holds_capture();
-        let (lines, code) =
-            gk_capture::list_inputs_report(which_on_path, gk_capture::run_stdout, &holders);
-        for line in lines {
-            println!("{line}");
-        }
-        return ExitCode::from(code as u8);
+        return gk_cli::list_inputs_exit();
     }
     // `gk -e 'SCRIPT' SOURCE OUT` and `gk run FILE SOURCE OUT`: the gk script language (docs/language.md).
     // `--pick N` and `--low-memory` are consumed here; `--dump-grains` stays for lang::run.
@@ -579,15 +573,6 @@ fn out_string(out: &Path) -> String {
     }
 }
 
-/// `which_on_path`: the first PATH entry that holds `binary` (the recorder ladder's lookup).
-pub fn which_on_path(binary: &str) -> Option<String> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(binary))
-        .find(|candidate| candidate.is_file())
-        .map(|p| p.to_string_lossy().into_owned())
-}
-
 /// Record a take from the mic, refuse a silent or too-short one (kept on disk), and return its path.
 fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCode> {
     let base = if out.is_dir() {
@@ -612,7 +597,7 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
         rate,
         channels,
         &path.to_string_lossy(),
-        which_on_path,
+        gk_cli::which_on_path,
         gk_capture::run_stdout,
     );
     let m = plan.and_then(|p| {
