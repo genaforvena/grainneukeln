@@ -292,16 +292,19 @@ pub fn script_is_empty(text: &str) -> bool {
 
 /// The refusal a script that cannot place any grain earns before a source is read or a take
 /// recorded: the parse notes for its dropped statements followed by the evaluator's own
-/// `the script placed no grains: add a placement ...` line (`bogus 3`, `slice 200` with no
-/// placement, `;`). `None` when a surviving statement is a placement (`grid`, `euclid`, `pat`,
-/// `poly` or `mix`), which needs the source's beat grid to know whether it places anything.
+/// `the script placed no grains: add a placement ...` line (`bogus 3`, `pick random`, `;`).
+/// `None` when a surviving statement is a placement (`grid`, `euclid`, `pat`, `poly` or `mix`)
+/// or a `slice`, which with no placement fills an implicit two-beat grid (docs/language.md);
+/// these need the source's beat grid to know whether they place anything.
 /// Exposed so `gk --record` refuses before opening the mic and creates no `recordings/`.
 pub fn placement_error(text: &str) -> Option<String> {
     let script = gk_lang::parse(text);
-    let has_placement = script
-        .statements
-        .iter()
-        .any(|s| matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix"));
+    let has_placement = script.statements.iter().any(|s| {
+        matches!(
+            s.op.as_str(),
+            "grid" | "euclid" | "pat" | "poly" | "mix" | "slice"
+        )
+    });
     if has_placement {
         return None;
     }
@@ -1241,7 +1244,7 @@ mod tests {
             dropped.contains("the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"),
             "{dropped}"
         );
-        let no_place = placement_error("slice 200").expect("slice alone places nothing");
+        let no_place = placement_error("pick random").expect("a transform alone places nothing");
         assert!(
             no_place.contains("the script placed no grains: add a placement"),
             "{no_place}"
@@ -1252,5 +1255,9 @@ mod tests {
         assert!(placement_error("grid 1").is_none());
         assert!(placement_error("bogus 3 | grid 1").is_none());
         assert!(placement_error(r#"mix "pat tresillo""#).is_none());
+        // `slice` with no placement fills an implicit two-beat grid, so it can place grains.
+        assert!(placement_error("slice 200").is_none());
+        assert!(placement_error("slice 200 | pick random").is_none());
+        assert!(placement_error("slice 200 | backwards 0.5").is_none());
     }
 }

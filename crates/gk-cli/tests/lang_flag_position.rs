@@ -150,7 +150,7 @@ fn record_refuses_empty_out_dump_and_script_before_recording() {
         ),
         (
             "statement with no placement",
-            &["--record", "0.1", "-e", "slice 200", "take.wav"],
+            &["--record", "0.1", "-e", "pick random", "take.wav"],
             "the script placed no grains: add a placement",
         ),
         (

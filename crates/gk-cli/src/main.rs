@@ -281,7 +281,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             );
             return ExitCode::from(2);
         }
-        // A non-empty script with no surviving placement (`bogus 3`, `slice 200`) would record
+        // A non-empty script with no surviving placement or slice (`bogus 3`, `pick random`) would record
         // a whole take and then fail; parse it here and refuse before opening the mic.
         if let Some(msg) = gk_eval::placement_error(check_text) {
             eprintln!("{msg}");
