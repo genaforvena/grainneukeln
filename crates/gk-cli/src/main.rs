@@ -825,5 +825,24 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
 }
 
 fn main() -> ExitCode {
-    main_args(&std::env::args().collect::<Vec<_>>())
+    let mut raw = Vec::new();
+    for (i, arg) in std::env::args_os().enumerate() {
+        match arg.into_string() {
+            Ok(s) => raw.push(s),
+            Err(bad) => {
+                // `std::env::args()` panics (exit 101) on a non-UTF-8 argument; refuse it like any
+                // other bad command line, naming the position and the lossy word.
+                if i == 0 {
+                    raw.push("gk".to_string());
+                    continue;
+                }
+                eprintln!(
+                    "argument {i} is not valid UTF-8: '{}' (gk takes UTF-8 script text, paths and options)",
+                    bad.to_string_lossy()
+                );
+                return ExitCode::from(2);
+            }
+        }
+    }
+    main_args(&raw)
 }
