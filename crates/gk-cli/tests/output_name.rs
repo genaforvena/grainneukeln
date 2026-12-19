@@ -137,6 +137,62 @@ fn missing_out_with_trailing_separator_writes_stem_not_hidden_files() {
 }
 
 #[test]
+fn out_trailing_separator_on_an_existing_file_is_refused_before_writing() {
+    for (tag, out_name, old_other) in [
+        ("victimwav", "victim.wav", None),
+        ("victimmp3", "victim.mp3", Some("victim.wav")),
+    ] {
+        let (dir, src) = setup(tag);
+        let victim = dir.join(out_name);
+        std::fs::write(&victim, b"keep me").expect("seed the file");
+        if let Some(other) = old_other {
+            std::fs::write(dir.join(other), b"keep the other").expect("seed the other half");
+        }
+        let mut raw = victim.into_os_string();
+        raw.push("/");
+        let out = PathBuf::from(raw);
+        let run = gk(&[
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out.as_os_str(),
+        ]);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let victim_bytes = std::fs::read(dir.join(out_name)).expect("victim still there");
+        let other_bytes = old_other.map(|n| std::fs::read(dir.join(n)).expect("other half"));
+        let unexpected = ["out.wav", "out.mp3"].iter().any(|n| dir.join(n).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(run.status.code(), Some(2), "stderr: {stderr}");
+        assert!(
+            stderr.contains("is a file, not a folder"),
+            "names the existing file: {stderr}"
+        );
+        assert_eq!(victim_bytes, b"keep me", "victim unchanged for {out_name}");
+        if let Some(bytes) = other_bytes {
+            assert_eq!(bytes, b"keep the other", "other half unchanged");
+        }
+        assert!(!unexpected, "no new output written for {out_name}");
+    }
+    // `gk lib` takes the same OUT path rule.
+    let (dir, src) = setup("libvictim");
+    let victim = dir.join("victim.wav");
+    std::fs::write(&victim, b"keep me").expect("seed the file");
+    let mut raw = victim.into_os_string();
+    raw.push("/");
+    let out = PathBuf::from(raw);
+    let run = gk(&["lib".as_ref(), src.as_os_str(), out.as_os_str()]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let bytes = std::fs::read(dir.join("victim.wav")).expect("victim still there");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(run.status.code(), Some(2), "lib stderr: {stderr}");
+    assert!(
+        stderr.contains("is a file, not a folder"),
+        "lib names the existing file: {stderr}"
+    );
+    assert_eq!(bytes, b"keep me", "lib leaves the victim unchanged");
+}
+
+#[test]
 fn dotfile_wav_and_mp3_out_names_keep_their_name_and_swap_the_other() {
     for (out_name, wav_name, mp3_name, forbidden) in [
         (".wav", ".wav", ".mp3", ".wav.wav"),

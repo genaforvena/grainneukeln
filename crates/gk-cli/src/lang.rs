@@ -207,6 +207,10 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!("OUT is empty: give a file or folder name, like out.wav");
         return ExitCode::from(2);
     }
+    if let Err(msg) = preflight_out(out) {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     let text = if text_arg == "-" {
         match std::io::read_to_string(std::io::stdin()) {
             Ok(t) => t,
@@ -529,6 +533,27 @@ fn run_script(
         summary,
         notes: o.notes,
     })
+}
+
+/// Refuse an OUT written with a trailing folder separator that names an existing file
+/// (`victim.wav/`). `output_paths` trims the separator for a missing folder name, so without
+/// this check the trimmed name would replace the existing file instead of refusing like any
+/// other path that names a file as a folder.
+pub fn preflight_out(out: &str) -> Result<(), String> {
+    let path = Path::new(out);
+    if !ends_with_separator(path) {
+        return Ok(());
+    }
+    let trimmed = out.trim_end_matches(std::path::is_separator);
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    match fs::metadata(trimmed) {
+        Ok(m) if !m.is_dir() => Err(format!(
+            "{trimmed} is a file, not a folder; remove it or choose another name"
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).

@@ -439,6 +439,10 @@ pub fn run(words: &[String]) -> ExitCode {
     if args.list_inputs {
         return crate::list_inputs_exit();
     }
+    if let Err(msg) = crate::lang::preflight_out(&args.out) {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), args.pick) {
         Ok(p) => p,
         Err(msg) => {

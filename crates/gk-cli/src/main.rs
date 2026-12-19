@@ -237,6 +237,10 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             eprintln!("OUT is empty: give a file or folder name, like out.wav");
             return ExitCode::from(2);
         }
+        if let Err(msg) = gk_cli::lang::preflight_out(out) {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
         if opts.dump_grains.as_deref().is_some_and(str::is_empty) {
             eprintln!("--dump-grains needs a PATH");
             return ExitCode::from(2);
