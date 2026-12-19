@@ -586,3 +586,64 @@ fn leading_help_wins_over_command_dispatch_but_lib_help_stays_lib() {
     assert_eq!(run.status.code(), Some(2));
     assert!(err.contains("terminal UI was removed"), "{err:?}");
 }
+
+#[test]
+fn script_command_help_after_the_command_word_names_that_command() {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(args)
+            .output()
+            .expect("run the CLI")
+    };
+    for (args, want) in [
+        (
+            ["-e", "--help"].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
+        ),
+        (
+            ["-e", "-h"].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
+        ),
+        (
+            ["run", "--help"].as_slice(),
+            "usage: gk run FILE SOURCE OUT.wav",
+        ),
+        (
+            ["run", "-h"].as_slice(),
+            "usage: gk run FILE SOURCE OUT.wav",
+        ),
+        (
+            ["repl", "--help"].as_slice(),
+            "usage: gk repl [--play] SOURCE OUTDIR",
+        ),
+        (
+            ["repl", "-h"].as_slice(),
+            "usage: gk repl [--play] SOURCE OUTDIR",
+        ),
+        (
+            ["--low-memory", "-e", "--help"].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
+        ),
+    ] {
+        let out = run(args);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {stderr}");
+        assert!(
+            stdout.starts_with(want),
+            "{args:?}: command usage expected, got {stdout:?}"
+        );
+        assert!(
+            !stdout.contains("Granular rhythm-driven resynthesis"),
+            "{args:?}: global help printed instead of command usage: {stdout:?}"
+        );
+    }
+    // A leading help word still prints the global help, not the command's usage.
+    let out = run(&["--help", "-e"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        stdout.contains("Usage: gk -e 'SCRIPT'"),
+        "global help expected for leading --help: {stdout:?}"
+    );
+}
