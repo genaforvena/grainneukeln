@@ -343,7 +343,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         ));
     }
     if !list_inputs {
-        if source.is_empty() {
+        if source.trim().is_empty() {
             return Err("SOURCE is empty: give an audio file, a URL or search words".to_string());
         }
         if out.is_empty() {

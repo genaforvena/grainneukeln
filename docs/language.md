@@ -489,10 +489,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   read. Paths are
   compared after resolving symlinks and `.`/`..`, including a missing folder before `..`
   (`missing/../d/song.wav`). The REPL skips a take number that collides with the source.
-- An empty SOURCE, OUT, OUTDIR or `--dump-grains` path is refused with exit 2 before anything is
-  written (`SOURCE is empty: ...`, `OUT is empty: ...`, `OUTDIR is empty: ...`,
-  `--dump-grains needs a PATH`), so an empty argument never writes hidden `.wav`/`.mp3` files in
-  the current folder or searches for an empty string. `gk --record` refuses an empty or missing OUT
+- An empty (or whitespace-only) SOURCE, and an empty OUT, OUTDIR or `--dump-grains` path, is
+  refused with exit 2 before anything is written (`SOURCE is empty: ...`, `OUT is empty: ...`,
+  `OUTDIR is empty: ...`, `--dump-grains needs a PATH`), so an empty or blank SOURCE never
+  searches YouTube for an empty string and an empty path never writes hidden `.wav`/`.mp3` files
+  in the current folder. `gk --record` refuses an empty or missing OUT
   (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
   `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin), any
   script/OUT/`--dump-grains` collision (`refusing to overwrite the script ...`,

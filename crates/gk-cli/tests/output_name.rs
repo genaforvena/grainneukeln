@@ -397,3 +397,52 @@ fn empty_out_dump_and_outdir_are_refused_without_writing() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(names, ["src.wav"], "nothing written for an empty path");
 }
+
+#[test]
+fn a_whitespace_only_source_is_refused_before_a_youtube_search() {
+    let (dir, _src) = setup("blank-source");
+    let cli = env!("CARGO_BIN_EXE_gk");
+    let run = |args: &[&std::ffi::OsStr]| {
+        Command::new(cli)
+            .current_dir(&dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the CLI runs")
+    };
+    let script: &std::ffi::OsStr = "grid 2".as_ref();
+    let out = dir.join("out.wav");
+
+    let cases: Vec<(&str, Vec<&std::ffi::OsStr>)> = vec![
+        (
+            "-e",
+            vec!["-e".as_ref(), script, "   ".as_ref(), out.as_os_str()],
+        ),
+        (
+            "lib",
+            vec!["lib".as_ref(), " \t ".as_ref(), out.as_os_str()],
+        ),
+        (
+            "repl",
+            vec!["repl".as_ref(), "\n ".as_ref(), "takes".as_ref()],
+        ),
+    ];
+    for (name, args) in cases {
+        let got = run(&args);
+        let stderr = String::from_utf8_lossy(&got.stderr);
+        assert_eq!(got.status.code(), Some(2), "{name}: {got:?}");
+        assert!(stderr.contains("SOURCE is empty"), "{name}: {stderr}");
+        let stdout = String::from_utf8_lossy(&got.stdout);
+        assert!(
+            !stdout.contains("Searching YouTube"),
+            "{name} searched YouTube: {stdout}"
+        );
+    }
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("read temp dir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(names, ["src.wav"], "nothing written for a blank SOURCE");
+}

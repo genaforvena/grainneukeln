@@ -283,7 +283,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         }
         return ExitCode::from(2);
     };
-    if src.is_empty() {
+    if src.trim().is_empty() {
         eprintln!("SOURCE is empty: give an audio file, a URL or search words");
         return ExitCode::from(2);
     }
@@ -493,7 +493,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    if src.is_empty() {
+    if src.trim().is_empty() {
         eprintln!("SOURCE is empty: give an audio file, a URL or search words");
         return ExitCode::from(2);
     }
