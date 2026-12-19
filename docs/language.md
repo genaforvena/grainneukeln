@@ -403,7 +403,7 @@ crates/gk-lang/tests/band_golden.rs.
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
-Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: there is no whole-line repeat and no loop or file form; to play a pattern twice in time, write its slots twice and double its cycle, e.g. `pat x..x..x.x..x..x. cyc 2`, which is `pat x..x..x.` twice across two beats — doubling the slots alone with the default one-beat cycle doubles the density instead; novice finding LANGUAGE #2785), (removed with the legacy front ends on 2026-12-16; `lib` was never a script operator), second source (`source2`), output format names, live edits.
+Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: there is no whole-line repeat and no loop or file form; to play a pattern twice in time, write its slots twice and double its cycle, e.g. `pat x..x..x.x..x..x. cyc 2`, which is `pat x..x..x.` twice across two beats — doubling the slots alone with the default one-beat cycle doubles the density instead; novice finding LANGUAGE #2785), `lib` as a script operator (there is no such operator; use `gk lib`, the separate library mixer; the old `amc m lib` front end was removed with the legacy front ends on 2026-12-16), second source (`source2`), output format names, live edits.
 Writing one of the cut words (`layer`, `repeat`, `shuffle`, `random`) drops the statement with a note
 saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `pick random`); it does not run as a no-op.
 
