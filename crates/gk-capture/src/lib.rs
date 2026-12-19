@@ -1148,6 +1148,9 @@ where
 /// How long `stop` waits for the recorder to finish after SIGINT before it is killed (Python `MicRecorder.stop`, 5.0 s).
 pub const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Longest take `gk --record` accepts; a longer live-mic take is refused before a recorder is spawned.
+pub const MAX_RECORD_SECONDS: f64 = 3600.0;
+
 /// Record `seconds` with `argv` (from `plan_take`), then finish the take. Python `record_clip` waits on the
 /// BYTES ON DISK, not the wall clock (an idle device starts late; a wall timer would hand the grinder a short take):
 /// it stops once the file holds `seconds` of audio, the recorder exits, or `seconds * 3 + 5` passes. A take that
@@ -1167,6 +1170,11 @@ pub fn record_take(
     if !seconds.is_finite() || seconds <= 0.0 {
         return Err(CaptureError(format!(
             "record seconds must be positive and finite, not {seconds}"
+        )));
+    }
+    if seconds > MAX_RECORD_SECONDS {
+        return Err(CaptureError(format!(
+            "record length {seconds}s is too long (at most {MAX_RECORD_SECONDS} seconds)"
         )));
     }
     let cap = std::time::Duration::try_from_secs_f64(seconds * 3.0 + 5.0)
@@ -1527,7 +1535,7 @@ mod stub_take_tests {
     fn record_take_rejects_invalid_seconds_without_spawning() {
         let dir = stub_dir("bad-seconds");
         let never = std::sync::atomic::AtomicBool::new(false);
-        for secs in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e300] {
+        for secs in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e12, 1e300] {
             let err = record_take("stub", &[], dir.join("take.wav"), secs, 16000, 1, &never)
                 .expect_err("invalid seconds refused");
             assert!(

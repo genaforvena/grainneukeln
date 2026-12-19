@@ -562,8 +562,10 @@ fn parse_seconds(v: &str) -> Result<f64, String> {
             "--record takes a positive number of seconds, not {v:?}"
         ));
     }
-    if std::time::Duration::try_from_secs_f64(secs * 3.0 + 5.0).is_err() {
-        return Err(format!("--record seconds is too large, not {v:?}"));
+    if secs > gk_capture::MAX_RECORD_SECONDS {
+        return Err(format!(
+            "--record takes at most 3600 seconds (one hour), not {v:?}"
+        ));
     }
     Ok(secs)
 }

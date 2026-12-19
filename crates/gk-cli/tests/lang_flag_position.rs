@@ -38,9 +38,14 @@ fn record_rejects_non_positive_or_non_finite_seconds() {
             "--record takes a positive number of seconds",
         ),
         (
+            "absurd",
+            &["--record", "1e12"],
+            "--record takes at most 3600 seconds",
+        ),
+        (
             "huge",
             &["--record", "1e300"],
-            "--record seconds is too large",
+            "--record takes at most 3600 seconds",
         ),
     ];
     for (tag, prefix, want) in cases {

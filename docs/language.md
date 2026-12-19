@@ -462,6 +462,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   it could only drop its statements after the take. A missing OUT name with a trailing separator
   (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`
   inside it.
+- `gk --record SECONDS` accepts only `0 < SECONDS <= 3600` (a take longer than one hour is
+  refused with exit 2 before a recorder is spawned, e.g. `--record 1e12` prints
+  `--record takes at most 3600 seconds (one hour), not "1e12"`); zero, negative and non-finite
+  values are refused the same way.
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
   hide it. The note never carries user content to a log.
 
