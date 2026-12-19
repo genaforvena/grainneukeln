@@ -289,6 +289,74 @@ fn path_conflicts_are_refused_before_the_source_is_resolved() {
 }
 
 #[test]
+fn doomed_scripts_are_refused_before_the_source_is_resolved() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-script-url-order-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("out.wav");
+    let empty_script = dir.join("empty.gk");
+    std::fs::write(&empty_script, "# nothing\n").expect("write empty script");
+    let bogus_script = dir.join("bogus.gk");
+    std::fs::write(&bogus_script, "bogus 3\n").expect("write bogus script");
+    let url = std::ffi::OsStr::new("https://127.0.0.1:1/x");
+
+    let cases: Vec<(&str, Vec<&std::ffi::OsStr>, &str)> = vec![
+        (
+            "empty -e",
+            vec!["-e".as_ref(), "".as_ref(), url, out.as_os_str()],
+            "the script is empty",
+        ),
+        (
+            "empty script file",
+            vec![
+                "run".as_ref(),
+                empty_script.as_os_str(),
+                url,
+                out.as_os_str(),
+            ],
+            "the script is empty",
+        ),
+        (
+            "dropped statement",
+            vec!["-e".as_ref(), "bogus 3".as_ref(), url, out.as_os_str()],
+            "the script placed no grains: add a placement",
+        ),
+        (
+            "empty mix layer",
+            vec!["-e".as_ref(), "mix \"\"".as_ref(), url, out.as_os_str()],
+            "the script placed no grains: 'mix \"\"' added no grains",
+        ),
+        (
+            "bogus script file",
+            vec![
+                "run".as_ref(),
+                bogus_script.as_os_str(),
+                url,
+                out.as_os_str(),
+            ],
+            "the script placed no grains: add a placement",
+        ),
+    ];
+    for (tag, args, want) in cases {
+        let run = gk(&args);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {err}");
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(
+            !err.contains("Downloading"),
+            "{tag}: SOURCE was resolved before the script refusal: {err}"
+        );
+        assert!(
+            !dir.join("downloads").exists(),
+            "{tag}: a downloads folder was created"
+        );
+        assert!(!out.exists(), "{tag}: nothing was rendered");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_missing_folder_before_dotdot_cannot_launder_an_overwrite() {
     // `missing/../d/song.wav` names the source once `create_dir_all` creates `missing` and
     // resolves the `..`; the old parent-canonicalising guard returned false and overwrote it.

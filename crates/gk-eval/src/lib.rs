@@ -401,6 +401,35 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
     Some(full)
 }
 
+/// The refusal for a script that cannot place a grain on any source, decidable from its text
+/// alone: empty (blank/comment only) or without any placement-capable statement (`bogus 3`,
+/// `pick random`, `;`, `mix ""`, `euclid 0 8`). `None` when the outcome depends on the source
+/// (a placement that may fall past a short source, `mute`, a collapsing `stretch`), so
+/// `gk -e`/`gk run` can refuse a doomed script before resolving SOURCE (a download or YouTube
+/// search) without taking the evaluator's source-length-specific note.
+pub fn text_only_refusal(text: &str) -> Option<String> {
+    let script = gk_lang::parse(text);
+    if script_is_empty(text) {
+        let mut full = String::new();
+        for note in &script.notes {
+            full.push_str(&format!("note: {note}\n"));
+        }
+        full.push_str(
+            "the script is empty: add a placement (grid, euclid, pat, poly, ...); nothing written",
+        );
+        return Some(full);
+    }
+    if gk_lang::can_place(&script) {
+        return None;
+    }
+    // A `stretch` can collapse every start to 0 ms only in a short source and the evaluator
+    // names that with the real length; leave it to the run after SOURCE.
+    if script.statements.iter().any(|s| s.op == "stretch") {
+        return None;
+    }
+    placement_error(text)
+}
+
 /// Parse and evaluate one script over `source` without rendering: the edit list the script
 /// places, the band, the onsets (detected only when a statement asks for them) and the notes.
 /// An `Err` carries its exit code and message, with the notes folded in first.

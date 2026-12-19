@@ -461,7 +461,12 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   names FILE is refused with `refusing to overwrite the script ...`, and nothing is written. These
   path-only collisions (including `--dump-grains` naming the render's WAV/MP3 in `gk -e`, `gk run`
   and `gk lib`) are checked before SOURCE is resolved, so a URL download or YouTube search does not
-  run for a command that can only be refused. Paths are
+  run for a command that can only be refused. A script that can place nothing on any source
+  (empty/comment-only, or without a placement-capable statement: `bogus 3`, `pick random`,
+  `mix ""`, `euclid 0 8`) is refused by its text before SOURCE is resolved too, so no download
+  or search runs for it; source-dependent refusals (`mute` removing every grain, a placement
+  past the end of a short source, a collapsing `stretch`) still happen after the source is
+  read. Paths are
   compared after resolving symlinks and `.`/`..`, including a missing folder before `..`
   (`missing/../d/song.wav`). The REPL skips a take number that collides with the source.
 - An empty SOURCE, OUT, OUTDIR or `--dump-grains` path is refused with exit 2 before anything is

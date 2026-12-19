@@ -256,6 +256,15 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }
+    // A script that can place nothing (empty, `bogus 3`, `pick random`, `mix ""`, `euclid 0 8`)
+    // is refused before resolving SOURCE: a URL download or YouTube search must not run for it.
+    if let Some(mut msg) = gk_eval::text_only_refusal(&text) {
+        if let Some(d) = &dump {
+            msg.push_str(&format!(" (the grain log {} was not written)", d.display()));
+        }
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
     let resolved = match crate::source::resolve(src, Path::new(out), pick) {
         Ok(p) => p,
