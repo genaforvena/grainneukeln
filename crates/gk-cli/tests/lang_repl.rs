@@ -107,6 +107,30 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
     );
 }
 
+#[test]
+fn classic_mac_cr_line_endings_separate_repl_lines() {
+    // A lone CR ends a line like LF/CRLF in scripts; in the REPL it must also end a line, so
+    // `:q` on its own CR-separated line quits instead of being evaluated as a script statement.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-cr-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("out");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\r:q\rgrid 1\r");
+    let rendered_first = outdir.join("001.wav").exists();
+    let rendered_second = outdir.join("002.wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(
+        !stderr.contains("unknown operator ':q'"),
+        ":q is a REPL command: {stderr}"
+    );
+    assert!(rendered_first, "grid 2 renders as 001.wav: {stderr}");
+    assert!(!rendered_second, ":q leaves before grid 1");
+}
+
 /// Run `gk repl` (with `extra` flags) over `src` feeding `input` on stdin; returns (status success, stderr).
 fn run_repl(cli: &Path, extra: &[&str], src: &Path, outdir: &Path, input: &[u8]) -> (bool, String) {
     let mut child = Command::new(cli)

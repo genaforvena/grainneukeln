@@ -70,7 +70,8 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
 - A leading UTF-8 BOM (Windows editors often save one) is ignored in script files, on stdin (`gk -e -`,
   `gk run -`) and in `gk repl`, so the first statement is not dropped as an unknown operator. Windows
   (CRLF) and classic-Mac (lone CR) line endings separate statements and end comments exactly like LF,
-  in script files and on stdin.
+  in script files and on stdin; `gk repl` also reads CRLF and lone CR as line ends, so `:q` on a
+  CR-separated line quits rather than being evaluated as a script line.
 - A `|` inside a double-quoted string does not separate statements. Quote a slot string only when it has a
   space or a `|`: `pat "x..x | x.x."` needs the quotes (one pattern, two bars), `pat x..x..x.` does not.
 - Inside a double-quoted string, `\"` is a literal quote and `\\` a literal backslash; both the outer script

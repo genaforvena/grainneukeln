@@ -22,6 +22,38 @@ const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script pe
 const REPL_HELP: &str =
     "REPL commands: :help (this list), :q or :quit (quit), :stop (silence the preview)";
 
+/// Read one REPL line: LF, CRLF and a lone CR all end a line, like the statement splitter does
+/// for script files and stdin. A CRLF leaves the LF as an empty next line, which the REPL skips.
+fn read_repl_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    loop {
+        let (n, end) = {
+            let buf = reader.fill_buf()?;
+            if buf.is_empty() {
+                return if line.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(line))
+                };
+            }
+            match buf.iter().position(|&b| b == b'\n' || b == b'\r') {
+                Some(pos) => {
+                    line.extend_from_slice(&buf[..pos]);
+                    (pos + 1, true)
+                }
+                None => {
+                    line.extend_from_slice(buf);
+                    (buf.len(), false)
+                }
+            }
+        };
+        reader.consume(n);
+        if end {
+            return Ok(Some(line));
+        }
+    }
+}
+
 /// An unknown `:command` line in the REPL: say it is a REPL command, not a script operator, list
 /// the real commands, and suggest the nearest one (`:qu` -> `:q`).
 fn unknown_repl_command(text: &str) -> String {
@@ -380,15 +412,14 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             eprint!("gk> ");
             let _ = std::io::stderr().flush();
         }
-        let mut raw = Vec::new();
-        match stdin.lock().read_until(b'\n', &mut raw) {
-            Ok(0) => break,
-            Ok(_) => {}
+        let raw = match read_repl_line(&mut stdin.lock()) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
             Err(e) => {
                 eprintln!("cannot read the script line: {}", gk_audio::plain_io(&e));
                 break;
             }
-        }
+        };
         let line = match String::from_utf8(raw) {
             Ok(s) => s,
             Err(_) => {
