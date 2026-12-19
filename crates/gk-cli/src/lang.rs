@@ -244,6 +244,18 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     // Windows editors often save a script with a UTF-8 BOM; strip it rather than reporting the
     // invisible character as part of the first operator (`unknown operator '\u{feff}grid'`).
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
+    // `gk run FILE` reads a script file; a render or grain log must not replace it either. All
+    // three collisions are decidable from the paths alone, so refuse them before resolving
+    // SOURCE: a URL download or YouTube search must not run for a doomed command.
+    let script_file = if mode == "run" && text_arg != "-" {
+        Some(Path::new(text_arg))
+    } else {
+        None
+    };
+    if let Err(msg) = check_script_output_conflicts(script_file, out, dump.as_deref()) {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
     let resolved = match crate::source::resolve(src, Path::new(out), pick) {
         Ok(p) => p,
@@ -253,12 +265,6 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             }
             return ExitCode::from(2);
         }
-    };
-    // `gk run FILE` reads a script file; a render or grain log must not replace it either.
-    let script_file = if mode == "run" && text_arg != "-" {
-        Some(Path::new(text_arg))
-    } else {
-        None
     };
     // Never write over the source: `gk -e ... song.mp3 song.wav` would otherwise replace the
     // source song.mp3 with the render's MP3 beside song.wav.
@@ -272,10 +278,6 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             );
             return ExitCode::from(2);
         }
-    }
-    if let Err(msg) = check_script_output_conflicts(script_file, out, dump.as_deref()) {
-        eprintln!("{msg}");
-        return ExitCode::from(2);
     }
     if let Some(d) = &dump {
         if same_file(&resolved, d) {

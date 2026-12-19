@@ -475,6 +475,14 @@ pub fn run(words: &[String]) -> ExitCode {
             return ExitCode::from(code);
         }
     }
+    // A grain log naming the render's own WAV/MP3 can only fail after resolving SOURCE and
+    // rendering; refuse it from the paths alone, before a URL download or search runs.
+    if let Err(msg) =
+        crate::lang::check_script_output_conflicts(None, &args.out, args.dump.as_deref())
+    {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), args.pick) {
         Ok(p) => p,
         Err(msg) => {
@@ -504,16 +512,6 @@ pub fn run(words: &[String]) -> ExitCode {
                 d.display()
             );
             return ExitCode::from(2);
-        }
-        for target in [&wav_path, &mp3_path] {
-            if crate::lang::same_file(target, d) {
-                eprintln!(
-                    "refusing to overwrite the output {}: --dump-grains {} names the same file; choose another path",
-                    target.display(),
-                    d.display()
-                );
-                return ExitCode::from(2);
-            }
         }
     }
     let source = match gk_audio::read_source(&resolved) {

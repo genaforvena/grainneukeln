@@ -217,6 +217,78 @@ fn out_naming_the_script_is_refused() {
 }
 
 #[test]
+fn path_conflicts_are_refused_before_the_source_is_resolved() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-url-order-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("out.wav");
+    let script = dir.join("script.gk");
+    let text = b"grid 2\n";
+    std::fs::write(&script, text).expect("write script");
+    let url = std::ffi::OsStr::new("https://127.0.0.1:1/x");
+
+    let cases: Vec<(&str, Vec<&std::ffi::OsStr>, &str)> = vec![
+        (
+            "-e dump names OUT",
+            vec![
+                "-e".as_ref(),
+                "grid 2".as_ref(),
+                url,
+                out.as_os_str(),
+                "--dump-grains".as_ref(),
+                out.as_os_str(),
+            ],
+            "refusing to overwrite the output",
+        ),
+        (
+            "run dump names the script",
+            vec![
+                "run".as_ref(),
+                script.as_os_str(),
+                url,
+                out.as_os_str(),
+                "--dump-grains".as_ref(),
+                script.as_os_str(),
+            ],
+            "refusing to overwrite the script",
+        ),
+        (
+            "lib dump names OUT",
+            vec![
+                "lib".as_ref(),
+                url,
+                out.as_os_str(),
+                "--dump-grains".as_ref(),
+                out.as_os_str(),
+            ],
+            "refusing to overwrite the output",
+        ),
+    ];
+    for (tag, args, want) in cases {
+        let run = gk(&args);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {err}");
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(
+            !err.contains("Downloading"),
+            "{tag}: SOURCE was resolved before the collision refusal: {err}"
+        );
+        assert!(
+            !dir.join("downloads").exists(),
+            "{tag}: a downloads folder was created"
+        );
+        assert!(!out.exists(), "{tag}: nothing was rendered");
+        assert_eq!(
+            std::fs::read(&script).expect("script still there"),
+            text,
+            "{tag}: the script is untouched"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_missing_folder_before_dotdot_cannot_launder_an_overwrite() {
     // `missing/../d/song.wav` names the source once `create_dir_all` creates `missing` and
     // resolves the `..`; the old parent-canonicalising guard returned false and overwrote it.
