@@ -955,8 +955,8 @@ fn run(
             }
             "grid" => {
                 if let Some((n, fill)) = grid_args(&s.args) {
+                    let bare = n.is_none();
                     let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
-                    let bare = s.args.is_empty();
                     // Say what a bare `grid` means: the docs default was a real point of confusion (novice PROGRAM #2548).
                     let push_bare = |notes: &mut Vec<String>, bare_grid_note: &mut Option<usize>| {
                         notes.push("'grid' with no number is 'grid 2' (two beats per window); write 'grid 1' for one grain per beat".to_string());
@@ -4100,6 +4100,16 @@ mod tests {
         );
         let (_, explicit) = evaluate_with_notes(&parse("grid 2"), 500.0, 2000.0, &[]);
         assert!(explicit.is_empty(), "{explicit:?}");
+        // Omitting the number with `fill` uses the same two-beat default and must say so too.
+        let (filled_edits, filled_notes) =
+            evaluate_with_notes(&parse("grid fill"), 500.0, 2000.0, &[]);
+        assert!(!filled_edits.is_empty());
+        assert!(
+            filled_notes
+                .iter()
+                .any(|n| n.starts_with("'grid' with no number is 'grid 2'")),
+            "{filled_notes:?}"
+        );
     }
 
     #[test]
