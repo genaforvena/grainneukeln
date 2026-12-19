@@ -132,7 +132,7 @@ Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE O
 `--` ends options in `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`: every word after it is taken as a
 positional path or script word, even one that starts with `-` (`gk -e 'grid 2' -- --song.wav --out.wav`),
 and in `gk --record` a `-e`/`run` after `--` is not the command word (so `gk --record 1 -- -e 'grid 2' out.wav`
-is a usage error, not a recording). A `.gk` file first given after `--` still gets the `gk run` hint (with `--` in it when the path starts with `-`, e.g. `gk run -- -typo.gk SOURCE OUT.wav`), and any other first positional starting with `-` prints the plain usage line rather than the `gk -e '-x' ...` suggestion, which could never run as printed. An
+is a usage error, not a recording). A `.gk` file first given after `--` still gets the `gk run` hint (with `--` in it when the path starts with `-`, e.g. `gk run -- -typo.gk SOURCE OUT.wav`), except with `--record`: there a `.gk` file is the script shorthand (`gk --record 0.1 FILE.gk OUT.wav`, with or without `--`), and any other first positional starting with `-` prints the plain usage line rather than the `gk -e '-x' ...` suggestion, which could never run as printed. An
 unknown flag (a word starting with `-` other than the `-` stdin placeholder) before the
 command word or before `--` is still
 refused with exit 2 (`unknown flag -x`, `unknown flag --bogus`). Flags that take no value

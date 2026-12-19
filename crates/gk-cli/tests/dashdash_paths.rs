@@ -209,6 +209,34 @@ fn script_hint_after_double_dash_points_at_run_and_dash_paths_get_usage() {
 }
 
 #[test]
+fn record_takes_a_gk_file_as_the_script_shorthand_before_and_after_double_dash() {
+    let dir = temp_dir("recordscript");
+    // `gk --record 0.1 foo.gk out.wav` and the `--` spelling mean "record a take, run foo.gk over
+    // it". The `.gk` run hint used to fire first and send the user to `gk run`, never the record
+    // branch; that branch reads the script (and refuses a missing one) before opening the mic.
+    for args in [
+        &["--record", "0.1", "missing.gk", "take.wav"][..],
+        &["--record", "0.1", "--", "missing.gk", "take.wav"][..],
+    ] {
+        let (code, err) = gk(&dir, args, None);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(
+            !err.contains("is a gk script"),
+            "{args:?}: record shorthand taken for a bare script path: {err}"
+        );
+        assert!(
+            err.contains("cannot read script missing.gk"),
+            "{args:?}: expected the record branch to read the script, got {err}"
+        );
+        assert!(
+            !dir.join("recordings").exists(),
+            "{args:?}: no take directory may be created before the script reads"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn record_does_not_take_a_command_word_from_after_double_dash() {
     let dir = temp_dir("recorddash");
     // `--record 1 -- -e 'grid 2' take.wav`: `-e` is positional data after `--`, so this is three

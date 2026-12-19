@@ -163,25 +163,33 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // A `.gk` script given without `run`: say how to run it rather than falling through to source/out.
     // Uses the positional words, so a script path written after `--` (`gk -- -typo.gk`) gets the
-    // same hint, with `--` in the suggested command when the path starts with `-`.
+    // same hint, with `--` in the suggested command when the path starts with `-`. With `--record`,
+    // a `.gk` file is the record shorthand's script (`gk --record 0.1 FILE.gk OUT.wav`), so the
+    // record branch below owns it and refuses a missing or empty script before opening the mic.
+    let recording = first_flag_index(words, &consumed, dash, |w| {
+        w == "--record" || w.starts_with("--record=")
+    })
+    .is_some();
     let pos = positional_words(words);
-    if let Some(script) = pos.first().filter(|w| w.ends_with(".gk")) {
-        let script = script.as_str();
-        let photo = pos.get(1).cloned().unwrap_or_default();
-        let photo = photo.as_str();
-        let run_cmd = if script.starts_with('-') {
-            format!("gk run -- {script} SOURCE OUT.wav")
-        } else {
-            format!("gk run {script} SOURCE OUT.wav")
-        };
-        if photo.is_empty() || photo == "--" {
-            eprintln!("{script} is a gk script: run it with {run_cmd}");
-        } else {
-            eprintln!(
+    if !recording {
+        if let Some(script) = pos.first().filter(|w| w.ends_with(".gk")) {
+            let script = script.as_str();
+            let photo = pos.get(1).cloned().unwrap_or_default();
+            let photo = photo.as_str();
+            let run_cmd = if script.starts_with('-') {
+                format!("gk run -- {script} SOURCE OUT.wav")
+            } else {
+                format!("gk run {script} SOURCE OUT.wav")
+            };
+            if photo.is_empty() || photo == "--" {
+                eprintln!("{script} is a gk script: run it with {run_cmd}");
+            } else {
+                eprintln!(
                 "{script} is a gk script: run it with {run_cmd} (here {photo} is not a SOURCE yet; give OUT.wav too)"
             );
+            }
+            return ExitCode::from(2);
         }
-        return ExitCode::from(2);
     }
     if first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some() {
         print!("{HELP}");
