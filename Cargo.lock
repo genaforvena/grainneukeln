@@ -280,6 +280,7 @@ dependencies = [
  "gk-filter",
  "gk-grains",
  "gk-grid",
+ "gk-lang",
  "gk-mix",
  "gk-onset",
  "gk-stretch",

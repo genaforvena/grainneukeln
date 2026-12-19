@@ -70,6 +70,17 @@ struct Options {
     dump_grains: Option<String>,
 }
 
+/// Whether a positional word reads as the start of a gk script rather than a file path: an
+/// operator or setting name, or text that already spans a statement (`|` or whitespace, from a
+/// quoted script or glued statements). Used only to choose the refusal hint in `main_args`.
+fn looks_like_script(word: &str) -> bool {
+    if word.contains(char::is_whitespace) || word.contains('|') {
+        return true;
+    }
+    let name = word.trim();
+    gk_lang::OPERATORS.contains(&name) || gk_lang::SETTINGS.contains(&name)
+}
+
 /// The whole command line. `raw` is `std::env::args()`, program name included.
 pub fn main_args(raw: &[String]) -> ExitCode {
     let words = &raw[1..];
@@ -249,9 +260,35 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 (mode, script.as_str(), out.as_str())
             }
             _ => {
-                eprintln!(
-                    "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav   (the take becomes SOURCE)"
-                );
+                // Name trailing words instead of printing the bare usage line: both the `-e`/`run`
+                // form (words after OUT) and the shorthand form (`SCRIPT OUT extra`).
+                let script_form = !command_after_dash
+                    && matches!(pos.first().map(String::as_str), Some("-e" | "run"));
+                // Three words after `--` starting with `-e`/`run` is the misplaced command word
+                // (`-- -e SCRIPT OUT`), not shorthand plus an extra word: keep the usage error.
+                let misplaced_command = command_after_dash
+                    && matches!(pos.first().map(String::as_str), Some("-e" | "run"));
+                let extras: &[String] = if script_form && pos.len() > 3 {
+                    &pos[3..]
+                } else if !script_form && !misplaced_command && pos.len() > 2 {
+                    &pos[2..]
+                } else {
+                    &[]
+                };
+                if extras.is_empty() {
+                    eprintln!(
+                        "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav   (the take becomes SOURCE)"
+                    );
+                } else {
+                    eprintln!(
+                        "{}",
+                        gk_cli::lang::extra_words(
+                            "OUT",
+                            "gk --record takes one SCRIPT and one OUT.wav (the take becomes SOURCE)",
+                            extras
+                        )
+                    );
+                }
                 return ExitCode::from(2);
             }
         };
@@ -367,13 +404,24 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // the plain usage line instead of `gk -e '-x' ...` (which could never run as printed).
     if let (Some(src), Some(dest)) = (pos.first(), pos.get(1)) {
         if src == "-" || !src.starts_with('-') {
-            if pos.len() >= 3 {
+            if pos.len() >= 3 && looks_like_script(src) {
                 let script = src;
                 let rest = pos[1..].join(" ");
                 eprintln!(
                     "gk {script} {rest} is missing -e before the script:\n  \
                      gk -e '{script}' {rest}\n\
                      (or see docs/language.md for every operator)"
+                );
+            } else if pos.len() > 2 {
+                // `gk src.wav out.wav extra`: the extra word follows OUT, and the first word is a
+                // source path, not a script written without `-e`.
+                eprintln!(
+                    "{}",
+                    gk_cli::lang::extra_words(
+                        "OUT",
+                        "gk takes one SOURCE and one OUT; a script with spaces must be quoted, e.g. gk -e 'grid 1 | pat x...' SOURCE OUT.wav",
+                        &pos[2..]
+                    )
                 );
             } else {
                 eprintln!(

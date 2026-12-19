@@ -24,7 +24,7 @@ const REPL_HELP: &str =
 
 /// Name unexpected positional words instead of printing the bare usage line. `after` is the
 /// positional they followed (`OUT` or `OUTDIR`), `shape` says what the command takes.
-pub(crate) fn extra_words(after: &str, shape: &str, extras: &[String]) -> String {
+pub fn extra_words(after: &str, shape: &str, extras: &[String]) -> String {
     let quoted: Vec<String> = extras.iter().map(|w| format!("'{w}'")).collect();
     let noun = if quoted.len() == 1 { "word" } else { "words" };
     format!(

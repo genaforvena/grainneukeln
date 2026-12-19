@@ -334,3 +334,50 @@ fn a_zero_hit_placement_is_named_instead_of_asking_for_a_placement() {
     assert!(err.contains("'mix \"seed 7\"' added no grains"), "{err}");
     assert!(!err.contains("add a placement"), "{err}");
 }
+
+#[test]
+fn extra_positional_words_are_named_for_plain_and_record_forms() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-extra-pos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(std::process::Stdio::null())
+            .args(args)
+            .output()
+            .expect("the CLI runs")
+    };
+    // `gk src.wav out.wav extra` names the trailing word instead of calling src.wav a script.
+    let done = run(&["src.wav", "out.wav", "extra.wav"]);
+    assert_eq!(done.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(
+        err.contains("unexpected extra word after OUT: 'extra.wav'"),
+        "{err}"
+    );
+    assert!(!err.contains("missing -e"), "{err}");
+    // `gk grid 2 src.wav out.wav` (first word is an operator) still gets the missing -e hint.
+    let done = run(&["grid", "2", "src.wav", "out.wav"]);
+    assert_eq!(done.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(err.contains("is missing -e before the script"), "{err}");
+    // `--record` names extra words after OUT in both the `-e` and shorthand forms, before the mic.
+    for args in [
+        &["--record", "0.1", "-e", "grid 2", "out.wav", "extra.wav"][..],
+        &["--record", "0.1", "grid 2", "out.wav", "extra.wav"][..],
+    ] {
+        let done = run(args);
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        assert!(
+            err.contains("unexpected extra word after OUT: 'extra.wav'"),
+            "{args:?}: {err}"
+        );
+        assert!(!err.contains("Recording"), "{args:?}: {err}");
+        assert!(!dir.join("recordings").exists(), "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
