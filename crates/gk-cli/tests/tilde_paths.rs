@@ -56,5 +56,17 @@ fn quoted_tilde_source_out_and_grain_log_use_the_home_folder() {
         !work.join("~").exists(),
         "no literal ~ folder is created in the working directory"
     );
+    let second = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&work)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .args(["-e", "grid 2", "~/src.wav", "~//take2.wav"])
+        .output()
+        .expect("the CLI runs");
+    assert!(second.status.success(), "run: {second:?}");
+    assert!(
+        home.join("take2.wav").exists(),
+        "~// is HOME/, not the filesystem root"
+    );
     let _ = std::fs::remove_dir_all(&base);
 }

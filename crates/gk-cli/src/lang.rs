@@ -44,6 +44,9 @@ pub fn expand_tilde(text: &str) -> String {
     let Some(home) = std::env::home_dir() else {
         return text.to_string();
     };
+    // `~//x` names HOME/x like `~/x`: Path::join with an absolute remainder would discard HOME
+    // and point at `/x` instead.
+    let rest = rest.trim_start_matches(|c| c == '/' || (cfg!(windows) && c == '\\'));
     if rest.is_empty() {
         home.to_string_lossy().into_owned()
     } else {
@@ -1561,6 +1564,14 @@ mod tests {
             home.join("x.wav").to_string_lossy()
         );
         assert_eq!(expand_tilde("~"), home.to_string_lossy());
+        assert_eq!(
+            expand_tilde("~//x.wav"),
+            home.join("x.wav").to_string_lossy()
+        );
+        assert_eq!(
+            expand_tilde("~///x.wav"),
+            home.join("x.wav").to_string_lossy()
+        );
         assert_eq!(expand_tilde("~other/x"), "~other/x");
         assert_eq!(expand_tilde("/abs/x"), "/abs/x");
         assert_eq!(expand_tilde("a/~/b"), "a/~/b");

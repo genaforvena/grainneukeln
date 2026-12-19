@@ -161,7 +161,7 @@ A command-line argument that is not valid UTF-8 (a script, path, option value or
 SOURCE is read as a local file when it exists or looks like a path (path prefix `./`, `/`, `~/`, a
 trailing slash, or any file extension such as `notes.txt`); a leading `~/` (or a bare `~`) in
 SOURCE, OUT, OUTDIR, a `run` script FILE or `--dump-grains` is expanded to the user's home folder
-even when quoted (`'~/song.wav'`), while `~user` is left literal; a path-like source is never searched on
+even when quoted (`'~/song.wav'`), repeated slashes after `~` stay inside home (`~//song.wav` is `~/song.wav`), while `~user` is left literal; a path-like source is never searched on
 YouTube and a missing or non-audio one stops with `cannot read source …`. Only other text is an
 `artist - track` search; `http://` and `https://` URLs are downloaded directly. Accepted source
 formats are WAV (8- to 32-bit PCM, 32/64-bit float, 8-bit G.711 A-law/μ-law, IMA ADPCM or mono/stereo MS ADPCM, one or more channels), MP3, OGG (Vorbis or Opus),
