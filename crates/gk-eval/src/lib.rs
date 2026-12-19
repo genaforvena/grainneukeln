@@ -404,8 +404,9 @@ enum GainNorm {
     Original,
     /// Divide every grain's factor by one common finite maximum.
     Scale(f64),
-    /// The common maximum is not representable in f64 (an absurd dB accent overflowed
-    /// `powf`), so normalise in log10 space; `LogShift(max_log)` holds the largest log10.
+    /// The common maximum is not representable in f64 (an extreme dB accent overflowed or
+    /// underflowed `powf`) or has no finite reciprocal, so normalise in log10 space;
+    /// `LogShift(max_log)` holds the largest log10.
     LogShift(f64),
 }
 
@@ -429,20 +430,36 @@ fn gain_norm(edits: &[Edit]) -> GainNorm {
             accent * e.gain
         })
         .fold(0.0_f64, f64::max);
-    if max_amp.is_finite() {
-        let over = max_amp > f32::MAX as f64 || (has_gain && max_amp > 1.0);
-        let tiny = max_amp > 0.0 && max_amp < MIN_GAIN_AMPLIFICATION;
-        if over || tiny {
-            return GainNorm::Scale(1.0 / max_amp);
-        }
-        return GainNorm::Original;
-    }
-    // A finite dB accent can still overflow f64 `powf`; compare exponents instead. An accent
-    // of 0 dB has log10 factor 0, so `accent_db/20 + log10(gain)` covers both terms.
+    // A finite dB accent can still overflow or underflow f64 `powf`; compare exponents instead.
+    // An accent of 0 dB has log10 factor 0, so `accent_db/20 + log10(gain)` covers both terms.
     let max_log = edits
         .iter()
         .map(|e| e.accent_db / 20.0 + e.gain.log10())
         .fold(f64::NEG_INFINITY, f64::max);
+    if max_amp.is_finite() {
+        if max_amp == 0.0 {
+            // Every factor underflowed `powf`; only normalise when the script has grains and
+            // the max is genuinely below the kept floor (an empty edit list stays Original).
+            return if max_log.is_finite() && max_log < MIN_GAIN_AMPLIFICATION.log10() {
+                GainNorm::LogShift(max_log)
+            } else {
+                GainNorm::Original
+            };
+        }
+        let over = max_amp > f32::MAX as f64 || (has_gain && max_amp > 1.0);
+        let tiny = max_amp < MIN_GAIN_AMPLIFICATION;
+        if over || tiny {
+            let scale = 1.0 / max_amp;
+            if scale.is_finite() {
+                return GainNorm::Scale(scale);
+            }
+            // A subnormal max (e.g. 1e-310) has no finite reciprocal; log space still scales it.
+            if max_log.is_finite() {
+                return GainNorm::LogShift(max_log);
+            }
+        }
+        return GainNorm::Original;
+    }
     if max_log.is_finite() {
         GainNorm::LogShift(max_log)
     } else {
@@ -950,6 +967,27 @@ mod tests {
         for (i, got) in out.samples[..4].iter().enumerate() {
             let want = base.samples[i];
             assert!((got - want).abs() < 1e-3, "{got} vs {want}");
+        }
+
+        // A subnormal factor has no finite reciprocal; it must normalise in log space instead
+        // of scaling by infinity (which turned the mix into a clipped square wave).
+        for amp in [-6200.0_f64, -10000.0] {
+            let mut sub = edit(0, 10, 4, false);
+            sub.accent_db = amp;
+            let out = render(&src, &[sub], None, &mut notes).expect("within the limit");
+            assert!(out.samples.iter().all(|x| x.is_finite()), "acc {amp}");
+            for (i, got) in out.samples[..4].iter().enumerate() {
+                let want = base.samples[i];
+                assert!((got - want).abs() < 1e-3, "acc {amp}: {got} vs {want}");
+            }
+        }
+        let mut sub = edit(0, 10, 4, false);
+        sub.gain = 1e-310;
+        let out = render(&src, &[sub], None, &mut notes).expect("within the limit");
+        assert!(out.samples.iter().all(|x| x.is_finite()));
+        for (i, got) in out.samples[..4].iter().enumerate() {
+            let want = base.samples[i];
+            assert!((got - want).abs() < 1e-3, "gain 1e-310: {got} vs {want}");
         }
     }
 
