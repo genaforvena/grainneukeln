@@ -318,7 +318,13 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                  gk -e '{only}' SOURCE OUT.wav"
             ))
         }
-        [] | [_] => return Err(USAGE.to_string()),
+        [] => return Err(USAGE.to_string()),
+        [only] => {
+            return Err(format!(
+                "gk lib SOURCE is missing OUT.wav: name the audio output file after SOURCE:\n  \
+                 gk lib {only} out.wav"
+            ))
+        }
         [_, _, extras @ ..] => {
             return Err(crate::lang::extra_words(
                 "OUT",

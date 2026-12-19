@@ -449,3 +449,42 @@ fn a_script_passed_as_source_is_refused_before_any_search() {
     assert!(!err.contains("Searching YouTube"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_single_source_names_the_missing_out_for_lib_and_repl() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-missing-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(std::process::Stdio::null())
+            .args(args)
+            .output()
+            .expect("the CLI runs")
+    };
+    for (args, want_shape, want_hint) in [
+        (
+            &["lib", "song.wav"][..],
+            "gk lib SOURCE is missing OUT.wav",
+            "gk lib song.wav out.wav",
+        ),
+        (
+            &["repl", "song.wav"][..],
+            "gk repl SOURCE is missing OUTDIR",
+            "gk repl song.wav out",
+        ),
+    ] {
+        let done = run(args);
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        let out = String::from_utf8_lossy(&done.stdout);
+        assert!(err.contains(want_shape), "{args:?}: {err}");
+        assert!(err.contains(want_hint), "{args:?}: {err}");
+        assert!(!err.contains("usage:"), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

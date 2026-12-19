@@ -407,6 +407,12 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                  Type scripts one per line after the prompt, or run this one with:\n  \
                  gk -e '{script}' SOURCE OUT.wav"
             );
+        } else if rest.len() == 1 {
+            let source = rest[0];
+            eprintln!(
+                "gk repl SOURCE is missing OUTDIR: name the folder for takes after SOURCE:\n  \
+                 gk repl {source} out"
+            );
         } else if rest.len() > 2 {
             eprintln!(
                 "{}",
