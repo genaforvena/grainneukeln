@@ -2077,7 +2077,9 @@ pub fn parse(src: &str) -> Script {
 fn cut_hint(op: &str) -> Option<String> {
     let hint = match op {
         "layer" => "use 'mix \"...\"' to layer a second script",
-        "repeat" => "not in v1: write the slots twice in one string, e.g. 'pat x..x..x.x..x..x.'",
+        "repeat" => {
+            "not in v1: there is no whole-line repeat; to play a pattern twice, write its slots twice and double its cycle, e.g. 'pat x..x..x.x..x..x. cyc 2'"
+        }
         "shuffle" => {
             "not an operator: 'seed N' makes the draws reproducible; there is no shuffle step"
         }
@@ -4325,7 +4327,7 @@ mod tests {
             s.notes,
             [
                 "'shuffle' (statement 2): unknown operator 'shuffle' (dropped); not an operator: 'seed N' makes the draws reproducible; there is no shuffle step",
-                "'repeat 2' (statement 3): unknown operator 'repeat' (dropped); not in v1: write the slots twice in one string, e.g. 'pat x..x..x.x..x..x.'",
+                "'repeat 2' (statement 3): unknown operator 'repeat' (dropped); not in v1: there is no whole-line repeat; to play a pattern twice, write its slots twice and double its cycle, e.g. 'pat x..x..x.x..x..x. cyc 2'",
                 "'layer' (statement 4): unknown operator 'layer' (dropped); use 'mix \"...\"' to layer a second script",
                 "'random' (statement 5): unknown operator 'random' (dropped); not an operator: 'pick random' chooses source positions at random (seeded by 'seed N')",
                 "'sparse' (statement 6): unknown operator 'sparse' (dropped); no 'sparse' operator: use a smaller K in 'euclid K N', a longer cycle for the same hits ('pat x... cyc 2'), or 'mute' beats you do not want",

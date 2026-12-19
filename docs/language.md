@@ -160,7 +160,9 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   inner draw that finds no grains is named in the note like a top-level one
   (`grid 1 | seed 7 | mix "euclid 0 8 | pick random"` says the later `pick random` draws no grains).
   **`grid N`** places one grain at the start of each N-beat window and reads it from that position in
-  the source at speed 1.0. `N` is optional: a bare `grid` is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"). When the grain is shorter than the window, the remaining time is a rest.
+  the source at speed 1.0. A later placement (`pat`, `euclid`, `poly`) replaces the grid's list, so
+  `grid 1 | pat tresillo` and `grid 999999 | pat tresillo` behave exactly like `pat tresillo` (the
+  grid's grains and its long-window note are discarded silently; novice PROGRAM #2784). `N` is optional: a bare `grid` is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"). When the grain is shorter than the window, the remaining time is a rest.
   Add `fill` after the number to fit grains across the whole window: `fill` is an argument of `grid`, not a
   statement of its own (`grid 1 fill` works; a bare `fill` is dropped with "unknown operator 'fill'"). A script with `slice` and no placement uses a
   filled two-beat grid.
@@ -238,7 +240,7 @@ Two are easy to confuse: `backwards` reverses the **sound**, `mirror` reverses t
 
 **`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
 Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
-read at its own time. A window at least as long as the source gives one grain at 0 ms and a note ("the window is longer than the source; 1 grain") when that grid is the list that plays; a later placement (`pat`, `euclid`, `poly` or another `grid`) replaces the list and the note goes with it; any N is accepted. A grid that would place more than 65536 grains over the source (a tiny detected beat or a very long source) is refused with a note and the list is unchanged, like `pat`, `euclid` and `poly`. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. A `slice` after one placement and before a later placement shapes the later one (`grid 1 | slice 100 | grid 2` is byte-identical to `slice 100 | grid 2`), so gk prints the position note only when no placement follows the slice. Non-uniform beats: open question.
+read at its own time. A window at least as long as the source gives one grain at 0 ms and a note ("the window is longer than the source; 1 grain") when that grid is the list that plays; a later placement (`pat`, `euclid`, `poly` or another `grid`) replaces the list and the note goes with it silently, so `grid 1 | pat tresillo` and `grid 999999 | pat tresillo` both behave exactly like `pat tresillo` (novice PROGRAM #2784) — keep `grid` first only when a transform such as `pick` or `backwards` uses its list or no later placement follows; any N is accepted. A grid that would place more than 65536 grains over the source (a tiny detected beat or a very long source) is refused with a note and the list is unchanged, like `pat`, `euclid` and `poly`. Its length and taper are the `slice` setting in effect when `grid` is written: a `slice` placed after `grid` does not change its grains (checked: `grid 2 | slice 100`, `grid 2 | slice 2000` and `grid 2` give the same bytes), so put `slice` before `grid`. A `slice` after one placement and before a later placement shapes the later one (`grid 1 | slice 100 | grid 2` is byte-identical to `slice 100 | grid 2`), so gk prints the position note only when no placement follows the slice. Non-uniform beats: open question.
 
 To pack several short cuts into each beat, use a pattern with a hit in each slot.
 `slice /4 | pat xxxx | pick random` puts four quarter-beat grains in each beat and picks a source position for each.
@@ -274,7 +276,9 @@ Example: `euclid 3 8` gives 3 grains in each beat window, so a 24 s file at 120 
 Examples: `pat tresillo`, `pat x..x..x.`, `pat +2,2,2,3` (the 9/8 aksak). Status: written in gk-lang: hits tile the cycle over
 the whole source, so a slot string repeats every cycle (`cyc`, default 1 beat): `pat x...` and `pat x.......` place
 the same one hit per cycle (14 grains each on `real_rhythm_100bpm.wav`), and density comes from hits per cycle, e.g.
-`pat x... cyc 2` is half as dense (7 grains), not from writing more dots. `pat SPEC cyc C` sets the cycle in beats: it only changes a pattern whose own cycle differs from C (tresillo is already 2 beats, so `pat tresillo cyc 2` changes nothing; `x...` is 1 beat, so `cyc 2` halves it). `grid 1 | pat tresillo cyc 1` is the 1-beat form. Replaces the list; a malformed
+`pat x... cyc 2` is half as dense (7 grains), not from writing more dots. To play a pattern twice in time, write
+its slots twice and double the cycle: `pat x..x..x.x..x..x. cyc 2` (16 slots over 2 beats) is `pat x..x..x.` twice;
+the same doubled slots without `cyc 2` put those six hits in 1 beat instead, doubling the density. `pat SPEC cyc C` sets the cycle in beats: it only changes a pattern whose own cycle differs from C (tresillo is already 2 beats, so `pat tresillo cyc 2` changes nothing; `x...` is 1 beat, so `cyc 2` halves it). `grid 1 | pat tresillo cyc 1` is the 1-beat form. Replaces the list; a malformed
 name, slot string, `cyc`, `rot` or `acc` leaves the list alone, and an option without a pattern
 (`pat acc 0,-6`) says the options need a pattern before them. A bare `pat` says it needs a pattern;
 an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`) names that
@@ -387,10 +391,9 @@ crates/gk-lang/tests/band_golden.rs.
 
 Rule of thumb (novice LANGUAGE #1011): `backwards` reverses **sounds**, `mirror` reverses **the order of hits**. To get "the same rhythm, each grain backwards", write a bare `backwards`, not `mirror`.
 
-Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: to play a pattern twice, write its slots twice in one string, e.g. `pat x..x..x.x..x..x.`, which
-runs; novice finding, no new operator), (removed with the legacy front ends on 2026-12-16; `lib` was never a script operator), second source (`source2`), output format names, live edits.
+Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: there is no whole-line repeat and no loop or file form; to play a pattern twice in time, write its slots twice and double its cycle, e.g. `pat x..x..x.x..x..x. cyc 2`, which is `pat x..x..x.` twice across two beats — doubling the slots alone with the default one-beat cycle doubles the density instead; novice finding LANGUAGE #2785), (removed with the legacy front ends on 2026-12-16; `lib` was never a script operator), second source (`source2`), output format names, live edits.
 Writing one of the cut words (`layer`, `repeat`, `shuffle`, `random`) drops the statement with a note
-saying what to write instead (`mix "..."`, doubled slots, `seed N`, `pick random`); it does not run as a no-op.
+saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `pick random`); it does not run as a no-op.
 
 ## Errors (decided)
 
