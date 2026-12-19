@@ -1226,6 +1226,16 @@ fn duplicate_single_valued_flags_are_refused_before_recording_or_writing() {
             ],
             "--record-backend given twice",
         ),
+        (
+            "dump-grains",
+            &["--dump-grains", "a.tsv", "--dump-grains", "b.tsv"],
+            "--dump-grains given twice",
+        ),
+        (
+            "dump-grains-missing-value",
+            &["--dump-grains", "a.tsv", "--dump-grains"],
+            "--dump-grains given twice",
+        ),
     ];
     for (tag, flags, want) in cases {
         let mut args: Vec<String> = flags.iter().map(|w| (*w).to_string()).collect();

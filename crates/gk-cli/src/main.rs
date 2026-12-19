@@ -521,10 +521,10 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
                 o.pick = Some(n);
             }
             "--dump-grains" => {
-                let v = take(&mut i, "--dump-grains")?;
                 if o.dump_grains.is_some() {
                     return Err("--dump-grains given twice: write one grain log per gk".to_string());
                 }
+                let v = take(&mut i, "--dump-grains")?;
                 o.dump_grains = Some(v);
             }
             "--seed" => {
