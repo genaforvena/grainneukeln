@@ -336,13 +336,13 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
         .map_or(TOTAL_MS, |s| (s * 1000.0).min(3_600_000.0));
     let max_cycle = gk_lang::max_pat_cycle_beats(&script);
     let total_ms = base_ms.max((max_cycle.min(MAX_SYNTHETIC_BEATS) + 1.0) * BEAT_MS);
-    let mut eval_notes = Vec::new();
+    // Evaluate even when `can_place` is false: a `mix` layer that places nothing still raises
+    // inner notes (e.g. `mix "bogus 1"` names the unknown operator) that explain the refusal.
+    let (edits, eval_notes) = gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[]);
+    if !edits.is_empty() {
+        return None;
+    }
     if gk_lang::can_place(&script) {
-        let (edits, notes) = gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[]);
-        if !edits.is_empty() {
-            return None;
-        }
-        eval_notes = notes;
         // A slot overflow or a cycle past the clamp is a property of the synthetic source, not
         // proof the script places nothing on the real take (a shorter source or another beat can
         // fit it): let the run after recording give the evaluator's note.
@@ -1396,7 +1396,13 @@ mod tests {
         // statement is not.
         assert!(placement_error(r#"mix "grid 1""#).is_none());
         assert!(placement_error(r#"mix "slice 200""#).is_none());
-        assert!(placement_error(r#"mix "bogus 1""#).is_some());
+        let dropped_mix =
+            placement_error(r#"mix "bogus 1""#).expect("a dropped inner statement places nothing");
+        assert!(
+            dropped_mix
+                .contains("statement 1's inner mix: 'bogus 1' (statement 1): unknown operator 'bogus' (dropped)"),
+            "{dropped_mix}"
+        );
         assert!(placement_error(r#"mix "pick random""#).is_some());
         // `slice` fills an implicit grid only when no placement statement survives: after an
         // empty placement (`euclid 0 8`, `mix ""`) it changes no grains and nothing is placed.
