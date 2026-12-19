@@ -48,7 +48,7 @@ fn resolve_with(
     // An existing directory is never an audio file or search text: refuse it before the path and search rules.
     if Path::new(text).is_dir() {
         return Err(format!(
-            "UNKNOWN: {text} is a directory, not an audio file; give a file, a YouTube URL or search words"
+            "cannot read source {text}: it is a directory, not an audio file; give a file, a YouTube URL or search words"
         ));
     }
     if source_is_path(text) {
@@ -224,6 +224,15 @@ mod tests {
             Path::new("out.wav"),
             None,
         );
-        assert!(got.unwrap_err().contains("is a directory"));
+        let msg = got.unwrap_err();
+        assert!(
+            msg.starts_with("cannot read source "),
+            "read error style, got: {msg}"
+        );
+        assert!(msg.contains("is a directory"), "got: {msg}");
+        assert!(
+            !msg.contains("UNKNOWN:"),
+            "UNKNOWN is for write errors (exit 3), got: {msg}"
+        );
     }
 }
