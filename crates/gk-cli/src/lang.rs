@@ -194,6 +194,15 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             eprintln!(
                 "one script per gk: write both statements in one script, joined with | or a newline"
             );
+        } else if positional.len() > 3 {
+            // An unquoted script (`gk -e grid 1 src.wav out.wav`) or an extra output/path word
+            // lands here; the bare usage line did not name the extra word or the quoting rule.
+            let extras: Vec<String> = positional[3..].iter().map(|w| format!("'{w}'")).collect();
+            let noun = if extras.len() == 1 { "word" } else { "words" };
+            eprintln!(
+                "unexpected extra {noun} after OUT: {} (gk takes one SOURCE and one OUT; a script with spaces must be quoted, e.g. gk -e 'grid 1 | pat x...' SOURCE OUT.wav)",
+                extras.join(", ")
+            );
         } else {
             eprintln!("{usage}");
         }

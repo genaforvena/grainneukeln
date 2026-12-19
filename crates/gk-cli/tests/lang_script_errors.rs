@@ -106,6 +106,29 @@ fn unknown_flag_before_source_is_rejected() {
 }
 
 #[test]
+fn extra_words_after_out_are_named_with_the_quoting_rule() {
+    // Novice probe: `gk -e 'grid 1' src out extra` printed only the bare usage line.
+    let (code, err) = run("extra-word", &["-e", "grid 2", "take2.wav"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("unexpected extra word after OUT: '") && err.contains("out.wav"),
+        "{err}"
+    );
+    assert!(err.contains("must be quoted"), "{err}");
+    assert!(!err.contains("cannot read"), "{err}");
+
+    let (code, err) = run("extra-run", &["run", "grid.gk", "take2.wav"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("unexpected extra word after OUT:"), "{err}");
+    assert!(!err.contains("cannot read"), "{err}");
+
+    let (code, err) = run("extra-words", &["-e", "grid 2", "a.wav", "b.wav"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("unexpected extra words after OUT:"), "{err}");
+    assert!(err.contains("src.wav") && err.contains("out.wav"), "{err}");
+}
+
+#[test]
 fn a_short_source_names_the_missing_beat_not_a_missing_placement() {
     // Novice PROGRAM #2615: 0.2 s source with `grid 2` said "add a placement" though
     // one was written; the floor grid is empty under 1 s, so no beat interval exists.
