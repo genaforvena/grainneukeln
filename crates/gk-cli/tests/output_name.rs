@@ -297,6 +297,49 @@ fn dotfile_wav_and_mp3_out_names_keep_their_name_and_swap_the_other() {
 }
 
 #[test]
+fn uppercase_wav_and_mp3_out_names_swap_the_other_extension() {
+    // A user typing OUT.WAV expects OUT.WAV and its MP3 sibling, just like out.wav/out.mp3,
+    // and on Windows/macOS the extension is the same file name case-insensitively.
+    for (tag, out_name, wav_name, mp3_name, forbidden) in [
+        (
+            "upperwav",
+            "Friend.WAV",
+            "Friend.WAV",
+            "Friend.mp3",
+            "Friend.WAV.wav",
+        ),
+        (
+            "uppermp3",
+            "Friend.MP3",
+            "Friend.wav",
+            "Friend.MP3",
+            "Friend.MP3.wav",
+        ),
+    ] {
+        let (dir, src) = setup(tag);
+        let out = dir.join(out_name);
+        let run = gk(&[
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out.as_os_str(),
+        ]);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let wav_exists = dir.join(wav_name).exists();
+        let mp3_exists = dir.join(mp3_name).exists();
+        let forbidden_exists = dir.join(forbidden).exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            run.status.success(),
+            "render failed for {out_name}: {stderr}"
+        );
+        assert!(wav_exists, "{wav_name} written for OUT {out_name}");
+        assert!(mp3_exists, "{mp3_name} written for OUT {out_name}");
+        assert!(!forbidden_exists, "{forbidden} must not be written");
+    }
+}
+
+#[test]
 fn empty_out_dump_and_outdir_are_refused_without_writing() {
     let (dir, src) = setup("empty");
     let cli = env!("CARGO_BIN_EXE_gk");

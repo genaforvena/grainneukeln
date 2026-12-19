@@ -894,7 +894,7 @@ pub fn preflight_out(out: &str) -> Result<(), (u8, String)> {
 
 /// Level, quantise and write the WAV and its MP3 (the same steps as the amc render's `write_output`).
 /// An OUT that is an existing directory gets `out.wav` and `out.mp3` inside it, like the amc
-/// form's output dir; a `.wav` or `.mp3` name keeps that file and swaps the other extension;
+/// form's output dir; a `.wav` or `.mp3` name (either case) keeps that file and swaps the other extension;
 /// any other OUT name gets both extensions appended (`notes.txt` writes `notes.txt.wav` and
 /// `notes.txt.mp3`, not `notes.wav`).
 pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
@@ -932,13 +932,21 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     // Rust's Path::extension treats a bare dotfile (`.wav`) as having no extension, though its
     // name ends in `.wav`; name the pair directly so OUT `.wav` keeps `.wav` and gets `.mp3`.
     match base.file_name().and_then(|n| n.to_str()) {
-        Some(".wav") => return (base.to_path_buf(), base.with_file_name(".mp3")),
-        Some(".mp3") => return (base.with_file_name(".wav"), base.to_path_buf()),
+        Some(n) if n.eq_ignore_ascii_case(".wav") => {
+            return (base.to_path_buf(), base.with_file_name(".mp3"))
+        }
+        Some(n) if n.eq_ignore_ascii_case(".mp3") => {
+            return (base.with_file_name(".wav"), base.to_path_buf())
+        }
         _ => {}
     }
     match base.extension().and_then(|x| x.to_str()) {
-        Some("wav") => (base.to_path_buf(), base.with_extension("mp3")),
-        Some("mp3") => (base.with_extension("wav"), base.to_path_buf()),
+        Some(x) if x.eq_ignore_ascii_case("wav") => {
+            (base.to_path_buf(), base.with_extension("mp3"))
+        }
+        Some(x) if x.eq_ignore_ascii_case("mp3") => {
+            (base.with_extension("wav"), base.to_path_buf())
+        }
         _ => {
             let mut wav = base.as_os_str().to_os_string();
             wav.push(".wav");

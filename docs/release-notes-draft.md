@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An uppercase `.WAV`/`.MP3` OUT swaps the other extension like lowercase:** `gk -e 'grid 2' src.wav Friend.WAV` wrote `Friend.WAV.wav` and `Friend.WAV.mp3` because `output_paths` matched the extension case-sensitively; it now treats `.WAV`/`.MP3` (and bare `.WAV`/`.MP3` dotfiles) like `.wav`/`.mp3`, writing `Friend.WAV` and `Friend.mp3` (and `Friend.wav`/`Friend.MP3`), matching source-extension handling and Windows/macOS file naming. Test `uppercase_wav_and_mp3_out_names_swap_the_other_extension` (`crates/gk-cli/tests/output_name.rs`); README and `docs/language.md` say so.
+
 - **An over-dense `pat` refusal no longer advises changes that make it worse:** `gk -e 'pat x cyc 0.00001'` said `more than 65536 slots over this source (a shorter cyc or a longer pattern)`, but a shorter cycle and a longer pattern both add slots; the note now says `a longer cyc or a shorter pattern`. Assertion in `a_pat_too_dense_for_the_source_is_refused_with_a_note` (`crates/gk-lang/src/lib.rs`).
 
 - **`gk repl` with no positionals names the missing SOURCE and OUTDIR, and keeps `--play` in its hint:** `gk repl` and `gk repl --play` printed only the bare usage line; they now say `gk repl is missing SOURCE and OUTDIR: ... gk repl SOURCE OUTDIR` / `gk repl --play is missing SOURCE and OUTDIR: ... gk repl --play SOURCE OUTDIR`. Test `repl_without_arguments_names_source_and_outdir_and_keeps_play` (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` says so.
