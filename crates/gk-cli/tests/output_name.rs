@@ -137,6 +137,35 @@ fn missing_out_with_trailing_separator_writes_stem_not_hidden_files() {
 }
 
 #[test]
+fn trailing_dotdot_out_resolves_to_the_folder_it_names() {
+    let (dir, src) = setup("dotdotout");
+    let out = dir.join("newdir").join("..");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        out.as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let wav_exists = dir.join("out.wav").exists();
+    let mp3_exists = dir.join("out.mp3").exists();
+    let stray_dir = dir.join("newdir").exists();
+    let hidden_like = dir.join("newdir").join("...wav").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(run.status.success(), "render failed: {stderr}");
+    assert!(
+        wav_exists,
+        "newdir/.. names the existing folder, so out.wav is written in it"
+    );
+    assert!(mp3_exists, "out.mp3 is written beside out.wav");
+    assert!(
+        !stray_dir,
+        "newdir/ is not created just to reach its parent"
+    );
+    assert!(!hidden_like, "no ...wav is written under newdir/");
+}
+
+#[test]
 fn out_trailing_separator_on_an_existing_file_is_refused_before_writing() {
     for (tag, out_name, old_other) in [
         ("victimwav", "victim.wav", None),

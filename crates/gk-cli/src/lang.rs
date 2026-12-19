@@ -777,6 +777,31 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     if out.is_dir() {
         return (out.join("out.wav"), out.join("out.mp3"));
     }
+    // A trailing `/..` (`newdir/..`) names the folder above `newdir` (`.`) while `newdir` is
+    // missing, so `Path::file_name` is None and appending the extensions would write
+    // `newdir/...wav`. Resolve the trailing parent steps lexically to the folder they name and
+    // use that path's naming rule (an existing folder gets `out.wav`/`out.mp3` inside it; a
+    // missing one gets its stem, like `newdir/`).
+    if matches!(out.components().next_back(), Some(Component::ParentDir)) {
+        let mut folder = PathBuf::new();
+        for comp in out.components() {
+            match comp {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    if folder.file_name().is_some() {
+                        folder.pop();
+                    } else if !folder.has_root() {
+                        folder.push(comp.as_os_str());
+                    }
+                }
+                other => folder.push(other.as_os_str()),
+            }
+        }
+        if folder.as_os_str().is_empty() {
+            folder.push(".");
+        }
+        return output_paths(&folder);
+    }
     // A trailing separator on a missing name (`newdir/`) is not a file stem: without trimming,
     // appending `.wav` writes hidden `newdir/.wav`. Components also normalises a trailing `/.`.
     let base = out.components().as_path();
