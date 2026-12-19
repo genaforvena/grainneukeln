@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An over-dense `pat` refusal no longer advises changes that make it worse:** `gk -e 'pat x cyc 0.00001'` said `more than 65536 slots over this source (a shorter cyc or a longer pattern)`, but a shorter cycle and a longer pattern both add slots; the note now says `a longer cyc or a shorter pattern`. Assertion in `a_pat_too_dense_for_the_source_is_refused_with_a_note` (`crates/gk-lang/src/lib.rs`).
+
 - **`gk repl` with no positionals names the missing SOURCE and OUTDIR, and keeps `--play` in its hint:** `gk repl` and `gk repl --play` printed only the bare usage line; they now say `gk repl is missing SOURCE and OUTDIR: ... gk repl SOURCE OUTDIR` / `gk repl --play is missing SOURCE and OUTDIR: ... gk repl --play SOURCE OUTDIR`. Test `repl_without_arguments_names_source_and_outdir_and_keeps_play` (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` says so.
 
 - **A script passed as SOURCE to `gk lib` or `gk repl` is recognised by parsing, and `.gk` files are refused as sources too:** the script-as-source check now classifies a word with `gk_lang::parse` (so a source filename with spaces, `gk "my song.wav" out.wav`, stays a source path and `gk lib "pat benatar" out.wav` still searches), while a `.gk` file passed as SOURCE to `gk lib` or `gk repl` (including a small parseable text file) is refused with the `gk run 'FILE' SOURCE OUT.wav` / `OUTDIR/out.wav` hint instead of being read as audio. Test `a_script_passed_as_source_is_refused_before_any_search` (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` says so.

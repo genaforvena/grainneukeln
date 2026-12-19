@@ -1158,7 +1158,7 @@ fn run(
                             ));
                         } else {
                             notes.push(format!(
-                                "'pat {}': more than {PAT_MAX_SLOTS} slots over this source (a shorter cyc or a longer pattern); the list is unchanged",
+                                "'pat {}': more than {PAT_MAX_SLOTS} slots over this source (a longer cyc or a shorter pattern); the list is unchanged",
                                 s.args.join(" ")
                             ));
                         }
@@ -2908,7 +2908,9 @@ mod tests {
         let (edits, notes) = evaluate_with_notes(&script, 500.0, 2000.0, &[]);
         assert_eq!(edits.len(), 4, "the grid's list is kept");
         assert!(
-            notes.iter().any(|n| n.contains("more than 65536 slots")),
+            notes.iter().any(|n| n.contains(
+                "more than 65536 slots over this source (a longer cyc or a shorter pattern)"
+            )),
             "{notes:?}"
         );
         // Just under the cap still places (a short source with a 10 ms cycle).
