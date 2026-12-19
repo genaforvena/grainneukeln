@@ -1108,3 +1108,95 @@ fn script_command_help_after_the_command_word_names_that_command() {
         "global help expected for leading --help: {stdout:?}"
     );
 }
+
+#[test]
+fn duplicate_single_valued_flags_are_refused_before_recording_or_writing() {
+    let dir = std::env::temp_dir().join(format!("gk-dup-flags-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let out = dir.join("out.wav");
+    let out = out.to_string_lossy().into_owned();
+    let cases: &[(&str, &[&str], &str)] = &[
+        (
+            "pick",
+            &["--pick", "1", "--pick", "2"],
+            "--pick given twice",
+        ),
+        (
+            "pick-inline",
+            &["--pick=1", "--pick", "2"],
+            "--pick given twice",
+        ),
+        (
+            "record",
+            &["--record", "0.1", "--record", "0.1"],
+            "--record given twice",
+        ),
+        (
+            "record-inline",
+            &["--record=0.1", "--record=0.1"],
+            "--record given twice",
+        ),
+        (
+            "record-device",
+            &[
+                "--record",
+                "0.1",
+                "--record-device",
+                "a",
+                "--record-device",
+                "b",
+            ],
+            "--record-device given twice",
+        ),
+        (
+            "record-backend",
+            &[
+                "--record",
+                "0.1",
+                "--record-backend",
+                "ffmpeg",
+                "--record-backend",
+                "arecord",
+            ],
+            "--record-backend given twice",
+        ),
+    ];
+    for (tag, flags, want) in cases {
+        let mut args: Vec<String> = flags.iter().map(|w| (*w).to_string()).collect();
+        if !flags
+            .iter()
+            .any(|w| *w == "--record" || w.starts_with("--record="))
+        {
+            args.extend([
+                "-e".to_string(),
+                "grid 2".to_string(),
+                fixture.to_string(),
+                out.clone(),
+            ]);
+        } else {
+            args.extend(["-e".to_string(), "grid 2".to_string(), out.clone()]);
+        }
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(
+            !std::path::Path::new(&out).exists(),
+            "{tag}: no output written"
+        );
+        assert!(
+            !dir.join("recordings").exists(),
+            "{tag}: the mic was never opened"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

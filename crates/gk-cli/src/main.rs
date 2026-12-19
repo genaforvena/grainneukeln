@@ -395,6 +395,9 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
             "--low-memory" | "--play" => {}
             "--list-inputs" => o.list_inputs = true,
             "--record" => {
+                if o.record.is_some() {
+                    return Err("--record given twice".to_string());
+                }
                 o.record = Some(match inline {
                     Some(v) => parse_seconds(&v)?,
                     None => match words.get(i + 1) {
@@ -406,9 +409,22 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
                     },
                 })
             }
-            "--record-device" => o.record_device = Some(take(&mut i, "--record-device")?),
-            "--record-backend" => o.record_backend = Some(take(&mut i, "--record-backend")?),
+            "--record-device" => {
+                if o.record_device.is_some() {
+                    return Err("--record-device given twice".to_string());
+                }
+                o.record_device = Some(take(&mut i, "--record-device")?)
+            }
+            "--record-backend" => {
+                if o.record_backend.is_some() {
+                    return Err("--record-backend given twice".to_string());
+                }
+                o.record_backend = Some(take(&mut i, "--record-backend")?)
+            }
             "--pick" => {
+                if o.pick.is_some() {
+                    return Err("--pick given twice".to_string());
+                }
                 let v = take(&mut i, "--pick")?;
                 let n: i128 = v
                     .parse()

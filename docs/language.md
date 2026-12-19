@@ -135,7 +135,10 @@ command word or before `--` is still
 refused with exit 2 (`unknown flag -x`, `unknown flag --bogus`). Flags that take no value
 (`--low-memory`, `--play`, `--list-inputs`) refuse an inline value with `--low-memory takes no value`
 (exit 2), and `--play` is a `gk repl` option: `gk -e`, `gk run` and `gk lib` refuse it with
-`--play only applies to gk repl`. `--list-inputs` lists capture backends and sources and exits,
+`--play only applies to gk repl`. A single-valued flag given twice (`--pick`, `--record`,
+`--record-device`, `--record-backend`, `--dump-grains`) is refused with exit 2 and names the flag
+(`--pick given twice`), before a mic is opened or any output is written, as `gk lib` already did.
+`--list-inputs` lists capture backends and sources and exits,
 with or without a SOURCE/OUT, before or after the command word in every form including `gk lib`.
 
 SOURCE is read as a local file when it exists or looks like a path (path prefix `./`, `/`, `~/`, a
