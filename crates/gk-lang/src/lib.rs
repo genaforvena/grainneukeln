@@ -980,6 +980,7 @@ fn run(
                                 notes,
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
+                                &mut clamped_notes,
                                 "grid",
                             );
                             if bare {
@@ -1020,7 +1021,13 @@ fn run(
                         ));
                         continue;
                     };
-                    note_grid_replaced(notes, &mut grid_overflow_note, &mut bare_grid_note, "grid");
+                    note_grid_replaced(
+                        notes,
+                        &mut grid_overflow_note,
+                        &mut bare_grid_note,
+                        &mut clamped_notes,
+                        "grid",
+                    );
                     if bare {
                         push_bare(notes, &mut bare_grid_note);
                     }
@@ -1060,6 +1067,7 @@ fn run(
                                 notes,
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
+                                &mut clamped_notes,
                                 "euclid",
                             );
                             list = edits;
@@ -1092,6 +1100,7 @@ fn run(
                                 notes,
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
+                                &mut clamped_notes,
                                 "poly",
                             );
                             list = edits;
@@ -1126,6 +1135,7 @@ fn run(
                             notes,
                             &mut grid_overflow_note,
                             &mut bare_grid_note,
+                            &mut clamped_notes,
                             "pat",
                         );
                         list = edits;
@@ -1334,6 +1344,7 @@ fn run(
     for (i, v) in pending_seeds {
         let number = script.statements[i].number;
         let after = &script.statements[i + 1..];
+        let dropped_after = script.dropped.iter().any(|&n| n > number);
         // A later seed (at top level or inside a later mix, before any random draw in that
         // mix) replaces this seed before any operator uses it, so this seed changes nothing.
         // Stop scanning at that replacement: an operator after it cannot use this seed.
@@ -1420,7 +1431,10 @@ fn run(
                     "'seed {v}' (statement {}) comes after every operator, so it changes nothing; move it to the start of the script to change the take",
                     number
                 ));
-            } else {
+            } else if !dropped_after {
+                // When every statement after the seed was dropped, their own notes explain why
+                // nothing placed grains; telling the user to add a placing operator here blames a
+                // seed they may not have typed (the bot prepends one, finding #2816).
                 notes.push(format!(
                     "'seed {v}' (statement {}) changes nothing on its own: no operator follows it; add a placing operator after it, e.g. 'seed {v} | grid 1'",
                     number
@@ -1456,12 +1470,18 @@ fn note_grid_replaced(
     notes: &mut Vec<String>,
     overflow: &mut Option<usize>,
     bare: &mut Option<usize>,
+    clamped: &mut [usize],
     by: &str,
 ) {
     let mut bare_idx = bare.take();
     if let Some(idx) = overflow.take() {
         if notes.get(idx).is_some() {
             notes.remove(idx);
+            for c in clamped.iter_mut() {
+                if *c > idx {
+                    *c -= 1;
+                }
+            }
         }
         if let Some(b) = bare_idx.as_mut() {
             if *b > idx {
@@ -1972,6 +1992,12 @@ pub struct Script {
     pub notes: Vec<String>,
     /// Whether the script spans more than one line, so notes name the line too.
     pub is_file: bool,
+    /// Statement numbers dropped at parse, so a seed note can tell that a statement followed
+    /// it and was dropped instead of saying no operator follows it.
+    pub dropped: Vec<usize>,
+    /// A dropped `slice` statement glued a known operator onto a valid slice (`slice /2 grid 2`);
+    /// the refusal must not ask for a placement after the note already named the separator.
+    pub glued_placement: bool,
 }
 
 /// Scripts may arrive with Windows (CRLF) or classic-Mac (CR) line endings. `str::lines` only
@@ -2145,6 +2171,7 @@ pub fn parse(src: &str) -> Script {
             script.notes.push(format!(
                 "{at}: ';' is not a separator (dropped); separate statements with | or a newline"
             ));
+            script.dropped.push(index + 1);
             continue;
         }
         let op = parts.remove(0);
@@ -2164,6 +2191,7 @@ pub fn parse(src: &str) -> Script {
                     script.notes.push(format!(
                         "{at}: pat needs a pattern (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3"
                     ));
+                    script.dropped.push(index + 1);
                     continue;
                 }
                 let rest = parts.get(2..).map(|r| r.join(" ")).unwrap_or_default();
@@ -2194,6 +2222,7 @@ pub fn parse(src: &str) -> Script {
                     script.notes.push(format!(
                         "{at}: bad pat option{reason} (dropped); check the pat options: cyc C, rot N, acc K1,K2,..."
                     ));
+                    script.dropped.push(index + 1);
                     continue;
                 }
                 // `pat acc 0,-6` wrote an option without a pattern; a library-name
@@ -2206,6 +2235,7 @@ pub fn parse(src: &str) -> Script {
                         "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3; pat options (cyc, rot, acc) need a pattern before them (pat SPEC {})",
                         parts.join(" ")
                     ));
+                    script.dropped.push(index + 1);
                     continue;
                 }
                 let hint = match parts.as_slice() {
@@ -2234,6 +2264,7 @@ pub fn parse(src: &str) -> Script {
                 script.notes.push(format!(
                     "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}"
                 ));
+                script.dropped.push(index + 1);
                 continue;
             }
             if let Some(problem) = bad_arguments(&op, &parts) {
@@ -2246,6 +2277,7 @@ pub fn parse(src: &str) -> Script {
                         "'{inner}' (statement {}'s inner mix, inner statement {inner_no}): {problem} (dropped)",
                         index + 1
                     ));
+                    script.dropped.push(index + 1);
                     continue;
                 }
                 let at = if is_file {
@@ -2254,6 +2286,10 @@ pub fn parse(src: &str) -> Script {
                     format!("'{written}' (statement {})", index + 1)
                 };
                 script.notes.push(format!("{at}: {problem} (dropped)"));
+                if op == "slice" && slice_extra_split(&parts).is_some() {
+                    script.glued_placement = true;
+                }
+                script.dropped.push(index + 1);
                 continue;
             }
             script.statements.push(Stmt {
@@ -2280,6 +2316,7 @@ pub fn parse(src: &str) -> Script {
                     None => format!("{at}: unknown operator '{op}' (dropped)"),
                 },
             });
+            script.dropped.push(index + 1);
         }
     }
     script
@@ -2343,20 +2380,34 @@ fn slice_argument_note(args: &[String]) -> String {
     // A valid slice setting followed by another operator (`slice /2 grid 2`, `slice /2 env 40 grid 2`)
     // is two statements typed without a separator: name the real fix (novice bot finding #2812).
     // Extra words that are not an operator (`slice 250 foo`) get the ordinary form note below.
-    let (complete, extra) = if args.get(1).is_some_and(|w| w == "env") {
-        (args.get(..3), args.get(3))
-    } else {
-        (args.get(..1), args.get(1))
-    };
-    let has_extra = extra
-        .is_some_and(|w| OPERATORS.contains(&w.as_str()) || SETTINGS.contains(&w.as_str()))
-        && complete.is_some_and(|prefix| parse_slice(prefix, 1000.0).is_some());
-    if has_extra {
-        return "slice is one statement: separate statements with '|' or a newline (e.g. 'slice /2 | grid 2'); the slice is unchanged"
-            .into();
+    if let Some(cut) = slice_extra_split(args) {
+        let left = args[..cut].join(" ");
+        let right = args[cut..].join(" ");
+        return format!(
+            "slice is one statement: separate statements with '|' or a newline (e.g. 'slice {left} | {right}'); the slice is unchanged"
+        );
     }
     "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8); the slice is unchanged"
         .into()
+}
+
+/// Where a valid `slice` setting is followed by a known operator or setting without a separator
+/// (`slice /2 grid 2`, `slice /2 env 40 grid 2`, `slice /2 speed 0.8`): the index of the extra word.
+fn slice_extra_split(args: &[String]) -> Option<usize> {
+    let cut = if args.get(1).is_some_and(|w| w == "env") {
+        3
+    } else {
+        1
+    };
+    let extra = args.get(cut)?;
+    let prefix = args.get(..cut)?;
+    if (OPERATORS.contains(&extra.as_str()) || SETTINGS.contains(&extra.as_str()))
+        && parse_slice(prefix, 1000.0).is_some()
+    {
+        Some(cut)
+    } else {
+        None
+    }
 }
 
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
@@ -4441,13 +4492,22 @@ mod tests {
             ["'slice 250 env 80' (statement 2): env is 0-50; you wrote 80 (try env 8); the slice is unchanged (dropped)"]
         );
         // Words after a complete slice statement are a missing `|`, not a bad length (#2812).
-        for (script, statement) in [
-            ("slice /2 grid 2", "'slice /2 grid 2' (statement 1)"),
+        for (script, statement, example) in [
+            (
+                "slice /2 grid 2",
+                "'slice /2 grid 2' (statement 1)",
+                "slice /2 | grid 2",
+            ),
             (
                 "slice /2 env 40 grid 2",
                 "'slice /2 env 40 grid 2' (statement 1)",
+                "slice /2 env 40 | grid 2",
             ),
-            ("slice /2 speed 0.8", "'slice /2 speed 0.8' (statement 1)"),
+            (
+                "slice /2 speed 0.8",
+                "'slice /2 speed 0.8' (statement 1)",
+                "slice /2 | speed 0.8",
+            ),
         ] {
             let s = parse(script);
             assert!(s.statements.is_empty(), "{script}");
@@ -4458,7 +4518,20 @@ mod tests {
                 "{script}: {:?}",
                 s.notes
             );
+            assert!(
+                s.notes[0].contains(&format!("e.g. '{example}'")),
+                "{script}: {:?}",
+                s.notes
+            );
+            assert!(s.glued_placement, "{script}");
         }
+        // A seed before the dropped statement does not blame the seed (#2816, the bot prepends one).
+        let seeded = parse("seed 10445 | slice /2 grid 2");
+        let (_, dropped_notes) = evaluate_with_notes(&seeded, 500.0, 2000.0, &[]);
+        assert!(
+            dropped_notes.iter().all(|n| !n.contains("seed 10445")),
+            "{dropped_notes:?}"
+        );
         // A suffix with a space says to attach it; an extra non-operator word keeps the form note.
         let s = parse("slice 250 ms | grid 2");
         assert!(
@@ -5259,6 +5332,12 @@ mod tests {
         assert!(run_notes("slice 999999999999 | grid 1 | mute 1").is_empty());
         assert!(run_notes("slice 999999999999 | mute 1").is_empty());
         assert!(run_notes("grid 1 | slice 999999999999 | pat x... | mute 1").is_empty());
+        // A later placement drops the earlier grid's overflow note, shifting the clamped note's
+        // index; the stale index must not keep the length note alive when the run ends empty (#2817).
+        assert!(
+            run_notes("grid 24 | slice 999999999999 | mix \"pat tresillo\" | pat x | mute 1")
+                .is_empty()
+        );
         assert!(run_notes("slice 999999999999 | mix \"euclid 0 8\"").is_empty());
         let mixed = run_notes("grid 1 | mix \"slice 999999999999 | euclid 0 8\"");
         assert!(mixed.is_empty(), "{mixed:?}");

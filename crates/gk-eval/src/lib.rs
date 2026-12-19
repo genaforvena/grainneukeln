@@ -205,6 +205,9 @@ pub fn run_script_window(
                     total_ms.round() as i64
                 )
             }
+        } else if script.glued_placement {
+            "the script placed no grains: the dropped statement above glues two statements; separate them with '|'; nothing written"
+                .to_string()
         } else {
             "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
                 .to_string()
@@ -284,6 +287,8 @@ fn mute_removed_everything(
             .collect(),
         notes: Vec::new(),
         is_file: script.is_file,
+        dropped: Vec::new(),
+        glued_placement: false,
     };
     !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, onsets).is_empty()
 }
@@ -396,6 +401,10 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
                     "the script placed no grains: '{stmt}' put no hits in one cycle; nothing written"
                 )
             }
+        }
+        None if script.glued_placement => {
+            "the script placed no grains: the dropped statement above glues two statements; separate them with '|'; nothing written"
+                .to_string()
         }
         None => "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
             .to_string(),
@@ -1436,6 +1445,14 @@ mod tests {
             no_hits.contains("pattern \"....\" has no hits")
                 && no_hits.contains("the script placed no grains: add a placement"),
             "{no_hits}"
+        );
+        // Two statements glued without `|` are refused for the missing separator, not told to add
+        // a placement the user already typed (#2816).
+        let glued = placement_error("slice /2 grid 2").expect("glued slice places nothing");
+        assert!(
+            glued.contains("glues two statements; separate them with '|'")
+                && !glued.contains("add a placement"),
+            "{glued}"
         );
     }
 }
