@@ -794,6 +794,10 @@ fn run(
     // non-mix placement that set the list, or `mix` when it is the only placement. Naming the
     // first placement blamed grid after pat had replaced its list.
     let mut list_owner: Option<&'static str> = None;
+    // Statement number of the last non-grid placement that produced the current list, so a
+    // valid `grid` can say whose grains it replaces — but only while that list is non-empty
+    // (a `mute` or zero-hit `euclid` may already have emptied it).
+    let mut list_placement: Option<usize> = None;
     // A grid overflow note describes the grains that grid placed. If a later placement replaces
     // that list, the note is stale (novice PROGRAM: `grid 999999999999 | pat tresillo` said
     // "1 grain" while pat wrote many): remember its slot and drop it on replacement.
@@ -885,6 +889,7 @@ fn run(
                     list.extend(inner);
                     if added {
                         fruitful[i] = true;
+                        list_placement = Some(s.number);
                         if list_owner.is_none() {
                             list_owner = Some("mix");
                         }
@@ -975,7 +980,15 @@ fn run(
                             if bare {
                                 push_bare(notes, &mut bare_grid_note);
                             }
+                            note_grid_replaces_placement(
+                                notes,
+                                script,
+                                s,
+                                &list,
+                                list_placement,
+                            );
                             list = edits;
+                            list_placement = None;
                             list_owner = Some("grid");
                             if !list.is_empty() {
                                 fruitful[i] = true;
@@ -1006,7 +1019,9 @@ fn run(
                     if bare {
                         push_bare(notes, &mut bare_grid_note);
                     }
+                    note_grid_replaces_placement(notes, script, s, &list, list_placement);
                     list = edits;
+                    list_placement = None;
                     list_owner = Some("grid");
                     if !list.is_empty() {
                         fruitful[i] = true;
@@ -1043,6 +1058,7 @@ fn run(
                                 "euclid",
                             );
                             list = edits;
+                            list_placement = Some(s.number);
                             list_owner = Some("euclid");
                             if !list.is_empty() {
                                 fruitful[i] = true;
@@ -1074,6 +1090,7 @@ fn run(
                                 "poly",
                             );
                             list = edits;
+                            list_placement = Some(s.number);
                             list_owner = Some("poly");
                             if !list.is_empty() {
                                 fruitful[i] = true;
@@ -1107,6 +1124,7 @@ fn run(
                             "pat",
                         );
                         list = edits;
+                        list_placement = Some(s.number);
                         list_owner = Some("pat");
                         if !list.is_empty() {
                             fruitful[i] = true;
@@ -1444,6 +1462,33 @@ fn note_grid_replaced(
             );
         }
     }
+}
+
+/// A valid grid that replaces a non-empty list placed by an earlier non-grid statement says so;
+/// once the list is a grid, or already emptied (a zero-hit `euclid`, a `mute` that took every
+/// grain), there is nothing to name and the grid stays silent.
+fn note_grid_replaces_placement(
+    notes: &mut Vec<String>,
+    script: &Script,
+    grid: &Stmt,
+    list: &[Edit],
+    placed: Option<usize>,
+) {
+    let Some(placed) = placed else { return };
+    if list.is_empty() {
+        return;
+    }
+    let at = if script.is_file {
+        format!(
+            "'{}' (statement {}, line {})",
+            grid.written, grid.number, grid.line
+        )
+    } else {
+        format!("'{}' (statement {})", grid.written, grid.number)
+    };
+    notes.push(format!(
+        "{at}: your pattern was dropped: grid replaces the list placed by statement {placed}; put grid first"
+    ));
 }
 
 /// A later placement that placed grains consumed the pending `slice` before it: emit the notes
@@ -1896,6 +1941,9 @@ pub struct Stmt {
     pub line: usize,
     pub op: String,
     pub args: Vec<String>,
+    /// The statement text as written (trimmed), so an evaluation-time note can quote it the
+    /// same way the parser does.
+    pub written: String,
 }
 
 /// Result of parsing: the statements that will run, and one note per dropped statement.
@@ -1903,6 +1951,8 @@ pub struct Stmt {
 pub struct Script {
     pub statements: Vec<Stmt>,
     pub notes: Vec<String>,
+    /// Whether the script spans more than one line, so notes name the line too.
+    pub is_file: bool,
 }
 
 /// Scripts may arrive with Windows (CRLF) or classic-Mac (CR) line endings. `str::lines` only
@@ -2039,19 +2089,6 @@ fn display_text(s: &str) -> String {
     out
 }
 
-/// Whether a surviving non-grid placement can put grains in the list at all, as far as the
-/// text alone says: `euclid 0 N` is a rest and an empty or dropped `mix` adds nothing.
-fn placement_adds_grains(op: &str, parts: &[String]) -> bool {
-    match op {
-        "euclid" => parts
-            .first()
-            .and_then(|w| w.parse::<i64>().ok())
-            .is_some_and(|hits| hits > 0),
-        "mix" => mix_script(parts).is_some_and(|sub| can_place(&sub)),
-        _ => true,
-    }
-}
-
 /// The first `mix` statement inside a `mix "SCRIPT"` argument, as `(inner statement number,
 /// text as written)`: the nested-mix note names that inner statement, not the outer mix
 /// (novice PROGRAM #2630). `None` when the argument is not one quoted script or holds no mix.
@@ -2070,8 +2107,7 @@ pub fn parse(src: &str) -> Script {
     let src = normalize_newlines(src);
     let mut script = Script::default();
     let is_file = src.lines().count() > 1;
-    // Statement number (1-based) of the last placement, which a later `grid` would replace.
-    let mut last_placement: Option<usize> = None;
+    script.is_file = is_file;
     for (index, (line, text)) in split_statements(&src).into_iter().enumerate() {
         let mut parts = words(&text);
         if parts.is_empty() {
@@ -2201,34 +2237,12 @@ pub fn parse(src: &str) -> Script {
                 script.notes.push(format!("{at}: {problem} (dropped)"));
                 continue;
             }
-            if op == "grid" {
-                // A valid grid replaces the list. Say so when a non-grid placement made that list;
-                // once the list is a grid, later grids replace a grid and stay silent.
-                if let Some(placed) = last_placement {
-                    let written = text.trim();
-                    let at = if is_file {
-                        format!("'{written}' (statement {}, line {line})", index + 1)
-                    } else {
-                        format!("'{written}' (statement {})", index + 1)
-                    };
-                    script.notes.push(format!(
-                        "{at}: your pattern was dropped: grid replaces the list placed by statement {placed}; put grid first"
-                    ));
-                }
-                last_placement = None;
-            } else if matches!(op.as_str(), "euclid" | "pat" | "poly" | "mix") {
-                // A placement that can place nothing (`euclid 0 8`, an empty or dropped `mix`)
-                // leaves the list as it was: a grid after it replaces the earlier list, or
-                // nothing at all, and must not claim that empty statement placed a list.
-                if placement_adds_grains(&op, &parts) {
-                    last_placement = Some(index + 1);
-                }
-            }
             script.statements.push(Stmt {
                 number: index + 1,
                 line,
                 op,
                 args: parts,
+                written: text.trim().to_string(),
             });
         } else {
             // Name the statement as written; a multi-line script also gets its line number.
@@ -3094,94 +3108,79 @@ mod tests {
 
     #[test]
     fn grid_after_a_placement_replaces_it_and_says_so() {
-        let late = parse("pat tresillo | grid 1");
+        // The note is raised when the grid runs, so it knows whether a list is actually there.
+        let notes = |src: &str| {
+            let script = parse(src);
+            let (_, run) = evaluate_with_notes(&script, 500.0, 8000.0, &[]);
+            script.notes.into_iter().chain(run).collect::<Vec<String>>()
+        };
+        let late = notes("pat tresillo | grid 1");
         assert_eq!(
-            late.notes.len(),
+            late.len(),
             1,
             "a grid after a placement must say it replaces the list"
         );
-        assert!(late.notes[0].contains("your pattern was dropped"));
-        assert!(late.notes[0].contains("grid replaces the list placed by statement 1"));
-        assert!(late.notes[0].contains("put grid first"));
+        assert!(late[0].contains("your pattern was dropped"));
+        assert!(late[0].contains("grid replaces the list placed by statement 1"));
+        assert!(late[0].contains("put grid first"));
         // The grid statement itself still runs (it replaces the list), so the note must not say the grid is dropped.
-        assert!(!late.notes[0].contains("(dropped)"));
-        assert!(parse("grid 1 | pat tresillo").notes.is_empty());
-        assert!(parse("grid 1 | grid 2 | pat tresillo").notes.is_empty());
+        assert!(!late[0].contains("(dropped)"));
+        assert!(notes("grid 1 | pat tresillo").is_empty());
+        assert!(notes("grid 1 | grid 2 | pat tresillo").is_empty());
         // A transform between two grids is also silent, like grid | grid: the later grid replaces
         // the whole list, so `grid 2 | pick onset | grid 3` is identical to `grid 3`.
-        assert!(parse("grid 2 | pick onset | grid 3")
-            .notes
+        assert!(notes("grid 2 | pick onset | grid 3")
             .iter()
             .all(|n| !n.contains("grid replaces")));
         // A dropped pattern placed nothing, so a grid after it has nothing to replace.
-        assert!(parse("pat nosuchpattern | grid 1")
-            .notes
+        assert!(notes("pat nosuchpattern | grid 1")
             .iter()
             .all(|n| !n.contains("grid replaces")));
         // A mix layer is a placement too: a grid after it drops the mixed grains with the same note.
-        let mixed = parse("mix \"pat tresillo\" | grid 1");
-        assert_eq!(mixed.notes.len(), 1, "{:?}", mixed.notes);
-        assert!(mixed.notes[0].contains("your pattern was dropped"));
-        assert!(mixed.notes[0].contains("grid replaces the list placed by statement 1"));
+        let mixed = notes("mix \"pat tresillo\" | grid 1");
+        assert_eq!(mixed.len(), 1, "{:?}", mixed);
+        assert!(mixed[0].contains("your pattern was dropped"));
+        assert!(mixed[0].contains("grid replaces the list placed by statement 1"));
         // A malformed mix placed nothing, so it earns no replacement note.
-        assert!(parse("mix pat | grid 1")
-            .notes
+        assert!(notes("mix pat | grid 1")
             .iter()
             .all(|n| !n.contains("grid replaces")));
         // The second grid replaces a grid, not the pattern, so it is silent.
-        let twice = parse("pat tresillo | grid 1 | grid 2");
-        assert_eq!(twice.notes.len(), 1, "{:?}", twice.notes);
-        assert!(twice.notes[0].contains("'grid 1' (statement 2)"));
+        let twice = notes("pat tresillo | grid 1 | grid 2");
+        assert_eq!(twice.len(), 1, "{:?}", twice);
+        assert!(twice[0].contains("'grid 1' (statement 2)"));
         // A dropped grid or placement is not a replacement: only the drop note appears.
-        assert!(parse("pat tresillo | grid 0")
-            .notes
+        assert!(notes("pat tresillo | grid 0")
             .iter()
             .all(|n| !n.contains("grid replaces")));
-        assert!(parse("grid 1 | euclid bad | grid 2")
-            .notes
+        assert!(notes("grid 1 | euclid bad | grid 2")
             .iter()
             .all(|n| !n.contains("grid replaces")));
-        assert!(parse("grid 1 | poly bad | grid 2")
-            .notes
+        assert!(notes("grid 1 | poly bad | grid 2")
             .iter()
             .all(|n| !n.contains("grid replaces")));
         // A dropped placement between a pattern and a grid does not hide the pattern statement.
-        let between = parse("pat tresillo | euclid bad | grid 1");
+        let between = notes("pat tresillo | euclid bad | grid 1");
         assert!(between
-            .notes
             .iter()
             .any(|n| n.contains("grid replaces the list placed by statement 1")));
-        // A placement that places nothing (a zero-hit euclid, an empty or dropped mix) has no
-        // list to replace: a grid after it stays silent, or names the earlier list that is
-        // really replaced.
+        // A placement that leaves the list empty (a zero-hit euclid, a mute that took every
+        // grain, an empty or dropped mix) has no list to replace: a grid after it stays silent.
         for silent in [
             "euclid 0 8 | grid 1",
             "mix \"\" | grid 1",
             "mix \"bogus 1\" | grid 1",
             "mix \"euclid 0 8\" | grid 1",
+            "pat tresillo | euclid 0 8 | grid 1",
+            "pat x... | mute 1 | grid 1",
+            "grid 2 | mute 1,2 | grid 1",
         ] {
             assert!(
-                parse(silent)
-                    .notes
-                    .iter()
-                    .all(|n| !n.contains("grid replaces")),
+                notes(silent).iter().all(|n| !n.contains("grid replaces")),
                 "{silent}: {:?}",
-                parse(silent).notes
+                notes(silent)
             );
         }
-        let earlier = parse("pat tresillo | euclid 0 8 | grid 1");
-        assert!(
-            earlier
-                .notes
-                .iter()
-                .any(|n| n.contains("grid replaces the list placed by statement 1")),
-            "{:?}",
-            earlier.notes
-        );
-        assert!(parse("grid 1 | euclid 0 8 | grid 2")
-            .notes
-            .iter()
-            .all(|n| !n.contains("grid replaces")));
     }
 
     #[test]

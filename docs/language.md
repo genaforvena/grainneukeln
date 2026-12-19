@@ -193,9 +193,11 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   statement of its own (`grid 1 fill` works; a bare `fill` is dropped with "unknown operator 'fill'"). A script with `slice` and no placement uses a
   filled two-beat grid.
   A `grid` after another placement replaces its grains and reports that in a note that starts with
-  `your pattern was dropped`. A placement that places nothing (`euclid 0 8`, an empty or dropped
-  `mix`) has no list to replace, so a grid after it is silent; if an earlier placement did make a
-  list, the note names that earlier statement instead.
+  `your pattern was dropped` when the list it replaces is non-empty. A placement that leaves the
+  list empty (`euclid 0 8`, a `pat` whose hits fall past the source, a `mute` that took every
+  grain, an empty or dropped `mix` with no earlier list) has no list to replace, so a grid after
+  it is silent; if an earlier placement's list is still there (a `mix` that adds nothing to it),
+  the note names that earlier statement.
   A later `grid` also replaces an earlier `grid` silently (no note: both are `grid`): `grid 2 | grid 4` is
   byte-identical to `grid 4` (checked on the 120 BPM click: sha256 6d838efe…, 6 grains). Transforms in
   between do not change that: `grid 2 | pick onset | grid 3` is also silent and its grain log is

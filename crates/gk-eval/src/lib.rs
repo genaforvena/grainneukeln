@@ -279,9 +279,11 @@ fn mute_removed_everything(
                 line: s.line,
                 op: s.op.clone(),
                 args: s.args.clone(),
+                written: s.written.clone(),
             })
             .collect(),
         notes: Vec::new(),
+        is_file: script.is_file,
     };
     !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, onsets).is_empty()
 }
