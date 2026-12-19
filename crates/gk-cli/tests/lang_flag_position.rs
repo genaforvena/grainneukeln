@@ -168,6 +168,50 @@ fn record_refuses_empty_out_dump_and_script_before_recording() {
 }
 
 #[test]
+fn record_missing_out_or_script_is_refused_before_recording() {
+    let dir = std::env::temp_dir().join(format!("gk-record-usage-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let cases: &[(&str, &[&str])] = &[
+        ("missing OUT after -e", &["--record", "0.1", "-e", "grid 2"]),
+        (
+            "missing OUT after run",
+            &["--record", "0.1", "run", "tresillo.gk"],
+        ),
+        ("missing script and OUT", &["--record", "0.1", "-e"]),
+    ];
+    for (tag, args) in cases {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(Stdio::null())
+            .args(*args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            err.contains("usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav"),
+            "{tag}: {err}"
+        );
+        assert!(
+            !err.contains("Recording"),
+            "{tag}: must fail before announcing a recording: {err}"
+        );
+        assert!(
+            !dir.join("recordings").exists(),
+            "{tag}: must not create a take directory"
+        );
+        assert_eq!(
+            std::fs::read_dir(&dir).expect("list dir").count(),
+            0,
+            "{tag}: must not create output files"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn script_flag_after_positionals_names_the_real_fix() {
     for args in [
         &["song.wav", "out.wav", "-e", "grid"][..],

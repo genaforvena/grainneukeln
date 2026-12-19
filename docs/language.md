@@ -443,7 +443,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
 - An empty SOURCE, OUT, OUTDIR or `--dump-grains` path is refused with exit 2 before anything is
   written (`SOURCE is empty: ...`, `OUT is empty: ...`, `OUTDIR is empty: ...`,
   `--dump-grains needs a PATH`), so an empty argument never writes hidden `.wav`/`.mp3` files in
-  the current folder or searches for an empty string. `gk --record` refuses an empty OUT,
+  the current folder or searches for an empty string. `gk --record` refuses an empty or missing OUT
+  (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
   `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin) before
   opening the mic or creating `recordings/`. A missing OUT name with a trailing separator
   (`newdir/`) writes `newdir.wav`/`newdir.mp3`; an existing folder still gets `out.wav`/`out.mp3`

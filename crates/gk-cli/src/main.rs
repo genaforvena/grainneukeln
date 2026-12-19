@@ -219,7 +219,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             [m, script, out] if m == "-e" || m == "run" => {
                 (m.as_str(), script.as_str(), out.as_str())
             }
-            [script, out] => {
+            // `-e` and `run` are the command words, never a shorthand script: `--record -e SCRIPT`
+            // or `--record run FILE` is missing OUT and must not open the mic with SCRIPT as OUTPUT.
+            [script, out] if script != "-e" && script != "run" => {
                 let mode = if script == "-" || script.ends_with(".gk") {
                     "run"
                 } else {
