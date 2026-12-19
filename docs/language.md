@@ -94,11 +94,12 @@ euclid 3 8
 **Numbers are bare (decided, answers LANGUAGE #1099).** `slice 250` is 250 ms, `env 8` is an 8 % taper,
 `seed 42` is a plain integer. `/2` and `*2` are beat fractions (half a beat, twice a beat). The bare number is the form
 to write: `slice 400` and `env 12`. The program also accepts the suffixes `slice 400ms` and
-`env 12%`, so an old habit runs as meant. The docs do not promise them: write the bare number.
+`env 12%`, so an old habit runs as meant; the suffix is attached, and `slice 400 ms` or `env 12 %` is
+dropped with a note to attach it. The docs do not promise them: write the bare number.
 A malformed `slice` (`slice 250%`, `slice 0`, `slice 250 env 200`) is dropped with a note that says the slice is
 unchanged (before this it was dropped silently, novice finding 2026-12-10). Extra words after a complete slice
-(`slice /2 grid 2`) are two statements missing a separator, and the note says to write `slice /2 | grid 2` or put
-them on separate lines.
+followed by another operator (`slice /2 grid 2`) are two statements missing a separator, and the note says to write
+`slice /2 | grid 2` or put them on separate lines; other extra words (`slice 250 foo`) get the ordinary form note.
 A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clamped to the source's length, so it
 plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
 note (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed but the grains kept the huge

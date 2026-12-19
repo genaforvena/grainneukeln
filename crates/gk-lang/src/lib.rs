@@ -2258,13 +2258,30 @@ fn slice_argument_note(args: &[String]) -> String {
             }
         }
     }
-    // A valid slice setting followed by more words (`slice /2 grid 2`, `slice /2 env 40 grid 2`)
+    // A suffix is attached to its number: `slice 250ms`, `env 12%`; a space is not a statement.
+    if args.len() == 2 && args[1] == "ms" && parse_slice(&args[..1], 1000.0).is_some() {
+        return "write the 'ms' suffix attached: slice 250ms (not slice 250 ms); put slice before grid so it sets the grain length; the slice is unchanged"
+            .into();
+    }
+    if args.len() == 4
+        && args[1] == "env"
+        && args[3] == "%"
+        && parse_slice(&args[..3], 1000.0).is_some()
+    {
+        return "write the '%' suffix attached: env 12% (not env 12 %); put slice before grid so it sets the grain length; the slice is unchanged"
+            .into();
+    }
+    // A valid slice setting followed by another operator (`slice /2 grid 2`, `slice /2 env 40 grid 2`)
     // is two statements typed without a separator: name the real fix (novice bot finding #2812).
-    let has_extra = if args.get(1).is_some_and(|w| w == "env") {
-        args.len() > 3 && parse_slice(&args[..3], 1000.0).is_some()
+    // Extra words that are not an operator (`slice 250 foo`) get the ordinary form note below.
+    let (complete, extra) = if args.get(1).is_some_and(|w| w == "env") {
+        (args.get(..3), args.get(3))
     } else {
-        args.len() > 1 && parse_slice(&args[..1], 1000.0).is_some()
+        (args.get(..1), args.get(1))
     };
+    let has_extra = extra
+        .is_some_and(|w| OPERATORS.contains(&w.as_str()) || SETTINGS.contains(&w.as_str()))
+        && complete.is_some_and(|prefix| parse_slice(prefix, 1000.0).is_some());
     if has_extra {
         return "slice is one statement: separate statements with '|' or a newline (e.g. 'slice /2 | grid 2'); put slice before grid so it sets the grain length; the slice is unchanged"
             .into();
@@ -4353,6 +4370,32 @@ mod tests {
             assert!(s.notes[0].starts_with(statement), "{script}: {:?}", s.notes);
             assert!(
                 s.notes[0].contains("separate statements with '|' or a newline"),
+                "{script}: {:?}",
+                s.notes
+            );
+        }
+        // A suffix with a space says to attach it; an extra non-operator word keeps the form note.
+        let s = parse("slice 250 ms | grid 2");
+        assert!(
+            s.notes[0].contains("write the 'ms' suffix attached: slice 250ms"),
+            "{:?}",
+            s.notes
+        );
+        let s = parse("slice 250 env 12 % | grid 2");
+        assert!(
+            s.notes[0].contains("write the '%' suffix attached: env 12%"),
+            "{:?}",
+            s.notes
+        );
+        for script in ["slice 250 foo | grid 2", "slice /2 40 | grid 2"] {
+            let s = parse(script);
+            assert!(
+                s.notes[0].contains("slice takes a length in ms"),
+                "{script}: {:?}",
+                s.notes
+            );
+            assert!(
+                !s.notes[0].contains("separate statements"),
                 "{script}: {:?}",
                 s.notes
             );
