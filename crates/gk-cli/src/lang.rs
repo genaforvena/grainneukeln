@@ -22,6 +22,17 @@ const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script pe
 const REPL_HELP: &str =
     "REPL commands: :help (this list), :q or :quit (quit), :stop (silence the preview)";
 
+/// Name unexpected positional words instead of printing the bare usage line. `after` is the
+/// positional they followed (`OUT` or `OUTDIR`), `shape` says what the command takes.
+pub(crate) fn extra_words(after: &str, shape: &str, extras: &[String]) -> String {
+    let quoted: Vec<String> = extras.iter().map(|w| format!("'{w}'")).collect();
+    let noun = if quoted.len() == 1 { "word" } else { "words" };
+    format!(
+        "unexpected extra {noun} after {after}: {} ({shape})",
+        quoted.join(", ")
+    )
+}
+
 /// Read one REPL line: LF, CRLF and a lone CR all end a line, like the statement splitter does
 /// for script files and stdin. A CRLF leaves the LF as an empty next line, which the REPL skips.
 fn read_repl_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>> {
@@ -197,11 +208,13 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         } else if positional.len() > 3 {
             // An unquoted script (`gk -e grid 1 src.wav out.wav`) or an extra output/path word
             // lands here; the bare usage line did not name the extra word or the quoting rule.
-            let extras: Vec<String> = positional[3..].iter().map(|w| format!("'{w}'")).collect();
-            let noun = if extras.len() == 1 { "word" } else { "words" };
             eprintln!(
-                "unexpected extra {noun} after OUT: {} (gk takes one SOURCE and one OUT; a script with spaces must be quoted, e.g. gk -e 'grid 1 | pat x...' SOURCE OUT.wav)",
-                extras.join(", ")
+                "{}",
+                extra_words(
+                    "OUT",
+                    "gk takes one SOURCE and one OUT; a script with spaces must be quoted, e.g. gk -e 'grid 1 | pat x...' SOURCE OUT.wav",
+                    &positional[3..]
+                )
             );
         } else {
             eprintln!("{usage}");
@@ -375,7 +388,18 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         rest.push(a);
     }
     let [src, outdir] = rest.as_slice() else {
-        eprintln!("{USAGE_REPL}");
+        if rest.len() > 2 {
+            eprintln!(
+                "{}",
+                extra_words(
+                    "OUTDIR",
+                    "gk repl takes one SOURCE and one OUTDIR",
+                    &rest[2..].iter().map(|w| w.to_string()).collect::<Vec<_>>()
+                )
+            );
+        } else {
+            eprintln!("{USAGE_REPL}");
+        }
         return ExitCode::from(2);
     };
     if src.is_empty() {

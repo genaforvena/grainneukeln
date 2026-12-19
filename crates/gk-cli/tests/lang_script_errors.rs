@@ -126,6 +126,24 @@ fn extra_words_after_out_are_named_with_the_quoting_rule() {
     assert_eq!(code, Some(2), "{err}");
     assert!(err.contains("unexpected extra words after OUT:"), "{err}");
     assert!(err.contains("src.wav") && err.contains("out.wav"), "{err}");
+
+    let (code, err) = run("extra-repl", &["repl", "takes"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("unexpected extra word after OUTDIR:")
+            && err.contains("gk repl takes one SOURCE and one OUTDIR"),
+        "{err}"
+    );
+    assert!(!err.contains("usage:"), "{err}");
+
+    let (code, err) = run("extra-lib", &["lib", "a.wav"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("unexpected extra word after OUT:")
+            && err.contains("gk lib takes one SOURCE and one OUT.wav"),
+        "{err}"
+    );
+    assert!(!err.contains("usage:"), "{err}");
 }
 
 #[test]

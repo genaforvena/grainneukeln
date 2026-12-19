@@ -135,7 +135,7 @@ Example:
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (the same holds with `--record`: `gk --record -e - OUT.wav` and `gk --record run - OUT.wav` read the script before the mic opens, so a bad script refuses before a take is recorded)
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
-Extra words after OUT (`gk -e 'grid 1' SOURCE OUT extra`) are refused with exit 2 and name the extra words plus the quoting rule (`unexpected extra word after OUT: 'extra' ...; a script with spaces must be quoted`), instead of printing only the bare usage line; an unquoted script with spaces (`gk -e grid 1 SOURCE OUT`) lands there too.
+Extra words past the expected positionals (`gk -e 'grid 1' SOURCE OUT extra`, `gk run FILE SOURCE OUT extra`, `gk repl SOURCE OUTDIR extra`, `gk lib SOURCE OUT extra`) are refused with exit 2 and name the extra words (`unexpected extra word after OUT: 'extra' ...; gk takes one SOURCE and one OUT` or `after OUTDIR` for `gk repl`), instead of printing only the bare usage line; for `gk -e`/`gk run` an unquoted script with spaces (`gk -e grid 1 SOURCE OUT`) lands there too and the message says a script with spaces must be quoted.
 `--` ends options in `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`: every word after it is taken as a
 positional path or script word, even one that starts with `-` (`gk -e 'grid 2' -- --song.wav --out.wav`),
 and in `gk --record` a `-e`/`run` after `--` is not the command word (so `gk --record 1 -- -e 'grid 2' out.wav`

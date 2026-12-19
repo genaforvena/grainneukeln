@@ -311,7 +311,14 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     let (source, out) = match positional.as_slice() {
         [source, out] => (source.clone(), out.clone()),
         _ if list_inputs => (String::new(), String::new()),
-        _ => return Err(USAGE.to_string()),
+        [] | [_] => return Err(USAGE.to_string()),
+        [_, _, extras @ ..] => {
+            return Err(crate::lang::extra_words(
+                "OUT",
+                "gk lib takes one SOURCE and one OUT.wav",
+                extras,
+            ))
+        }
     };
     if !list_inputs {
         if source.is_empty() {
