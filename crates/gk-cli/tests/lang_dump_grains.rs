@@ -384,6 +384,64 @@ fn a_folder_style_grain_log_path_is_refused_before_audio_is_written() {
 }
 
 #[test]
+fn dot_folder_spellings_of_a_grain_log_are_refused_before_audio_is_written() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-dot-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let missing = dir.join("missing");
+    for suffix in [".", ".."] {
+        let out = dir.join("out.wav");
+        let mp3 = dir.join("out.mp3");
+        std::fs::write(&out, b"keep wav").expect("write existing WAV");
+        std::fs::write(&mp3, b"keep mp3").expect("write existing MP3");
+        let log = PathBuf::from(format!("{}/{suffix}", missing.display()));
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .arg("-e")
+            .arg("grid 1 | pat tresillo")
+            .arg(&src)
+            .arg(&out)
+            .arg("--dump-grains")
+            .arg(&log)
+            .output()
+            .expect("the CLI runs");
+        assert_eq!(run.status.code(), Some(3), "{suffix}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            stderr.contains("cannot write grain log") && stderr.contains("names a folder"),
+            "{suffix}: the error must explain the folder path: {stderr:?}"
+        );
+        assert_eq!(
+            std::fs::read(&out).expect("existing WAV remains"),
+            b"keep wav",
+            "{suffix}: must not overwrite the old WAV"
+        );
+        assert_eq!(
+            std::fs::read(&mp3).expect("existing MP3 remains"),
+            b"keep mp3",
+            "{suffix}: must not overwrite the old MP3"
+        );
+        assert!(
+            !missing.exists(),
+            "{suffix}: a refused grain log must not create its folder"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("list dir")
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".gk-tmp-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "{suffix}: no temp files left: {leftovers:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_failed_audio_write_keeps_an_existing_grain_log() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("gk-lang-dump-keep-log-{}", std::process::id()));

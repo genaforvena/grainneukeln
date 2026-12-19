@@ -118,7 +118,7 @@ The first L3 step runs: `gk -e 'SCRIPT' SOURCE OUT.wav` evaluates a one-line scr
 runs a script file; both write OUT.wav and OUT.mp3 and print a note for each dropped statement, before the `wrote ...` summary so the note is not hidden under a success line (novice PROGRAM #2732). An OUT ending in `.wav` or `.mp3` keeps that name for the matching file and replaces the extension for the other (`friend.mp3` gives `friend.mp3` and `friend.wav`); an OUT that is an existing folder gets `out.wav` and `out.mp3` inside it; any other OUT name gets the two extensions. A missing output folder is created automatically. Add
 `--dump-grains PATH` to either to write the edit list as `place_ms source_ms reversed` lines (the grid modes' columns),
 which is what the golden files in `tests/reference/gk_lang_*_golden.tsv` are diffed against. A missing folder
-for the grain log is created, and a grain-log path ending in a folder separator (`--dump-grains dumps/`) is refused before any audio is written or replaced because it names a folder, not a file (write `dumps/log.tsv`); a second `--dump-grains` in one command is refused with exit 2 (one log per run).
+for the grain log is created, and a grain-log path naming a folder (`--dump-grains dumps/`, `dumps/.`, `dumps/..`, `.` or `..`), an existing directory, or a path under a file is refused before any audio is written or replaced because it names a folder, not a file (write `dumps/log.tsv`); `gk --record` applies the same check before opening the mic. A second `--dump-grains` in one command is refused with exit 2 (one log per run).
 The WAV and MP3 are written to hidden staging files beside the targets and moved into place only after both
 encodings succeed; existing targets are moved aside first and restored if the second move fails (for example
 a locked WAV on Windows), so a blocked path names that path and neither file is replaced (exit 3).
@@ -456,9 +456,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `--dump-grains needs a PATH`), so an empty argument never writes hidden `.wav`/`.mp3` files in
   the current folder or searches for an empty string. `gk --record` refuses an empty or missing OUT
   (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
-  `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin), and any
+  `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin), any
   script/OUT/`--dump-grains` collision (`refusing to overwrite the script ...`,
-  `refusing to overwrite the output ...`), before opening the mic or creating `recordings/`. A non-empty script whose surviving statements cannot
+  `refusing to overwrite the output ...`), and a grain-log path that names a folder, an existing
+  directory or a path under a file (exit 3, `cannot write grain log ...`), before opening the mic
+  or creating `recordings/`. A non-empty script whose surviving statements cannot
   place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`,
   a placement that empties itself like `pat x... | mute 1` or `grid 2 | mute 1`, or a `slice`
   after such a placement — a `slice` fills the implicit grid only when no placement statement

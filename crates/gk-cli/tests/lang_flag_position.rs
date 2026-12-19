@@ -323,6 +323,58 @@ fn record_refuses_script_output_collisions_before_recording() {
 }
 
 #[test]
+fn record_refuses_a_folder_style_grain_log_before_recording() {
+    let dir = std::env::temp_dir().join(format!("gk-record-log-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("dumps")).expect("temp dir");
+    let cases = [
+        (
+            "trailing separator",
+            format!("{}/", dir.join("newdumps").display()),
+        ),
+        (
+            "dot suffix",
+            format!("{}/.", dir.join("newdumps").display()),
+        ),
+        (
+            "existing directory",
+            dir.join("dumps").to_string_lossy().into_owned(),
+        ),
+    ];
+    for (tag, log) in &cases {
+        let out = dir.join("take.wav");
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(Stdio::null())
+            .args(["--record", "0.1", "-e", "grid 2"])
+            .arg(&out)
+            .args(["--dump-grains", log])
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(3), "{tag}: {run:?}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            err.contains("cannot write grain log"),
+            "{tag}: must name the grain log: {err}"
+        );
+        assert!(
+            !err.contains("Recording"),
+            "{tag}: must fail before announcing a recording: {err}"
+        );
+        assert!(
+            !dir.join("recordings").exists(),
+            "{tag}: must not create a take directory"
+        );
+        assert!(
+            !dir.join("newdumps").exists(),
+            "{tag}: must not create the suggested folder"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn record_missing_out_or_script_is_refused_before_recording() {
     let dir = std::env::temp_dir().join(format!("gk-record-usage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -241,6 +241,14 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             eprintln!("--dump-grains needs a PATH");
             return ExitCode::from(2);
         }
+        // A grain log that names a folder or an existing directory (or sits under a file) can
+        // only fail after the take; refuse it before opening the mic, like the empty path above.
+        if let Some(log) = opts.dump_grains.as_deref() {
+            if let Err((code, msg)) = gk_cli::lang::preflight_grain_log(Path::new(log)) {
+                eprintln!("{msg}");
+                return ExitCode::from(code);
+            }
+        }
         // `run -` reads the script from stdin; read it here and pass the text inline so the
         // evaluator does not wait for a second EOF, and an empty script is refused before the take.
         let (run_mode, script_arg, check_text) = if mode == "-e" {

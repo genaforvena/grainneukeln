@@ -711,11 +711,13 @@ pub(crate) fn write_wav_mp3_and_dump(
     Ok((wav, summary))
 }
 
-/// Create the log's parent directory and write its content to a hidden sibling, so a blocked
-/// log path fails before any audio is written or replaced.
-fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> {
+/// Refuse grain-log paths that can only fail after audio is written: a folder spelling
+/// (`dumps/`, `dumps/.`, `dumps/..`, `.`, `..`), an existing directory, or a parent that is a
+/// file. Callers stage the log before audio (`stage_grain_log`) and `gk --record` calls this
+/// before opening the mic, so a doomed log never costs a take or replaces existing audio.
+pub fn preflight_grain_log(path: &Path) -> Result<(), (u8, String)> {
+    let shown = path.display();
     if ends_with_separator(path) {
-        let shown = path.display();
         return Err((
             3,
             format!(
@@ -723,6 +725,41 @@ fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> 
             ),
         ));
     }
+    if names_a_folder(path) {
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write grain log {shown}: it names a folder, not a file; write a file path such as log.tsv"
+            ),
+        ));
+    }
+    if path.is_dir() {
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write grain log {shown}: {}",
+                gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
+            ),
+        ));
+    }
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Some(blocker) = first_file_component(dir) {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write grain log {shown}: {} is a file, not a folder; remove it or choose another path",
+                    blocker.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Create the log's parent directory and write its content to a hidden sibling, so a blocked
+/// log path fails before any audio is written or replaced.
+fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> {
+    preflight_grain_log(path)?;
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {
             let why = match first_file_component(dir) {
@@ -741,16 +778,6 @@ fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> 
                 format!("UNKNOWN: cannot write grain log {}: {why}", path.display()),
             ));
         }
-    }
-    if path.is_dir() {
-        return Err((
-            3,
-            format!(
-                "UNKNOWN: cannot write grain log {}: {}",
-                path.display(),
-                gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
-            ),
-        ));
     }
     let tmp = temp_sibling(path);
     if let Err(e) = fs::write(&tmp, content) {
@@ -948,7 +975,16 @@ fn restore_target(target: &Path, backup: &Path, existed: bool) {
 
 fn ends_with_separator(path: &Path) -> bool {
     let s = path.as_os_str().to_string_lossy();
-    s.ends_with('/') || (cfg!(windows) && s.ends_with('\\'))
+    s.chars().last().is_some_and(std::path::is_separator)
+}
+
+/// True when the path as written ends in `.` or `..` or has no file name (a folder spelling
+/// such as `dumps/.`, `dumps/..`, `.` or `..`); trailing separators are handled separately so
+/// they keep their own message.
+fn names_a_folder(path: &Path) -> bool {
+    let s = path.as_os_str().to_string_lossy();
+    let last = s.rsplit(std::path::is_separator).next().unwrap_or("");
+    last == "." || last == ".." || path.file_name().is_none()
 }
 
 /// A hidden staging name beside `target` for the all-or-nothing audio write.
