@@ -208,14 +208,21 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // `gk --record [SECONDS] -e 'SCRIPT' OUT.wav`: the take becomes SOURCE and the script runs over it.
     // Checked before the `-e` ordering hint: this command contains `-e` and is not misplaced.
     if let Some(secs) = opts.record {
-        let pos = positional_words(words);
+        let entries = positional_entries(words);
+        let pos: Vec<String> = entries.iter().map(|(_, w)| w.clone()).collect();
+        // Every word after `--` is positional data, so a first positional `-e` or `run` there is
+        // a script word, not the command word (and never opens the mic by surprise).
+        let command_after_dash = words
+            .iter()
+            .position(|w| w == "--")
+            .is_some_and(|d| entries.first().is_some_and(|(i, _)| *i > d));
         let (mode, script, out) = match pos.as_slice() {
-            [m, script, out] if m == "-e" || m == "run" => {
+            [m, script, out] if !command_after_dash && (m == "-e" || m == "run") => {
                 (m.as_str(), script.as_str(), out.as_str())
             }
             // `-e` and `run` are the command words, never a shorthand script: `--record -e SCRIPT`
             // or `--record run FILE` is missing OUT and must not open the mic with SCRIPT as OUTPUT.
-            [script, out] if script != "-e" && script != "run" => {
+            [script, out] if command_after_dash || (script != "-e" && script != "run") => {
                 let mode = if script == "-" || script.ends_with(".gk") {
                     "run"
                 } else {

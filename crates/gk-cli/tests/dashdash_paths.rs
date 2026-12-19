@@ -153,3 +153,36 @@ fn unknown_flag_before_double_dash_is_still_refused() {
     assert!(err.contains("unknown flag --bogus"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn record_does_not_take_a_command_word_from_after_double_dash() {
+    let dir = temp_dir("recorddash");
+    // `--record 1 -- -e 'grid 2' take.wav`: `-e` is positional data after `--`, so this is three
+    // positional words (usage), not the `--record -e SCRIPT OUT` form. It used to open the mic.
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&dir)
+        .args(["--record", "0.1", "--", "-e", "grid 2", "take.wav"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("the CLI runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stdout={stdout} stderr={stderr}"
+    );
+    assert!(
+        stderr.contains("usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav"),
+        "{stderr}"
+    );
+    assert!(
+        !stdout.contains("Recording"),
+        "must refuse before opening the mic: {stdout}"
+    );
+    assert!(
+        !dir.join("recordings").exists(),
+        "no take directory is created for a usage error"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

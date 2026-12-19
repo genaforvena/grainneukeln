@@ -129,8 +129,10 @@ Example:
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (the same holds with `--record`: `gk --record -e - OUT.wav` and `gk --record run - OUT.wav` read the script before the mic opens, so a bad script refuses before a take is recorded)
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
-`--` ends options in `gk -e`, `gk run`, `gk repl` and `gk lib`: every word after it is taken as a
-positional path, even one that starts with `-` (`gk -e 'grid 2' -- --song.wav --out.wav`). An
+`--` ends options in `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`: every word after it is taken as a
+positional path or script word, even one that starts with `-` (`gk -e 'grid 2' -- --song.wav --out.wav`),
+and in `gk --record` a `-e`/`run` after `--` is not the command word (so `gk --record 1 -- -e 'grid 2' out.wav`
+is a usage error, not a recording). An
 unknown flag (a word starting with `-` other than the `-` stdin placeholder) before the
 command word or before `--` is still
 refused with exit 2 (`unknown flag -x`, `unknown flag --bogus`). Flags that take no value
