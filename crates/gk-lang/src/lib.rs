@@ -2327,13 +2327,18 @@ fn slice_argument_note(args: &[String]) -> String {
         return "write the 'ms' suffix attached: slice 250ms (not slice 250 ms); the slice is unchanged"
             .into();
     }
-    if args.len() == 4
-        && args[1] == "env"
-        && args[3] == "%"
-        && parse_slice(&args[..3], 1000.0).is_some()
-    {
-        return "write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
-            .into();
+    if args.len() == 4 && args[1] == "env" && args[3] == "%" {
+        if let Ok(v) = args[2].strip_suffix('%').unwrap_or(&args[2]).parse::<i64>() {
+            if !(0..=50).contains(&v) {
+                return format!(
+                    "env is 0-50; you wrote {v} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
+                );
+            }
+        }
+        if parse_slice(&args[..3], 1000.0).is_some() {
+            return "write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
+                .into();
+        }
     }
     // A valid slice setting followed by another operator (`slice /2 grid 2`, `slice /2 env 40 grid 2`)
     // is two statements typed without a separator: name the real fix (novice bot finding #2812).
@@ -4464,6 +4469,13 @@ mod tests {
         let s = parse("slice 250 env 12 % | grid 2");
         assert!(
             s.notes[0].contains("write the '%' suffix attached: env 12%"),
+            "{:?}",
+            s.notes
+        );
+        // An out-of-range env with a spaced % names the value and the range first.
+        let s = parse("slice 250 env 80 % | grid 2");
+        assert!(
+            s.notes[0].contains("env is 0-50; you wrote 80 (try env 8%)"),
             "{:?}",
             s.notes
         );
