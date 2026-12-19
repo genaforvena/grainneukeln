@@ -505,10 +505,11 @@ pub fn render(
             continue;
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
-        if e.accent_db != 0.0 || e.gain != 1.0 {
+        if e.accent_db != 0.0 || e.gain != 1.0 || scale != 1.0 {
             // The `acc` accent (dB, the same dB-to-factor step amc uses) and the `gain` factor
             // multiply the shaped grain on the float samples so nothing is quantized twice. At
-            // gain 1.0 the accent factor is unchanged, so existing goldens stay byte-exact.
+            // gain 1.0 the accent factor is unchanged, so existing goldens stay byte-exact; a
+            // non-unit render scale still has to reach default-gain grains.
             let factor = grain_gain_factor(e, scale);
             for sample in &mut grain.samples {
                 *sample *= factor;
@@ -616,7 +617,7 @@ pub fn render_window(
             continue;
         }
         apply_taper(&mut grain.samples, ch, n, e.env_pct);
-        if e.accent_db != 0.0 || e.gain != 1.0 {
+        if e.accent_db != 0.0 || e.gain != 1.0 || scale != 1.0 {
             let factor = grain_gain_factor(e, scale);
             for sample in &mut grain.samples {
                 *sample *= factor;
@@ -829,6 +830,24 @@ mod tests {
             mixed.samples[..2],
             [20.0 * 1.0 + 30.0 * 0.25, 21.0 + 31.0 * 0.25]
         );
+    }
+
+    #[test]
+    fn a_default_gain_grain_is_scaled_by_the_render_scale_too() {
+        // `gain 2` sets the common scale to 0.5; a neighboring default-gain grain must get that
+        // 0.5 factor as well, or the relative balance between the layers is wrong.
+        let src = ramp(100);
+        let mut gain2 = edit(0, 20, 2, false);
+        gain2.gain = 2.0;
+        let plain = edit(10, 30, 2, false);
+        let mut notes = Vec::new();
+        let out = render(&src, &[gain2, plain], None, &mut notes).expect("within the limit");
+        assert_eq!(out.samples[..2], [20.0, 21.0]);
+        assert_eq!(out.samples[10..12], [15.0, 15.5]);
+        let win =
+            render_window(&src, &[gain2, plain], None, 20, &mut notes).expect("within the limit");
+        assert_eq!(win.samples[..2], [20.0, 21.0]);
+        assert_eq!(win.samples[10..12], [15.0, 15.5]);
     }
 
     #[test]
