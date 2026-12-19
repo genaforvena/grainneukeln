@@ -655,10 +655,19 @@ pub fn preflight_record_dir(dir: &Path) -> Result<(), String> {
 /// other path that names a file as a folder.
 pub fn preflight_out(out: &str) -> Result<(), String> {
     let path = Path::new(out);
-    if !ends_with_separator(path) {
+    if !ends_with_separator(path) && !names_a_folder(path) {
         return Ok(());
     }
-    let trimmed = out.trim_end_matches(std::path::is_separator);
+    // Drop the trailing folder-style part (`out.wav/`, `out.wav/.`, `out.wav/..`) so the folder
+    // it names is checked for a file or broken symlink in the way.
+    let trimmed = if ends_with_separator(path) {
+        out.trim_end_matches(std::path::is_separator)
+    } else {
+        match out.rfind(std::path::is_separator) {
+            Some(i) => &out[..i],
+            None => "",
+        }
+    };
     if trimmed.is_empty() {
         return Ok(());
     }

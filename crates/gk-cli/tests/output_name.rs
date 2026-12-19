@@ -193,6 +193,52 @@ fn out_trailing_separator_on_an_existing_file_is_refused_before_writing() {
 }
 
 #[test]
+fn out_dot_folder_spelling_on_an_existing_file_is_refused_before_writing() {
+    for (tag, suffix) in [("dot", "/."), ("dotdot", "/..")] {
+        let (dir, src) = setup(tag);
+        let victim = dir.join("victim.wav");
+        std::fs::write(&victim, b"keep me").expect("seed the file");
+        let mut raw = victim.into_os_string();
+        raw.push(suffix);
+        let out = PathBuf::from(raw);
+        let run = gk(&[
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out.as_os_str(),
+        ]);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let victim_bytes = std::fs::read(dir.join("victim.wav")).expect("victim still there");
+        let unexpected = ["out.wav", "out.mp3"].iter().any(|n| dir.join(n).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(run.status.code(), Some(2), "suffix {suffix}: {stderr}");
+        assert!(
+            stderr.contains("is a file, not a folder"),
+            "suffix {suffix} names the existing file: {stderr}"
+        );
+        assert_eq!(victim_bytes, b"keep me", "victim unchanged for {suffix}");
+        assert!(!unexpected, "no new output written for {suffix}");
+    }
+    // `gk lib` takes the same OUT path rule.
+    let (dir, src) = setup("libdotvictim");
+    let victim = dir.join("victim.wav");
+    std::fs::write(&victim, b"keep me").expect("seed the file");
+    let mut raw = victim.into_os_string();
+    raw.push("/.");
+    let out = PathBuf::from(raw);
+    let run = gk(&["lib".as_ref(), src.as_os_str(), out.as_os_str()]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let bytes = std::fs::read(dir.join("victim.wav")).expect("victim still there");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(run.status.code(), Some(2), "lib stderr: {stderr}");
+    assert!(
+        stderr.contains("is a file, not a folder"),
+        "lib names the existing file: {stderr}"
+    );
+    assert_eq!(bytes, b"keep me", "lib leaves the victim unchanged");
+}
+
+#[test]
 fn dotfile_wav_and_mp3_out_names_keep_their_name_and_swap_the_other() {
     for (out_name, wav_name, mp3_name, forbidden) in [
         (".wav", ".wav", ".mp3", ".wav.wav"),
