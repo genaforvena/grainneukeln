@@ -143,25 +143,28 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             .collect();
         return gk_cli::lib_cmd::run(&rest);
     }
-    // A leading help word right after a script command asks for that command's usage, the same
-    // way `gk lib --help` does: `gk -e --help`, `gk run --help`, `gk repl --help`. Without this,
-    // the global scan below caught the word first and printed the top-level help instead.
+    // A leading help word after a script command asks for that command's usage, the same way
+    // `gk lib --help` does: `gk -e --help`, `gk run --help`, `gk repl --help` and with global
+    // options before or between them (`gk repl --play --help`, `gk -e --low-memory --help`).
+    // Without this, the global scan below caught the word first and printed the top-level help.
+    // Words after `--` are data and never reach here (`option_words` stops at `--`).
     if matches!(command_pos.as_deref(), Some("-e" | "run" | "repl"))
         && !option_words
             .iter()
             .any(|w| w == "--record" || w.starts_with("--record="))
     {
         let start = first_positional_index(words).unwrap_or(0);
-        if words
-            .get(start + 1)
-            .is_some_and(|w| w == "-h" || w == "--help")
-        {
+        let help_after = option_words
+            .iter()
+            .skip(start + 1)
+            .any(|w| w == "-h" || w == "--help");
+        if help_after {
             let mode = words[start].as_str();
-            let rest = script_words_without(words, start);
+            let help = ["--help".to_string()];
             return if mode == "repl" {
-                gk_cli::lang::repl(&rest, None)
+                gk_cli::lang::repl(&help, None)
             } else {
-                gk_cli::lang::run(mode, &rest, None)
+                gk_cli::lang::run(mode, &help, None)
             };
         }
     }

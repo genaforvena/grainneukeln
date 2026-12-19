@@ -395,9 +395,14 @@ fn check_stretch_limits(
 }
 
 pub fn run(words: &[String]) -> ExitCode {
-    // Help is only the first word: `gk lib -- src.wav --help` puts `--help` after `--`, where every
-    // word is a literal positional path (same rule as `gk -e`, `gk run` and `gk repl`).
-    if matches!(words.first().map(String::as_str), Some("-h" | "--help")) {
+    // A help word before `--` asks for the lib usage, even after a global option (`gk --low-memory
+    // lib --help`, `gk lib --low-memory --help`); `gk lib -- --help` puts `--help` after `--`, where
+    // every word is a literal positional path (same rule as `gk -e`, `gk run` and `gk repl`).
+    if words
+        .iter()
+        .take_while(|w| w.as_str() != "--")
+        .any(|w| w == "-h" || w == "--help")
+    {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }

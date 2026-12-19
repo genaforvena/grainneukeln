@@ -575,11 +575,25 @@ fn leading_help_wins_over_command_dispatch_but_lib_help_stays_lib() {
             "{args:?}: global help expected, got {out:?}"
         );
     }
-    // `gk lib --help` still asks the lib command for its own help.
-    let run = global(&["lib", "--help"]);
-    let out = String::from_utf8_lossy(&run.stdout);
-    assert_eq!(run.status.code(), Some(0), "{out:?}");
-    assert!(out.starts_with("gk lib —"), "lib help expected: {out:?}");
+    // `gk lib --help` still asks the lib command for its own help, also after a leading or
+    // intervening global option (`--low-memory`, `--pick N`).
+    for args in [
+        ["lib", "--help"].as_slice(),
+        ["lib", "-h"].as_slice(),
+        ["--low-memory", "lib", "--help"].as_slice(),
+        ["--pick", "2", "lib", "--help"].as_slice(),
+        ["lib", "--low-memory", "--help"].as_slice(),
+    ] {
+        let run = global(args);
+        let out = String::from_utf8_lossy(&run.stdout);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(0), "{args:?}: {err}");
+        assert!(
+            out.starts_with("gk lib —"),
+            "{args:?}: lib help expected: {out:?}"
+        );
+        assert!(!err.contains("unknown flag"), "{args:?}: {err:?}");
+    }
     // `--tui` alone still names its removal.
     let run = global(&["--tui"]);
     let err = String::from_utf8_lossy(&run.stderr);
@@ -622,6 +636,30 @@ fn script_command_help_after_the_command_word_names_that_command() {
         ),
         (
             ["--low-memory", "-e", "--help"].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
+        ),
+        (
+            ["repl", "--play", "--help"].as_slice(),
+            "usage: gk repl [--play] SOURCE OUTDIR",
+        ),
+        (
+            ["repl", "--play", "-h"].as_slice(),
+            "usage: gk repl [--play] SOURCE OUTDIR",
+        ),
+        (
+            ["--play", "repl", "--help"].as_slice(),
+            "usage: gk repl [--play] SOURCE OUTDIR",
+        ),
+        (
+            ["-e", "--low-memory", "--help"].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
+        ),
+        (
+            ["run", "--low-memory", "--help"].as_slice(),
+            "usage: gk run FILE SOURCE OUT.wav",
+        ),
+        (
+            ["-e", "--dump-grains", "log.txt", "--help"].as_slice(),
             "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
         ),
     ] {
