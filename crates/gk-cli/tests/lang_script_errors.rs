@@ -532,6 +532,47 @@ fn a_single_source_names_the_missing_out_for_lib_and_repl() {
 }
 
 #[test]
+fn repl_without_arguments_names_source_and_outdir_and_keeps_play() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-repl-args-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    for (args, want_shape, want_hint) in [
+        (
+            &["repl"][..],
+            "gk repl is missing SOURCE and OUTDIR",
+            "gk repl SOURCE OUTDIR",
+        ),
+        (
+            &["repl", "--play"][..],
+            "gk repl --play is missing SOURCE and OUTDIR",
+            "gk repl --play SOURCE OUTDIR",
+        ),
+        (
+            &["repl", "--play", "song.wav"][..],
+            "gk repl SOURCE is missing OUTDIR",
+            "gk repl --play song.wav out",
+        ),
+    ] {
+        let done = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(std::process::Stdio::null())
+            .args(args)
+            .output()
+            .expect("the CLI runs");
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        let out = String::from_utf8_lossy(&done.stdout);
+        assert!(err.contains(want_shape), "{args:?}: {err}");
+        assert!(err.contains(want_hint), "{args:?}: {err}");
+        assert!(!err.contains("usage:"), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?}: {out}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_script_or_file_without_source_or_out_names_what_is_missing() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("gk-lang-err-missing-arg-{}", std::process::id()));

@@ -460,9 +460,10 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             );
         } else if rest.len() == 1 {
             let source = rest[0];
+            let play_flag = if play { "--play " } else { "" };
             eprintln!(
                 "gk repl SOURCE is missing OUTDIR: name the folder for takes after SOURCE:\n  \
-                 gk repl {source} out"
+                 gk repl {play_flag}{source} out"
             );
         } else if rest.len() > 2 {
             eprintln!(
@@ -474,7 +475,11 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                 )
             );
         } else {
-            eprintln!("{USAGE_REPL}");
+            let command = if play { "gk repl --play" } else { "gk repl" };
+            eprintln!(
+                "{command} is missing SOURCE and OUTDIR: name the audio file or URL and the folder for takes:\n  \
+                 {command} SOURCE OUTDIR"
+            );
         }
         return ExitCode::from(2);
     };
