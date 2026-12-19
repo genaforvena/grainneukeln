@@ -260,6 +260,69 @@ fn record_refuses_empty_out_dump_and_script_before_recording() {
 }
 
 #[test]
+fn record_refuses_script_output_collisions_before_recording() {
+    let dir = std::env::temp_dir().join(format!("gk-record-collide-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    // The script is named `.wav` so OUT or --dump-grains naming it would replace it.
+    std::fs::write(dir.join("s.wav"), "grid 2\n").expect("write script");
+    let cases: &[(&str, &[&str], &str)] = &[
+        (
+            "dump names OUT",
+            &[
+                "--record",
+                "0.1",
+                "-e",
+                "grid 2",
+                "take.wav",
+                "--dump-grains",
+                "take.wav",
+            ],
+            "refusing to overwrite the output",
+        ),
+        (
+            "dump names the script",
+            &[
+                "--record",
+                "0.1",
+                "run",
+                "s.wav",
+                "take2.wav",
+                "--dump-grains",
+                "s.wav",
+            ],
+            "refusing to overwrite the script",
+        ),
+        (
+            "OUT names the script",
+            &["--record", "0.1", "run", "s.wav", "s.wav"],
+            "refusing to overwrite the script",
+        ),
+    ];
+    for (tag, args, want) in cases {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(Stdio::null())
+            .args(*args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(
+            !err.contains("Recording"),
+            "{tag}: must fail before announcing a recording: {err}"
+        );
+        assert!(
+            !dir.join("recordings").exists(),
+            "{tag}: must not create a take directory"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn record_missing_out_or_script_is_refused_before_recording() {
     let dir = std::env::temp_dir().join(format!("gk-record-usage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

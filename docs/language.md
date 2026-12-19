@@ -454,8 +454,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `--dump-grains needs a PATH`), so an empty argument never writes hidden `.wav`/`.mp3` files in
   the current folder or searches for an empty string. `gk --record` refuses an empty or missing OUT
   (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
-  `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin) before
-  opening the mic or creating `recordings/`. A non-empty script whose surviving statements cannot
+  `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin), and any
+  script/OUT/`--dump-grains` collision (`refusing to overwrite the script ...`,
+  `refusing to overwrite the output ...`), before opening the mic or creating `recordings/`. A non-empty script whose surviving statements cannot
   place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`,
   a placement that empties itself like `pat x... | mute 1` or `grid 2 | mute 1`, or a `slice`
   after such a placement — a `slice` fills the implicit grid only when no placement statement

@@ -261,17 +261,9 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    if let Some(s) = script_file {
-        for target in [&wav_path, &mp3_path] {
-            if same_file(s, target) {
-                eprintln!(
-                    "refusing to overwrite the script {}: OUT {out} would write {}; choose a different output name",
-                    s.display(),
-                    target.display()
-                );
-                return ExitCode::from(2);
-            }
-        }
+    if let Err(msg) = check_script_output_conflicts(script_file, out, dump.as_deref()) {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
     }
     if let Some(d) = &dump {
         if same_file(&resolved, d) {
@@ -281,26 +273,6 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
                 d.display()
             );
             return ExitCode::from(2);
-        }
-        if let Some(s) = script_file {
-            if same_file(s, d) {
-                eprintln!(
-                    "refusing to overwrite the script {}: --dump-grains {} is the script; choose another path",
-                    s.display(),
-                    d.display()
-                );
-                return ExitCode::from(2);
-            }
-        }
-        for target in [&wav_path, &mp3_path] {
-            if same_file(target, d) {
-                eprintln!(
-                    "refusing to overwrite the output {}: --dump-grains {} names the same file; choose another path",
-                    target.display(),
-                    d.display()
-                );
-                return ExitCode::from(2);
-            }
         }
     }
     let source = match gk_audio::read_source(&resolved) {
@@ -656,6 +628,49 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
         Some(cur)
     }
     matches!((norm(a), norm(b)), (Some(x), Some(y)) if x == y)
+}
+
+/// Refuse an OUT or `--dump-grains` path that would replace the script file, or a
+/// `--dump-grains` that names the render's own WAV or MP3. `gk run` calls this before reading
+/// anything; `gk --record` calls it before opening the mic, so a doomed take is never recorded.
+pub fn check_script_output_conflicts(
+    script_file: Option<&Path>,
+    out: &str,
+    dump: Option<&Path>,
+) -> Result<(), String> {
+    let (wav_path, mp3_path) = output_paths(Path::new(out));
+    if let Some(s) = script_file {
+        for target in [&wav_path, &mp3_path] {
+            if same_file(s, target) {
+                return Err(format!(
+                    "refusing to overwrite the script {}: OUT {out} would write {}; choose a different output name",
+                    s.display(),
+                    target.display()
+                ));
+            }
+        }
+    }
+    if let Some(d) = dump {
+        if let Some(s) = script_file {
+            if same_file(s, d) {
+                return Err(format!(
+                    "refusing to overwrite the script {}: --dump-grains {} is the script; choose another path",
+                    s.display(),
+                    d.display()
+                ));
+            }
+        }
+        for target in [&wav_path, &mp3_path] {
+            if same_file(target, d) {
+                return Err(format!(
+                    "refusing to overwrite the output {}: --dump-grains {} names the same file; choose another path",
+                    target.display(),
+                    d.display()
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Level, quantise, write the WAV and its MP3, then write the optional grain log. The log is

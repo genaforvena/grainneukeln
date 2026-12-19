@@ -282,6 +282,19 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             eprintln!("{msg}");
             return ExitCode::from(2);
         }
+        let script_file = if mode == "run" && script != "-" {
+            Some(Path::new(script))
+        } else {
+            None
+        };
+        if let Err(msg) = gk_cli::lang::check_script_output_conflicts(
+            script_file,
+            out,
+            opts.dump_grains.as_deref().map(Path::new),
+        ) {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
         let take = match record_take(secs, Path::new(out), &opts) {
             Ok(path) => path,
             Err(code) => return code,
