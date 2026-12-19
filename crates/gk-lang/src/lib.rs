@@ -2244,6 +2244,24 @@ fn cut_hint(op: &str) -> Option<String> {
     Some(hint.into())
 }
 
+/// Why `slice` arguments are unusable. A numeric `env` outside 0..=50 is named with its range
+/// and value (docs/language.md: `env` takes 0-50), so the note says what to change.
+fn slice_argument_note(args: &[String]) -> String {
+    if let [_, kw, pct] = args {
+        if kw == "env" {
+            if let Ok(v) = pct.strip_suffix('%').unwrap_or(pct).parse::<i64>() {
+                if !(0..=50).contains(&v) {
+                    return format!(
+                        "env is 0-50; you wrote {v} (try env 8); put slice before grid so it sets the grain length; the slice is unchanged"
+                    );
+                }
+            }
+        }
+    }
+    "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8); put slice before grid so it sets the grain length; the slice is unchanged"
+        .into()
+}
+
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
 /// silently. `None` when the arguments are fine (or there are none to check).
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
@@ -2269,10 +2287,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         ),
         // Validity does not depend on the beat (only /N and *N scale with it), so any beat will do.
         // A bare `slice` used to be a silent no-op too.
-        "slice" if parse_slice(args, 1000.0).is_none() => Some(
-            "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT (slice 250 env 8); put slice before grid so it sets the grain length; the slice is unchanged"
-                .into(),
-        ),
+        "slice" if parse_slice(args, 1000.0).is_none() => Some(slice_argument_note(args)),
         // The evaluator reads hits and steps as two integers; anything else used to be a silent no-op.
         "euclid" if !euclid_args_parse(args) => Some(euclid_argument_note(args)),
         // A non-numeric or zero grid used to empty the list without a word; `grid` alone is 2 beats.
@@ -4302,7 +4317,16 @@ mod tests {
         assert!(s.notes[0].starts_with("'slice 250%' (statement 2): slice takes a length"));
         assert!(s.notes[0].ends_with("the slice is unchanged (dropped)"));
         assert!(s.notes[1].starts_with("'slice 0' (statement 3): slice takes"));
-        assert!(s.notes[2].starts_with("'slice 250 env 200' (statement 4): slice takes"));
+        assert!(s.notes[2].starts_with(
+            "'slice 250 env 200' (statement 4): env is 0-50; you wrote 200 (try env 8)"
+        ));
+        assert!(s.notes[2].ends_with("the slice is unchanged (dropped)"));
+        // The note names the range and the value for a bad env (novice LANGUAGE #2813).
+        let s = parse("grid 1 | slice 250 env 80");
+        assert_eq!(
+            s.notes,
+            ["'slice 250 env 80' (statement 2): env is 0-50; you wrote 80 (try env 8); put slice before grid so it sets the grain length; the slice is unchanged (dropped)"]
+        );
     }
 
     #[test]
