@@ -1,9 +1,9 @@
-# gk language: design draft (L1, rev 5)
+# gk language: reference (v1, rev 5)
 
-Status: draft, revised after oracle's skeptic review (973d480). The operators marked "written in gk-lang" below run
+Status: implemented v1 reference, revised after oracle's skeptic review (973d480). Every operator below runs
 through `gk -e`, `gk run` and `gk repl`. The legacy `amc` command line, TUI and cutter were removed on
 2026-12-16; the script language, REPL and browser build are the whole program. Decided points are marked
-**decided**; the rest are open and listed at the end.
+**decided**; the earlier open questions and their resolutions are listed at the end.
 
 ## The model
 
@@ -707,7 +707,7 @@ gk lib song.mp3 out.wav --band 20 1000 --band 1000 15000 --tempo 1.3
 Recipes that use `snap s 0.95 env 12` (the removed grind presets) map to `snap`, `stretch 0.95` and `slice ... env 12`,
 so they can be written as v1 scripts. Anything outside the list above stays on the CLI flags.
 
-## Open questions
+## Decisions (resolved open questions)
 
 Decided here (were open in rev 1): `lib` is not a v1 operator; second source is not in v1, `layer` is replaced by `mix`;
 named patterns are their own `pat` operator; `speed` (`ss` alias), `snap` and `env` are in v1 (`env` as a `slice` argument);
@@ -739,6 +739,6 @@ Resolved since rev 1:
    (`Edit::speed_milli`), so the operator goldens cover it without a log change. If a future debugging
    need appears, add a separate `--dump-edits` rather than widen the shared log.
 
-## What this draft deliberately leaves out
+## What v1 deliberately leaves out
 
 No variables, no functions, no conditionals, no loops, no live editing. A live loop is L4 at the earliest.
