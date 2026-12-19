@@ -75,9 +75,14 @@ fn unknown_flag_after_out_is_rejected_not_written() {
 
 #[test]
 fn unknown_flag_before_source_is_rejected() {
-    let (code, err) = run("bogus-first", &["-e", "grid 2", "--nope"]);
-    assert_eq!(code, Some(2), "{err}");
-    assert!(err.contains("unknown flag --nope"), "{err}");
+    for (tag, flag, want) in [
+        ("bogus-first", "--nope", "unknown flag --nope"),
+        ("short-flag", "-x", "unknown flag -x"),
+    ] {
+        let (code, err) = run(tag, &["-e", "grid 2", flag]);
+        assert_eq!(code, Some(2), "{tag}: {err}");
+        assert!(err.contains(want), "{tag}: {err}");
+    }
 }
 
 #[test]

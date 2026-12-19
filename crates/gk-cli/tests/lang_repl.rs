@@ -238,9 +238,15 @@ fn an_unknown_flag_is_rejected_before_the_source_is_read() {
     let src = dir.join("src.wav");
     write_silent_wav(&src, 44100);
     let (ok, stderr) = run_repl(cli, &["--bogus"], &src, &dir.join("out"), b"grid 2\n");
+    let (ok_short, stderr_short) = run_repl(cli, &["-x"], &src, &dir.join("out"), b"grid 2\n");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!ok, "an unknown repl flag is refused: {stderr}");
     assert!(stderr.contains("unknown flag --bogus"), "{stderr}");
+    assert!(
+        !ok_short,
+        "a single-dash repl flag is refused: {stderr_short}"
+    );
+    assert!(stderr_short.contains("unknown flag -x"), "{stderr_short}");
 }
 
 #[test]

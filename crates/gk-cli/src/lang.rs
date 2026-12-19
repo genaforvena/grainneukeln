@@ -106,9 +106,14 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
                 "the script form has no --seed flag: write `seed N` in the script, e.g. `gk -e 'seed 7 | grid 2 | pick random' SOURCE OUT.wav`"
             );
             return ExitCode::from(2);
-        } else if w.starts_with("--") {
-            // An unknown `--word` is never a file name here (novice PROGRAM #2614:
-            // `gk -e 'grid 2' sample.wav --bogus` silently wrote `--bogus.wav`).
+        } else if w == "-e" || w == "run" {
+            // A second script command is not an unknown flag: the positional check below names
+            // the one-script-per-gk rule for `gk -e 'a' -e 'b' SOURCE OUT`.
+            positional.push(w.clone());
+        } else if w.starts_with('-') && w != "-" {
+            // An unknown flag is never a file name here (novice PROGRAM #2614 for `--bogus`;
+            // `-x` used to be taken as SOURCE and searched on YouTube). `-` stays the stdin script
+            // placeholder, and after `--` every word is a positional path.
             eprintln!("unknown flag {w}\n{usage}");
             return ExitCode::from(2);
         } else {
@@ -291,7 +296,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                 play = true;
                 continue;
             }
-            if a.starts_with("--") {
+            if a.starts_with('-') && a != "-" {
                 eprintln!("unknown flag {a}\n{USAGE_REPL}");
                 return ExitCode::from(2);
             }

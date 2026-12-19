@@ -126,8 +126,9 @@ Example:
 Both also read the script from stdin when the argument is `-`: `gk -e - SOURCE OUT.wav` and `gk run - SOURCE OUT.wav`
 (checked 2026-12-12: `printf 'grid 1 | euclid 3 8\n' | gk run - …` writes the same 71 grains as the inline script).
 `--` ends options in `gk -e`, `gk run`, `gk repl` and `gk lib`: every word after it is taken as a
-positional path, even one that starts with `--` (`gk -e 'grid 2' -- --song.wav --out.wav`). An
-unknown `--flag` before `--` is still refused with exit 2.
+positional path, even one that starts with `-` (`gk -e 'grid 2' -- --song.wav --out.wav`). An
+unknown flag (a word starting with `-` other than the `-` stdin placeholder) before `--` is still
+refused with exit 2 (`unknown flag -x`, `unknown flag --bogus`).
 
 SOURCE is read as a local file when it exists or looks like a path (path prefix `./`, `/`, `~/`, a
 trailing slash, or any file extension such as `notes.txt`); a path-like source is never searched on
@@ -426,7 +427,7 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   a `pat` whose hits all start past the source says how many ms the source has, and an empty `mix`
   layer says it added no grains. Only a script with no placement left keeps the
   `add a placement (grid, euclid, pat, poly, ...)` advice.
-- A source with no beat interval (under the 1 s floor grid, or an empty beat list) says so instead of asking for a placement: `no beat was found in a 0.2 s source; nothing written` (novice PROGRAM #2615). An unknown `--flag` anywhere in the script form is rejected with `unknown flag --bogus` and exit 2, never taken as an output name (novice PROGRAM #2614).
+- A source with no beat interval (under the 1 s floor grid, or an empty beat list) says so instead of asking for a placement: `no beat was found in a 0.2 s source; nothing written` (novice PROGRAM #2615). An unknown flag (`--bogus` or `-x`) anywhere in the script form is rejected with `unknown flag …` and exit 2, never taken as an output name or a source to search for (novice PROGRAM #2614).
 - An OUT or `--dump-grains` path that would overwrite the source file is refused with exit 2 and
   nothing is written (`refusing to overwrite the source ...`): `gk -e 'grid 2' song.mp3 song.wav`
   would write `song.wav` and `song.mp3`, replacing the source MP3. A `--dump-grains` path that names
@@ -613,7 +614,7 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   (whole-track stretch). Pinned to the legacy slot grid; no true-output-start golden.
 
 OUT writes the matching WAV and MP3, refuses to overwrite the source or output, creates a missing folder,
-and rejects an unknown `--flag` with exit 2, as `gk -e` does. The global `--pick N` (which search result
+and rejects an unknown flag (`--bogus` or `-x`, a word starting with `-` other than `-`) with exit 2, as `gk -e` does. The global `--pick N` (which search result
 to use when SOURCE is a search query or URL) and `--low-memory` (accepted for compatibility, no effect)
 work in any position, before or after `lib`, as they do for `-e`, `run` and `repl`. An empty source (0 frames) is refused with
 exit 2 (`the source has no audio (0 frames) ...`) instead of writing a padded 1 ms grain; a source shorter
