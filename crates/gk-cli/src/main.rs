@@ -70,15 +70,12 @@ struct Options {
     dump_grains: Option<String>,
 }
 
-/// Whether a positional word reads as the start of a gk script rather than a file path: an
-/// operator or setting name, or text that already spans a statement (`|` or whitespace, from a
-/// quoted script or glued statements). Used only to choose the refusal hint in `main_args`.
+/// Whether a positional word is a gk script rather than a file path: it parses to at least one
+/// statement. A real filename with spaces (`my song.wav`) or `|` that does not parse stays a
+/// source. Used only to choose the refusal hint in `main_args`.
 fn looks_like_script(word: &str) -> bool {
-    if word.contains(char::is_whitespace) || word.contains('|') {
-        return true;
-    }
-    let name = word.trim();
-    gk_lang::OPERATORS.contains(&name) || gk_lang::SETTINGS.contains(&name)
+    let text = word.trim();
+    !text.is_empty() && !gk_lang::parse(text).statements.is_empty()
 }
 
 /// The whole command line. `raw` is `std::env::args()`, program name included.

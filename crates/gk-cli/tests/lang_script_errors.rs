@@ -391,6 +391,22 @@ fn extra_positional_words_are_named_for_plain_and_record_forms() {
     assert_eq!(done.status.code(), Some(2));
     let err = String::from_utf8_lossy(&done.stderr);
     assert!(err.contains("needs a script"), "{err}");
+    // A source filename with spaces is a path, not a script.
+    for src in ["my song.wav", "Mr. Brightside"] {
+        let done = run(&[src, "out.wav"]);
+        assert_eq!(done.status.code(), Some(2), "{src}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        assert!(err.contains("needs a script"), "{src}: {err}");
+        assert!(!err.contains("missing SOURCE"), "{src}: {err}");
+        let done = run(&[src, "out.wav", "extra.wav"]);
+        assert_eq!(done.status.code(), Some(2), "{src}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        assert!(
+            err.contains("unexpected extra word after OUT: 'extra.wav'"),
+            "{src}: {err}"
+        );
+        assert!(!err.contains("missing -e"), "{src}: {err}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -423,7 +439,7 @@ fn a_script_passed_as_source_is_refused_before_any_search() {
         (
             &["repl", "grid 2", "takes"][..],
             "gk repl takes SOURCE OUTDIR, not a script",
-            "gk -e 'grid 2' SOURCE takes",
+            "gk -e 'grid 2' SOURCE takes/out.wav",
         ),
         (
             &["repl", "grid 2"][..],
@@ -447,6 +463,32 @@ fn a_script_passed_as_source_is_refused_before_any_search() {
     let err = String::from_utf8_lossy(&done.stderr);
     assert!(!err.contains("not a script"), "{err}");
     assert!(!err.contains("Searching YouTube"), "{err}");
+    // A real script file on disk is refused too, whether named .gk or with the script contents.
+    for (name, args, hint) in [
+        (
+            "myscript.gk",
+            &["lib", "myscript.gk", "out.wav"][..],
+            "gk run 'myscript.gk' SOURCE out.wav",
+        ),
+        (
+            "myscript.gk",
+            &["repl", "myscript.gk", "takes"][..],
+            "gk run 'myscript.gk' SOURCE takes/out.wav",
+        ),
+        (
+            "grid",
+            &["lib", "grid", "out.wav"][..],
+            "gk run 'grid' SOURCE out.wav",
+        ),
+    ] {
+        std::fs::write(dir.join(name), b"grid 2\n").expect("script fixture");
+        let done = run(args);
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        assert!(err.contains("not a script"), "{args:?}: {err}");
+        assert!(err.contains(hint), "{args:?}: {err}");
+        std::fs::remove_file(dir.join(name)).expect("clean fixture");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

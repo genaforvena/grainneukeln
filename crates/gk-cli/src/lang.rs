@@ -34,15 +34,46 @@ pub fn extra_words(after: &str, shape: &str, extras: &[String]) -> String {
 }
 
 /// True when a command word handed to a source-taking command (`gk lib`, `gk repl`) is a gk
-/// script rather than a path or search phrase: it parses to at least one valid statement, and no
-/// existing path has that name (`grid` the file stays a source). Ordinary search text such as
+/// script rather than a path or search phrase: it parses to at least one valid statement. A path
+/// on disk is a source unless it is a `.gk` file or a small text file whose contents parse as a
+/// script (`grid` the audio file stays a source). Ordinary search text such as
 /// `Mr. Brightside`, `pat benatar` or `grid of thrones` does not parse, so it still searches.
 pub fn script_as_source(word: &str) -> bool {
     let text = word.trim();
-    if text.is_empty() || Path::new(word).exists() {
+    if text.is_empty() {
+        return false;
+    }
+    let path = Path::new(word);
+    if path.exists() {
+        let gk_ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("gk"));
+        if gk_ext {
+            return true;
+        }
+        let small_file = path
+            .metadata()
+            .map(|m| m.is_file() && m.len() <= 64 * 1024)
+            .unwrap_or(false);
+        if small_file {
+            if let Ok(body) = fs::read_to_string(path) {
+                return !gk_lang::parse(body.trim()).statements.is_empty();
+            }
+        }
         return false;
     }
     !gk_lang::parse(text).statements.is_empty()
+}
+
+/// The command that runs a script word the user meant: a script file on disk runs with
+/// `gk run FILE`, an inline script with `gk -e 'SCRIPT'`.
+pub fn script_run_command(word: &str) -> String {
+    if Path::new(word).is_file() {
+        format!("gk run '{word}'")
+    } else {
+        format!("gk -e '{word}'")
+    }
 }
 
 /// Read one REPL line: LF, CRLF and a lone CR all end a line, like the statement splitter does
@@ -424,7 +455,8 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             eprintln!(
                 "gk repl takes SOURCE OUTDIR, not a script: '{script}' is a script (OUTDIR is missing).\n  \
                  Type scripts one per line after the prompt, or run this one with:\n  \
-                 gk -e '{script}' SOURCE OUT.wav"
+                 {} SOURCE OUT.wav",
+                script_run_command(script)
             );
         } else if rest.len() == 1 {
             let source = rest[0];
@@ -450,7 +482,9 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!(
             "gk repl takes SOURCE OUTDIR, not a script: '{src}' is a script.\n  \
              Type scripts one per line after the prompt, or run this one with:\n  \
-             gk -e '{src}' SOURCE {outdir}"
+             {} SOURCE {}/out.wav",
+            script_run_command(src),
+            outdir.trim_end_matches(['/', '\\'])
         );
         return ExitCode::from(2);
     }
@@ -1462,6 +1496,17 @@ mod tests {
         assert!(
             !script_as_source(path.to_str().unwrap()),
             "an existing file named grid is a source path"
+        );
+        let gk = dir.join("myscript.gk");
+        fs::write(&gk, b"grid 2\n").unwrap();
+        assert!(
+            script_as_source(gk.to_str().unwrap()),
+            "an existing .gk file is a script"
+        );
+        fs::write(&path, b"grid 2\n").unwrap();
+        assert!(
+            script_as_source(path.to_str().unwrap()),
+            "an existing text file containing a script is a script"
         );
         let _ = fs::remove_dir_all(&dir);
     }
