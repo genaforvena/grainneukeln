@@ -97,31 +97,22 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             return ExitCode::SUCCESS;
         }
     }
-    // The removed front ends name their replacement instead of being read as a source and an output.
-    if let Some(word) = words.first() {
-        let removed = match word.as_str() {
-            "cut" => Some(
-                "the interactive cutter was removed (2026-12-16); cut a region in any audio editor, or render\n\
-                 a gk script over the source instead (docs/language.md)",
-            ),
-            "amc" => Some(
-                "the amc command line was removed (2026-12-16); every amc setting is a gk script statement\n\
-                 now: `gk -e 'SCRIPT' SOURCE OUT.wav` (docs/language.md)",
-            ),
-            _ => None,
-        };
-        if let Some(msg) = removed {
-            eprintln!("{msg}");
-            return ExitCode::from(2);
-        }
-    }
-    // Only the command word is the removed front end: a source, output, script or grain-log
-    // path that happens to be named `amc` is an ordinary path.
-    if command_pos.as_deref() == Some("amc") {
-        eprintln!(
+    // The removed front ends name their replacement when one of them is the command word, even after
+    // leading global options (`gk --low-memory cut`, `gk --pick 2 amc`). A source, output, script or
+    // grain-log path that happens to be named `cut` or `amc` is an ordinary path.
+    let removed = match command_pos.as_deref() {
+        Some("cut") => Some(
+            "the interactive cutter was removed (2026-12-16); cut a region in any audio editor, or render\n\
+             a gk script over the source instead (docs/language.md)",
+        ),
+        Some("amc") => Some(
             "the amc command line was removed (2026-12-16); every amc setting is a gk script statement now: \
-             `gk -e 'SCRIPT' SOURCE OUT.wav` (docs/language.md)"
-        );
+             `gk -e 'SCRIPT' SOURCE OUT.wav` (docs/language.md)",
+        ),
+        _ => None,
+    };
+    if let Some(msg) = removed {
+        eprintln!("{msg}");
         return ExitCode::from(2);
     }
     if option_words.iter().any(|w| w == "--tui") {

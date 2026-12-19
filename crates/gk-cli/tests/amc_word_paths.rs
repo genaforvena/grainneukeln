@@ -98,5 +98,26 @@ fn amc_command_word_still_names_its_removal() {
     let err = String::from_utf8_lossy(&run.stderr);
     assert_eq!(run.status.code(), Some(2), "refused: {err}");
     assert!(err.contains("amc command line was removed"), "{err}");
+    for args in [
+        [
+            "--low-memory".as_ref(),
+            "amc".as_ref(),
+            "song.wav".as_ref(),
+            "out.wav".as_ref(),
+        ]
+        .as_slice(),
+        ["--low-memory".as_ref(), "cut".as_ref(), "song.wav".as_ref()].as_slice(),
+        ["cut".as_ref(), "song.wav".as_ref()].as_slice(),
+    ] {
+        let run = gk(&dir, args);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "{args:?}: refused: {err}");
+        let want = if args.contains(&"cut".as_ref()) {
+            "interactive cutter was removed"
+        } else {
+            "amc command line was removed"
+        };
+        assert!(err.contains(want), "{args:?}: {err}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
