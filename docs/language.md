@@ -335,7 +335,9 @@ the same doubled slots without `cyc 2` put those six hits in 1 beat instead, dou
 name, slot string, `cyc`, `rot` or `acc` leaves the list alone, and an option without a pattern
 (`pat acc 0,-6`) says the options need a pattern before them. A bare `pat` says it needs a pattern;
 an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`) names that
-option (`'acc' needs a value (acc K1,K2,...)`) in its `bad pat option` note. `pat SPEC rot N` rotates the
+option (`'acc' needs a value (acc K1,K2,...)`) in its `bad pat option` note. `cyc`, `rot` and `acc` are
+options on `pat`, not standalone operators: `grid 2 | rot 1` is dropped with a note pointing at `pat`
+(`rot is a pat option: pat tresillo rot 1`), likewise `cyc` and `acc`. `pat SPEC rot N` rotates the
 cycle left by N slots, as the removed amc `rot` did, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
 (spaces after commas and surrounding quotes are fine, e.g. `acc 3, -3` or `acc "0, -6"`) scales each hit by its accent in dB (negative is quieter): the map is expanded over the
 cycle's slots first (slot k takes map entry K[k mod map_len]), then each hit takes its own slot's

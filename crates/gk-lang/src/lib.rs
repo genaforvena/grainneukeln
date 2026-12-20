@@ -2489,6 +2489,9 @@ fn cut_hint(op: &str) -> Option<String> {
         "randomize" | "randomise" | "random" => {
             "not an operator: 'pick random' chooses source positions at random (seeded by 'seed N')"
         }
+        "cyc" => "cyc is a pat option: pat tresillo cyc 2",
+        "rot" => "rot is a pat option: pat tresillo rot 1",
+        "acc" => "acc is a pat option: pat tresillo acc 3,-3",
         _ => return None,
     };
     Some(hint.into())
@@ -6427,6 +6430,20 @@ mod tests {
                 "'flip' (statement 4): unknown operator 'flip' (dropped); did you mean 'mirror'?",
             ]
         );
+    }
+
+    #[test]
+    fn standalone_pat_option_words_point_at_pat() {
+        let s = parse("grid 2 | rot 1 | grid 2 | cyc 2 | acc 3,-3");
+        assert_eq!(
+            s.notes,
+            [
+                "'rot 1' (statement 2): unknown operator 'rot' (dropped); rot is a pat option: pat tresillo rot 1",
+                "'cyc 2' (statement 4): unknown operator 'cyc' (dropped); cyc is a pat option: pat tresillo cyc 2",
+                "'acc 3,-3' (statement 5): unknown operator 'acc' (dropped); acc is a pat option: pat tresillo acc 3,-3",
+            ]
+        );
+        assert_eq!(s.statements.len(), 2, "the two grids run");
     }
 
     #[test]

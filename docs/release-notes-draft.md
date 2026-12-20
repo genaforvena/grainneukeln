@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Standalone `pat` option words point at `pat`:** `grid 2 | rot 1` used to be dropped with only `did you mean 'pat'?` (and `grid 2 | cyc 2` with no hint at all) although `cyc` and `rot` are `pat` options listed in the docs; standalone `cyc`, `rot` and `acc` now say `cyc is a pat option: pat tresillo cyc 2` (or `pat tresillo rot 1`, `pat tresillo acc 3,-3`). Test `standalone_pat_option_words_point_at_pat` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **Bad or extra `grid` words are named:** `grid 1 foo` and `grid 2 3` used to say `grid takes one number of beats and an optional fill (you wrote 2 words)`, and `grid abc foo` fell back to that same form note; they now say `grid takes one number of beats and an optional fill, got extra word 'foo'` (or `'3'`), and `grid abc foo` names `'abc'` (`grid needs a whole number of beats, not 'abc'`). `grid 2 3 fill` names `'3'` and suggests `write grid 2 fill`. Test `bad_euclid_and_grid_arguments_name_the_word_and_one_fix` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
 
 - **Bad or extra `euclid` words are named:** `euclid abc` used to say `euclid needs 2 numbers, hits and steps (you wrote 1 number)` and `euclid 3 8 extra` claimed `you wrote 3 numbers`; they now say `euclid needs 2 numbers, hits and steps; got 'abc'` and `euclid takes 2 numbers, hits and steps, got extra word 'extra'`, while `euclid 3` keeps the missing-steps note and pair errors keep naming which of hits/steps is wrong. Test `bad_euclid_and_grid_arguments_name_the_word_and_one_fix` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
