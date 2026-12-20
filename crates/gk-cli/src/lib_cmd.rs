@@ -281,14 +281,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     return Err("--pick given twice".to_string());
                 }
                 let v = value(&mut i, name, inline)?;
-                let n: i128 = v
-                    .parse()
-                    .map_err(|_| format!("--pick takes a number, not {v:?}"))?;
-                if n < 1 {
-                    return Err(format!("--pick must be >= 1, not {n}"));
-                }
-                let n =
-                    usize::try_from(n).map_err(|_| format!("--pick is too large, not {v:?}"))?;
+                let n = crate::parse_pick(&v)?;
                 pick = Some((n, v));
             }
             "--dump-grains" => {

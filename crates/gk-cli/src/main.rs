@@ -636,15 +636,7 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
                     return Err("--pick given twice".to_string());
                 }
                 let v = take(&mut i, "--pick")?;
-                let n: i128 = v
-                    .parse()
-                    .map_err(|_| format!("--pick takes a number, not {v:?}"))?;
-                if n < 1 {
-                    return Err(format!("--pick must be >= 1, not {n}"));
-                }
-                let n =
-                    usize::try_from(n).map_err(|_| format!("--pick is too large, not {v:?}"))?;
-                o.pick = Some(n);
+                o.pick = Some(gk_cli::parse_pick(&v)?);
             }
             "--dump-grains" => {
                 if o.dump_grains.is_some() {

@@ -817,6 +817,16 @@ fn pick_rejects_non_positive_values_and_names_the_number_error() {
             &["--pick", "abc"],
             "--pick takes a number, not \"abc\"",
         ),
+        (
+            "overflow",
+            &["--pick", "99999999999999999999999999999999999999999"],
+            "--pick is too large, not \"99999999999999999999999999999999999999999\"",
+        ),
+        (
+            "negative-overflow",
+            &["--pick", "-99999999999999999999999999999999999999999"],
+            "--pick must be >= 1, not -99999999999999999999999999999999999999999",
+        ),
     ];
     for (tag, flag, want) in cases {
         let mut args: Vec<String> = flag.iter().map(|w| (*w).to_string()).collect();
