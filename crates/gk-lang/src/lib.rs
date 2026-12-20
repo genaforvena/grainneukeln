@@ -2751,9 +2751,10 @@ fn poly_argument_note(args: &[String]) -> String {
 }
 
 /// Why `mute`'s beat list is unusable. A non-finite token keeps its wording; otherwise the first
-/// bad beat is named with why (empty list, below 1, or not a whole number), so `mute 0` says
-/// beats start at 1 and `mute 1.5` says whole numbers instead of only printing the form note.
-/// Called only when `mute_beats(args)` is `None`.
+/// bad beat is named with why (empty list, below 1, integer overflow, or not a whole number), so
+/// `mute 0` says beats start at 1, `mute 1.5` says whole numbers, and `mute 99999999999999999999`
+/// says too large instead of only printing the form note. Called only when `mute_beats(args)` is
+/// `None`.
 fn mute_argument_note(args: &[String]) -> String {
     if let Some(word) = args
         .iter()
@@ -2778,9 +2779,17 @@ fn mute_argument_note(args: &[String]) -> String {
             }
             Ok(_) => {}
             Err(_) => {
-                return format!(
-                    "mute beats must be whole numbers, got '{part}' (mute 2 or mute 2,4); the list is unchanged"
-                );
+                return match integer_word_sign(part) {
+                    Some(true) => format!(
+                        "mute beats start at 1, got {part} (mute 1 or mute 2,4); the list is unchanged"
+                    ),
+                    Some(false) => format!(
+                        "mute beats must be whole numbers, {part} is too large (mute 2 or mute 2,4); the list is unchanged"
+                    ),
+                    None => format!(
+                        "mute beats must be whole numbers, got '{part}' (mute 2 or mute 2,4); the list is unchanged"
+                    ),
+                };
             }
         }
     }
@@ -6011,7 +6020,9 @@ mod tests {
 
     #[test]
     fn mute_bad_beat_values_are_named_with_the_1_based_rule() {
-        let s = parse("grid 1 | mute 0 | mute -1 | mute 1.5 | mute 2,x | mute ,");
+        let s = parse(
+            "grid 1 | mute 0 | mute -1 | mute 1.5 | mute 2,x | mute , | mute 99999999999999999999 | mute -99999999999999999999",
+        );
         assert_eq!(s.statements.len(), 1, "only grid runs");
         assert_eq!(
             s.notes,
@@ -6021,6 +6032,8 @@ mod tests {
                 "'mute 1.5' (statement 4): mute beats must be whole numbers, got '1.5' (mute 2 or mute 2,4); the list is unchanged (dropped)",
                 "'mute 2,x' (statement 5): mute beats must be whole numbers, got 'x' (mute 2 or mute 2,4); the list is unchanged (dropped)",
                 "'mute ,' (statement 6): mute needs at least one beat number (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute 99999999999999999999' (statement 7): mute beats must be whole numbers, 99999999999999999999 is too large (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute -99999999999999999999' (statement 8): mute beats start at 1, got -99999999999999999999 (mute 1 or mute 2,4); the list is unchanged (dropped)",
             ]
         );
     }

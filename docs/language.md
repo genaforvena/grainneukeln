@@ -543,7 +543,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `slice 1e400` / `slice nanms` say the length must be a finite whole number of ms. Bad
   `mute` beats name the value and the 1-based rule: `mute 0` and `mute -1` say `mute beats
   start at 1`, `mute 1.5` and `mute 2,x` say `mute beats must be whole numbers, got '1.5'`
-  (or `'x'`), and `mute ,` says `mute needs at least one beat number`.
+  (or `'x'`), `mute 99999999999999999999` says that beat is too large, `mute
+  -99999999999999999999` says `mute beats start at 1`, and `mute ,` says `mute needs at least
+  one beat number`.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
