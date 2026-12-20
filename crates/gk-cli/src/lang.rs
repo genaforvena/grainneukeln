@@ -62,13 +62,24 @@ pub fn expand_tilde(text: &str) -> String {
 /// `not '2'`, hiding the real problem). The CLI refuses such a script as text before parsing.
 pub fn nul_line(text: &str) -> Option<usize> {
     let pos = text.find('\0')?;
-    Some(
-        text.as_bytes()[..pos]
-            .iter()
-            .filter(|&&b| b == b'\n')
-            .count()
-            + 1,
-    )
+    let bytes = &text.as_bytes()[..pos];
+    let mut lines = 1usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            // LF, CRLF and a lone CR all end a line, as in gk-lang's normalize_newlines.
+            b'\r' => {
+                if bytes.get(i + 1) == Some(&b'\n') {
+                    i += 1;
+                }
+                lines += 1;
+            }
+            b'\n' => lines += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(lines)
 }
 
 /// The refusal for a script containing a NUL byte, naming its line.

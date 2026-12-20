@@ -125,6 +125,38 @@ fn a_nul_byte_in_a_script_is_refused_as_text_naming_its_line() {
     );
     assert!(bytes.is_none(), "writes nothing: {stdin_err}");
 
+    // A lone CR is a line ending too (gk-lang normalize_newlines), so the NUL is on line 2.
+    let cr_file = dir.join("cr.gk");
+    std::fs::write(&cr_file, b"seed 1\rpick random\0\r").expect("CR NUL script");
+    let cr_out = dir.join("cr.wav");
+    let cr_run = Command::new(Path::new(env!("CARGO_BIN_EXE_gk")))
+        .arg("run")
+        .arg(&cr_file)
+        .arg(&src)
+        .arg(&cr_out)
+        .output()
+        .expect("the CLI runs");
+    let cr_err = String::from_utf8_lossy(&cr_run.stderr).into_owned();
+    assert_eq!(cr_run.status.code(), Some(2), "{cr_err}");
+    assert!(
+        cr_err.contains("NUL byte on line 2"),
+        "CR-only line endings name line 2: {cr_err}"
+    );
+    assert!(!cr_out.exists(), "writes nothing: {cr_err}");
+
+    let expr_cr_out = dir.join("expr_cr.wav");
+    let (expr_cr_ok, expr_cr_err, expr_cr_bytes) =
+        run_with_stdin(&["-e", "-"], b"seed 1\rpick random\0\r", &src, &expr_cr_out);
+    assert!(
+        !expr_cr_ok,
+        "CR-only stdin script is refused: {expr_cr_err}"
+    );
+    assert!(
+        expr_cr_err.contains("NUL byte on line 2"),
+        "CR-only -e - names line 2: {expr_cr_err}"
+    );
+    assert!(expr_cr_bytes.is_none(), "writes nothing: {expr_cr_err}");
+
     let repl_dir = dir.join("takes");
     let mut child = Command::new(Path::new(env!("CARGO_BIN_EXE_gk")))
         .arg("repl")
