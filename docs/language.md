@@ -70,8 +70,10 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   end of the line. **decided:** no braces and no nesting in v1; the one place a script sits inside another is
   the quoted argument of `mix`, which is one level deep. Every statement is one
   line of the form `operator arguments`.
-- `;` is not a separator: a statement holding one is dropped with the note "';' is not a
-  separator", and the rest of the script runs. Write `grid 2 | pat tresillo`, not `grid 2; pat tresillo`.
+- `;` is not a separator outside a quoted slot string: a statement holding one is dropped with the
+  note "';' is not a separator", and the rest of the script runs. Write `grid 2 | pat tresillo`, not
+  `grid 2; pat tresillo`. Inside a quoted slot string `;` is one of the ignored separators instead
+  (see below).
 - A leading UTF-8 BOM (Windows editors often save one) is ignored in script files, on stdin (`gk -e -`,
   `gk run -`) and in `gk repl`, so the first statement is not dropped as an unknown operator. Windows
   (CRLF) and classic-Mac (lone CR) line endings separate statements and end comments exactly like LF,
@@ -87,9 +89,12 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
 - Inside a double-quoted string, `\"` is a literal quote and `\\` a literal backslash; both the outer script
   and the quoted argument of `mix` use this escaping, so `mix "grid 1 | mix \"pat bembe\""` stays one script
   and the inner mix is refused as a nested mix rather than split at the quote (f75c8c4).
-- Inside a quoted slot string every character is a slot, so `#` there is a hit, not a comment:
-  `pat "x#x#"` is four hits, while `pat x..x # x..x` is the pattern `x..x` followed by a comment.
-  Hits are `x X 1 # o`, rests `. - _ 0`; spaces are ignored inside the string.
+- Inside a quoted slot string `#` is a hit, not a comment: `pat "x#x#"` is four hits, while
+  `pat x..x # x..x` is the pattern `x..x` followed by a comment. Hits are `x X 1 # o`, rests
+  `. - _ 0`; spaces, `|`, `,` and `;` are ignored there as bar or group separators, so
+  `pat "x..x | x.x."` is one 8-slot pattern (two bars) and `pat "+2;2;3"` is the same meter as
+  `pat +2,2,3`. A quoted slot string holding only those separators is dropped with `has no slots`
+  (the same separators list `gk patterns --help` prints).
 
 ```
 grid 2 | pick random | backwards 0.2 | stretch 0.9

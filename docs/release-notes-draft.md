@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Docs: slot-string separators match the program:** `docs/language.md` said every character in
+  a quoted slot string is a slot and only spaces are ignored, while `pat "x..x;"`, `pat "+2;2;3"`
+  and `pat "x..x | x.x."` all ignore `|`, `,` and `;` as bar or group separators (the same list
+  `gk patterns --help` prints), and `;` is only refused as a statement separator outside a quoted
+  slot string. The Syntax section now states the actual rule and the `has no slots` note for a
+  separator-only string. No behaviour change; verified `pat "x..x;"` and `pat "x..x"` write the
+  same 47 grains and `pat "+2;2;3"` and `pat +2,2,3` the same 71 grains.
+
 - **A huge `grid` window followed by a later placement names the grid instead of staying
   silent:** `grid 999999 | pat tresillo` wrote its grains with no note, like a plain
   `pat tresillo`, so the huge number looked accepted (novice PROGRAM #2868). The long-window
