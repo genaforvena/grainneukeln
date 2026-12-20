@@ -2813,7 +2813,8 @@ fn mute_argument_note(args: &[String]) -> String {
 
 /// Note for a `gain`/`stretch`/`speed` argument that `parse_factor` rejected: a non-finite number
 /// keeps its `finite value > 0` wording, a finite number at or below 0 says `above 0` with the
-/// value, and a non-number or extra word keeps the generic form note.
+/// value, extra words after a valid positive number name the first extra word, and anything else
+/// keeps the generic form note.
 fn positive_factor_argument_note(
     op: &str,
     args: &[String],
@@ -2832,6 +2833,9 @@ fn positive_factor_argument_note(
                 generic()
             }
         }
+        [_, extra, ..] if parse_factor(&args[..1]).is_some() => {
+            format!("{op} takes one positive {noun}, got extra word '{extra}' ({examples}); {unchanged}")
+        }
         _ => generic(),
     }
 }
@@ -2844,6 +2848,19 @@ fn band_argument_note(args: &[String]) -> String {
     if let Some(word) = non_finite_word(args) {
         return format!(
             "band must be two finite frequencies in Hz with low < high, got '{word}' (band 200 3000), or raw to turn it off; the band is unchanged"
+        );
+    }
+    if let [w, extra, ..] = args {
+        if w == "raw" {
+            return format!(
+                "band raw takes no argument, got '{extra}' (write band raw); the band is unchanged"
+            );
+        }
+    }
+    if args.len() > 2 && parse_band(&args[..2]).is_some() {
+        return format!(
+            "band takes two frequencies in Hz with low < high, got extra word '{}' (band 200 3000), or raw to turn it off; the band is unchanged",
+            args[2]
         );
     }
     if let [low, high] = args {
@@ -5992,6 +6009,18 @@ mod tests {
                 "speed 0",
                 "'speed 0' (statement 1): speed must be above 0, got 0 (e.g. speed 0.9); the speeds are unchanged (dropped)",
             ),
+            (
+                "gain 0.5 foo",
+                "'gain 0.5 foo' (statement 1): gain takes one positive number, got extra word 'foo' (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+            ),
+            (
+                "stretch 0.5 2",
+                "'stretch 0.5 2' (statement 1): stretch takes one positive ratio, got extra word '2' (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+            ),
+            (
+                "speed 0.9 2",
+                "'speed 0.9 2' (statement 1): speed takes one positive ratio, got extra word '2' (e.g. speed 0.9); the speeds are unchanged (dropped)",
+            ),
         ] {
             let s = parse(script);
             assert_eq!(s.notes, [expected], "{script}");
@@ -6016,6 +6045,14 @@ mod tests {
             (
                 "band xyz 3000",
                 "'band xyz 3000' (statement 1): band frequencies must be numbers, got 'xyz' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band 200 3000 foo",
+                "'band 200 3000 foo' (statement 1): band takes two frequencies in Hz with low < high, got extra word 'foo' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band raw foo",
+                "'band raw foo' (statement 1): band raw takes no argument, got 'foo' (write band raw); the band is unchanged (dropped)",
             ),
         ] {
             let s = parse(script);

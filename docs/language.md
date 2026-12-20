@@ -553,7 +553,12 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   -99999999999999999999` says `mute beats start at 1`, and `mute ,` says `mute needs at least
   one beat number`. A bare `pick` or unknown form says `pick takes random or onset`; extra
   words after a valid form name the first extra word: `pick random 2` says `pick random takes
-  no argument, got '2' (write pick random)` (and `pick onset 3` the same for `onset`).
+  no argument, got '2' (write pick random)` (and `pick onset 3` the same for `onset`). Extra
+  words after a valid `gain`/`stretch`/`speed` factor or `band` setting name the first extra
+  word: `gain 0.5 foo` says `gain takes one positive number, got extra word 'foo' (e.g. gain 0.5
+  or gain 2)`, `stretch 0.5 2` and `speed 0.9 2` the same with their noun, `band 200 3000 foo`
+  says `band ... got extra word 'foo'`, and `band raw foo` says `band raw takes no argument, got
+  'foo' (write band raw)`.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
