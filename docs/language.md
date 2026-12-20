@@ -530,14 +530,18 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   (`pat x cyc 1e400`, `pat x cyc nan`) says `'cyc' must be a finite value > 0`, not
   `'cyc' takes a number`. The same holds for the numeric options of `gain`, `stretch`,
   `speed`, `backwards` and `band`: a word that parses as a float but is not finite
-  (`1e400`, `nan`, `inf`) says it must be a finite value in range, naming the word, while a
-  word that is not a number (`gain abc`) keeps the ordinary form note. A finite number outside
+  (`1e400`, `nan`, `inf`) says it must be a finite value in range, naming the word, and a
+  word that is not a number names that word too (`gain abc` says `gain takes one positive
+  number, got 'abc'`, and `backwards x` says `backwards takes a probability 0..1, got 'x'`).
+  A bare non-numeric slice length names its word (`slice abc` says `slice length must be a
+  whole number of ms, got 'abc'`). A finite number outside
   the range names the value too: `backwards 2` says `backwards must be a probability 0..1, got
   2`, and `gain 0`, `stretch -1` and `speed 0` say `<op> must be above 0, got <value>` with
   the valid examples. `band 0 3000` says `band frequencies must be above 0 Hz, got 0`, and
   `band 3000 200` says `band needs low < high, got 3000 200`; a non-number in a pair
   (`band 200 abc`, `band xyz 3000`) says `band frequencies must be numbers, got 'abc'` (or
-  `'xyz'`), while `band 200` and two non-numbers keep the form note. A non-numeric or missing
+  `'xyz'`), `band abc def` says `band frequencies must be numbers, got 'abc' and 'def'`, and
+  `band 200` keeps the form note. A non-numeric or missing
   `slice` `env` value says `env takes a whole number 0-50, got 'abc'` or `env needs a
   percentage 0-50` instead of the generic slice form note (`slice 250 env abc`, `slice 250
   env`, `slice 250 env %`); with a space before `%`, `slice 250 env abc %` names the bad value and says to write
@@ -552,7 +556,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   start at 1`, `mute 1.5` and `mute 2,x` say `mute beats must be whole numbers, got '1.5'`
   (or `'x'`), `mute 99999999999999999999` says that beat is too large, `mute
   -99999999999999999999` says `mute beats start at 1`, and `mute ,` says `mute needs at least
-  one beat number`. A bare `pick` or unknown form says `pick takes random or onset`; extra
+  one beat number`. A bare `pick` says `pick takes random or onset`, an unknown word names
+  itself (`pick foo` says `pick takes random or onset, got 'foo'`); extra
   words after a valid form name the first extra word: `pick random 2` says `pick random takes
   no argument, got '2' (write pick random)` (and `pick onset 3` the same for `onset`). Extra
   words after a valid `gain`/`stretch`/`speed` factor or `band` setting name the first extra

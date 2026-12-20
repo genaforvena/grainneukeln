@@ -2600,6 +2600,10 @@ fn slice_argument_note(args: &[String]) -> String {
                         "slice length must be a whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
                     );
                 }
+            } else if !word.starts_with('/') && !word.starts_with('*') && !word.ends_with('%') {
+                return format!(
+                    "slice length must be a whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
+                );
             }
         }
     }
@@ -2867,7 +2871,7 @@ fn positive_factor_argument_note(
             } else if word.parse::<f64>().is_ok() {
                 format!("{op} must be above 0, got {word} ({examples}); {unchanged}")
             } else {
-                generic()
+                format!("{op} takes one positive {noun}, got '{word}' ({examples}); {unchanged}")
             }
         }
         [_, extra, ..] if parse_factor(&args[..1]).is_some() => {
@@ -2925,7 +2929,11 @@ fn band_argument_note(args: &[String]) -> String {
                     "band frequencies must be numbers, got '{high}' (band 200 3000), or raw to turn it off; the band is unchanged"
                 );
             }
-            (Err(_), Err(_)) => {}
+            (Err(_), Err(_)) => {
+                return format!(
+                    "band frequencies must be numbers, got '{low}' and '{high}' (band 200 3000), or raw to turn it off; the band is unchanged"
+                );
+            }
         }
     }
     "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged".into()
@@ -2944,8 +2952,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                     None if word.parse::<f64>().is_ok() => format!(
                         "backwards must be a probability 0..1, got {word} (e.g. backwards 0.5); the grains are unchanged"
                     ),
-                    None => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
-                        .into(),
+                    None => format!(
+                        "backwards takes a probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
+                    ),
                 },
                 [_, extra, ..] if parse_probability(&args[..1]).is_some() => format!(
                     "backwards takes a probability 0..1, got extra word '{extra}' (e.g. backwards 0.5); the grains are unchanged"
@@ -2979,6 +2988,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             let note = match args {
                 [w, extra, ..] if w == "random" || w == "onset" => format!(
                     "pick {w} takes no argument, got '{extra}' (write pick {w}); the source positions are unchanged"
+                ),
+                [w] => format!(
+                    "pick takes random or onset, got '{w}' (pick random); the source positions are unchanged"
                 ),
                 _ => {
                     "pick takes random or onset (pick random); the source positions are unchanged"
@@ -5454,6 +5466,10 @@ mod tests {
             "'pick onset 3' (statement 5): pick onset takes no argument, got '3' (write pick onset)"
         ));
         assert!(s.notes[4].starts_with("'slice' (statement 6): slice takes a length"));
+        assert_eq!(
+            parse("pick foo").notes,
+            ["'pick foo' (statement 1): pick takes random or onset, got 'foo' (pick random); the source positions are unchanged (dropped)"]
+        );
         // A malformed slice was already before the grid in `slice 0 | grid 1`; do not tell the
         // writer to move it when the argument is what stopped it.
         for script in ["slice 0 | grid 1", "pat x | slice 0", "grid 1 | slice"] {
@@ -6050,7 +6066,7 @@ mod tests {
             [
                 "'backwards 2' (statement 2): backwards must be a probability 0..1, got 2 (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'backwards 1.5' (statement 3): backwards must be a probability 0..1, got 1.5 (e.g. backwards 0.5); the grains are unchanged (dropped)",
-                "'backwards x' (statement 4): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
+                "'backwards x' (statement 4): backwards takes a probability 0..1, got 'x' (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'ss 0' (statement 5): speed must be above 0, got 0 (e.g. speed 0.9); the speeds are unchanged (dropped)",
                 "'mirror 3' (statement 6): mirror takes no argument, got '3' (write mirror); the list is unchanged (dropped)",
             ]
@@ -6102,6 +6118,18 @@ mod tests {
                 "speed 0.9 2",
                 "'speed 0.9 2' (statement 1): speed takes one positive ratio, got extra word '2' (e.g. speed 0.9); the speeds are unchanged (dropped)",
             ),
+            (
+                "gain abc",
+                "'gain abc' (statement 1): gain takes one positive number, got 'abc' (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+            ),
+            (
+                "stretch abc",
+                "'stretch abc' (statement 1): stretch takes one positive ratio, got 'abc' (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+            ),
+            (
+                "speed abc",
+                "'speed abc' (statement 1): speed takes one positive ratio, got 'abc' (e.g. speed 0.9); the speeds are unchanged (dropped)",
+            ),
         ] {
             let s = parse(script);
             assert_eq!(s.notes, [expected], "{script}");
@@ -6126,6 +6154,10 @@ mod tests {
             (
                 "band xyz 3000",
                 "'band xyz 3000' (statement 1): band frequencies must be numbers, got 'xyz' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band abc def",
+                "'band abc def' (statement 1): band frequencies must be numbers, got 'abc' and 'def' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
             ),
             (
                 "band 200 3000 foo",
@@ -6155,7 +6187,7 @@ mod tests {
                 "'speed inf' (statement 4): speed must be a finite value > 0, got 'inf' (e.g. speed 0.9); the speeds are unchanged (dropped)",
                 "'backwards 1e400' (statement 5): backwards must be a finite probability 0..1, got '1e400' (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'band 1e400 3000' (statement 6): band must be two finite frequencies in Hz with low < high, got '1e400' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
-                "'gain abc' (statement 7): gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+                "'gain abc' (statement 7): gain takes one positive number, got 'abc' (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
                 "'gain 0' (statement 8): gain must be above 0, got 0 (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
             ]
         );
@@ -6242,7 +6274,7 @@ mod tests {
     #[test]
     fn fractional_and_non_positive_slice_lengths_are_named() {
         let s = parse(
-            "grid 1 | slice 2.5 | slice 2.5ms | slice 0 | slice -5 | slice 250 env 12.5 | slice 250 env 12.5 % | slice 1e3 | slice 250.0 | slice 2.5 env 99",
+            "grid 1 | slice 2.5 | slice 2.5ms | slice 0 | slice -5 | slice 250 env 12.5 | slice 250 env 12.5 % | slice 1e3 | slice 250.0 | slice 2.5 env 99 | slice abc",
         );
         assert_eq!(s.statements.len(), 1, "only grid runs");
         assert_eq!(
@@ -6257,6 +6289,7 @@ mod tests {
                 "'slice 1e3' (statement 8): slice length must be a whole number of ms, got '1e3' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 250.0' (statement 9): slice length must be a whole number of ms, got '250.0' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 2.5 env 99' (statement 10): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
+                "'slice abc' (statement 11): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)",
             ]
         );
     }
