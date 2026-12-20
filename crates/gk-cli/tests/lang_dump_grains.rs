@@ -544,6 +544,86 @@ fn dump_grains_folder_must_not_change_a_missing_out_name() {
 }
 
 #[test]
+fn a_grain_log_inside_or_containing_an_output_target_is_refused() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-nested-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+
+    // OUT `take` writes `take.wav`/`take.mp3`; a log under `take.mp3/` used to create the
+    // folder `take.mp3` while staging and then fail writing the MP3, leaving a stray folder.
+    let out = dir.join("take");
+    let inside_mp3 = dir.join("take.mp3").join("log.tsv");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&inside_mp3)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("refusing to overwrite the output")
+            && err.contains("take.mp3")
+            && err.contains("inside it"),
+        "{err}"
+    );
+    assert!(!dir.join("take.wav").exists(), "no WAV is written");
+    assert!(
+        !dir.join("take.mp3").exists(),
+        "no folder or MP3 is created at the output path"
+    );
+
+    // The other direction: OUT `dir/out.wav` with the grain log at `dir` used to render the
+    // audio first and then fail when replacing the log over the folder just created.
+    let folder = dir.join("into");
+    let nested_out = folder.join("out.wav");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&nested_out)
+        .arg("--dump-grains")
+        .arg(&folder)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("refusing to overwrite the output") && err.contains("folder containing it"),
+        "{err}"
+    );
+    assert!(
+        !folder.exists(),
+        "the grain log path must not become an output folder"
+    );
+
+    // `gk lib` shares the same conflict check.
+    let run = Command::new(cli)
+        .arg("lib")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&inside_mp3)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("refusing to overwrite the output") && err.contains("inside it"),
+        "{err}"
+    );
+    assert!(!dir.join("take.mp3").exists(), "nothing is created");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn dump_grains_inline_value_is_accepted() {
     let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir: PathBuf =

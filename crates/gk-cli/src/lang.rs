@@ -1076,14 +1076,12 @@ fn first_file_component(path: &Path) -> Option<NonFolder> {
     None
 }
 
-/// True when two paths name the same file, including through a symlink, a `.`/`..` spelling or
-/// a not-yet-existing folder before `..` (as in `missing/../d/song.wav`).
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    // Walk the absolute path component by component: canonicalise every prefix that exists
-    // (resolving symlinks), and apply `.`/`..` lexically to the not-yet-existing suffix. The
-    // old "canonicalise the parent" shortcut failed when a missing folder came before `..`
-    // (`missing/../d/song.wav`): `create_dir_all` then created `missing`, resolved the `..`,
-    // and quietly overwrote the source.
+/// Normalise a path component by component: canonicalise every prefix that exists (resolving
+/// symlinks), and apply `.`/`..` lexically to the not-yet-existing suffix. The old
+/// "canonicalise the parent" shortcut failed when a missing folder came before `..`
+/// (`missing/../d/song.wav`): `create_dir_all` then created `missing`, resolved the `..`, and
+/// quietly overwrote the source.
+fn normalized_path(p: &Path) -> Option<PathBuf> {
     fn walk(cur: &mut PathBuf, path: &Path, depth: u8) -> Option<()> {
         if depth > 40 {
             return None;
@@ -1115,19 +1113,55 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
         }
         Some(())
     }
-    fn norm(p: &Path) -> Option<PathBuf> {
-        let abs = if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            std::env::current_dir().ok()?.join(p)
-        };
-        let mut cur = PathBuf::new();
-        walk(&mut cur, &abs, 0)?;
-        Some(cur)
-    }
-    match (norm(a), norm(b)) {
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().ok()?.join(p)
+    };
+    let mut cur = PathBuf::new();
+    walk(&mut cur, &abs, 0)?;
+    Some(cur)
+}
+
+/// True when two paths name the same file, including through a symlink, a `.`/`..` spelling or
+/// a not-yet-existing folder before `..` (as in `missing/../d/song.wav`).
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    match (normalized_path(a), normalized_path(b)) {
         (Some(x), Some(y)) => same_spelling(&x, &y, cfg!(any(windows, target_os = "macos"))),
         _ => false,
+    }
+}
+
+fn path_components_match(x: &Component<'_>, y: &Component<'_>, case_insensitive: bool) -> bool {
+    if case_insensitive {
+        x.as_os_str().to_string_lossy().to_lowercase()
+            == y.as_os_str().to_string_lossy().to_lowercase()
+    } else {
+        x.as_os_str() == y.as_os_str()
+    }
+}
+
+/// True when `child` names a path strictly inside `ancestor` (one normalised path's components
+/// are a proper prefix of the other's). Used to refuse a grain log inside an audio output path,
+/// or an audio output inside the grain log path: both are a file, so neither can contain the
+/// other.
+fn path_inside(child: &Path, ancestor: &Path) -> bool {
+    let (Some(child), Some(ancestor)) = (normalized_path(child), normalized_path(ancestor)) else {
+        return false;
+    };
+    let case_insensitive = cfg!(any(windows, target_os = "macos"));
+    let mut ac = ancestor.components();
+    let mut cc = child.components();
+    loop {
+        match (ac.next(), cc.next()) {
+            (Some(x), Some(y)) => {
+                if !path_components_match(&x, &y, case_insensitive) {
+                    return false;
+                }
+            }
+            (None, Some(_)) => return true,
+            _ => return false,
+        }
     }
 }
 
@@ -1145,9 +1179,7 @@ fn same_spelling(a: &Path, b: &Path, case_insensitive: bool) -> bool {
         match (ac.next(), bc.next()) {
             (None, None) => return true,
             (Some(x), Some(y)) => {
-                if x.as_os_str().to_string_lossy().to_lowercase()
-                    != y.as_os_str().to_string_lossy().to_lowercase()
-                {
+                if !path_components_match(&x, &y, case_insensitive) {
                     return false;
                 }
             }
@@ -1190,6 +1222,20 @@ pub fn check_script_output_conflicts(
             if same_file(target, d) {
                 return Err(format!(
                     "refusing to overwrite the output {}: --dump-grains {} names the same file; choose another path",
+                    target.display(),
+                    d.display()
+                ));
+            }
+            if path_inside(d, target) {
+                return Err(format!(
+                    "refusing to overwrite the output {}: --dump-grains {} would be written inside it; choose another path",
+                    target.display(),
+                    d.display()
+                ));
+            }
+            if path_inside(target, d) {
+                return Err(format!(
+                    "refusing to overwrite the output {}: --dump-grains {} names a folder containing it; choose another path",
                     target.display(),
                     d.display()
                 ));
