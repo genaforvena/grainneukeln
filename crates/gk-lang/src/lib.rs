@@ -404,10 +404,9 @@ fn pat_args(args: &[String]) -> Option<(&str, Option<f64>, i64, Option<String>)>
                 // the next option and let `parse_accents` decide whether the list is valid.
                 // A quoted list (`acc "0, -6"`) is one word and means the same as the bare form.
                 let mut map = unquote_word(words.next()?).to_string();
-                while words
-                    .peek()
-                    .is_some_and(|w| !matches!(w.as_str(), "cyc" | "rot" | "acc"))
-                {
+                while words.peek().is_some_and(|w| {
+                    !matches!(w.as_str(), "cyc" | "rot" | "acc") && !OPERATORS.contains(&w.as_str())
+                }) {
                     map.push(' ');
                     map.push_str(unquote_word(words.next().unwrap()));
                 }
@@ -447,10 +446,10 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                     if matches!(first.as_str(), "cyc" | "rot" | "acc") {
                         return Some("'acc' needs a value (acc K1,K2,...)".to_string());
                     }
-                    while words
-                        .peek()
-                        .is_some_and(|w| !matches!(w.as_str(), "cyc" | "rot" | "acc"))
-                    {
+                    while words.peek().is_some_and(|w| {
+                        !matches!(w.as_str(), "cyc" | "rot" | "acc")
+                            && !OPERATORS.contains(&w.as_str())
+                    }) {
                         words.next();
                     }
                 } else {
@@ -507,6 +506,16 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                     if other.parse::<f64>().is_ok() {
                         return Some(format!(
                             "'{option}' takes one value, got extra word '{other}'"
+                        ));
+                    }
+                }
+                if OPERATORS.contains(&other) {
+                    // `pat tresillo cyc 2 mute 1`: the operator was glued after the options.
+                    if let Some(at) = args.iter().rposition(|w| w == other) {
+                        return Some(format!(
+                            "unknown pat option '{other}'; '{other}' is an operator, put it after '|': 'pat {} | {}'",
+                            args[..at].join(" "),
+                            args[at..].join(" ")
                         ));
                     }
                 }
@@ -4280,6 +4289,37 @@ mod tests {
             "{:?}",
             counted.notes
         );
+        for (script, rewrite) in [
+            (
+                "grid 2 | pat tresillo cyc 2 mute 1",
+                "'pat tresillo cyc 2 | mute 1'",
+            ),
+            (
+                "grid 2 | pat tresillo rot 1 mute 1",
+                "'pat tresillo rot 1 | mute 1'",
+            ),
+            (
+                "grid 2 | pat tresillo acc 0,-6 mute 1",
+                "'pat tresillo acc 0,-6 | mute 1'",
+            ),
+            (
+                "grid 2 | pat tresillo cyc 2 snap",
+                "'pat tresillo cyc 2 | snap'",
+            ),
+        ] {
+            let glued = parse(script);
+            assert_eq!(glued.notes.len(), 1, "{script}: {:?}", glued.notes);
+            assert!(
+                glued.notes[0].contains("is an operator, put it after '|'"),
+                "{script}: {:?}",
+                glued.notes
+            );
+            assert!(
+                glued.notes[0].contains(rewrite),
+                "{script}: {:?}",
+                glued.notes
+            );
+        }
         // A real typo still gets the pattern-name hint.
         let typo = parse("grid 2 | pat tresilo");
         assert!(

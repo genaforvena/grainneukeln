@@ -339,7 +339,9 @@ name, slot string, `cyc`, `rot` or `acc` leaves the list alone, and an option wi
 (`pat acc 0,-6`) says the options need a pattern before them. A bare `pat` says it needs a pattern;
 an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`, or an option
 word where a value belongs, e.g. `pat tresillo cyc rot 1`) names that
-option (`'acc' needs a value (acc K1,K2,...)`, `'cyc' needs a value (cyc C)`) in its `bad pat option` note. `cyc`, `rot` and `acc` are
+option (`'acc' needs a value (acc K1,K2,...)`, `'cyc' needs a value (cyc C)`) in its `bad pat option` note.
+An operator glued after the options (`pat tresillo cyc 2 mute 1`) names the missing `|` and shows the
+rewrite `pat tresillo cyc 2 | mute 1`. `cyc`, `rot` and `acc` are
 options on `pat`, not standalone operators: `grid 2 | rot 1` is dropped with a note pointing at `pat`
 (`rot is a pat option: pat tresillo rot 1`), likewise `cyc` and `acc`. `pat SPEC rot N` rotates the
 cycle left by N slots, as the removed amc `rot` did, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`

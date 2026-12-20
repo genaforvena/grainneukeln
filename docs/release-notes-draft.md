@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An operator glued after `pat` options names the missing `|`:** `pat tresillo cyc 2 mute 1`
+  used to say only `unknown pat option 'mute'`, and `pat tresillo acc 0,-6 mute 1` blamed `mute` as
+  a dB number. Both now name `mute` as an operator and show the rewrite `pat tresillo cyc 2 | mute 1`
+  (or `pat tresillo acc 0,-6 | mute 1`), like the existing `pat tresillo mute 2` hint. Test cases in
+  `a_glued_operator_after_pat_is_named_instead_of_the_pattern` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A `pat` option followed by another option names the missing value:** `pat tresillo cyc rot 1`
   used to say `bad pat option: 'cyc' takes a number, got 'rot'`, blaming the next option word; it now
   says `'cyc' needs a value (cyc C)`, like the end-of-statement form, and likewise `pat tresillo rot
