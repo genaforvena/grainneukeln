@@ -212,9 +212,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             let photo = pos.get(1).cloned().unwrap_or_default();
             let photo = photo.as_str();
             let run_cmd = if script.starts_with('-') {
-                format!("gk run -- {script} SOURCE OUT.wav")
+                format!("gk run -- {} SOURCE OUT.wav", gk_cli::shell_arg(script))
             } else {
-                format!("gk run {script} SOURCE OUT.wav")
+                format!("gk run {} SOURCE OUT.wav", gk_cli::shell_arg(script))
             };
             if photo.is_empty() || photo == "--" {
                 eprintln!("{script} is a gk script: run it with {run_cmd}");
@@ -536,8 +536,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                     .join(" ");
                 eprintln!(
                     "gk {script} {rest} is missing -e before the script:\n  \
-                     gk -e '{script}' {rest}\n\
-                     (or see docs/language.md for every operator)"
+                     gk -e {} {rest}\n\
+                     (or see docs/language.md for every operator)",
+                    gk_cli::shell_arg(script)
                 );
             } else if pos.len() > 2 {
                 // `gk src.wav out.wav extra`: the extra word follows OUT, and the first word is a
@@ -555,8 +556,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 // not a script to fill in.
                 eprintln!(
                     "gk {src} {dest} is missing SOURCE: name the audio file or URL before OUT.wav:\n  \
-                     gk -e '{src}' SOURCE {}\n\
+                     gk -e {} SOURCE {}\n\
                      (or see docs/language.md for every operator)",
+                    gk_cli::shell_arg(src),
                     gk_cli::shell_arg(dest)
                 );
             } else {

@@ -139,9 +139,9 @@ pub fn script_as_source(word: &str) -> bool {
 /// `gk run FILE`, an inline script with `gk -e 'SCRIPT'`.
 pub fn script_run_command(word: &str) -> String {
     if Path::new(word).is_file() {
-        format!("gk run '{word}'")
+        format!("gk run {}", crate::shell_arg(word))
     } else {
-        format!("gk -e '{word}'")
+        format!("gk -e {}", crate::shell_arg(word))
     }
 }
 
@@ -332,7 +332,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             // A script and at most SOURCE given: name the argument still missing instead of
             // printing only the usage line, and show the finished command with what was typed.
             let command = if mode == "-e" {
-                format!("gk -e '{}'", positional[0])
+                format!("gk -e {}", crate::shell_arg(&positional[0]))
             } else {
                 format!("gk run {}", crate::shell_arg(&positional[0]))
             };
@@ -546,7 +546,8 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             let play_flag = if play { "--play " } else { "" };
             eprintln!(
                 "gk repl SOURCE is missing OUTDIR: name the folder for takes after SOURCE:\n  \
-                 gk repl {play_flag}{source} out"
+                 gk repl {play_flag}{} out",
+                crate::shell_arg(source)
             );
         } else if rest.len() > 2 {
             eprintln!(
@@ -572,9 +573,9 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         eprintln!(
             "gk repl takes SOURCE OUTDIR, not a script: '{src}' is a script.\n  \
              Type scripts one per line after the prompt, or run this one with:\n  \
-             {} SOURCE {}/out.wav",
+             {} SOURCE {}",
             script_run_command(&src),
-            outdir.trim_end_matches(['/', '\\'])
+            crate::shell_arg(&format!("{}/out.wav", outdir.trim_end_matches(['/', '\\'])))
         );
         return ExitCode::from(2);
     }

@@ -536,17 +536,17 @@ fn a_script_passed_as_source_is_refused_before_any_search() {
         (
             "myscript.gk",
             &["lib", "myscript.gk", "out.wav"][..],
-            "gk run 'myscript.gk' SOURCE out.wav",
+            "gk run myscript.gk SOURCE out.wav",
         ),
         (
             "myscript.gk",
             &["repl", "myscript.gk", "takes"][..],
-            "gk run 'myscript.gk' SOURCE takes/out.wav",
+            "gk run myscript.gk SOURCE takes/out.wav",
         ),
         (
             "grid",
             &["lib", "grid", "out.wav"][..],
-            "gk run 'grid' SOURCE out.wav",
+            "gk run grid SOURCE out.wav",
         ),
     ] {
         std::fs::write(dir.join(name), b"grid 2\n").expect("script fixture");
@@ -596,6 +596,53 @@ fn a_single_source_names_the_missing_out_for_lib_and_repl() {
         assert!(!err.contains("usage:"), "{args:?}: {err}");
         assert!(out.is_empty(), "{args:?}: {out}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn suggested_commands_shell_quote_spaced_path_words() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-quote-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .stdin(std::process::Stdio::null())
+            .args(args)
+            .output()
+            .expect("the CLI runs")
+    };
+    for (args, want) in [
+        (
+            &["my script.gk"][..],
+            "gk run 'my script.gk' SOURCE OUT.wav",
+        ),
+        (&["lib", "my song.wav"][..], "gk lib 'my song.wav' out.wav"),
+        (&["repl", "my song.wav"][..], "gk repl 'my song.wav' out"),
+        (
+            &["lib", "grid 2", "my out.wav"][..],
+            "gk -e 'grid 2' SOURCE 'my out.wav'",
+        ),
+        (
+            &["repl", "grid 2", "my takes"][..],
+            "gk -e 'grid 2' SOURCE 'my takes/out.wav'",
+        ),
+    ] {
+        let done = run(args);
+        assert_eq!(done.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&done.stderr);
+        assert!(err.contains(want), "{args:?}: {err}");
+    }
+    std::fs::write(dir.join("my'script.gk"), b"grid 2\n").expect("script fixture");
+    let done = run(&["lib", "my'script.gk", "out.wav"]);
+    assert_eq!(done.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(
+        err.contains(r"gk run 'my'\''script.gk' SOURCE out.wav"),
+        "{err}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

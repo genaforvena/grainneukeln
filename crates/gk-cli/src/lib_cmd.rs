@@ -343,7 +343,8 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         [only] => {
             return Err(format!(
                 "gk lib SOURCE is missing OUT.wav: name the audio output file after SOURCE:\n  \
-                 gk lib {only} out.wav"
+                 gk lib {} out.wav",
+                crate::shell_arg(only)
             ))
         }
     };
@@ -351,8 +352,9 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         return Err(format!(
             "gk lib takes SOURCE OUT.wav, not a script: '{source}' is a script.\n  \
              gk lib clusters and walks one source; to run the script, use:\n  \
-             {} SOURCE {out}",
-            crate::lang::script_run_command(&source)
+             {} SOURCE {}",
+            crate::lang::script_run_command(&source),
+            crate::shell_arg(&out)
         ));
     }
     if !list_inputs {
