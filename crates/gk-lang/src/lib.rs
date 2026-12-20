@@ -2915,9 +2915,18 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             Some(format!("{op} takes no argument; the list is unchanged"))
         }
         // The evaluator acts only on `pick random` and `pick onset`; anything else was a silent no-op.
-        "pick" if !matches!(args, [w] if w == "random" || w == "onset") => Some(
-            "pick takes random or onset (pick random); the source positions are unchanged".into(),
-        ),
+        "pick" if !matches!(args, [w] if w == "random" || w == "onset") => {
+            let note = match args {
+                [w, extra, ..] if w == "random" || w == "onset" => format!(
+                    "pick {w} takes no argument, got '{extra}' (write pick {w}); the source positions are unchanged"
+                ),
+                _ => {
+                    "pick takes random or onset (pick random); the source positions are unchanged"
+                        .into()
+                }
+            };
+            Some(note)
+        }
         // Validity does not depend on the beat (only /N and *N scale with it), so any beat will do.
         // A bare `slice` used to be a silent no-op too.
         "slice" if parse_slice(args, 1000.0).is_none() => Some(slice_argument_note(args)),
@@ -5356,13 +5365,18 @@ mod tests {
     #[test]
     fn a_bare_or_unknown_pick_or_slice_says_so() {
         // Found by probing odd scripts (porter 2026-12-10): these were silent no-ops.
-        let s = parse("grid 1 | pick | pick 0 | pick random 2 | slice");
+        let s = parse("grid 1 | pick | pick 0 | pick random 2 | pick onset 3 | slice");
         assert_eq!(s.statements.len(), 1, "only grid runs");
-        assert_eq!(s.notes.len(), 4, "{:?}", s.notes);
+        assert_eq!(s.notes.len(), 5, "{:?}", s.notes);
         assert!(s.notes[0].starts_with("'pick' (statement 2): pick takes random or onset"));
         assert!(s.notes[1].starts_with("'pick 0' (statement 3): pick takes random or onset"));
-        assert!(s.notes[2].starts_with("'pick random 2' (statement 4): pick takes random or onset"));
-        assert!(s.notes[3].starts_with("'slice' (statement 5): slice takes a length"));
+        assert!(s.notes[2].starts_with(
+            "'pick random 2' (statement 4): pick random takes no argument, got '2' (write pick random)"
+        ));
+        assert!(s.notes[3].starts_with(
+            "'pick onset 3' (statement 5): pick onset takes no argument, got '3' (write pick onset)"
+        ));
+        assert!(s.notes[4].starts_with("'slice' (statement 6): slice takes a length"));
         // A malformed slice was already before the grid in `slice 0 | grid 1`; do not tell the
         // writer to move it when the argument is what stopped it.
         for script in ["slice 0 | grid 1", "pat x | slice 0", "grid 1 | slice"] {

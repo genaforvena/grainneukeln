@@ -551,7 +551,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   start at 1`, `mute 1.5` and `mute 2,x` say `mute beats must be whole numbers, got '1.5'`
   (or `'x'`), `mute 99999999999999999999` says that beat is too large, `mute
   -99999999999999999999` says `mute beats start at 1`, and `mute ,` says `mute needs at least
-  one beat number`.
+  one beat number`. A bare `pick` or unknown form says `pick takes random or onset`; extra
+  words after a valid form name the first extra word: `pick random 2` says `pick random takes
+  no argument, got '2' (write pick random)` (and `pick onset 3` the same for `onset`).
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
