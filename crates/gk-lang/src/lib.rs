@@ -2493,8 +2493,15 @@ fn slice_argument_note(args: &[String]) -> String {
                 return format!(
                     "env is 0-50; you wrote {word} (try env 8); the slice is unchanged"
                 );
+            } else {
+                return format!(
+                    "env takes a whole number 0-50, got '{word}' (try env 8); the slice is unchanged"
+                );
             }
         }
+    }
+    if args.len() == 2 && args[1] == "env" {
+        return "env needs a percentage 0-50 (try env 8); the slice is unchanged".into();
     }
     // A suffix is attached to its number: `slice 250ms`, `env 12%`; a space is not a statement.
     if args.len() == 2 && args[1] == "ms" && parse_slice(&args[..1], 1000.0).is_some() {
@@ -6074,6 +6081,20 @@ mod tests {
                 "'slice inf env 8' (statement 4): slice length must be a finite whole number of ms, got 'inf' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'mute 2,nan' (statement 5): mute beats must be finite whole numbers, got 'nan' (mute 2 or mute 2,4); the list is unchanged (dropped)",
                 "'slice 1e400 env 99' (statement 6): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bad_or_missing_slice_env_value_is_named() {
+        let s = parse("grid 1 | slice 250 env abc | slice 250 env | slice 250 env abc%");
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'slice 250 env abc' (statement 2): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env' (statement 3): env needs a percentage 0-50 (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env abc%' (statement 4): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
             ]
         );
     }
