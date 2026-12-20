@@ -39,11 +39,16 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   `speed 0.5` changes only each grain's playback (pitch kept), not the hit times: `speed 0.5` makes grains
   sound longer, `stretch 0.5` makes the mix slower. For slower *and* longer grains, use both.
 - **Faster**: `stretch 2` (whole mix) or `speed 2` (per grain).
-- **Sparser** (fewer hits): smaller K in `euclid K N` (`euclid 3 8` -> `euclid 2 8`), a longer cycle for the
-  same pattern (`pat x... cyc 2`), or `mute 1` to drop beat 1 of each cycle (`grid 2 | pat tresillo | mute 1`).
+- **Sparser** (fewer hits; larger K = more hits, smaller K = fewer): smaller K in `euclid K N` (`euclid 3 8`
+  -> `euclid 2 8`; on the 120 BPM click fixture 71 -> 48 grains), a longer `grid N` window when no later
+  placement replaces it (`grid 1` -> `grid 4`: 24 -> 6 grains), a longer cycle for the same pattern
+  (`pat x... cyc 2` halves `pat x...`: 24 -> 12), or `mute 1` to drop beat 1 of each cycle
+  (`grid 2 | pat tresillo | mute 1`). A `grid` before `pat` changes nothing because `pat` replaces its list
+  (`grid 4 | pat x...` and `grid 2 | pat x...` both log 24 grains).
   There is no `sparse` operator; `sparse` is dropped with a note saying the same (see `euclid` and `pat` below).
-- **Denser** (more hits): larger K in `euclid K N` (`euclid 5 8`), a shorter cycle (`pat tresillo cyc 1`), or
-  `grid 1 fill` to pack grains across each beat window.
+- **Denser** (more hits): larger K in `euclid K N` (`euclid 5 8`: 118 grains on the click fixture), a shorter
+  cycle (`pat tresillo cyc 1`), a shorter `grid N` window (`grid 1`), or `grid 1 fill` to pack grains across
+  each beat window.
 - **Longer or shorter grains**: `slice LEN` before the placement, e.g. `slice 400 | grid 1`.
 - **Louder (that sticks)**: every export is loudness-normalized, so a `gain` on the only layer is undone on
   export. To make the file itself louder or quieter, set the normalization target in the environment:
@@ -415,7 +420,7 @@ word keeps the top-level help (`gk --help`, `gk --help some.gk`).
 | `tresillo` | `x..x..x.` | 3/8 | 2 |  |
 | `waltz3` | `x..` | 1/3 | 1 | acc |
 To get fewer hits (there is no `sparse` operator): use a smaller K in `euclid K N`, a longer cycle for the same
-hits (`pat x... cyc 2` instead of `pat x...`), or `mute` the beats you do not want (`grid 2 | pat tresillo | mute 1`).
+pattern (`pat x... cyc 2` instead of `pat x...`), or `mute` the beats you do not want (`grid 2 | pat tresillo | mute 1`).
 Writing `sparse` is dropped with a note that says the same (novice LANGUAGE #2708).
 
 **`poly A against B …`** runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them.
