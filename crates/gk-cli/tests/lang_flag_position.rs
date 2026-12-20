@@ -1035,6 +1035,25 @@ fn list_inputs_works_in_lib_and_refuses_an_inline_value() {
     assert_eq!(got.status.code(), Some(2));
     let err = String::from_utf8_lossy(&got.stderr);
     assert!(err.contains("unknown flag --bogus"), "{err}");
+    // Extra words past SOURCE OUT are still refused; the listing must not run and mask them.
+    for args in [
+        ["--list-inputs", "lib", fixture, out_s.as_str(), "extra"].as_slice(),
+        ["lib", "--list-inputs", fixture, out_s.as_str(), "extra"].as_slice(),
+        ["lib", fixture, out_s.as_str(), "extra", "--list-inputs"].as_slice(),
+    ] {
+        let got = run(args);
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let stdout = String::from_utf8_lossy(&got.stdout);
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            err.contains("unexpected extra word after OUT: 'extra'"),
+            "{args:?}: {err}"
+        );
+        assert!(
+            !stdout.contains("capture backends"),
+            "{args:?}: no listing on the refusal: {stdout}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -310,6 +310,15 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     }
     let (source, out) = match positional.as_slice() {
         [source, out] => (source.clone(), out.clone()),
+        // `--list-inputs` may be given with or without SOURCE/OUT, but words past OUT are still
+        // extra (docs/language.md: `gk lib SOURCE OUT extra` is refused with exit 2).
+        [_, _, extras @ ..] => {
+            return Err(crate::lang::extra_words(
+                "OUT",
+                "gk lib takes one SOURCE and one OUT.wav",
+                extras,
+            ))
+        }
         _ if list_inputs => (String::new(), String::new()),
         [only] if crate::lang::script_as_source(only) => {
             return Err(format!(
@@ -324,13 +333,6 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
             return Err(format!(
                 "gk lib SOURCE is missing OUT.wav: name the audio output file after SOURCE:\n  \
                  gk lib {only} out.wav"
-            ))
-        }
-        [_, _, extras @ ..] => {
-            return Err(crate::lang::extra_words(
-                "OUT",
-                "gk lib takes one SOURCE and one OUT.wav",
-                extras,
             ))
         }
     };
