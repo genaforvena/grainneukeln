@@ -312,7 +312,7 @@ crates/gk-lang/tests/fill_golden.rs.
 
 
 **`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here). `env` is only an argument of `slice`: a statement of its own (`slice 200 | env 8`) is dropped with "unknown operator 'env'", so write `slice 200 env 8` (novice LANGUAGE #2270).
-Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). `env` takes 0-50, the same range as the removed amc's `env`: a larger or non-integer value is dropped with a note that says `env` is 0-50 and names your value (e.g. `env is 0-50; you wrote 80 (try env 8)`). A bare length that is fractional, non-numeric or not above 0 is dropped with a note naming your word: `slice 2.5` says `slice length must be a whole number of ms, got '2.5'`, `slice 0` says `slice length must be above 0, not 0`, and `slice 1e400` says `slice length must be a finite whole number of ms, got '1e400'`. Status: written in gk-lang.
+Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). `env` takes a whole number 0-50, the same range as the removed amc's `env`: an out-of-range value is dropped with a note that says `env` is 0-50 and names your value (e.g. `env is 0-50; you wrote 80 (try env 8)`), while a fractional number is dropped as a non-whole value (`slice 250 env 12.5` says `env takes a whole number 0-50, got '12.5'`). A bare length that is fractional, non-numeric or not above 0 is dropped with a note naming your word: `slice 2.5` says `slice length must be a whole number of ms, got '2.5'`, `slice 0` says `slice length must be above 0, not 0`, and `slice 1e400` says `slice length must be a finite whole number of ms, got '1e400'`. Status: written in gk-lang.
 Adjacent slices compound their relative lengths. `slice /3 | slice *2` takes a third of a beat and
 doubles it, then fills the default grid with three grains across each two-beat window. An absolute
 length resets that calculation.
@@ -541,7 +541,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `slice` `env` value says `env takes a whole number 0-50, got 'abc'` or `env needs a
   percentage 0-50` instead of the generic slice form note (`slice 250 env abc`, `slice 250
   env`); with a space before `%`, `slice 250 env abc %` names the bad value and says to write
-  `env 12%` (not `env 12 %`). Whole-number options do
+  `env 12%` (not `env 12 %`); a fractional value in range (`slice 250 env 12.5`) says it must
+  be a whole number instead of claiming it is outside 0-50. Whole-number options do
   the same: `pat x rot 1e400` says `'rot' must be a finite whole number`, `grid nan`,
   `euclid nan 8`, `mute 1e400`, `poly 1e400`, `slice /1e400`, `slice 250 env inf` and
   `seed 1e400` name the non-finite word and their range or form instead of blaming valid

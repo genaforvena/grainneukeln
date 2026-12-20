@@ -2506,7 +2506,12 @@ fn slice_argument_note(args: &[String]) -> String {
                         "env is 0-50; you wrote {v} (try env 8); the slice is unchanged"
                     );
                 }
-            } else if word.parse::<f64>().is_ok() {
+            } else if let Ok(number) = word.parse::<f64>() {
+                if number.is_finite() && (0.0..=50.0).contains(&number) {
+                    return format!(
+                        "env takes a whole number 0-50, got '{word}' (try env 8); the slice is unchanged"
+                    );
+                }
                 return format!(
                     "env is 0-50; you wrote {word} (try env 8); the slice is unchanged"
                 );
@@ -2533,7 +2538,12 @@ fn slice_argument_note(args: &[String]) -> String {
                     "env is 0-50; you wrote {v} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
                 );
             }
-        } else if word.parse::<f64>().is_ok() {
+        } else if let Ok(number) = word.parse::<f64>() {
+            if number.is_finite() && (0.0..=50.0).contains(&number) {
+                return format!(
+                    "env takes a whole number 0-50, got '{word}' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
+                );
+            }
             return format!(
                 "env is 0-50; you wrote {word} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
             );
@@ -6238,8 +6248,8 @@ mod tests {
                 "'slice 2.5ms' (statement 3): slice length must be a whole number of ms, got '2.5' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 0' (statement 4): slice length must be above 0, not 0 (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice -5' (statement 5): slice length must be above 0, not -5 (e.g. slice 250); the slice is unchanged (dropped)",
-                "'slice 250 env 12.5' (statement 6): env is 0-50; you wrote 12.5 (try env 8); the slice is unchanged (dropped)",
-                "'slice 250 env 12.5 %' (statement 7): env is 0-50; you wrote 12.5 (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
+                "'slice 250 env 12.5' (statement 6): env takes a whole number 0-50, got '12.5' (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env 12.5 %' (statement 7): env takes a whole number 0-50, got '12.5' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
                 "'slice 1e3' (statement 8): slice length must be a whole number of ms, got '1e3' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 250.0' (statement 9): slice length must be a whole number of ms, got '250.0' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 2.5 env 99' (statement 10): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
