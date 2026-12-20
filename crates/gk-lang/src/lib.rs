@@ -2596,6 +2596,64 @@ fn non_finite_number(word: &str) -> Option<&str> {
         .map(|_| word)
 }
 
+/// Why a `poly` statement's arguments are unusable, when their combined cycle fits: a missing
+/// count, a missing or wrong `against`, a count outside 1..=1024, or too many streams. The
+/// non-finite word keeps its own wording (`poly 1e400`).
+fn poly_argument_note(args: &[String]) -> String {
+    if let Some(word) = non_finite_word(args) {
+        return format!(
+            "poly counts must be finite whole numbers between 1 and {POLY_MAX_HITS}, got '{word}' (poly 4 against 3); the list is unchanged"
+        );
+    }
+    if args.is_empty() {
+        return "poly needs counts joined by against (poly 4 against 3); the list is unchanged"
+            .into();
+    }
+    if args[0] == "against" {
+        return "poly needs a count before 'against' (poly 4 against 3); the list is unchanged"
+            .into();
+    }
+    if args.last().is_some_and(|w| w == "against") {
+        return "poly needs a count after 'against' (poly 4 against 3); the list is unchanged"
+            .into();
+    }
+    if args.len().is_multiple_of(2) {
+        return "poly separates counts with 'against' (poly 4 against 3); the list is unchanged"
+            .into();
+    }
+    let mut streams = 0;
+    for pair in args.chunks(2) {
+        let count = &pair[0];
+        if let Some(sep) = pair.get(1) {
+            if sep != "against" {
+                return format!(
+                    "poly joins counts with 'against', got '{sep}' (poly 4 against 3); the list is unchanged"
+                );
+            }
+        }
+        streams += 1;
+        match count.parse::<i64>() {
+            Ok(c) if (1..=POLY_MAX_HITS).contains(&c) => {}
+            Ok(c) => {
+                return format!(
+                    "poly count must be between 1 and {POLY_MAX_HITS}, got {c} (poly 4 against 3); the list is unchanged"
+                );
+            }
+            Err(_) => {
+                return format!(
+                    "poly counts must be whole numbers between 1 and {POLY_MAX_HITS}, got '{count}' (poly 4 against 3); the list is unchanged"
+                );
+            }
+        }
+    }
+    if streams > POLY_MAX_STREAMS {
+        return format!(
+            "poly takes up to {POLY_MAX_STREAMS} streams (you wrote {streams}) (poly 4 against 3); the list is unchanged"
+        );
+    }
+    "poly takes up to 64 streams of counts 1 to 1024 joined by against (poly 4 against 3); the list is unchanged".into()
+}
+
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
 /// silently. `None` when the arguments are fine (or there are none to check).
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
@@ -2645,14 +2703,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             "poly: the streams' combined cycle is too long (their least common multiple overflows a whole number); use fewer streams or smaller counts; the list is unchanged"
                 .into(),
         ),
-        "poly" if poly_counts(args).is_none() => Some(match non_finite_word(args) {
-            Some(word) => format!(
-                "poly counts must be finite whole numbers between 1 and {POLY_MAX_HITS}, got '{word}' (poly 4 against 3); the list is unchanged"
-            ),
-            None => format!(
-                "poly takes up to {POLY_MAX_STREAMS} streams of counts 1 to {POLY_MAX_HITS} joined by against (poly 4 against 3); the list is unchanged"
-            ),
-        }),
+        "poly" if poly_counts(args).is_none() => Some(poly_argument_note(args)),
         "mute" if mute_beats(args).is_none() => Some(
             match args
                 .iter()
@@ -5679,6 +5730,27 @@ mod tests {
                 "'slice 1e3' (statement 8): slice length must be a whole number of ms, got '1e3' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 250.0' (statement 9): slice length must be a whole number of ms, got '250.0' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 2.5 env 99' (statement 10): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn poly_bad_counts_and_dangling_against_are_named() {
+        let s = parse(
+            "grid 1 | poly 4 against | poly against 3 | poly 4 3 | poly 4.5 against 3 | poly 0 against 3 | poly 1025 against 3 | poly 4 foo 3 | poly 99999999999999999999 against 3 | poly 4 against 3",
+        );
+        assert_eq!(s.statements.len(), 2, "grid and the valid poly run");
+        assert_eq!(
+            s.notes,
+            [
+                "'poly 4 against' (statement 2): poly needs a count after 'against' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly against 3' (statement 3): poly needs a count before 'against' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4 3' (statement 4): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4.5 against 3' (statement 5): poly counts must be whole numbers between 1 and 1024, got '4.5' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 0 against 3' (statement 6): poly count must be between 1 and 1024, got 0 (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 1025 against 3' (statement 7): poly count must be between 1 and 1024, got 1025 (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4 foo 3' (statement 8): poly joins counts with 'against', got 'foo' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 99999999999999999999 against 3' (statement 9): poly counts must be whole numbers between 1 and 1024, got '99999999999999999999' (poly 4 against 3); the list is unchanged (dropped)",
             ]
         );
     }
