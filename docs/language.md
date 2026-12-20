@@ -570,7 +570,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   'foo'`), and `mirror 3` / `snap 1` (`mirror takes no argument, got '3' (write mirror)`).
   `mix "grid 1" foo` says `mix takes one quoted script, got extra word 'foo'`, and a second
   number after a `pat` option value says `'rot' takes one value, got extra word '2'`
-  (`pat tresillo rot 1 2`, likewise `cyc`).
+  (`pat tresillo rot 1 2`, likewise `cyc`). A bad `seed` word is named with the whole-number
+  rule: `seed abc` and `seed 1.5` say `seed must be a non-negative whole number, got 'abc'`
+  (or `'1.5'`), `seed -1.5` says `not '-1.5'`, and `seed abc foo` names `'abc'` as the bad
+  first word instead of the generic form note.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A

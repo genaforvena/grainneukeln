@@ -2703,6 +2703,16 @@ fn integer_word_sign(word: &str) -> Option<bool> {
 
 /// Why `seed` arguments are unusable: an unsigned whole number.
 fn seed_argument_note(args: &[String]) -> String {
+    if let [word, extra, ..] = args {
+        if word.parse::<u64>().is_ok() {
+            return format!(
+                "seed takes one whole number, got extra word '{extra}' (seed 7); the seed is unchanged"
+            );
+        }
+        return format!(
+            "seed takes one whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
+        );
+    }
     if let [word] = args {
         if non_finite_number(word).is_some() {
             return format!(
@@ -2717,13 +2727,14 @@ fn seed_argument_note(args: &[String]) -> String {
             }
             return format!("seed is too large, not '{word}' (e.g. seed 7); the seed is unchanged");
         }
-    }
-    if let [word, extra, ..] = args {
-        if word.parse::<u64>().is_ok() {
+        if word.parse::<f64>().ok().is_some_and(|v| v < 0.0) {
             return format!(
-                "seed takes one whole number, got extra word '{extra}' (seed 7); the seed is unchanged"
+                "seed must be a non-negative whole number, not '{word}' (e.g. seed 7); the seed is unchanged"
             );
         }
+        return format!(
+            "seed must be a non-negative whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
+        );
     }
     "seed takes one whole number (seed 7); the seed is unchanged".into()
 }
@@ -5906,7 +5917,9 @@ mod tests {
         assert!(s.notes[1].starts_with(
             "'euclid 9 8' (statement 3): euclid hits must be between 0 and 8 (you wrote 9)"
         ));
-        assert!(s.notes[2].starts_with("'seed x' (statement 4): seed takes one whole number"));
+        assert!(s.notes[2].starts_with(
+            "'seed x' (statement 4): seed must be a non-negative whole number, got 'x'"
+        ));
         assert!(s.notes[3].starts_with("'seed' (statement 5): seed takes one whole number"));
         let g = parse("grid 0 | grid x");
         assert_eq!(g.statements.len(), 0, "{:?}", g.statements);
@@ -5990,6 +6003,25 @@ mod tests {
             "{:?}",
             pat.notes
         );
+    }
+
+    #[test]
+    fn bad_seed_words_are_named_and_fractional_or_negative_say_so() {
+        let s = parse("seed abc | seed 1.5 | seed -1.5 | seed abc foo | seed 7 | seed 0");
+        assert_eq!(s.notes.len(), 4, "{:?}", s.notes);
+        assert_eq!(
+            s.notes,
+            [
+                "'seed abc' (statement 1): seed must be a non-negative whole number, got 'abc' (e.g. seed 7); the seed is unchanged (dropped)",
+                "'seed 1.5' (statement 2): seed must be a non-negative whole number, got '1.5' (e.g. seed 7); the seed is unchanged (dropped)",
+                "'seed -1.5' (statement 3): seed must be a non-negative whole number, not '-1.5' (e.g. seed 7); the seed is unchanged (dropped)",
+                "'seed abc foo' (statement 4): seed takes one whole number, got 'abc' (e.g. seed 7); the seed is unchanged (dropped)",
+            ]
+        );
+        assert!(parse("seed 7 | grid 2 | seed 0")
+            .notes
+            .iter()
+            .all(|n| !n.contains("seed must")));
     }
 
     #[test]
