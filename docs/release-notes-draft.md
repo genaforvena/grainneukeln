@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An operator or setting glued after any other complete statement also shows the missing `|`:**
+  `gain 2 mute 1`, `stretch 2 mute 1`, `speed 0.9 mute 1`, `band 200 3000 mute 1`,
+  `band raw mute 1`, `seed 7 mute 1`, `backwards 0.5 mute 1`, `pick random mute 1`,
+  `mirror mute 1`, `mute 1 gain 2` and `mix "grid 2" mute 1` used to name only the extra word;
+  each now adds `'mute' is an operator, put it after '|': '<statement> | mute ...'`, and a glued
+  setting says `'seed' is a setting` (`stretch 2 seed 7`). Non-operator extra words keep their
+  old notes. Test `a_glued_operator_or_setting_after_other_statements_suggests_a_pipe`
+  (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **An operator glued after `euclid`, `poly` or `grid` arguments shows the missing `|`:** `euclid 3
   8 mute 1`, `poly 4 against 3 mute 1` and `grid 2 mute 1` named the extra word but left the
   rewrite implicit; each now adds `'mute' is an operator, put it after '|': '<statement> | mute ...'`

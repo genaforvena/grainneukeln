@@ -605,6 +605,14 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `'foo'` first. An operator glued after a valid grid (`grid 2 mute 1`, `grid 2 fill mute 1`)
   is named with the rewrite `grid 2 | mute 1` (or `grid 2 fill | mute 1`).
 
+  The same pipe suggestion covers an operator or setting glued after any other complete
+  statement: `gain 2 mute 1`, `stretch 2 mute 1`, `speed 0.9 mute 1`, `band 200 3000 mute 1`,
+  `band raw mute 1`, `seed 7 mute 1`, `backwards 0.5 mute 1`, `pick random mute 1`,
+  `mirror mute 1`, `mute 1 gain 2` and `mix "grid 2" mute 1` each add
+  `'mute' is an operator, put it after '|': '<statement> | mute ...'` (or say `'seed' is a
+  setting` when the next statement is a setting, e.g. `stretch 2 | seed 7`). Non-operator
+  extra words keep their old notes.
+
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
   dropped statement still counts: runtime notes number later statements as written, so

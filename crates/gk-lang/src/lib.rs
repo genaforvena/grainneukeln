@@ -2776,8 +2776,9 @@ fn integer_word_sign(word: &str) -> Option<bool> {
 fn seed_argument_note(args: &[String]) -> String {
     if let [word, extra, ..] = args {
         if word.parse::<u64>().is_ok() {
+            let hint = operator_pipe_hint(&format!("seed {word}"), &args[1..]);
             return format!(
-                "seed takes one whole number, got extra word '{extra}' (seed 7); the seed is unchanged"
+                "seed takes one whole number, got extra word '{extra}' (seed 7){hint}; the seed is unchanged"
             );
         }
         return format!(
@@ -2917,6 +2918,21 @@ fn poly_argument_note(args: &[String]) -> String {
 /// says too large instead of only printing the form note. Called only when `mute_beats(args)` is
 /// `None`.
 fn mute_argument_note(args: &[String]) -> String {
+    // A complete beat list followed by an operator or setting (`mute 1 gain 2`): name the missing
+    // separator instead of calling the operator a malformed beat.
+    if let Some(cut) = args
+        .iter()
+        .position(|w| OPERATORS.contains(&w.as_str()) || SETTINGS.contains(&w.as_str()))
+    {
+        if cut > 0 && mute_beats(&args[..cut]).is_some() {
+            let head = format!("mute {}", args[..cut].join(" "));
+            let hint = operator_pipe_hint(&head, &args[cut..]);
+            return format!(
+                "mute takes beat numbers (mute 2 or mute 2,4), got extra word '{}'{hint}; the list is unchanged",
+                args[cut]
+            );
+        }
+    }
     if let Some(word) = args
         .iter()
         .flat_map(|a| a.split(','))
@@ -2977,7 +2993,8 @@ fn positive_factor_argument_note(
     match args {
         [] => generic(),
         [_, extra, ..] if parse_factor(&args[..1]).is_some() => {
-            format!("{op} takes one positive {noun}, got extra word '{extra}' ({examples}); {unchanged}")
+            let hint = operator_pipe_hint(&format!("{op} {}", args[0]), &args[1..]);
+            format!("{op} takes one positive {noun}, got extra word '{extra}' ({examples}){hint}; {unchanged}")
         }
         [word, ..] => {
             if let Some(word) = non_finite_number(word) {
@@ -3003,14 +3020,16 @@ fn band_argument_note(args: &[String]) -> String {
     }
     if let [w, extra, ..] = args {
         if w == "raw" {
+            let hint = operator_pipe_hint("band raw", &args[1..]);
             return format!(
-                "band raw takes no argument, got '{extra}' (write band raw); the band is unchanged"
+                "band raw takes no argument, got '{extra}' (write band raw){hint}; the band is unchanged"
             );
         }
     }
     if args.len() > 2 && parse_band(&args[..2]).is_some() {
+        let hint = operator_pipe_hint(&format!("band {} {}", args[0], args[1]), &args[2..]);
         return format!(
-            "band takes two frequencies in Hz with low < high, got extra word '{}' (band 200 3000), or raw to turn it off; the band is unchanged",
+            "band takes two frequencies in Hz with low < high, got extra word '{}' (band 200 3000), or raw to turn it off{hint}; the band is unchanged",
             args[2]
         );
     }
@@ -3055,9 +3074,12 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
     match op {
         "backwards" if !args.is_empty() && parse_probability(args).is_none() => Some(
             match args {
-                [_, extra, ..] if parse_probability(&args[..1]).is_some() => format!(
-                    "backwards takes a probability 0..1, got extra word '{extra}' (e.g. backwards 0.5); the grains are unchanged"
-                ),
+                [_, extra, ..] if parse_probability(&args[..1]).is_some() => {
+                    let hint = operator_pipe_hint(&format!("backwards {}", args[0]), &args[1..]);
+                    format!(
+                        "backwards takes a probability 0..1, got extra word '{extra}' (e.g. backwards 0.5){hint}; the grains are unchanged"
+                    )
+                }
                 [word, ..] => match non_finite_word(args) {
                     Some(word) => format!(
                         "backwards must be a finite probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
@@ -3089,16 +3111,20 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         ),
         "mirror" | "snap" if !args.is_empty() => {
             let extra = &args[0];
+            let hint = operator_pipe_hint(op, args);
             Some(format!(
-                "{op} takes no argument, got '{extra}' (write {op}); the list is unchanged"
+                "{op} takes no argument, got '{extra}' (write {op}){hint}; the list is unchanged"
             ))
         }
         // The evaluator acts only on `pick random` and `pick onset`; anything else was a silent no-op.
         "pick" if !matches!(args, [w] if w == "random" || w == "onset") => {
             let note = match args {
-                [w, extra, ..] if w == "random" || w == "onset" => format!(
-                    "pick {w} takes no argument, got '{extra}' (write pick {w}); the source positions are unchanged"
-                ),
+                [w, extra, ..] if w == "random" || w == "onset" => {
+                    let hint = operator_pipe_hint(&format!("pick {w}"), &args[1..]);
+                    format!(
+                        "pick {w} takes no argument, got '{extra}' (write pick {w}){hint}; the source positions are unchanged"
+                    )
+                }
                 [w, ..] => format!(
                     "pick takes random or onset, got '{w}' (pick random); the source positions are unchanged"
                 ),
@@ -3143,8 +3169,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                 [first, extra, ..]
                     if first.len() >= 2 && first.starts_with('"') && first.ends_with('"') =>
                 {
+                    let hint = operator_pipe_hint(&format!("mix {first}"), &args[1..]);
                     format!(
-                        "mix takes one quoted script, got extra word '{extra}' (mix \"grid 2 | pat bembe\"); the list is unchanged"
+                        "mix takes one quoted script, got extra word '{extra}' (mix \"grid 2 | pat bembe\"){hint}; the list is unchanged"
                     )
                 }
                 [first, ..] if first.starts_with('"') && !first.ends_with('"') => {
@@ -3241,11 +3268,16 @@ fn not_this_word(word: &str) -> String {
 
 /// `; 'mute' is an operator, put it after '|': 'euclid 3 8 | mute 1'` when the first word of
 /// `tail` is a known operator glued onto a complete statement, naming the missing separator.
-/// Empty for any other word. Called only on the failure path.
+/// A known setting (`seed`) gets the same hint with its own word. Empty for any other word.
+/// Called only on the failure path.
 fn operator_pipe_hint(head: &str, tail: &[String]) -> String {
     match tail.first() {
         Some(op) if OPERATORS.contains(&op.as_str()) => format!(
             "; '{op}' is an operator, put it after '|': '{head} | {}'",
+            tail.join(" ")
+        ),
+        Some(setting) if SETTINGS.contains(&setting.as_str()) => format!(
+            "; '{setting}' is a setting, put it after '|': '{head} | {}'",
             tail.join(" ")
         ),
         _ => String::new(),
@@ -6775,6 +6807,50 @@ mod tests {
         // A non-operator extra word keeps the old note without a pipe suggestion.
         let e = parse("euclid 3 8 extra");
         assert!(!e.notes[0].contains("is an operator"), "{:?}", e.notes);
+    }
+
+    #[test]
+    fn a_glued_operator_or_setting_after_other_statements_suggests_a_pipe() {
+        for (script, rewrite) in [
+            ("gain 2 mute 1", "gain 2 | mute 1"),
+            ("stretch 2 seed 7", "stretch 2 | seed 7"),
+            ("speed 0.9 mute 1", "speed 0.9 | mute 1"),
+            ("band 200 3000 mute 1", "band 200 3000 | mute 1"),
+            ("band raw mute 1", "band raw | mute 1"),
+            ("seed 7 mute 1", "seed 7 | mute 1"),
+            ("backwards 0.5 mute 1", "backwards 0.5 | mute 1"),
+            ("pick random mute 1", "pick random | mute 1"),
+            ("mirror mute 1", "mirror | mute 1"),
+            ("mute 1 gain 2", "mute 1 | gain 2"),
+            ("mix \"grid 2\" mute 1", "mix \"grid 2\" | mute 1"),
+        ] {
+            let s = parse(script);
+            assert_eq!(s.notes.len(), 1, "{script}: {:?}", s.notes);
+            assert!(
+                s.notes[0].contains(&format!("put it after '|': '{rewrite}'")),
+                "{script}: {:?}",
+                s.notes
+            );
+            assert!(s.statements.is_empty(), "{script}");
+        }
+        // A non-operator extra word keeps the old note without a pipe suggestion.
+        for script in [
+            "gain 0.5 foo",
+            "band raw foo",
+            "seed 7 foo",
+            "backwards 0.5 foo",
+            "pick random foo",
+            "mirror foo",
+            "mute 1 foo",
+        ] {
+            let s = parse(script);
+            assert_eq!(s.notes.len(), 1, "{script}: {:?}", s.notes);
+            assert!(
+                !s.notes[0].contains("put it after '|'"),
+                "{script}: {:?}",
+                s.notes
+            );
+        }
     }
 
     #[test]
