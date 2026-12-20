@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A bad first `seed` word keeps its own note when an extra word follows:** `seed 1e400 foo`,
+  `seed -1 foo`, `seed 999999999999999999999999999999 foo`, `seed 1.5 foo` and `seed abc foo`
+  used to fall back to the generic `seed takes one whole number, got ...` note, losing the
+  finite / non-negative / too-large reason named for the same word alone; they now say
+  `seed must be a finite non-negative whole number, got '1e400'`, `seed must be a
+  non-negative whole number, not '-1'`, `seed is too large, not '999...'`, `seed must be a
+  non-negative whole number, got '1.5'` and `got 'abc'`. `seed 7 foo` still names the extra
+  word. Test `seed_extra_word_keeps_the_first_word_note` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A `pat` note names the first bad option left to right:** `pat tresillo cyc 0 rot abc`,
   `pat tresillo cyc -1 rot abc` and `pat tresillo cyc 0 extra` used to blame the later `rot`
   word or extra word, and `pat tresillo acc x cyc 0` / `pat tresillo acc x rot abc` blamed the

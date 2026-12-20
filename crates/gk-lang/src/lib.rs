@@ -2807,41 +2807,39 @@ fn integer_word_sign(word: &str) -> Option<bool> {
 
 /// Why `seed` arguments are unusable: an unsigned whole number.
 fn seed_argument_note(args: &[String]) -> String {
-    if let [word, extra, ..] = args {
-        if word.parse::<u64>().is_ok() {
+    let Some(word) = args.first() else {
+        return "seed takes one whole number (seed 7); the seed is unchanged".into();
+    };
+    if word.parse::<u64>().is_ok() {
+        if let Some(extra) = args.get(1) {
             let hint = operator_pipe_hint(&format!("seed {word}"), &args[1..]);
             return format!(
                 "seed takes one whole number, got extra word '{extra}' (seed 7){hint}; the seed is unchanged"
             );
         }
+        return "seed takes one whole number (seed 7); the seed is unchanged".into();
+    }
+    if non_finite_number(word).is_some() {
         return format!(
-            "seed takes one whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
+            "seed must be a finite non-negative whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
         );
     }
-    if let [word] = args {
-        if non_finite_number(word).is_some() {
-            return format!(
-                "seed must be a finite non-negative whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
-            );
-        }
-        if let Some(negative) = integer_word_sign(word) {
-            if negative {
-                return format!(
-                    "seed must be a non-negative whole number, not '{word}' (e.g. seed 7); the seed is unchanged"
-                );
-            }
-            return format!("seed is too large, not '{word}' (e.g. seed 7); the seed is unchanged");
-        }
-        if word.parse::<f64>().ok().is_some_and(|v| v < 0.0) {
+    if let Some(negative) = integer_word_sign(word) {
+        if negative {
             return format!(
                 "seed must be a non-negative whole number, not '{word}' (e.g. seed 7); the seed is unchanged"
             );
         }
+        return format!("seed is too large, not '{word}' (e.g. seed 7); the seed is unchanged");
+    }
+    if word.parse::<f64>().ok().is_some_and(|v| v < 0.0) {
         return format!(
-            "seed must be a non-negative whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
+            "seed must be a non-negative whole number, not '{word}' (e.g. seed 7); the seed is unchanged"
         );
     }
-    "seed takes one whole number (seed 7); the seed is unchanged".into()
+    format!(
+        "seed must be a non-negative whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
+    )
 }
 
 /// A word that parses as a floating-point number but is not finite (`1e400`, `nan`, `inf`):
@@ -6465,13 +6463,45 @@ mod tests {
                 "'seed abc' (statement 1): seed must be a non-negative whole number, got 'abc' (e.g. seed 7); the seed is unchanged (dropped)",
                 "'seed 1.5' (statement 2): seed must be a non-negative whole number, got '1.5' (e.g. seed 7); the seed is unchanged (dropped)",
                 "'seed -1.5' (statement 3): seed must be a non-negative whole number, not '-1.5' (e.g. seed 7); the seed is unchanged (dropped)",
-                "'seed abc foo' (statement 4): seed takes one whole number, got 'abc' (e.g. seed 7); the seed is unchanged (dropped)",
+                "'seed abc foo' (statement 4): seed must be a non-negative whole number, got 'abc' (e.g. seed 7); the seed is unchanged (dropped)",
             ]
         );
         assert!(parse("seed 7 | grid 2 | seed 0")
             .notes
             .iter()
             .all(|n| !n.contains("seed must")));
+    }
+
+    #[test]
+    fn seed_extra_word_keeps_the_first_word_note() {
+        for (script, expected) in [
+            (
+                "seed 1e400 foo",
+                "seed must be a finite non-negative whole number, got '1e400'",
+            ),
+            (
+                "seed -1 foo",
+                "seed must be a non-negative whole number, not '-1'",
+            ),
+            (
+                "seed 999999999999999999999999999999 foo",
+                "seed is too large, not '999999999999999999999999999999'",
+            ),
+            (
+                "seed 1.5 foo",
+                "seed must be a non-negative whole number, got '1.5'",
+            ),
+        ] {
+            let s = parse(script);
+            assert_eq!(s.notes.len(), 1, "{script}: {:?}", s.notes);
+            assert!(s.notes[0].contains(expected), "{script}: {:?}", s.notes);
+            assert!(s.statements.is_empty(), "{script}");
+        }
+        let extra = parse("seed 7 foo");
+        assert_eq!(
+            extra.notes,
+            ["'seed 7 foo' (statement 1): seed takes one whole number, got extra word 'foo' (seed 7); the seed is unchanged (dropped)"]
+        );
     }
 
     #[test]
