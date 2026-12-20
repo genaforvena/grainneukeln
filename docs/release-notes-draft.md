@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A comma or slash between `poly` counts names `against`:** `poly 2,4` and `poly 2/4/6` used to
+  say `poly counts must be whole numbers between 1 and 1024, got '2,4'`, hiding that a separator
+  convention was the mistake; they now say `poly joins counts with 'against', got ',' in '2,4'
+  (poly 4 against 3)` (likewise `'/' in '2/4/6'` and `poly 4 against 3,5` naming `'3,5'`). A
+  trailing or non-numeric piece (`poly 2,`, `poly 2,x`) keeps the whole-number note. Test
+  `poly_comma_or_slash_between_counts_names_against` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **An operator or setting glued after any other complete statement also shows the missing `|`:**
   `gain 2 mute 1`, `stretch 2 mute 1`, `speed 0.9 mute 1`, `band 200 3000 mute 1`,
   `band raw mute 1`, `seed 7 mute 1`, `backwards 0.5 mute 1`, `pick random mute 1`,

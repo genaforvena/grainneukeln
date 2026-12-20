@@ -2891,6 +2891,11 @@ fn poly_argument_note(args: &[String]) -> String {
                 );
             }
             Err(_) => {
+                if let Some(sep) = numeric_count_separator(count) {
+                    return format!(
+                        "poly joins counts with 'against', got '{sep}' in '{count}' (poly 4 against 3); the list is unchanged"
+                    );
+                }
                 return format!(
                     "poly counts must be whole numbers between 1 and {POLY_MAX_HITS}, got '{count}' (poly 4 against 3); the list is unchanged"
                 );
@@ -2912,7 +2917,17 @@ fn poly_argument_note(args: &[String]) -> String {
     "poly takes up to 64 streams of counts 1 to 1024 joined by against (poly 4 against 3); the list is unchanged".into()
 }
 
-/// Why `mute`'s beat list is unusable. A non-finite token keeps its wording; otherwise the first
+/// The separator a writer put between counts inside one word (`poly 2,4`, `poly 2/4/6`), when
+/// every piece is a whole number: names the token in the note instead of blaming the whole word
+/// as a malformed count. A trailing or empty piece (`poly 2,`) is not a separator between counts.
+fn numeric_count_separator(word: &str) -> Option<char> {
+    [',', '/'].into_iter().find(|&sep| {
+        let mut parts = word.split(sep);
+        parts.clone().count() > 1 && parts.all(|p| p.parse::<i64>().is_ok())
+    })
+}
+
+/// Why a `mute`'s beat list is unusable. A non-finite token keeps its wording; otherwise the first
 /// bad beat is named with why (empty list, below 1, integer overflow, or not a whole number), so
 /// `mute 0` says beats start at 1, `mute 1.5` says whole numbers, and `mute 99999999999999999999`
 /// says too large instead of only printing the form note. Called only when `mute_beats(args)` is
@@ -6768,6 +6783,22 @@ mod tests {
                 "'poly 0 against 3 foo' (statement 4): poly count must be between 1 and 1024, got 0 (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 4 against 3 foo against 2' (statement 5): poly joins counts with 'against', got 'foo' (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 4 5 6' (statement 6): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn poly_comma_or_slash_between_counts_names_against() {
+        let s = parse("poly 2,4 | poly 2/4/6 | poly 4 against 3,5 | poly 2, | poly 2,x");
+        assert!(s.statements.is_empty(), "all five are dropped");
+        assert_eq!(
+            s.notes,
+            [
+                "'poly 2,4' (statement 1): poly joins counts with 'against', got ',' in '2,4' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 2/4/6' (statement 2): poly joins counts with 'against', got '/' in '2/4/6' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4 against 3,5' (statement 3): poly joins counts with 'against', got ',' in '3,5' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 2,' (statement 4): poly counts must be whole numbers between 1 and 1024, got '2,' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 2,x' (statement 5): poly counts must be whole numbers between 1 and 1024, got '2,x' (poly 4 against 3); the list is unchanged (dropped)",
             ]
         );
     }
