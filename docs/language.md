@@ -108,7 +108,10 @@ followed by another operator (`slice /2 grid 2`) are two statements missing a se
 A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clamped to the source's length, so it
 plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
 note. A positive all-digit length too large for a 64-bit integer (e.g. `slice 999999999999999999999999`, with or
-without `ms` or `*`) is such a long slice, clamped the same way, not a malformed form; an `env` value too large
+without `ms` or `*`) is such a long slice, clamped the same way, not a malformed form. A relative
+`slice /N` that is unusable says why rather than the ordinary form note: `N` not above 0
+(`slice /0`, `slice *0`) or not a whole number (`slice /abc`), and a `/N` too tiny to round to 1 ms
+(`slice /2001`, `slice /999999999999999999999999`) says it is shorter than 1 ms. An `env` value too large
 for a 64-bit integer is named with the 0-50 range like any other out-of-range `env` (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed but the grains kept the huge
 length, so `slice 5000000 | grid 1` on 24 s took a minute and 1.3 GiB before it finished). That length note is only
 printed when the slice is before a placement or a later placement that places grains consumes it; a clamped

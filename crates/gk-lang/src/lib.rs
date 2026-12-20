@@ -2421,8 +2421,58 @@ fn slice_argument_note(args: &[String]) -> String {
             "slice is one statement: separate statements with '|' or a newline (e.g. 'slice {left} | {right}'); the slice is unchanged"
         );
     }
+    if let Some(note) = slice_relative_note(args) {
+        return note;
+    }
     "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8); the slice is unchanged"
         .into()
+}
+
+/// Why a `slice /N` or `slice *N` length is unusable, when the rest of the statement is a valid
+/// optional `env PCT`: N must be a positive whole number, and `/N` must resolve to at least 1 ms
+/// (so `/999999999999999999999999` is a sub-millisecond grain, not a malformed form). `None`
+/// for a malformed statement shape, so those keep the ordinary form note.
+fn slice_relative_note(args: &[String]) -> Option<String> {
+    let len_word = args.first()?;
+    let (slash, rest) = if let Some(r) = len_word.strip_prefix('/') {
+        ('/', r)
+    } else {
+        ('*', len_word.strip_prefix('*')?)
+    };
+    match args.get(1..) {
+        None | Some([]) => {}
+        Some([kw, pct]) if kw == "env" => {
+            let p: i64 = pct.strip_suffix('%').unwrap_or(pct).parse().ok()?;
+            if !(0..=50).contains(&p) {
+                return None;
+            }
+        }
+        Some(_) => return None,
+    }
+    let form = format!("slice {slash}N");
+    let try_word = format!("slice {slash}4");
+    match rest.parse::<i64>() {
+        Ok(n) if n > 0 => (slash == '/').then(|| {
+            format!(
+                "{form} is shorter than 1 ms, you wrote {slash}{n} (try {try_word}); the slice is unchanged"
+            )
+        }),
+        Ok(n) => Some(format!(
+            "{form} needs N above 0, not {n} (try {try_word}); the slice is unchanged"
+        )),
+        Err(_) => match integer_word_sign(rest) {
+            Some(true) => Some(format!(
+                "{form} needs N above 0, not {rest} (try {try_word}); the slice is unchanged"
+            )),
+            Some(false) if slash == '/' => Some(format!(
+                "{form} is shorter than 1 ms, you wrote {slash}{rest} (try {try_word}); the slice is unchanged"
+            )),
+            Some(false) => None,
+            None => Some(format!(
+                "{form} needs N as a positive whole number, not '{rest}' (try {try_word}); the slice is unchanged"
+            )),
+        },
+    }
 }
 
 /// Where a valid `slice` setting is followed by a known operator or setting without a separator
@@ -4333,6 +4383,54 @@ mod tests {
             assert_eq!(s.statements.len(), 0, "{text}");
             assert_eq!(s.notes, [expected], "{text}");
         }
+    }
+
+    #[test]
+    fn unusable_relative_slice_lengths_name_what_is_wrong() {
+        let big = "999999999999999999999999999999";
+        let cases = [
+            (
+                format!("slice /{big}"),
+                format!(
+                    "'slice /{big}' (statement 1): slice /N is shorter than 1 ms, you wrote /{big} (try slice /4); the slice is unchanged (dropped)"
+                ),
+            ),
+            (
+                "slice /0".to_string(),
+                "'slice /0' (statement 1): slice /N needs N above 0, not 0 (try slice /4); the slice is unchanged (dropped)".to_string(),
+            ),
+            (
+                format!("slice /-{big}"),
+                format!(
+                    "'slice /-{big}' (statement 1): slice /N needs N above 0, not -{big} (try slice /4); the slice is unchanged (dropped)"
+                ),
+            ),
+            (
+                "slice /abc".to_string(),
+                "'slice /abc' (statement 1): slice /N needs N as a positive whole number, not 'abc' (try slice /4); the slice is unchanged (dropped)".to_string(),
+            ),
+            (
+                "slice /2001".to_string(),
+                "'slice /2001' (statement 1): slice /N is shorter than 1 ms, you wrote /2001 (try slice /4); the slice is unchanged (dropped)".to_string(),
+            ),
+            (
+                "slice *0".to_string(),
+                "'slice *0' (statement 1): slice *N needs N above 0, not 0 (try slice *4); the slice is unchanged (dropped)".to_string(),
+            ),
+            (
+                "slice *abc".to_string(),
+                "'slice *abc' (statement 1): slice *N needs N as a positive whole number, not 'abc' (try slice *4); the slice is unchanged (dropped)".to_string(),
+            ),
+        ];
+        for (text, expected) in cases {
+            let s = parse(&text);
+            assert_eq!(s.statements.len(), 0, "{text}");
+            assert_eq!(s.notes, [expected], "{text}");
+        }
+        // The grid after the dropped slice still runs.
+        let s = parse("slice /0 | grid 2");
+        assert_eq!(s.statements.len(), 1);
+        assert_eq!(s.notes.len(), 1);
     }
 
     #[test]
