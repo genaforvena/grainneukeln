@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A `mute` note names the first bad beat, and dangling commas are refused:** `mute 0 nan` and
+  `mute 1.5 inf` used to blame the later non-finite word instead of the first bad beat; they now
+  say `mute beats start at 1, got 0` and `mute beats must be whole numbers, got '1.5'`, and
+  `mute 2,x 0` names `'x'`. A leading, trailing or doubled comma (`mute 1,`, `mute ,1`,
+  `mute 1,,2`) used to be silently skipped and accepted; it is now dropped with a note that the
+  beats are separated by commas. Spaces around a comma (`mute 1, 2`, `mute 1 , 2`) still work.
+  Test `mute_names_the_first_bad_beat_and_rejects_empty_commas`
+  (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **Suggested commands shell-quote paths with spaces and shell metacharacters:** `gk "my song.wav"
   sp2.wav` used to say `Write gk -e 'grid 2 | pick random' my song.wav sp2.wav`, and copying that
   command split the source in two and failed with `unexpected extra word after OUT`; it now prints

@@ -1932,14 +1932,20 @@ fn cycle_slot_ms(c: Cycle, n: i64, index: f64) -> f64 {
 }
 
 /// `mute K,K ...`: 1-based beat positions, each a whole number of beats from 1 up to the window's
-/// length in beats. Any other word leaves the list alone (`None`).
+/// length in beats. Spaces around commas are ignored (`mute 1, 2` is `mute 1,2`); a leading,
+/// trailing or doubled comma is malformed, not skipped. Any other word leaves the list alone
+/// (`None`).
 fn mute_beats(args: &[String]) -> Option<Vec<i64>> {
     if args.is_empty() {
         return None;
     }
+    let joined = args.join(" ");
     let mut out = Vec::new();
-    for a in args {
-        for part in a.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+    for segment in joined.split(',').map(str::trim) {
+        if segment.is_empty() {
+            return None;
+        }
+        for part in segment.split_whitespace() {
             let k: i64 = part.parse().ok().filter(|&k| k >= 1)?;
             out.push(k);
         }
@@ -2951,49 +2957,46 @@ fn mute_argument_note(args: &[String]) -> String {
             );
         }
     }
-    if let Some(word) = args
-        .iter()
-        .flat_map(|a| a.split(','))
-        .map(str::trim)
-        .find(|part| non_finite_number(part).is_some())
-    {
-        return format!(
-            "mute beats must be finite whole numbers, got '{word}' (mute 2 or mute 2,4); the list is unchanged"
-        );
+    let joined = args.join(" ");
+    let segments: Vec<&str> = joined.split(',').map(str::trim).collect();
+    if segments.iter().all(|segment| segment.is_empty()) {
+        return "mute needs at least one beat number (mute 2 or mute 2,4); the list is unchanged"
+            .into();
     }
-    let mut seen = false;
-    for part in args.iter().flat_map(|a| a.split(',')).map(str::trim) {
-        if part.is_empty() {
-            continue;
+    for segment in segments {
+        if segment.is_empty() {
+            return "mute beats are numbers separated by commas with no empty entry (mute 2 or mute 2,4); the list is unchanged".into();
         }
-        seen = true;
-        match part.parse::<i64>() {
-            Ok(k) if k < 1 => {
+        for part in segment.split_whitespace() {
+            if let Some(word) = non_finite_number(part) {
                 return format!(
-                    "mute beats start at 1, got {k} (mute 1 or mute 2,4); the list is unchanged"
+                    "mute beats must be finite whole numbers, got '{word}' (mute 2 or mute 2,4); the list is unchanged"
                 );
             }
-            Ok(_) => {}
-            Err(_) => {
-                return match integer_word_sign(part) {
-                    Some(true) => format!(
-                        "mute beats start at 1, got {part} (mute 1 or mute 2,4); the list is unchanged"
-                    ),
-                    Some(false) => format!(
-                        "mute beats must be whole numbers, {part} is too large (mute 2 or mute 2,4); the list is unchanged"
-                    ),
-                    None => format!(
-                        "mute beats must be whole numbers, got '{part}' (mute 2 or mute 2,4); the list is unchanged"
-                    ),
-                };
+            match part.parse::<i64>() {
+                Ok(k) if k < 1 => {
+                    return format!(
+                        "mute beats start at 1, got {k} (mute 1 or mute 2,4); the list is unchanged"
+                    );
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    return match integer_word_sign(part) {
+                        Some(true) => format!(
+                            "mute beats start at 1, got {part} (mute 1 or mute 2,4); the list is unchanged"
+                        ),
+                        Some(false) => format!(
+                            "mute beats must be whole numbers, {part} is too large (mute 2 or mute 2,4); the list is unchanged"
+                        ),
+                        None => format!(
+                            "mute beats must be whole numbers, got '{part}' (mute 2 or mute 2,4); the list is unchanged"
+                        ),
+                    };
+                }
             }
         }
     }
-    if seen {
-        "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into()
-    } else {
-        "mute needs at least one beat number (mute 2 or mute 2,4); the list is unchanged".into()
-    }
+    "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into()
 }
 
 /// Note for a `gain`/`stretch`/`speed` argument that `parse_factor` rejected: a non-finite number
@@ -6703,6 +6706,27 @@ mod tests {
             bad.notes,
             ["'mute 2, nan' (statement 2): mute beats must be finite whole numbers, got 'nan' (mute 2 or mute 2,4); the list is unchanged (dropped)"]
         );
+    }
+
+    #[test]
+    fn mute_names_the_first_bad_beat_and_rejects_empty_commas() {
+        let s = parse(
+            "grid 1 | mute 0 nan | mute 1.5 inf | mute 2,x 0 | mute 1, | mute ,1 | mute 1,,2 | mute 1, 2 | mute 1 , 2",
+        );
+        assert_eq!(s.statements.len(), 3, "grid and the two spaced lists run");
+        assert_eq!(
+            s.notes,
+            [
+                "'mute 0 nan' (statement 2): mute beats start at 1, got 0 (mute 1 or mute 2,4); the list is unchanged (dropped)",
+                "'mute 1.5 inf' (statement 3): mute beats must be whole numbers, got '1.5' (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute 2,x 0' (statement 4): mute beats must be whole numbers, got 'x' (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute 1,' (statement 5): mute beats are numbers separated by commas with no empty entry (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute ,1' (statement 6): mute beats are numbers separated by commas with no empty entry (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute 1,,2' (statement 7): mute beats are numbers separated by commas with no empty entry (mute 2 or mute 2,4); the list is unchanged (dropped)",
+            ]
+        );
+        assert_eq!(s.statements[1].args, ["1,", "2"]);
+        assert_eq!(s.statements[2].args, ["1", ",", "2"]);
     }
 
     #[test]
