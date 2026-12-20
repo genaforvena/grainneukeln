@@ -517,7 +517,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   the word 'two' (write grid 2)`; `grid 2 | euclid 3` says `euclid needs 2 numbers, hits and steps
   (you wrote 1 number); try euclid 3 8`; `euclid 3 99999999` names `steps` and suggests
   `euclid 3 1024`; `euclid 9 8` names `hits` and suggests `euclid 8 8`. Spelled-out numbers from
-  one to twenty and tens to ninety are recognised as number words in the note.
+  one to twenty and tens to ninety are recognised as number words in the note. An all-digit
+  integer too large to fit is named as too large or out of range instead of as "not a whole
+  number": `seed 999...` says `seed is too large`, `grid 999...` says `... is too large`,
+  `euclid 3 999...` says `steps must be between 1 and 1024`, and `pat x rot 999...` says
+  `'rot' is too large`.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A

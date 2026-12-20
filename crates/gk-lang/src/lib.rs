@@ -460,6 +460,12 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                         value.parse::<i64>().is_ok()
                     };
                     if !ok {
+                        if word == "rot" {
+                            if let Some(negative) = integer_word_sign(value) {
+                                let side = if negative { "too small" } else { "too large" };
+                                return Some(format!("'rot' is {side}, got '{value}'"));
+                            }
+                        }
                         let kind = if word == "cyc" {
                             "a number"
                         } else {
@@ -2427,6 +2433,37 @@ fn slice_extra_split(args: &[String]) -> Option<usize> {
     }
 }
 
+/// An all-digit integer word (optional leading sign) that failed to fit its target integer type:
+/// `Some(true)` when negative, `Some(false)` when non-negative. Called only after a parse failed,
+/// so a match is an overflow or negative unsigned value, not a malformed word.
+fn integer_word_sign(word: &str) -> Option<bool> {
+    let (negative, digits) = match word.as_bytes().first() {
+        Some(b'-') => (true, &word[1..]),
+        Some(b'+') => (false, &word[1..]),
+        _ => (false, word),
+    };
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        Some(negative)
+    } else {
+        None
+    }
+}
+
+/// Why `seed` arguments are unusable: an unsigned whole number.
+fn seed_argument_note(args: &[String]) -> String {
+    if let [word] = args {
+        if let Some(negative) = integer_word_sign(word) {
+            if negative {
+                return format!(
+                    "seed must be a non-negative whole number, not '{word}' (e.g. seed 7); the seed is unchanged"
+                );
+            }
+            return format!("seed is too large, not '{word}' (e.g. seed 7); the seed is unchanged");
+        }
+    }
+    "seed takes one whole number (seed 7); the seed is unchanged".into()
+}
+
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
 /// silently. `None` when the arguments are fine (or there are none to check).
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
@@ -2458,9 +2495,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         // A non-numeric or zero grid used to empty the list without a word; `grid` alone is 2 beats.
         "grid" if grid_args(args).is_none() => Some(grid_argument_note(args)),
         // The seed is a setting, not an operator: a bad one used to keep the old seed silently.
-        "seed" if !matches!(args, [v] if v.parse::<u64>().is_ok()) => Some(
-            "seed takes one whole number (seed 7); the seed is unchanged".into(),
-        ),
+        "seed" if !matches!(args, [v] if v.parse::<u64>().is_ok()) => {
+            Some(seed_argument_note(args))
+        }
         // A combined cycle past a whole number used to panic (debug) or wrap to a bad divisor
         // (release); name the real trouble rather than blaming a count that is in range.
         "poly" if poly_words(args).is_some() && poly_counts(args).is_none() => Some(
@@ -2576,34 +2613,75 @@ fn euclid_argument_note(args: &[String]) -> String {
         );
     }
     let (kw, nw) = (&args[0], &args[1]);
-    let (k, n) = match (kw.parse::<i64>(), nw.parse::<i64>()) {
-        (Ok(k), Ok(n)) => (k, n),
-        (Err(_), Ok(_)) => {
-            let what = not_this_word(kw);
-            return format!(
-                "euclid hits must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
-            );
+    let k_parse = kw.parse::<i64>();
+    let n_parse = nw.parse::<i64>();
+    let k_overflow = integer_word_sign(kw);
+    let n_overflow = integer_word_sign(nw);
+    if k_parse.is_err() && k_overflow.is_none() || n_parse.is_err() && n_overflow.is_none() {
+        return match (k_parse, n_parse) {
+            (Err(_), Ok(_)) => {
+                let what = not_this_word(kw);
+                format!(
+                    "euclid hits must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
+                )
+            }
+            (Ok(_), Err(_)) => {
+                let what = not_this_word(nw);
+                format!(
+                    "euclid steps must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
+                )
+            }
+            _ => {
+                let (a, b) = (not_this_word(kw), not_this_word(nw));
+                format!(
+                    "euclid hits and steps must be whole numbers, {a}, {b} (write e.g. euclid 3 8); the list is unchanged"
+                )
+            }
+        };
+    }
+    // Both words are integers (possibly out of range): an overflowing positive word is written
+    // back as written and clamped to the nearest valid value.
+    let hits_for = |steps: i64| match &k_parse {
+        Ok(k) => (*k).clamp(0, steps),
+        Err(_) => {
+            if k_overflow == Some(true) {
+                0
+            } else {
+                steps
+            }
         }
-        (Ok(_), Err(_)) => {
-            let what = not_this_word(nw);
+    };
+    let steps = match &n_parse {
+        Ok(n) if (1..=EUCLID_MAX_STEPS).contains(n) => *n,
+        _ => {
+            let steps = match &n_parse {
+                Ok(n) => (*n).clamp(1, EUCLID_MAX_STEPS),
+                Err(_) if n_overflow == Some(true) => 1,
+                Err(_) => EUCLID_MAX_STEPS,
+            };
+            let written = match &n_parse {
+                Ok(n) => n.to_string(),
+                Err(_) => nw.clone(),
+            };
+            let hits = hits_for(steps);
             return format!(
-                "euclid steps must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
-            );
-        }
-        (Err(_), Err(_)) => {
-            let (a, b) = (not_this_word(kw), not_this_word(nw));
-            return format!(
-                "euclid hits and steps must be whole numbers, {a}, {b} (write e.g. euclid 3 8); the list is unchanged"
+                "euclid steps must be between 1 and {EUCLID_MAX_STEPS} (you wrote {written}); try euclid {hits} {steps}; the list is unchanged"
             );
         }
     };
-    let steps = n.clamp(1, EUCLID_MAX_STEPS);
-    if !(1..=EUCLID_MAX_STEPS).contains(&n) {
-        let hits = k.clamp(0, steps);
-        return format!(
-            "euclid steps must be between 1 and {EUCLID_MAX_STEPS} (you wrote {n}); try euclid {hits} {steps}; the list is unchanged"
-        );
-    }
+    let k = match &k_parse {
+        Ok(k) if (0..=steps).contains(k) => *k,
+        _ => {
+            let written = match &k_parse {
+                Ok(k) => k.to_string(),
+                Err(_) => kw.clone(),
+            };
+            let hits = hits_for(steps);
+            return format!(
+                "euclid hits must be between 0 and {steps} (you wrote {written}); try euclid {hits} {steps}; the list is unchanged"
+            );
+        }
+    };
     let hits = k.clamp(0, steps);
     format!(
         "euclid hits must be between 0 and {steps} (you wrote {k}); try euclid {hits} {steps}; the list is unchanged"
@@ -2625,6 +2703,16 @@ fn grid_argument_note(args: &[String]) -> String {
                         "grid needs a whole number of beats above 0 (you wrote {n}); write grid 2{suffix}; the list is unchanged"
                     );
                 }
+            }
+            if let Some(negative) = integer_word_sign(word) {
+                if negative {
+                    return format!(
+                        "grid needs a whole number of beats above 0 (you wrote {word}); write grid 2{suffix}; the list is unchanged"
+                    );
+                }
+                return format!(
+                    "grid needs a whole number of beats, {word} is too large (write grid 2{suffix}); the list is unchanged"
+                );
             }
             let what = if number_word(word).is_some() {
                 format!("not the word '{word}'")
@@ -5056,6 +5144,79 @@ mod tests {
             .starts_with("'grid x' (statement 2): grid needs a whole number of beats, not 'x'"));
         // Valid forms stay silent, and zero hits is a rest, not an error.
         assert!(parse("seed 7 | grid | euclid 0 8").notes.is_empty());
+    }
+
+    #[test]
+    fn overflowing_integer_arguments_say_too_large_not_whole_number() {
+        // An all-digit word that does not fit i64/u64 is an integer that is out of range, not a
+        // malformed word: the note must say too large/small or name the range.
+        let big = "999999999999999999999999999999";
+        let neg = format!("-{big}");
+        let seed = parse(&format!("seed {big} | seed {neg} | seed -5"));
+        assert_eq!(seed.statements.len(), 0);
+        assert_eq!(
+            seed.notes[0],
+            format!(
+                "'seed {big}' (statement 1): seed is too large, not '{big}' (e.g. seed 7); the seed is unchanged (dropped)"
+            )
+        );
+        assert!(
+            seed.notes[1].contains("seed must be a non-negative whole number, not '-999"),
+            "{:?}",
+            seed.notes
+        );
+        assert!(
+            seed.notes[2].contains("seed must be a non-negative whole number, not '-5'"),
+            "{:?}",
+            seed.notes
+        );
+        let grid = parse(&format!("grid {big} | grid {neg}"));
+        assert_eq!(grid.statements.len(), 0);
+        assert_eq!(
+            grid.notes[0],
+            format!(
+                "'grid {big}' (statement 1): grid needs a whole number of beats, {big} is too large (write grid 2); the list is unchanged (dropped)"
+            )
+        );
+        assert_eq!(
+            grid.notes[1],
+            format!(
+                "'grid {neg}' (statement 2): grid needs a whole number of beats above 0 (you wrote {neg}); write grid 2; the list is unchanged (dropped)"
+            )
+        );
+        let euclid = parse(&format!("euclid {big} 8 | euclid 3 {big} | euclid 3 {neg}"));
+        assert_eq!(euclid.statements.len(), 0);
+        assert_eq!(
+            euclid.notes[0],
+            format!(
+                "'euclid {big} 8' (statement 1): euclid hits must be between 0 and 8 (you wrote {big}); try euclid 8 8; the list is unchanged (dropped)"
+            )
+        );
+        assert_eq!(
+            euclid.notes[1],
+            format!(
+                "'euclid 3 {big}' (statement 2): euclid steps must be between 1 and 1024 (you wrote {big}); try euclid 3 1024; the list is unchanged (dropped)"
+            )
+        );
+        assert!(
+            euclid.notes[2].contains(&format!(
+                "euclid steps must be between 1 and 1024 (you wrote {neg}); try euclid 1 1"
+            )),
+            "{:?}",
+            euclid.notes
+        );
+        let pat = parse(&format!("pat x..x rot {big} | pat x..x rot {neg}"));
+        assert_eq!(pat.statements.len(), 0);
+        assert!(
+            pat.notes[0].contains(&format!("'rot' is too large, got '{big}'")),
+            "{:?}",
+            pat.notes
+        );
+        assert!(
+            pat.notes[1].contains(&format!("'rot' is too small, got '{neg}'")),
+            "{:?}",
+            pat.notes
+        );
     }
 
     #[test]
