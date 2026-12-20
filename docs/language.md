@@ -561,6 +561,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   'foo' (write band raw)`. The same holds for `backwards 0.5 foo` (`backwards takes a probability
   0..1, got extra word 'foo'`), `seed 7 foo` (`seed takes one whole number, got extra word
   'foo'`), and `mirror 3` / `snap 1` (`mirror takes no argument, got '3' (write mirror)`).
+  `mix "grid 1" foo` says `mix takes one quoted script, got extra word 'foo'`, and a second
+  number after a `pat` option value says `'rot' takes one value, got extra word '2'`
+  (`pat tresillo rot 1 2`, likewise `cyc`).
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A

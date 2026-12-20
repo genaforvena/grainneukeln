@@ -425,6 +425,9 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
     let (_spec, rest) = args.split_first()?;
     let (mut cyc, mut rot, mut acc) = (false, false, false);
     let mut words = rest.iter().peekable();
+    // The numeric option that just took its value, so a second number can be named as an extra
+    // value instead of a mysterious unknown option (`pat tresillo rot 1 2`).
+    let mut last_number_option: Option<&'static str> = None;
     while let Some(word) = words.next() {
         match word.as_str() {
             "cyc" | "rot" | "acc" => {
@@ -487,8 +490,22 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                         return Some(format!("'{}' takes {kind}, got '{value}'", word));
                     }
                 }
+                last_number_option = match word.as_str() {
+                    "cyc" => Some("cyc"),
+                    "rot" => Some("rot"),
+                    _ => None,
+                };
             }
-            other => return Some(format!("unknown pat option '{other}'")),
+            other => {
+                if let Some(option) = last_number_option {
+                    if other.parse::<f64>().is_ok() {
+                        return Some(format!(
+                            "'{option}' takes one value, got extra word '{other}'"
+                        ));
+                    }
+                }
+                return Some(format!("unknown pat option '{other}'"));
+            }
         }
     }
     None
@@ -2987,7 +3004,16 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             // The outer mix is fine; the quoted script holds another one. The note names the inner
             // statement (see the call site), or it reads as if the outer mix were malformed.
             Some(_) => "the script inside mix contains another mix; a mix cannot be nested (write the inner part without mix, e.g. grid 1 | pat bembe); the list is unchanged".to_string(),
-            None => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
+            None => match args {
+                [first, extra, ..]
+                    if first.len() >= 2 && first.starts_with('"') && first.ends_with('"') =>
+                {
+                    format!(
+                        "mix takes one quoted script, got extra word '{extra}' (mix \"grid 2 | pat bembe\"); the list is unchanged"
+                    )
+                }
+                _ => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
+            },
         }),
         "band" if parse_band(args).is_none() => Some(band_argument_note(args)),
         "gain" if parse_factor(args).is_none() => Some(positive_factor_argument_note(
@@ -3702,6 +3728,14 @@ mod tests {
             ),
             ("grid 1 | pat bembe acc \"\"", "empty accent map"),
             ("grid 1 | pat bembe acc 0, -6 extra", "is not a dB number"),
+            (
+                "grid 1 | pat tresillo rot 1 2",
+                "'rot' takes one value, got extra word '2'",
+            ),
+            (
+                "grid 1 | pat tresillo cyc 1 2",
+                "'cyc' takes one value, got extra word '2'",
+            ),
         ];
         for (script, reason) in cases {
             let bad = parse(script);
@@ -6020,6 +6054,10 @@ mod tests {
             (
                 "seed 7 foo",
                 "'seed 7 foo' (statement 1): seed takes one whole number, got extra word 'foo' (seed 7); the seed is unchanged (dropped)",
+            ),
+            (
+                "mix \"grid 1\" foo",
+                "'mix \"grid 1\" foo' (statement 1): mix takes one quoted script, got extra word 'foo' (mix \"grid 2 | pat bembe\"); the list is unchanged (dropped)",
             ),
         ] {
             let s = parse(script);
