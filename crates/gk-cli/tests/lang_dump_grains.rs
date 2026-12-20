@@ -327,6 +327,63 @@ fn a_failed_grain_log_write_does_not_replace_existing_audio() {
 }
 
 #[test]
+fn an_existing_directory_grain_log_is_refused_as_a_folder_with_a_file_hint() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-dir-hint-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let logdir = dir.join("logdir");
+    std::fs::create_dir(&logdir).expect("make the grain log path a folder");
+    let hint = logdir.join("log.tsv");
+    for (name, args) in [
+        (
+            "script",
+            vec![
+                "-e".to_string(),
+                "grid 1 | pat tresillo".to_string(),
+                src.display().to_string(),
+                dir.join("expr.wav").display().to_string(),
+                "--dump-grains".to_string(),
+                logdir.display().to_string(),
+            ],
+        ),
+        (
+            "lib",
+            vec![
+                "lib".to_string(),
+                src.display().to_string(),
+                dir.join("lib.wav").display().to_string(),
+                "--dump-grains".to_string(),
+                logdir.display().to_string(),
+            ],
+        ),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("the CLI runs");
+        assert_eq!(run.status.code(), Some(3), "{name}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            stderr.contains("names a folder, not a file")
+                && stderr.contains(&format!("write a file path such as {}", hint.display())),
+            "{name}: an existing directory must get the folder explanation and a file hint: {stderr:?}"
+        );
+    }
+    assert!(
+        !dir.join("expr.wav").exists(),
+        "no audio written for the script form"
+    );
+    assert!(
+        !dir.join("lib.wav").exists(),
+        "no audio written for the lib form"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_folder_style_grain_log_path_is_refused_before_audio_is_written() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("gk-lang-dump-folder-log-{}", std::process::id()));

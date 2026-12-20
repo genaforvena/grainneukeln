@@ -1363,8 +1363,8 @@ pub fn preflight_grain_log(path: &Path) -> Result<(), (u8, String)> {
         return Err((
             3,
             format!(
-                "UNKNOWN: cannot write grain log {shown}: {}",
-                gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
+                "UNKNOWN: cannot write grain log {shown}: it names a folder, not a file; write a file path such as {}",
+                path.join("log.tsv").display()
             ),
         ));
     }
