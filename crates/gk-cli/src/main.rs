@@ -607,6 +607,13 @@ fn parse_options(words: &[String]) -> Result<Options, String> {
             return Err("--record-backend only applies with --record".to_string());
         }
     }
+    if let Some(device) = &o.record_device {
+        if device.trim().is_empty() {
+            return Err(format!(
+                "--record-device takes a capture source name (see gk --list-inputs), not {device:?}"
+            ));
+        }
+    }
     if let Some(backend) = &o.record_backend {
         let allowed: Vec<&str> = gk_capture::BACKENDS.iter().map(|r| r.name).collect();
         #[cfg(any(target_os = "macos", target_os = "windows"))]

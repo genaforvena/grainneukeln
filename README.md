@@ -78,7 +78,7 @@ source file (including `gk -e 'grid 2' song.mp3 song.wav`, whose `song.mp3` outp
 source), a `gk run` script file, or a `--dump-grains` path that names the render's WAV or MP3
 output, is refused with exit 2 and nothing is written. An empty SOURCE, OUT, OUTDIR or
 `--dump-grains` path is refused with exit 2 before anything runs (`OUT is empty: ...`), never
-taken as the current folder; `gk --record` also refuses a duration outside `0 < SECONDS <= 3600`, an empty or missing OUT (e.g. `gk --record -e 'grid 2'`), an empty or missing `--dump-grains` path (a valid one writes the take's grain log after recording), or a missing, empty or placement-free script
+taken as the current folder; `gk --record` also refuses a duration outside `0 < SECONDS <= 3600`, an empty or missing OUT (e.g. `gk --record -e 'grid 2'`), an empty or missing `--dump-grains` path (a valid one writes the take's grain log after recording), an empty or blank `--record-device`, or a missing, empty or placement-free script
 before opening the microphone — including a script that can place nothing (`bogus 3`, `pick random`, an empty `mix ""` layer, `euclid 0 8`), which
 would only fail after the take (`the script placed no grains: ...`). A missing OUT name with a trailing separator (`newdir/`) is taken
 as that name (`newdir.wav` and `newdir.mp3`), not a new folder with hidden `.wav`/`.mp3` files.

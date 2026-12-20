@@ -569,7 +569,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
 - `gk --record SECONDS` accepts only `0 < SECONDS <= 3600` (a take longer than one hour is
   refused with exit 2 before a recorder is spawned, e.g. `--record 1e12` prints
   `--record takes at most 3600 seconds (one hour), not "1e12"`); zero, negative and non-finite
-  values are refused the same way.
+  values are refused the same way. An empty or whitespace-only `--record-device` and an unknown
+  `--record-backend` are refused at parse with exit 2 (`--record-device takes a capture source
+  name (see gk --list-inputs), not ""`, `--record-backend takes one of ..., not "bogus"`) before
+  any take directory is created or the mic opens.
 - Every dropped-statement note is returned with the output. The bot and the terminal must show it, never
   hide it. The note never carries user content to a log.
 

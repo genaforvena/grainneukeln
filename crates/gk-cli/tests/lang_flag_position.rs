@@ -157,6 +157,51 @@ fn record_rejects_unknown_or_empty_backend_before_recording() {
 }
 
 #[test]
+fn record_rejects_empty_device_before_recording() {
+    // `--record-device ""` used to open the mic path, create recordings/ and only fail at plan time
+    // with `capture source '' is not one this audio server offers`; an empty or blank device is
+    // statically invalid like an empty `--record-backend`, so refuse it before any side effect.
+    let dir = std::env::temp_dir().join(format!("gk-record-device-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("take.wav");
+    let out = out.to_string_lossy().into_owned();
+    for (tag, device) in [("empty", ""), ("blank", "   ")] {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args([
+                "--record",
+                "1",
+                "--record-device",
+                device,
+                "-e",
+                "grid 1",
+                &out,
+            ])
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            err.contains("--record-device takes a capture source name (see gk --list-inputs)"),
+            "{tag}: {err}"
+        );
+        assert!(
+            !err.contains("Recording"),
+            "{tag}: must fail before announcing a recording: {err}"
+        );
+    }
+    assert!(
+        !dir.join("recordings").exists(),
+        "an empty --record-device must not create a take directory"
+    );
+    assert!(
+        !dir.join("take.wav").exists(),
+        "an empty --record-device must not write output"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn record_refuses_empty_out_dump_and_script_before_recording() {
     let dir = std::env::temp_dir().join(format!("gk-record-empty-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
