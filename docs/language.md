@@ -107,7 +107,8 @@ followed by another operator (`slice /2 grid 2`) are two statements missing a se
 `slice /2 | grid 2` or put them on separate lines; other extra words after a valid slice setting
 (`slice 250 foo`, `slice /2 40`, `slice 250 env 8 foo`) name the first extra word and suggest the
 valid rewrite (`write slice 250`), and a bad length or `env` before them still names that word
-(`slice abc foo`, `slice 250 env abc foo`).
+(`slice 250 env abc foo`).
+A non-numeric length is named before the `env` value (`slice abc env 200` says `slice length must be a whole number of ms, got 'abc'`).
 A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clamped to the source's length, so it
 plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
 note. A positive all-digit length too large for a 64-bit integer (e.g. `slice 999999999999999999999999`, with or

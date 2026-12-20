@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A malformed `slice` length is named before its `env` value:** `slice abc env 200`,
+  `slice abc env 12 %` and `slice abc env 99` used to say `env is 0-50; you wrote 200` and
+  blamed the `env` value while the length word was not a number at all; they now say
+  `slice length must be a whole number of ms, got 'abc'`. Numeric out-of-range lengths still
+  name the `env` value first (`slice 1e400 env 99`). Test
+  `malformed_slice_length_is_named_before_env` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A `mute` note names the first bad beat, and dangling commas are refused:** `mute 0 nan` and
   `mute 1.5 inf` used to blame the later non-finite word instead of the first bad beat; they now
   say `mute beats start at 1, got 0` and `mute beats must be whole numbers, got '1.5'`, and

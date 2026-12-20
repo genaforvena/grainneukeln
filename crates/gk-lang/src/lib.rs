@@ -2551,8 +2551,16 @@ fn cut_hint(op: &str) -> Option<String> {
 /// Why `slice` arguments are unusable. A numeric `env` outside 0..=50 is named with its range
 /// and value (docs/language.md: `env` takes 0-50), so the note says what to change.
 fn slice_argument_note(args: &[String]) -> String {
+    // A non-numeric length word is the earlier mistake (`slice abc env 200`), so do not blame
+    // the env value before naming it; numeric lengths (even out of range, `1e400 env 99`) and
+    // relative lengths keep the env-first note.
+    let bare_length_is_malformed = args.first().is_some_and(|w| {
+        !w.starts_with('/')
+            && !w.starts_with('*')
+            && w.strip_suffix("ms").unwrap_or(w).parse::<f64>().is_err()
+    });
     if let [_, kw, pct] = args {
-        if kw == "env" {
+        if kw == "env" && !bare_length_is_malformed {
             let word = pct.strip_suffix('%').unwrap_or(pct);
             if word.is_empty() {
                 return "env needs a percentage 0-50 (try env 8); the slice is unchanged".into();
@@ -2587,7 +2595,7 @@ fn slice_argument_note(args: &[String]) -> String {
         return "write the 'ms' suffix attached: slice 250ms (not slice 250 ms); the slice is unchanged"
             .into();
     }
-    if args.len() == 4 && args[1] == "env" && args[3] == "%" {
+    if args.len() == 4 && args[1] == "env" && args[3] == "%" && !bare_length_is_malformed {
         let word = args[2].strip_suffix('%').unwrap_or(&args[2]);
         if let Ok(v) = word.parse::<i64>() {
             if !(0..=50).contains(&v) {
@@ -6761,6 +6769,20 @@ mod tests {
                 "'slice 250 env %' (statement 4): env needs a percentage 0-50 (try env 8); the slice is unchanged (dropped)",
                 "'slice 250 env abc%' (statement 5): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
                 "'slice 250 env abc %' (statement 6): env takes a whole number 0-50, got 'abc' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn malformed_slice_length_is_named_before_env() {
+        let s = parse("grid 1 | slice abc env 200 | slice abc env 12 % | slice abc env 99");
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'slice abc env 200' (statement 2): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice abc env 12 %' (statement 3): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice abc env 99' (statement 4): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)",
             ]
         );
     }
