@@ -197,6 +197,85 @@ fn a_grain_log_under_a_broken_symlink_is_refused_before_audio_or_recording() {
 
 #[cfg(unix)]
 #[test]
+fn a_missing_output_folder_under_an_unwritable_parent_names_both() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!("gk-missing-under-locked-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/seam2_click_120bpm_22050.wav"
+    );
+    let locked = base.join("locked");
+    std::fs::create_dir_all(&locked).expect("locked dir");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555))
+        .expect("chmod locked");
+    let missing = locked.join("missing");
+    let expected = format!(
+        "folder {} does not exist and cannot be created because {} is not writable; create the folder first or choose a writable folder",
+        missing.display(),
+        locked.display()
+    );
+
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "grid 2"])
+        .arg(source)
+        .arg(missing.join("out.wav"))
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "exit: {out:?}");
+    assert!(
+        stderr.contains("UNKNOWN: cannot write") && stderr.contains(&expected),
+        "stderr does not name the missing folder and unwritable parent: {stderr}"
+    );
+    assert!(
+        !stderr.contains("permission denied"),
+        "missing folder is blamed on permissions: {stderr}"
+    );
+
+    let log = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "grid 2"])
+        .arg(source)
+        .arg(base.join("out.wav"))
+        .arg("--dump-grains")
+        .arg(missing.join("log.tsv"))
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&log.stderr);
+    assert_eq!(log.status.code(), Some(3), "log exit: {log:?}");
+    assert!(
+        stderr.contains("UNKNOWN: cannot write grain log") && stderr.contains(&expected),
+        "log stderr does not name the missing folder and unwritable parent: {stderr}"
+    );
+    assert!(
+        !base.join("out.wav").exists() && !base.join("out.mp3").exists(),
+        "no audio written when the grain log's folder is unusable: {stderr}"
+    );
+
+    let repl = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["repl"])
+        .arg(source)
+        .arg(&missing)
+        .output()
+        .expect("run repl");
+    let stderr = String::from_utf8_lossy(&repl.stderr);
+    assert_eq!(repl.status.code(), Some(2), "repl exit: {repl:?}");
+    assert!(
+        stderr.contains(&format!(
+            "cannot write in {}: {expected}",
+            missing.display()
+        )),
+        "repl stderr does not name the missing outdir and unwritable parent: {stderr}"
+    );
+
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))
+        .expect("restore locked");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_read_only_repl_outdir_is_refused_at_start() {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;

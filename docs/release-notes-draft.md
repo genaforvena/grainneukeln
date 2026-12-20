@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A missing output folder under an unwritable parent names the folder and parent:** `gk -e 'grid 2' sample.wav /nonexistent-dir/out.wav` said `cannot write /nonexistent-dir/out.wav: permission denied; choose a writable folder`, hiding that gk had tried to create the missing folder and `/` refused it (novice PROGRAM #2876). The output, grain-log, REPL and `recordings/` preflights now say `folder /nonexistent-dir does not exist and cannot be created because / is not writable; create the folder first or choose a writable folder` when the target folder is missing; a read-only existing folder still says `permission denied; choose a writable folder`. Test `a_missing_output_folder_under_an_unwritable_parent_names_both` (`crates/gk-cli/tests/missing_out_dir_script.rs`); `docs/language.md` says so.
+
 - **Docs: slot-string separators match the program:** `docs/language.md` said every character in
   a quoted slot string is a slot and only spaces are ignored, while `pat "x..x;"`, `pat "+2;2;3"`
   and `pat "x..x | x.x."` all ignore `|`, `,` and `;` as bar or group separators (the same list

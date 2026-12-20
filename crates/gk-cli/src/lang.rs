@@ -807,6 +807,30 @@ fn probe_writable_dir(dir: &Path) -> std::io::Result<()> {
     ))
 }
 
+/// Why a folder cannot take a new file: when the folder itself is already there and fails the
+/// writable probe, report the probe error; when the folder is missing and its nearest existing
+/// ancestor is the one refusing the probe, say which folder is missing and which ancestor is not
+/// writable instead of blaming the target path's permissions (novice PROGRAM #2876).
+fn folder_write_failure(folder: &Path, existing: &Path, e: &std::io::Error) -> String {
+    if existing == folder {
+        return format!("{}; choose a writable folder", gk_audio::plain_io(e));
+    }
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        format!(
+            "folder {} does not exist and cannot be created because {} is not writable; create the folder first or choose a writable folder",
+            folder.display(),
+            existing.display()
+        )
+    } else {
+        format!(
+            "folder {} does not exist and {} could not be written: {}; create the folder first or choose a writable folder",
+            folder.display(),
+            existing.display(),
+            gk_audio::plain_io(e)
+        )
+    }
+}
+
 /// Refuse a REPL OUTDIR before SOURCE is resolved: an existing non-folder, a file or broken
 /// symlink in the path, or the nearest existing folder refusing a new file. Does not create the
 /// folder, so a failed source lookup leaves no empty OUTDIR behind.
@@ -821,9 +845,9 @@ fn preflight_outdir(outdir: &str) -> Result<(), String> {
         Ok(_) => {
             if let Err(e) = probe_writable_dir(path) {
                 return Err(format!(
-                    "cannot write in {}: {}; choose a writable folder",
+                    "cannot write in {}: {}",
                     path.display(),
-                    gk_audio::plain_io(&e)
+                    folder_write_failure(path, path, &e)
                 ));
             }
             return Ok(());
@@ -850,9 +874,9 @@ fn preflight_outdir(outdir: &str) -> Result<(), String> {
     if existing.is_dir() {
         if let Err(e) = probe_writable_dir(existing) {
             return Err(format!(
-                "cannot write in {}: {}; choose a writable folder",
-                existing.display(),
-                gk_audio::plain_io(&e)
+                "cannot write in {}: {}",
+                path.display(),
+                folder_write_failure(path, existing, &e)
             ));
         }
     }
@@ -882,9 +906,9 @@ pub fn preflight_record_dir(dir: &Path) -> Result<(), String> {
     if existing.is_dir() {
         if let Err(e) = probe_writable_dir(existing) {
             return Err(format!(
-                "cannot write in {}: {}; choose a writable folder",
-                existing.display(),
-                gk_audio::plain_io(&e)
+                "cannot write in {}: {}",
+                dir.display(),
+                folder_write_failure(dir, existing, &e)
             ));
         }
     }
@@ -979,9 +1003,9 @@ pub fn preflight_out(out: &str) -> Result<(), (u8, String)> {
             return Err((
                 3,
                 format!(
-                    "UNKNOWN: cannot write {}: {}; choose a writable folder",
+                    "UNKNOWN: cannot write {}: {}",
                     wav.display(),
-                    gk_audio::plain_io(&e)
+                    folder_write_failure(parent, existing, &e)
                 ),
             ));
         }
@@ -1402,8 +1426,8 @@ pub fn preflight_grain_log(path: &Path) -> Result<(), (u8, String)> {
             return Err((
                 3,
                 format!(
-                    "UNKNOWN: cannot write grain log {shown}: {}; choose a writable folder",
-                    gk_audio::plain_io(&e)
+                    "UNKNOWN: cannot write grain log {shown}: {}",
+                    folder_write_failure(parent, existing, &e)
                 ),
             ));
         }
