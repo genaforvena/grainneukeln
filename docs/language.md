@@ -320,7 +320,7 @@ length resets that calculation.
 **`pick random`** / **`pick onset`** set the source position of each grain.
 Example: `pick random`. Status: `pick random` is written (`seed N`, default 0, one whole-ms draw per grain, uniform over
 the source). `pick onset` is written: the grain starts at the first sharp attack at or after its own source time; a grain
-with no later onset keeps its own time.
+with no later onset keeps its own time. When the source has no detected onsets at all (silence or no sharp attacks), every grain keeps its own source time and the run prints a note (`'pick onset' (statement N): no onsets were detected in the source ... so the grains keep their own source times`); a later placement that replaces that list drops the note with it.
 
 **`euclid K N`** places one grain on each of K hit slots of a euclidean pattern over N slots per beat window.
 Example: `euclid 3 8` gives 3 grains in each beat window, so a 24 s file at 120 BPM has about 140 grains, not 3 (novice on their sample: 132 = 44 beats x 3; porter on a click track: 145). The N-K rests are silence. `pat tresillo` is 3 hits per 2-beat cycle, so it is half as dense as `euclid 3 8`. N is at most 1024: a larger N is refused with a note (`euclid` takes hits and steps ... and 1 <= steps <= 1024`) and the list is unchanged, because placement cost grows with N (`euclid 1000 1000` already takes seconds). The total hits over the source are also capped at 65536 (`euclid 1024 1024` over 20 minutes is 2.4 million slots): past that the statement is refused with a note and the list is unchanged. Status: written in gk-lang. No fill and no `cyc` in v1.

@@ -629,7 +629,8 @@ pub fn evaluate(script: &Script, beat_ms: f64, total_ms: f64) -> Vec<Edit> {
 }
 
 /// As `evaluate`, with the source's onset positions (ms, sorted) that `pick onset` reads. The caller
-/// runs the detector (`gk-onset`) on the source; with no onsets `pick onset` leaves the grains alone.
+/// runs the detector (`gk-onset`) on the source; with no onsets `pick onset` leaves the grains alone
+/// and says so in a note (dropped if a later placement replaces the list).
 pub fn evaluate_with_onsets(
     script: &Script,
     beat_ms: f64,
@@ -834,6 +835,10 @@ fn run(
     // notes for this run. If the run ends with no grains (a zero-hit euclid, a mute that takes
     // every grain), nothing plays to the source's end, so those notes are dropped.
     let mut clamped_notes: Vec<usize> = Vec::new();
+    // Indices in `notes` of "no onsets were detected..." notes from `pick onset`. A later
+    // placement replaces the list those grains belonged to, so drop the note with the list
+    // (`grid 2 | pick onset | grid 3` stays silent, as documented).
+    let mut pick_onset_notes: Vec<usize> = Vec::new();
     // A `seed` is only useful if some later operator that takes the seed runs. A later operator
     // that is syntactically present but does nothing (an empty `mix`, a placement that placed no
     // grains) does not count as one after it, so the seed warning is deferred until the end, when
@@ -1000,6 +1005,7 @@ fn run(
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
                                 &mut clamped_notes,
+                                &mut pick_onset_notes,
                                 "grid",
                             );
                             if bare {
@@ -1045,6 +1051,7 @@ fn run(
                         &mut grid_overflow_note,
                         &mut bare_grid_note,
                         &mut clamped_notes,
+                                &mut pick_onset_notes,
                         "grid",
                     );
                     if bare {
@@ -1087,6 +1094,7 @@ fn run(
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
                                 &mut clamped_notes,
+                                &mut pick_onset_notes,
                                 "euclid",
                             );
                             list = edits;
@@ -1120,6 +1128,7 @@ fn run(
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
                                 &mut clamped_notes,
+                                &mut pick_onset_notes,
                                 "poly",
                             );
                             list = edits;
@@ -1155,6 +1164,7 @@ fn run(
                             &mut grid_overflow_note,
                             &mut bare_grid_note,
                             &mut clamped_notes,
+                                &mut pick_onset_notes,
                             "pat",
                         );
                         list = edits;
@@ -1187,6 +1197,12 @@ fn run(
             "pick" if s.args.first().map(String::as_str) == Some("onset") => {
                 if list.is_empty() {
                     note_transform_before_placement(notes, script, i, "pick onset");
+                } else if onsets.is_empty() {
+                    notes.push(format!(
+                        "'pick onset' (statement {}): no onsets were detected in the source (silence or no sharp attacks), so the grains keep their own source times",
+                        s.number
+                    ));
+                    pick_onset_notes.push(notes.len() - 1);
                 }
                 pick_onset(&mut list, onsets, total_ms);
             }
@@ -1490,21 +1506,33 @@ fn note_grid_replaced(
     overflow: &mut Option<usize>,
     bare: &mut Option<usize>,
     clamped: &mut [usize],
+    pick_onset: &mut Vec<usize>,
     by: &str,
 ) {
     let mut bare_idx = bare.take();
     if let Some(idx) = overflow.take() {
         if notes.get(idx).is_some() {
             notes.remove(idx);
-            for c in clamped.iter_mut() {
-                if *c > idx {
-                    *c -= 1;
+            shift_after(clamped, idx);
+            shift_after(pick_onset, idx);
+            if let Some(b) = bare_idx.as_mut() {
+                if *b > idx {
+                    *b -= 1;
                 }
             }
         }
-        if let Some(b) = bare_idx.as_mut() {
-            if *b > idx {
-                *b -= 1;
+    }
+    // The replaced list held the grains `pick onset` left alone; its no-onsets note is stale.
+    pick_onset.sort_unstable();
+    pick_onset.dedup();
+    for idx in pick_onset.drain(..).rev() {
+        if notes.get(idx).is_some() {
+            notes.remove(idx);
+            shift_after(clamped, idx);
+            if let Some(b) = bare_idx.as_mut() {
+                if *b > idx {
+                    *b -= 1;
+                }
             }
         }
     }
@@ -1513,6 +1541,15 @@ fn note_grid_replaced(
             *note = format!(
                 "'grid' with no number is 'grid 2' (two beats per window); a later {by} replaces its list, so this grid has no effect"
             );
+        }
+    }
+}
+
+/// Lower every recorded note index above `removed` by one after `notes.remove(removed)`.
+fn shift_after(indices: &mut [usize], removed: usize) {
+    for idx in indices {
+        if *idx > removed {
+            *idx -= 1;
         }
     }
 }
@@ -4084,6 +4121,42 @@ mod tests {
         assert_eq!(src, [Some(0), Some(500)]);
     }
 
+    #[test]
+    fn pick_onset_with_no_detected_onsets_says_the_grains_keep_their_times() {
+        let (edits, notes) = evaluate_with_notes(&parse("grid 1 | pick onset"), 500.0, 2000.0, &[]);
+        let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
+        assert_eq!(src, [Some(0), Some(500), Some(1000), Some(1500)]);
+        assert_eq!(
+            notes,
+            ["'pick onset' (statement 2): no onsets were detected in the source (silence or no sharp attacks), so the grains keep their own source times"]
+        );
+        // A later placement replaces the list the note described, so the note goes too.
+        let (_, replaced) =
+            evaluate_with_notes(&parse("grid 1 | pick onset | grid 2"), 500.0, 2000.0, &[]);
+        assert!(replaced.is_empty(), "{replaced:?}");
+        // Inside a mix layer the note is prefixed with the mix's statement.
+        let (_, inner) = evaluate_with_notes(
+            &parse("mix \"pat tresillo | pick onset\""),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert_eq!(inner.len(), 1, "{inner:?}");
+        assert!(
+            inner[0].contains(
+                "statement 1's inner mix: 'pick onset' (statement 2): no onsets were detected"
+            ),
+            "{inner:?}"
+        );
+        // With onsets present there is no note.
+        let (_, quiet) = evaluate_with_notes(&parse("grid 1 | pick onset"), 500.0, 2000.0, &[120]);
+        assert!(quiet.is_empty(), "{quiet:?}");
+        // Before any placement the existing placement note is the only one.
+        let (_, before) = evaluate_with_notes(&parse("pick onset"), 500.0, 2000.0, &[]);
+        assert_eq!(before.len(), 1, "{before:?}");
+        assert!(before[0].contains("no grains placed yet"), "{before:?}");
+    }
+
     fn reversed_flags(s: &str) -> Vec<bool> {
         evaluate(&parse(s), 500.0, 10_000.0)
             .iter()
@@ -5379,7 +5452,7 @@ mod tests {
             "grid 1 | mirror",
             "grid 1 | snap",
         ] {
-            let (_, notes) = evaluate_with_notes(&parse(script), 500.0, 2000.0, &[]);
+            let (_, notes) = evaluate_with_notes(&parse(script), 500.0, 2000.0, &[120]);
             assert!(notes.is_empty(), "`{script}`: {notes:?}");
         }
         // A transform between two placements is replaced by the later placement; that documented
