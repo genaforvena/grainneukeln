@@ -466,6 +466,11 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                                 let side = if negative { "too small" } else { "too large" };
                                 return Some(format!("'rot' is {side}, got '{value}'"));
                             }
+                            if non_finite_number(value).is_some() {
+                                return Some(format!(
+                                    "'rot' must be a finite whole number, got '{value}'"
+                                ));
+                            }
                         }
                         // A numeric word that parses to infinity or NaN is out of range, not a
                         // non-number: `cyc 1e400` used to say `'cyc' takes a number`.
@@ -2388,7 +2393,7 @@ fn slice_argument_note(args: &[String]) -> String {
                         "env is 0-50; you wrote {v} (try env 8); the slice is unchanged"
                     );
                 }
-            } else if integer_word_sign(word).is_some() {
+            } else if integer_word_sign(word).is_some() || non_finite_number(word).is_some() {
                 return format!(
                     "env is 0-50; you wrote {word} (try env 8); the slice is unchanged"
                 );
@@ -2408,7 +2413,7 @@ fn slice_argument_note(args: &[String]) -> String {
                     "env is 0-50; you wrote {v} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
                 );
             }
-        } else if integer_word_sign(word).is_some() {
+        } else if integer_word_sign(word).is_some() || non_finite_number(word).is_some() {
             return format!(
                 "env is 0-50; you wrote {word} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
             );
@@ -2467,17 +2472,22 @@ fn slice_relative_note(args: &[String]) -> Option<String> {
         Ok(n) => Some(format!(
             "{form} needs N above 0, not {n} (try {try_word}); the slice is unchanged"
         )),
-        Err(_) => match integer_word_sign(rest) {
-            Some(true) => Some(format!(
-                "{form} needs N above 0, not {rest} (try {try_word}); the slice is unchanged"
+        Err(_) => match non_finite_number(rest) {
+            Some(word) => Some(format!(
+                "{form} needs N as a positive finite whole number, got '{word}' (try {try_word}); the slice is unchanged"
             )),
-            Some(false) if slash == '/' => Some(format!(
-                "{form} is shorter than 1 ms, you wrote {slash}{rest} (try {try_word}); the slice is unchanged"
-            )),
-            Some(false) => None,
-            None => Some(format!(
-                "{form} needs N as a positive whole number, not '{rest}' (try {try_word}); the slice is unchanged"
-            )),
+            None => match integer_word_sign(rest) {
+                Some(true) => Some(format!(
+                    "{form} needs N above 0, not {rest} (try {try_word}); the slice is unchanged"
+                )),
+                Some(false) if slash == '/' => Some(format!(
+                    "{form} is shorter than 1 ms, you wrote {slash}{rest} (try {try_word}); the slice is unchanged"
+                )),
+                Some(false) => None,
+                None => Some(format!(
+                    "{form} needs N as a positive whole number, not '{rest}' (try {try_word}); the slice is unchanged"
+                )),
+            },
         },
     }
 }
@@ -2520,6 +2530,11 @@ fn integer_word_sign(word: &str) -> Option<bool> {
 /// Why `seed` arguments are unusable: an unsigned whole number.
 fn seed_argument_note(args: &[String]) -> String {
     if let [word] = args {
+        if non_finite_number(word).is_some() {
+            return format!(
+                "seed must be a finite non-negative whole number, got '{word}' (e.g. seed 7); the seed is unchanged"
+            );
+        }
         if let Some(negative) = integer_word_sign(word) {
             if negative {
                 return format!(
@@ -2538,6 +2553,14 @@ fn non_finite_word(args: &[String]) -> Option<&str> {
     args.iter()
         .find(|w| w.parse::<f64>().ok().is_some_and(|v| !v.is_finite()))
         .map(String::as_str)
+}
+
+/// As [`non_finite_word`] for one word.
+fn non_finite_number(word: &str) -> Option<&str> {
+    word.parse::<f64>()
+        .ok()
+        .filter(|v| !v.is_finite())
+        .map(|_| word)
 }
 
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
@@ -2589,12 +2612,20 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             "poly: the streams' combined cycle is too long (their least common multiple overflows a whole number); use fewer streams or smaller counts; the list is unchanged"
                 .into(),
         ),
-        "poly" if poly_counts(args).is_none() => Some(format!(
-            "poly takes up to {POLY_MAX_STREAMS} streams of counts 1 to {POLY_MAX_HITS} joined by against (poly 4 against 3); the list is unchanged"
-        )),
-        "mute" if mute_beats(args).is_none() => Some(
-            "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
-        ),
+        "poly" if poly_counts(args).is_none() => Some(match non_finite_word(args) {
+            Some(word) => format!(
+                "poly counts must be finite whole numbers between 1 and {POLY_MAX_HITS}, got '{word}' (poly 4 against 3); the list is unchanged"
+            ),
+            None => format!(
+                "poly takes up to {POLY_MAX_STREAMS} streams of counts 1 to {POLY_MAX_HITS} joined by against (poly 4 against 3); the list is unchanged"
+            ),
+        }),
+        "mute" if mute_beats(args).is_none() => Some(match non_finite_word(args) {
+            Some(word) => format!(
+                "mute beats must be finite whole numbers, got '{word}' (mute 2 or mute 2,4); the list is unchanged"
+            ),
+            None => "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
+        }),
         "stretch" if parse_factor(args).is_none() => Some(
             match if args.len() == 1 { non_finite_word(args) } else { None } {
                 Some(word) => format!(
@@ -2718,6 +2749,24 @@ fn euclid_argument_note(args: &[String]) -> String {
     let n_parse = nw.parse::<i64>();
     let k_overflow = integer_word_sign(kw);
     let n_overflow = integer_word_sign(nw);
+    match (non_finite_number(kw), non_finite_number(nw)) {
+        (Some(k), Some(n)) => {
+            return format!(
+                "euclid hits and steps must be finite whole numbers, got '{k}' and '{n}' (write e.g. euclid 3 8); the list is unchanged"
+            );
+        }
+        (Some(k), None) => {
+            return format!(
+                "euclid hits must be a finite whole number, got '{k}' (write e.g. euclid 3 8); the list is unchanged"
+            );
+        }
+        (None, Some(n)) => {
+            return format!(
+                "euclid steps must be a finite whole number, got '{n}' (write e.g. euclid 3 8); the list is unchanged"
+            );
+        }
+        (None, None) => {}
+    }
     if k_parse.is_err() && k_overflow.is_none() || n_parse.is_err() && n_overflow.is_none() {
         return match (k_parse, n_parse) {
             (Err(_), Ok(_)) => {
@@ -2813,6 +2862,11 @@ fn grid_argument_note(args: &[String]) -> String {
                 }
                 return format!(
                     "grid needs a whole number of beats, {word} is too large (write grid 2{suffix}); the list is unchanged"
+                );
+            }
+            if non_finite_number(word).is_some() {
+                return format!(
+                    "grid needs a finite whole number of beats, got '{word}' (write grid 2{suffix}); the list is unchanged"
                 );
             }
             let what = if number_word(word).is_some() {
@@ -5521,6 +5575,28 @@ mod tests {
                 "'band 1e400 3000' (statement 6): band must be two finite frequencies in Hz with low < high, got '1e400' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
                 "'gain abc' (statement 7): gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
                 "'gain 0' (statement 8): gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_non_finite_whole_number_option_is_named_as_out_of_range() {
+        let s = parse(
+            "grid 1 | pat x rot 1e400 | grid nan | euclid nan 8 | euclid 3 inf | mute 1e400 | poly 1e400 | slice /1e400 | slice 250 env inf | seed 1e400",
+        );
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'pat x rot 1e400' (statement 2): bad pat option: 'rot' must be a finite whole number, got '1e400' (dropped); check the pat options: cyc C, rot N, acc K1,K2,...",
+                "'grid nan' (statement 3): grid needs a finite whole number of beats, got 'nan' (write grid 2); the list is unchanged (dropped)",
+                "'euclid nan 8' (statement 4): euclid hits must be a finite whole number, got 'nan' (write e.g. euclid 3 8); the list is unchanged (dropped)",
+                "'euclid 3 inf' (statement 5): euclid steps must be a finite whole number, got 'inf' (write e.g. euclid 3 8); the list is unchanged (dropped)",
+                "'mute 1e400' (statement 6): mute beats must be finite whole numbers, got '1e400' (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'poly 1e400' (statement 7): poly counts must be finite whole numbers between 1 and 1024, got '1e400' (poly 4 against 3); the list is unchanged (dropped)",
+                "'slice /1e400' (statement 8): slice /N needs N as a positive finite whole number, got '1e400' (try slice /4); the slice is unchanged (dropped)",
+                "'slice 250 env inf' (statement 9): env is 0-50; you wrote inf (try env 8); the slice is unchanged (dropped)",
+                "'seed 1e400' (statement 10): seed must be a finite non-negative whole number, got '1e400' (e.g. seed 7); the seed is unchanged (dropped)",
             ]
         );
     }

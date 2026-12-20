@@ -531,7 +531,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `'cyc' takes a number`. The same holds for the numeric options of `gain`, `stretch`,
   `speed`, `backwards` and `band`: a word that parses as a float but is not finite
   (`1e400`, `nan`, `inf`) says it must be a finite value in range, naming the word, while a
-  word that is not a number (`gain abc`) keeps the ordinary form note.
+  word that is not a number (`gain abc`) keeps the ordinary form note. Whole-number options do
+  the same: `pat x rot 1e400` says `'rot' must be a finite whole number`, `grid nan`,
+  `euclid nan 8`, `mute 1e400`, `poly 1e400`, `slice /1e400`, `slice 250 env inf` and
+  `seed 1e400` name the non-finite word and their range or form instead of blaming valid
+  digits.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
