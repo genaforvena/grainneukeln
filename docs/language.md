@@ -154,8 +154,10 @@ A value-taking flag takes the next word verbatim, even when it looks like a flag
 `--record-device -- -e 'SCRIPT' OUT.wav` uses `--` as the device name and still reads `-e` as the
 script command; use `--flag=VALUE` when the value starts with `-`.
 `--list-inputs` lists capture backends and sources and exits,
-with or without a SOURCE/OUT, before or after the command word in every form including `gk lib`
-(extra words past SOURCE OUT are still refused with exit 2, before the listing runs).
+with or without the command's SOURCE/OUT words, before or after the command word in every form
+including `gk lib` and `gk --record`; extra words past OUT (or OUTDIR for `gk repl`) are refused
+with exit 2 (`unexpected extra word after OUT: 'extra' ...`) before the listing runs, in the plain
+form too.
 
 A command-line argument that is not valid UTF-8 (a script, path, option value or flag word) is refused with exit 2 and names its position and lossy text (`argument 2 is not valid UTF-8: 'grid 1�' (gk takes UTF-8 script text, paths and options)`), instead of a Rust panic (exit 101) from `std::env::args()`; this differs from the REPL, which drops a bad line and goes on (test `non_utf8_argument_is_refused_cleanly` in `crates/gk-cli/tests/argv_utf8.rs`).
 

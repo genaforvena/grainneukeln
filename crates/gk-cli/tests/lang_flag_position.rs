@@ -1058,6 +1058,134 @@ fn list_inputs_works_in_lib_and_refuses_an_inline_value() {
 }
 
 #[test]
+fn list_inputs_refuses_extra_words_past_out_in_every_command_form() {
+    let dir = std::env::temp_dir().join(format!("gk-list-inputs-extras-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let out = dir.join("out.wav");
+    let out_s = out.to_string_lossy().into_owned();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .current_dir(&dir)
+            .env("PATH", "/nonexistent")
+            .args(args)
+            .output()
+            .expect("run the CLI")
+    };
+    for (args, after) in [
+        (
+            ["--list-inputs", fixture, out_s.as_str(), "extra"].as_slice(),
+            "OUT",
+        ),
+        (
+            [fixture, out_s.as_str(), "extra", "--list-inputs"].as_slice(),
+            "OUT",
+        ),
+        (
+            [
+                "--list-inputs",
+                "-e",
+                "grid 1",
+                fixture,
+                out_s.as_str(),
+                "extra",
+            ]
+            .as_slice(),
+            "OUT",
+        ),
+        (
+            [
+                "-e",
+                "grid 1",
+                fixture,
+                out_s.as_str(),
+                "extra",
+                "--list-inputs",
+            ]
+            .as_slice(),
+            "OUT",
+        ),
+        (
+            [
+                "--list-inputs",
+                "run",
+                "s.gk",
+                fixture,
+                out_s.as_str(),
+                "extra",
+            ]
+            .as_slice(),
+            "OUT",
+        ),
+        (
+            ["--list-inputs", "repl", fixture, "takes", "extra"].as_slice(),
+            "OUTDIR",
+        ),
+        (
+            [
+                "--list-inputs",
+                "--record",
+                "1",
+                "-e",
+                "grid 1",
+                out_s.as_str(),
+                "extra",
+            ]
+            .as_slice(),
+            "OUT",
+        ),
+    ] {
+        let got = run(args);
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let stdout = String::from_utf8_lossy(&got.stdout);
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            err.contains(&format!("unexpected extra word after {after}: 'extra'")),
+            "{args:?}: {err}"
+        );
+        assert!(
+            !stdout.contains("capture backends"),
+            "{args:?}: no listing on the refusal: {stdout}"
+        );
+    }
+    // Valid forms still list: no positionals or the full SOURCE/OUT pair for each command.
+    for args in [
+        ["--list-inputs"].as_slice(),
+        ["--list-inputs", fixture, out_s.as_str()].as_slice(),
+        ["--list-inputs", "-e", "grid 1", fixture, out_s.as_str()].as_slice(),
+        ["--list-inputs", "run", "s.gk", fixture, out_s.as_str()].as_slice(),
+        ["--list-inputs", "repl", fixture, "takes"].as_slice(),
+        [
+            "--list-inputs",
+            "--record",
+            "1",
+            "-e",
+            "grid 1",
+            out_s.as_str(),
+        ]
+        .as_slice(),
+    ] {
+        let got = run(args);
+        let stdout = String::from_utf8_lossy(&got.stdout);
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            matches!(got.status.code(), Some(0) | Some(1)),
+            "{args:?}: {err}"
+        );
+        assert!(
+            stdout.contains("capture backends (best first):"),
+            "{args:?}: {stdout}"
+        );
+    }
+    assert!(!out.exists(), "listing writes no render");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn leading_single_dash_unknown_flags_are_refused_with_the_script_hint() {
     // docs/language.md: any word starting with `-` (other than the `-` stdin placeholder) before
     // `--` is an unknown flag. Leading `-x` used to reach the `-e` hint or dispatch instead.

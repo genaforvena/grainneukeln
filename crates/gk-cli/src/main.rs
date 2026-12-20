@@ -264,6 +264,40 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // `--list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
     if opts.list_inputs {
+        // `--list-inputs` may be given with or without the command's SOURCE/OUT words, before or
+        // after the command word, but words past OUT are still refused (like `gk lib` above)
+        // instead of silently listing over them.
+        let pos = positional_words(words);
+        let (keep, after, shape) = match command_pos.as_deref() {
+            _ if recording => (
+                if matches!(command_pos.as_deref(), Some("-e" | "run")) {
+                    3
+                } else {
+                    2
+                },
+                "OUT",
+                "gk --record takes SCRIPT OUT.wav; gk --list-inputs lists capture sources and exits",
+            ),
+            Some("-e" | "run") => (
+                4,
+                "OUT",
+                "gk -e/run takes SCRIPT SOURCE OUT.wav; gk --list-inputs lists capture sources and exits",
+            ),
+            Some("repl") => (
+                3,
+                "OUTDIR",
+                "gk repl takes SOURCE OUTDIR; gk --list-inputs lists capture sources and exits",
+            ),
+            _ => (
+                2,
+                "OUT",
+                "gk takes one SOURCE and one OUT; gk --list-inputs lists capture sources and exits",
+            ),
+        };
+        if pos.len() > keep {
+            eprintln!("{}", gk_cli::lang::extra_words(after, shape, &pos[keep..]));
+            return ExitCode::from(2);
+        }
         return gk_cli::list_inputs_exit();
     }
     // `gk -e 'SCRIPT' SOURCE OUT` and `gk run FILE SOURCE OUT`: the gk script language (docs/language.md).
