@@ -82,23 +82,14 @@ pub fn parse_slice(args: &[String], beat_ms: f64) -> Option<Grain> {
 fn parse_slice_length(args: &[String], unit_ms: f64) -> Option<(Grain, f64)> {
     let len_word = args.first()?;
     let length = if let Some(d) = len_word.strip_prefix('/') {
-        let n: i64 = d.parse().ok()?;
-        if n <= 0 {
-            return None;
-        }
+        let n = slice_whole_number(d)?;
         unit_ms / n as f64
     } else if let Some(m) = len_word.strip_prefix('*') {
-        let n: i64 = m.parse().ok()?;
-        if n <= 0 {
-            return None;
-        }
+        let n = slice_whole_number(m)?;
         unit_ms * n as f64
     } else {
-        len_word
-            .strip_suffix("ms")
-            .unwrap_or(len_word)
-            .parse::<i64>()
-            .ok()? as f64
+        let word = len_word.strip_suffix("ms").unwrap_or(len_word);
+        slice_whole_number(word)? as f64
     };
     let len_ms = length.round() as i64;
     if !length.is_finite() || len_ms <= 0 {
@@ -116,6 +107,16 @@ fn parse_slice_length(args: &[String], unit_ms: f64) -> Option<(Grain, f64)> {
         Some(_) => return None,
     };
     Some((Grain { len_ms, env_pct }, length))
+}
+
+/// A positive whole-word `slice` number: an i64 above 0, or an all-digit word too large for i64
+/// (taken as i64::MAX, so a giant length clamps to the source like any other long slice).
+fn slice_whole_number(word: &str) -> Option<i64> {
+    match word.parse::<i64>() {
+        Ok(v) => (v > 0).then_some(v),
+        Err(_) if integer_word_sign(word) == Some(false) => Some(i64::MAX),
+        Err(_) => None,
+    }
 }
 
 /// The `band` setting: the one band-pass every rendered grain goes through (Hz), as amc's
@@ -2373,12 +2374,17 @@ fn cut_hint(op: &str) -> Option<String> {
 fn slice_argument_note(args: &[String]) -> String {
     if let [_, kw, pct] = args {
         if kw == "env" {
-            if let Ok(v) = pct.strip_suffix('%').unwrap_or(pct).parse::<i64>() {
+            let word = pct.strip_suffix('%').unwrap_or(pct);
+            if let Ok(v) = word.parse::<i64>() {
                 if !(0..=50).contains(&v) {
                     return format!(
                         "env is 0-50; you wrote {v} (try env 8); the slice is unchanged"
                     );
                 }
+            } else if integer_word_sign(word).is_some() {
+                return format!(
+                    "env is 0-50; you wrote {word} (try env 8); the slice is unchanged"
+                );
             }
         }
     }
@@ -2388,12 +2394,17 @@ fn slice_argument_note(args: &[String]) -> String {
             .into();
     }
     if args.len() == 4 && args[1] == "env" && args[3] == "%" {
-        if let Ok(v) = args[2].strip_suffix('%').unwrap_or(&args[2]).parse::<i64>() {
+        let word = args[2].strip_suffix('%').unwrap_or(&args[2]);
+        if let Ok(v) = word.parse::<i64>() {
             if !(0..=50).contains(&v) {
                 return format!(
                     "env is 0-50; you wrote {v} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
                 );
             }
+        } else if integer_word_sign(word).is_some() {
+            return format!(
+                "env is 0-50; you wrote {word} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
+            );
         }
         if parse_slice(&args[..3], 1000.0).is_some() {
             return "write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
@@ -4283,6 +4294,48 @@ mod tests {
     }
 
     #[test]
+    fn overflowing_slice_length_parses_and_overflowing_env_names_the_range() {
+        let big = "999999999999999999999999999999";
+        assert_eq!(
+            parse_slice(&args(&[big]), 500.0),
+            Some(Grain {
+                len_ms: i64::MAX,
+                env_pct: 8
+            })
+        );
+        for (text, expected) in [
+            (
+                format!("slice 250 env {big}"),
+                format!(
+                    "'slice 250 env {big}' (statement 1): env is 0-50; you wrote {big} (try env 8); the slice is unchanged (dropped)"
+                ),
+            ),
+            (
+                format!("slice 250 env -{big}"),
+                format!(
+                    "'slice 250 env -{big}' (statement 1): env is 0-50; you wrote -{big} (try env 8); the slice is unchanged (dropped)"
+                ),
+            ),
+            (
+                format!("slice 250 env {big}%"),
+                format!(
+                    "'slice 250 env {big}%' (statement 1): env is 0-50; you wrote {big} (try env 8); the slice is unchanged (dropped)"
+                ),
+            ),
+            (
+                format!("slice 250 env {big} %"),
+                format!(
+                    "'slice 250 env {big} %' (statement 1): env is 0-50; you wrote {big} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)"
+                ),
+            ),
+        ] {
+            let s = parse(&text);
+            assert_eq!(s.statements.len(), 0, "{text}");
+            assert_eq!(s.notes, [expected], "{text}");
+        }
+    }
+
+    #[test]
     fn slice_forms_parse_to_ms_beat_fractions_and_env() {
         // one beat is 500 ms here.
         assert_eq!(
@@ -5506,6 +5559,28 @@ mod tests {
             n[0],
             "'slice 999999999999': slice is longer than the source (2000 ms); it plays to the source's end"
         );
+        // A positive all-digit length too large for i64 is a huge slice, not a malformed form:
+        // it clamps to the source with the same note as any other slice longer than the source.
+        for (word, big) in [
+            ("999999999999999999999999999", "999999999999999999999999999"),
+            (
+                "999999999999999999999999999ms",
+                "999999999999999999999999999ms",
+            ),
+            (
+                "*999999999999999999999999999",
+                "*999999999999999999999999999",
+            ),
+        ] {
+            let n = run_notes(&format!("slice {word} | grid 2"));
+            assert_eq!(
+                n,
+                [format!(
+                    "'slice {big}': slice is longer than the source (2000 ms); it plays to the source's end"
+                )],
+                "{word}"
+            );
+        }
         // A clamped slice after the last placement reaches no grain: print only the position
         // note, not "it plays to the source's end" beside "it does not change grid's grains"
         // (novice PROGRAM #2718). A placement after the slice consumes it, so only the length

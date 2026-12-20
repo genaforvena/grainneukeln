@@ -107,7 +107,9 @@ followed by another operator (`slice /2 grid 2`) are two statements missing a se
 `slice /2 | grid 2` or put them on separate lines; other extra words (`slice 250 foo`) get the ordinary form note.
 A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clamped to the source's length, so it
 plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
-note (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed but the grains kept the huge
+note. A positive all-digit length too large for a 64-bit integer (e.g. `slice 999999999999999999999999`, with or
+without `ms` or `*`) is such a long slice, clamped the same way, not a malformed form; an `env` value too large
+for a 64-bit integer is named with the 0-50 range like any other out-of-range `env` (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed but the grains kept the huge
 length, so `slice 5000000 | grid 1` on 24 s took a minute and 1.3 GiB before it finished). That length note is only
 printed when the slice is before a placement or a later placement that places grains consumes it; a clamped
 slice after the last placement prints only the position note that it comes after the placement (PROGRAM #2718).
