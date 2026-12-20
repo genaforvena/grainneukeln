@@ -531,7 +531,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `'cyc' takes a number`. The same holds for the numeric options of `gain`, `stretch`,
   `speed`, `backwards` and `band`: a word that parses as a float but is not finite
   (`1e400`, `nan`, `inf`) says it must be a finite value in range, naming the word, while a
-  word that is not a number (`gain abc`) keeps the ordinary form note. Whole-number options do
+  word that is not a number (`gain abc`) keeps the ordinary form note. A finite number outside
+  the range names the value too: `backwards 2` says `backwards must be a probability 0..1, got
+  2`. Whole-number options do
   the same: `pat x rot 1e400` says `'rot' must be a finite whole number`, `grid nan`,
   `euclid nan 8`, `mute 1e400`, `poly 1e400`, `slice /1e400`, `slice 250 env inf` and
   `seed 1e400` name the non-finite word and their range or form instead of blaming valid

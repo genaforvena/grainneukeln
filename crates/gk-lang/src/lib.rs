@@ -2750,11 +2750,18 @@ fn mute_argument_note(args: &[String]) -> String {
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
     match op {
         "backwards" if !args.is_empty() && parse_probability(args).is_none() => Some(
-            match if args.len() == 1 { non_finite_word(args) } else { None } {
-                Some(word) => format!(
-                    "backwards must be a finite probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
-                ),
-                None => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
+            match args {
+                [word] => match non_finite_word(args) {
+                    Some(word) => format!(
+                        "backwards must be a finite probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
+                    ),
+                    None if word.parse::<f64>().is_ok() => format!(
+                        "backwards must be a probability 0..1, got {word} (e.g. backwards 0.5); the grains are unchanged"
+                    ),
+                    None => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
+                        .into(),
+                },
+                _ => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
                     .into(),
             },
         ),
@@ -5782,14 +5789,16 @@ mod tests {
 
     #[test]
     fn a_bad_argument_to_backwards_ss_or_mirror_says_so() {
-        let s = parse("grid 1 | backwards 2 | ss 0 | mirror 3");
+        let s = parse("grid 1 | backwards 2 | backwards 1.5 | backwards x | ss 0 | mirror 3");
         assert_eq!(s.statements.len(), 1, "only grid runs");
         assert_eq!(
             s.notes,
             [
-                "'backwards 2' (statement 2): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
-                "'ss 0' (statement 3): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)",
-                "'mirror 3' (statement 4): mirror takes no argument; the list is unchanged (dropped)",
+                "'backwards 2' (statement 2): backwards must be a probability 0..1, got 2 (e.g. backwards 0.5); the grains are unchanged (dropped)",
+                "'backwards 1.5' (statement 3): backwards must be a probability 0..1, got 1.5 (e.g. backwards 0.5); the grains are unchanged (dropped)",
+                "'backwards x' (statement 4): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
+                "'ss 0' (statement 5): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)",
+                "'mirror 3' (statement 6): mirror takes no argument; the list is unchanged (dropped)",
             ]
         );
     }
