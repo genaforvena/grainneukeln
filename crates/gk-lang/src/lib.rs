@@ -2393,7 +2393,7 @@ fn slice_argument_note(args: &[String]) -> String {
                         "env is 0-50; you wrote {v} (try env 8); the slice is unchanged"
                     );
                 }
-            } else if integer_word_sign(word).is_some() || non_finite_number(word).is_some() {
+            } else if word.parse::<f64>().is_ok() {
                 return format!(
                     "env is 0-50; you wrote {word} (try env 8); the slice is unchanged"
                 );
@@ -2413,7 +2413,7 @@ fn slice_argument_note(args: &[String]) -> String {
                     "env is 0-50; you wrote {v} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
                 );
             }
-        } else if integer_word_sign(word).is_some() || non_finite_number(word).is_some() {
+        } else if word.parse::<f64>().is_ok() {
             return format!(
                 "env is 0-50; you wrote {word} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
             );
@@ -2446,10 +2446,24 @@ fn slice_argument_note(args: &[String]) -> String {
                 .is_ok_and(|p| (0..=50).contains(&p)),
             _ => false,
         };
-        if shape_ok && non_finite_number(word).is_some() {
-            return format!(
-                "slice length must be a finite whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
-            );
+        if shape_ok {
+            if non_finite_number(word).is_some() {
+                return format!(
+                    "slice length must be a finite whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
+                );
+            }
+            if let Ok(v) = word.parse::<f64>() {
+                if v <= 0.0 {
+                    return format!(
+                        "slice length must be above 0, not {word} (e.g. slice 250); the slice is unchanged"
+                    );
+                }
+                if v.fract() != 0.0 || word.parse::<i64>().is_err() {
+                    return format!(
+                        "slice length must be a whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
+                    );
+                }
+            }
         }
     }
     if let Some(note) = slice_relative_note(args) {
@@ -4886,7 +4900,10 @@ mod tests {
         assert_eq!(s.notes.len(), 3);
         assert!(s.notes[0].starts_with("'slice 250%' (statement 2): slice takes a length"));
         assert!(s.notes[0].ends_with("the slice is unchanged (dropped)"));
-        assert!(s.notes[1].starts_with("'slice 0' (statement 3): slice takes"));
+        assert!(s.notes[1].starts_with(
+            "'slice 0' (statement 3): slice length must be above 0, not 0 (e.g. slice 250)"
+        ));
+        assert!(s.notes[1].ends_with("the slice is unchanged (dropped)"));
         assert!(s.notes[2].starts_with(
             "'slice 250 env 200' (statement 4): env is 0-50; you wrote 200 (try env 8)"
         ));
@@ -5640,6 +5657,28 @@ mod tests {
                 "'slice inf env 8' (statement 4): slice length must be a finite whole number of ms, got 'inf' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'mute 2,nan' (statement 5): mute beats must be finite whole numbers, got 'nan' (mute 2 or mute 2,4); the list is unchanged (dropped)",
                 "'slice 1e400 env 99' (statement 6): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn fractional_and_non_positive_slice_lengths_are_named() {
+        let s = parse(
+            "grid 1 | slice 2.5 | slice 2.5ms | slice 0 | slice -5 | slice 250 env 12.5 | slice 250 env 12.5 % | slice 1e3 | slice 250.0 | slice 2.5 env 99",
+        );
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'slice 2.5' (statement 2): slice length must be a whole number of ms, got '2.5' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice 2.5ms' (statement 3): slice length must be a whole number of ms, got '2.5' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice 0' (statement 4): slice length must be above 0, not 0 (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice -5' (statement 5): slice length must be above 0, not -5 (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice 250 env 12.5' (statement 6): env is 0-50; you wrote 12.5 (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env 12.5 %' (statement 7): env is 0-50; you wrote 12.5 (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
+                "'slice 1e3' (statement 8): slice length must be a whole number of ms, got '1e3' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice 250.0' (statement 9): slice length must be a whole number of ms, got '250.0' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice 2.5 env 99' (statement 10): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
             ]
         );
     }
