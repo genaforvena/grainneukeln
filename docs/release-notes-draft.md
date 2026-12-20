@@ -558,14 +558,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## What does not work yet
 
-- **YouTube download** works on a live re-test of 2026-12-19 (01:36Z, release gk at 5a22f2b): a live
-  `gk -e 'grid 1 | pick 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 13 s and writes both
-  `out.wav` (843412 frames at 44.1 kHz) and `out.mp3` with the same bytes as 2026-12-17 (22:15Z, debug build at
-  912b1ad, 23 s); the 2026-12-09 re-test downloaded and rendered two public videos (079c358). Pass the full watch
+- **YouTube download** works on a live re-test of 2026-12-20 (13:11Z, debug gk at cc099e7): a live
+  `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 24 s and writes both
+  `out.wav` (843412 frames at 44.1 kHz, 3373692 bytes, sha256 `92262f15…`) and `out.mp3` (767999 bytes,
+  sha256 `f13ad01e…`), the same bytes as 2026-12-19 (01:36Z, release gk at 5a22f2b) and 2026-12-17 (22:15Z,
+  debug build at 912b1ad). The earlier 12-17/12-19 notes wrote `pick 1`, which is not a valid pick form and is
+  dropped with a note; `grid 1` alone gives the same bytes. Pass the full watch
   URL: a bare 11-character id is search text, as in the Python reference, and downloads an unrelated hit. The two
-  per-video 403s (`aqz-KE-bpKQ`, `9bZkp7q19f0`) were re-run on 2026-12-18 with release gk at 71ec8e7 and still
-  answer `403 Forbidden` on every candidate url (exit 2 in 37 s and 20 s), so a blocked video can still fail, and
-  this remains a sample, not a clean-machine proof. Standing commitment (docs/rust-port.md).
+  per-video 403s (`aqz-KE-bpKQ`, `9bZkp7q19f0`) were re-run on 2026-12-18 with release gk at 71ec8e7 and again
+  on 2026-12-20 13:12Z with debug gk at cc099e7; both still answer `403 Forbidden` on every candidate url
+  (exit 2), so a blocked video can still fail, and this remains a sample, not a clean-machine proof. Standing
+  commitment (docs/rust-port.md).
 - **Parity:** all 141 rows in `docs/parity-matrix.md` are verified or dispositioned (oracle `d9dcfc6`,
   2026-12-20). The Uxn panel (65), pattern-run output file name (88) and the Sasha Vnov / Obscura / Gong / yyCZ /
   YouTube / World / Ethnic grind batches (236, 238-243) are marked dropped, citing the 2026-12-16 owner removal of

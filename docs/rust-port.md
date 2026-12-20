@@ -432,9 +432,15 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    'https://www.youtube.com/watch?v=jNQXAC9IVRw' out.wav` exited 0 in 23 s (75 grains, 843412 frames at
    44.1 kHz, out.wav 3373692 bytes, out.mp3 767999 bytes). 12-18 07:38Z
    live re-test (71ec8e7): aqz-KE-bpKQ exits 2 in 37 s and 9bZkp7q19f0 exits 2 in 20 s, still 403 on every
-   candidate url (logs `/mnt/mishe-scratch/grainneukeln/yt403-20261218/log_{aqz,9b}.txt`). 12-19 01:36Z live
+   candidate url (logs `/mnt/mishe-scratch/grainneukeln/yt403-20261218/log_{aqz,9b}.txt`). 12-20 13:12Z live
+   re-test (cc099e7, debug gk): both `9bZkp7q19f0` and `aqz-KE-bpKQ` again exit 2, `403 Forbidden` on every
+   candidate url. 12-19 01:36Z live
    re-test (5a22f2b, release gk): the same watch-url command exited 0 in 13 s and produced the same 75 grains,
-   843412 frames, out.wav 3373692 bytes, out.mp3 767999 bytes. A bare 11-character id is search text (as in the
+   843412 frames, out.wav 3373692 bytes, out.mp3 767999 bytes. 12-20 13:11Z live re-test (cc099e7, debug gk):
+   `gk -e 'grid 1' 'https://www.youtube.com/watch?v=jNQXAC9IVRw' out.wav` exited 0 in 24 s, 75 grains,
+   843412 frames at 44.1 kHz, out.wav 3373692 bytes (sha256 92262f15…), out.mp3 767999 bytes (sha256 f13ad01e…).
+   The earlier 12-17/12-19 commands wrote `pick 1`, which is not a valid pick form and is dropped with a note;
+   `grid 1` alone gives the same bytes. A bare 11-character id is search text (as in the
    reference): `jNQXAC9IVRw` searched and downloaded hit #1, an unrelated 19 s video, so always pass the full URL.
    Open: the live download result is a sample, not a clean-machine proof (the live tests are manual, not CI);
    release and tag `v*` are cut by the operator, not the porter.
