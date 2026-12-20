@@ -62,6 +62,8 @@ ffmpeg/pw-record/parecord/arecord (recording; macOS/Windows record natively with
 
 const USAGE: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (gk run FILE SOURCE OUT.wav, gk repl SOURCE OUTDIR; gk --help)";
 
+const USAGE_RECORD: &str = "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav   (also gk --record [SECONDS] run FILE OUT.wav; a .gk file is a run script; the take becomes SOURCE)\n  [SECONDS] defaults to 10; --record-device <DEV> and --record-backend <B> choose the capture; gk --list-inputs lists capture sources";
+
 /// The words after the program name, one flag per pair.
 struct Options {
     record: Option<f64>,
@@ -92,6 +94,12 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         .next()
         .filter(|(i, _)| *i < dash)
         .map(|(_, w)| w);
+    // A `--record` word selects the live-take form; its help must describe that form rather than the
+    // file-source usage (`gk --record 0.1 --help`, `gk --record 0.1 -e --help`).
+    let recording = first_flag_index(words, &consumed, dash, |w| {
+        w == "--record" || w.starts_with("--record=")
+    })
+    .is_some();
     // A leading `-h`/`--help` (before the command word) asks for that command's own usage when
     // the next positional names one (`gk --help run`, `gk --help -e`, `gk --help repl`,
     // `gk --help lib`, `gk --help patterns`), and for the global help otherwise (`gk --help
@@ -105,6 +113,10 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             .find(|(i, w)| *i < dash && !matches!(w.as_str(), "-h" | "--help"))
             .map(|(i, _)| i);
         if command_at.is_none_or(|c| h < c) {
+            if recording {
+                println!("{USAGE_RECORD}");
+                return ExitCode::SUCCESS;
+            }
             let help = ["--help".to_string()];
             return match command_pos.as_deref() {
                 Some("-e") => gk_cli::lang::run("-e", &help, None),
@@ -167,12 +179,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // options before or between them (`gk repl --play --help`, `gk -e --low-memory --help`).
     // Without this, the global scan below caught the word first and printed the top-level help.
     // Words after an option-position `--` are data and never reach here.
-    if matches!(command_pos.as_deref(), Some("-e" | "run" | "repl"))
-        && first_flag_index(words, &consumed, dash, |w| {
-            w == "--record" || w.starts_with("--record=")
-        })
-        .is_none()
-    {
+    if matches!(command_pos.as_deref(), Some("-e" | "run" | "repl")) {
         let start = first_positional_index(words).unwrap_or(0);
         let help_after = words[..dash]
             .iter()
@@ -180,6 +187,10 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             .skip(start + 1)
             .any(|(i, w)| !consumed[i] && matches!(w.as_str(), "-h" | "--help"));
         if help_after {
+            if recording {
+                println!("{USAGE_RECORD}");
+                return ExitCode::SUCCESS;
+            }
             let mode = words[start].as_str();
             let help = ["--help".to_string()];
             return if mode == "repl" {
@@ -194,10 +205,6 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // same hint, with `--` in the suggested command when the path starts with `-`. With `--record`,
     // a `.gk` file is the record shorthand's script (`gk --record 0.1 FILE.gk OUT.wav`), so the
     // record branch below owns it and refuses a missing or empty script before opening the mic.
-    let recording = first_flag_index(words, &consumed, dash, |w| {
-        w == "--record" || w.starts_with("--record=")
-    })
-    .is_some();
     let pos = positional_words(words);
     if !recording {
         if let Some(script) = pos.first().filter(|w| w.ends_with(".gk")) {

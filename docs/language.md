@@ -350,8 +350,9 @@ arguments or options (`gk patterns extra` or `gk patterns --pick 2` exits 2 inst
 them; a source file named `patterns` is rendered with `gk -e 'SCRIPT' patterns OUT.wav`) and
 `gk patterns --help` (or `gk --help patterns`) prints its one-line usage. A help word before a known
 command prints that command's own usage (`gk --help run`, `gk --help -e`, `gk --help repl`,
-`gk --help lib`, `gk --help patterns`, the same as `gk run --help`); any other word keeps the
-top-level help (`gk --help`, `gk --help some.gk`).
+`gk --help lib`, `gk --help patterns`, the same as `gk run --help`); with `--record`, `gk --record
+[SECONDS] --help` and `gk --record [SECONDS] -e --help` print the record usage instead. Any other
+word keeps the top-level help (`gk --help`, `gk --help some.gk`).
 
 | name | skeleton | hits/slots | cycle (beats) | acc |
 |---|---|---|---|---|

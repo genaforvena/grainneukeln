@@ -1428,6 +1428,36 @@ fn script_command_help_after_the_command_word_names_that_command() {
 }
 
 #[test]
+fn record_help_describes_the_live_take_form() {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(args)
+            .output()
+            .expect("run the CLI")
+    };
+    for args in [
+        ["--record", "0.1", "--help"].as_slice(),
+        ["--record", "0.1", "-h"].as_slice(),
+        ["--record", "0.1", "-e", "--help"].as_slice(),
+        ["--record", "0.1", "run", "--help"].as_slice(),
+        ["--help", "--record"].as_slice(),
+    ] {
+        let out = run(args);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {stderr}");
+        assert!(
+            stdout.starts_with("usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav"),
+            "{args:?}: record usage expected, got {stdout:?}"
+        );
+        assert!(
+            !stdout.contains("Granular rhythm-driven resynthesis"),
+            "{args:?}: global help printed instead of record usage: {stdout:?}"
+        );
+    }
+}
+
+#[test]
 fn duplicate_single_valued_flags_are_refused_before_recording_or_writing() {
     let dir = std::env::temp_dir().join(format!("gk-dup-flags-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
