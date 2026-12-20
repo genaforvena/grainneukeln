@@ -575,6 +575,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   (or `'1.5'`), `seed -1.5` says `not '-1.5'`, and `seed abc foo` names `'abc'` as the bad
   first word instead of the generic form note.
 
+  A bad `euclid` word is named even when the statement has the wrong shape: `euclid abc` says
+  `euclid needs 2 numbers, hits and steps; got 'abc' (try euclid 3 8)`, and an extra word after
+  a valid pair is named as `euclid takes 2 numbers, hits and steps, got extra word 'extra'`
+  instead of counting it as a number (`euclid 3 8 extra`).
+
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
   dropped statement still counts: runtime notes number later statements as written, so

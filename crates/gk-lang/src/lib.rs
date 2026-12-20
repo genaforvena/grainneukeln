@@ -3137,6 +3137,23 @@ fn not_this_word(word: &str) -> String {
 /// A note naming which `euclid` argument is wrong, what was written, and one valid rewrite.
 /// `euclid_args_parse(args)` is false when this is called.
 fn euclid_argument_note(args: &[String]) -> String {
+    if args.len() > 2 {
+        let pair = &args[..2];
+        if euclid_args_parse(pair) {
+            return format!(
+                "euclid takes 2 numbers, hits and steps, got extra word '{}' (try euclid 3 8); the list is unchanged",
+                args[2]
+            );
+        }
+        return euclid_argument_note(pair);
+    }
+    if let [word] = args {
+        if word.parse::<i64>().is_err() {
+            return format!(
+                "euclid needs 2 numbers, hits and steps; got '{word}' (try euclid 3 8); the list is unchanged"
+            );
+        }
+    }
     if args.len() != 2 {
         let count = args.len();
         let plural = if count == 1 { "number" } else { "numbers" };
@@ -6036,7 +6053,12 @@ mod tests {
         let e = parse("euclid 3 8 extra");
         assert_eq!(
             e.notes,
-            ["'euclid 3 8 extra' (statement 1): euclid needs 2 numbers, hits and steps (you wrote 3 numbers); try euclid 3 8; the list is unchanged (dropped)"]
+            ["'euclid 3 8 extra' (statement 1): euclid takes 2 numbers, hits and steps, got extra word 'extra' (try euclid 3 8); the list is unchanged (dropped)"]
+        );
+        let e = parse("euclid abc");
+        assert_eq!(
+            e.notes,
+            ["'euclid abc' (statement 1): euclid needs 2 numbers, hits and steps; got 'abc' (try euclid 3 8); the list is unchanged (dropped)"]
         );
         let e = parse("euclid 3 99999999");
         assert_eq!(
