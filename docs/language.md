@@ -540,7 +540,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `'xyz'`), while `band 200` and two non-numbers keep the form note. A non-numeric or missing
   `slice` `env` value says `env takes a whole number 0-50, got 'abc'` or `env needs a
   percentage 0-50` instead of the generic slice form note (`slice 250 env abc`, `slice 250
-  env`). Whole-number options do
+  env`); with a space before `%`, `slice 250 env abc %` names the bad value and says to write
+  `env 12%` (not `env 12 %`). Whole-number options do
   the same: `pat x rot 1e400` says `'rot' must be a finite whole number`, `grid nan`,
   `euclid nan 8`, `mute 1e400`, `poly 1e400`, `slice /1e400`, `slice 250 env inf` and
   `seed 1e400` name the non-finite word and their range or form instead of blaming valid

@@ -2520,6 +2520,10 @@ fn slice_argument_note(args: &[String]) -> String {
             return format!(
                 "env is 0-50; you wrote {word} (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
             );
+        } else {
+            return format!(
+                "env takes a whole number 0-50, got '{word}' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
+            );
         }
         if parse_slice(&args[..3], 1000.0).is_some() {
             return "write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
@@ -6087,7 +6091,9 @@ mod tests {
 
     #[test]
     fn a_bad_or_missing_slice_env_value_is_named() {
-        let s = parse("grid 1 | slice 250 env abc | slice 250 env | slice 250 env abc%");
+        let s = parse(
+            "grid 1 | slice 250 env abc | slice 250 env | slice 250 env abc% | slice 250 env abc %",
+        );
         assert_eq!(s.statements.len(), 1, "only grid runs");
         assert_eq!(
             s.notes,
@@ -6095,6 +6101,7 @@ mod tests {
                 "'slice 250 env abc' (statement 2): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
                 "'slice 250 env' (statement 3): env needs a percentage 0-50 (try env 8); the slice is unchanged (dropped)",
                 "'slice 250 env abc%' (statement 4): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env abc %' (statement 5): env takes a whole number 0-50, got 'abc' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
             ]
         );
     }
