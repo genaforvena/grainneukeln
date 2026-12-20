@@ -63,6 +63,54 @@ fn pat_list_answers_with_the_pattern_table_and_drops() {
 }
 
 #[test]
+fn patterns_refuses_extra_words_and_options_instead_of_ignoring_them() {
+    let cli = env!("CARGO_BIN_EXE_gk");
+    let ok = Command::new(cli)
+        .arg("patterns")
+        .output()
+        .expect("gk patterns runs");
+    assert!(ok.status.success());
+    assert!(String::from_utf8_lossy(&ok.stdout).contains("tresillo"));
+    let extra = Command::new(cli)
+        .args(["patterns", "song.wav", "out.wav"])
+        .output()
+        .expect("gk patterns extra runs");
+    assert_eq!(extra.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&extra.stderr);
+    assert!(
+        err.contains("unexpected extra words after patterns"),
+        "{err}"
+    );
+    assert!(err.contains("gk -e 'SCRIPT' patterns OUT.wav"), "{err}");
+    assert!(
+        extra.stdout.is_empty(),
+        "no table is printed on the refusal"
+    );
+    let flag = Command::new(cli)
+        .args(["patterns", "--pick", "2"])
+        .output()
+        .expect("gk patterns --pick runs");
+    assert_eq!(flag.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&flag.stderr);
+    assert!(
+        err.contains("gk patterns takes no options: drop --pick"),
+        "{err}"
+    );
+    let seed = Command::new(cli)
+        .args(["patterns", "--seed", "7"])
+        .output()
+        .expect("gk patterns --seed runs");
+    assert_eq!(seed.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&seed.stderr).contains("no --seed flag"));
+    let help = Command::new(cli)
+        .args(["patterns", "--help"])
+        .output()
+        .expect("gk patterns --help runs");
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("Usage: gk -e"));
+}
+
+#[test]
 fn semicolon_is_named_not_blamed_on_the_first_operator() {
     let (code, err) = run("semicolon", &["-e", "grid 2; pat tresillo"]);
     // Nothing places grains once the statement is dropped, so the run ends with the usual

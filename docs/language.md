@@ -339,7 +339,10 @@ limit and the list unchanged.
 The built-in pattern names are below (38 entries; cycle in beats, slot skeleton, hits/slots, and
 whether the pattern carries its own accent map). `gk patterns` (or `:patterns` in the REPL) prints
 the same table with each pattern's one-line description and the slot characters; in a script,
-`pat list` is dropped with that table as a note because it places no grains.
+`pat list` is dropped with that table as a note because it places no grains. `gk patterns` takes no
+arguments or options (`gk patterns extra` or `gk patterns --pick 2` exits 2 instead of ignoring
+them; a source file named `patterns` is rendered with `gk -e 'SCRIPT' patterns OUT.wav`) and
+`gk patterns --help` prints the top-level help.
 
 | name | skeleton | hits/slots | cycle (beats) | acc |
 |---|---|---|---|---|

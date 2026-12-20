@@ -131,11 +131,6 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    // `gk patterns`: print the built-in `pat` names, slot alphabet and options; no source needed.
-    if command_pos.as_deref() == Some("patterns") {
-        print!("{}", gk_cli::lang::patterns_text());
-        return ExitCode::SUCCESS;
-    }
     // `gk lib SOURCE OUT.wav [flags]`: the separate library-mixer tool (docs/language.md).
     // Only the command word is dropped: leading global options (`--pick`, `--low-memory`) stay in
     // the argument list so `lib` accepts them in either position, like `-e`/`run`/`repl`.
@@ -224,6 +219,48 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     {
         eprintln!("--play only applies to gk repl");
         return ExitCode::from(2);
+    }
+    // `gk patterns`: print the built-in `pat` names, slot alphabet and options; no source needed.
+    // Extra words or flags used to be silently ignored (and unknown flags skipped parse_options),
+    // so `gk patterns foo.wav bar.wav` printed the table with exit 0 instead of naming the mistake.
+    if command_pos.as_deref() == Some("patterns") {
+        if first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some() {
+            print!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        if opts.record.is_some()
+            || opts.record_device.is_some()
+            || opts.record_backend.is_some()
+            || opts.list_inputs
+            || opts.pick.is_some()
+            || opts.dump_grains.is_some()
+        {
+            let flag = first_flag_index(words, &consumed, dash, |w| {
+                w.starts_with('-')
+                    && w != "-"
+                    && w != "--"
+                    && w != "--low-memory"
+                    && !matches!(w, "-h" | "--help")
+            })
+            .and_then(|i| words.get(i).map(String::as_str))
+            .unwrap_or("that option");
+            eprintln!("gk patterns takes no options: drop {flag} (write 'gk patterns' alone)");
+            return ExitCode::from(2);
+        }
+        let pos = positional_words(words);
+        if pos.len() > 1 {
+            eprintln!(
+                "{}",
+                gk_cli::lang::extra_words(
+                    "patterns",
+                    "gk patterns takes no arguments; to render a source file named patterns write gk -e 'SCRIPT' patterns OUT.wav",
+                    &pos[1..]
+                )
+            );
+            return ExitCode::from(2);
+        }
+        print!("{}", gk_cli::lang::patterns_text());
+        return ExitCode::SUCCESS;
     }
     // `--list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
     if opts.list_inputs {
