@@ -16,6 +16,21 @@ pub fn which_on_path(binary: &str) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// A word that failed integer parsing but looks like one: `Some(true)` for an all-digit word
+/// with a leading `-` (or `+`), `None` for anything else (letters, empty, fractional).
+pub fn integer_word_negative(v: &str) -> Option<bool> {
+    let (neg, digits) = match v.as_bytes().first() {
+        Some(b'-') => (true, &v[1..]),
+        Some(b'+') => (false, &v[1..]),
+        _ => (false, v),
+    };
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        Some(neg)
+    } else {
+        None
+    }
+}
+
 /// Parse `--pick N` (1-based): a non-numeric word says so; a numeric word that overflows is
 /// "too large" (or "must be >= 1" when negative), not "not a number".
 pub fn parse_pick(v: &str) -> Result<usize, String> {
@@ -26,16 +41,11 @@ pub fn parse_pick(v: &str) -> Result<usize, String> {
             }
             usize::try_from(n).map_err(|_| format!("--pick is too large, not {v:?}"))
         }
-        Err(_) => {
-            let digits = v.strip_prefix(['+', '-']).unwrap_or(v);
-            if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-                if v.starts_with('-') {
-                    return Err(format!("--pick must be >= 1, not {v}"));
-                }
-                return Err(format!("--pick is too large, not {v:?}"));
-            }
-            Err(format!("--pick takes a number, not {v:?}"))
-        }
+        Err(_) => match integer_word_negative(v) {
+            Some(true) => Err(format!("--pick must be >= 1, not {v}")),
+            Some(false) => Err(format!("--pick is too large, not {v:?}")),
+            None => Err(format!("--pick takes a number, not {v:?}")),
+        },
     }
 }
 

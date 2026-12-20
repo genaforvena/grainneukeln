@@ -1568,3 +1568,39 @@ fn duplicate_single_valued_flags_are_refused_before_recording_or_writing() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn lib_reports_out_of_range_integer_flags_as_too_large() {
+    let dir = std::env::temp_dir().join(format!("gk-lib-overflow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/cut_fixture_stereo_22050.wav"
+    );
+    let out = dir.join("out.wav");
+    let out = out.to_string_lossy().into_owned();
+    let huge = "99999999999999999999999999999999999999999";
+    let cases: &[(&str, &[&str], &str)] = &[
+        ("clusters", &["--clusters", huge], "--clusters is too large"),
+        ("seed", &["--seed", huge], "--seed is too large"),
+        ("slice", &["--slice", huge], "--slice is too large"),
+    ];
+    for (tag, flag, want) in cases {
+        let mut args = vec!["lib".to_string(), fixture.to_string(), out.clone()];
+        args.extend(flag.iter().map(|w| (*w).to_string()));
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(!err.contains("takes"), "{tag}: {err}");
+        assert!(
+            !std::path::Path::new(&out).exists(),
+            "{tag}: no output written"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

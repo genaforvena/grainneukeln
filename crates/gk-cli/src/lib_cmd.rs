@@ -123,9 +123,14 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     return Err("--clusters given twice".to_string());
                 }
                 let v = value(&mut i, name, inline)?;
-                let k: i64 = v
-                    .parse()
-                    .map_err(|_| format!("--clusters takes an integer >= 1, not {v:?}"))?;
+                let k: i64 = match v.parse() {
+                    Ok(k) => k,
+                    Err(_) => match crate::integer_word_negative(&v) {
+                        Some(true) => return Err(format!("--clusters must be >= 1, not {v}")),
+                        Some(false) => return Err(format!("--clusters is too large, not {v:?}")),
+                        None => return Err(format!("--clusters takes an integer >= 1, not {v:?}")),
+                    },
+                };
                 if k < 1 {
                     return Err(format!("--clusters must be >= 1, not {k}"));
                 }
@@ -136,9 +141,13 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     return Err("--seed given twice".to_string());
                 }
                 let v = value(&mut i, name, inline)?;
-                let n: u64 = v
-                    .parse()
-                    .map_err(|_| format!("--seed takes a non-negative integer, not {v:?}"))?;
+                let n: u64 = match v.parse() {
+                    Ok(n) => n,
+                    Err(_) => match crate::integer_word_negative(&v) {
+                        Some(false) => return Err(format!("--seed is too large, not {v:?}")),
+                        _ => return Err(format!("--seed takes a non-negative integer, not {v:?}")),
+                    },
+                };
                 seed = Some((n, v));
             }
             "--slice" => {
@@ -174,9 +183,13 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     Slice::Times(n)
                 } else {
                     let core = v.strip_suffix("ms").unwrap_or(&v);
-                    let n: i64 = core
-                        .parse()
-                        .map_err(|_| format!("--slice takes LEN ms, /N or *N, not {v:?}"))?;
+                    let n: i64 = match core.parse() {
+                        Ok(n) => n,
+                        Err(_) => match crate::integer_word_negative(core) {
+                            Some(false) => return Err(format!("--slice is too large, not {v:?}")),
+                            _ => return Err(format!("--slice takes LEN ms, /N or *N, not {v:?}")),
+                        },
+                    };
                     if n <= 0 {
                         return Err(format!("--slice length must be positive, not {n}"));
                     }
