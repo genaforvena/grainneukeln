@@ -543,7 +543,7 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   searches YouTube for an empty string and an empty path never writes hidden `.wav`/`.mp3` files
   in the current folder. `gk --record` refuses an empty or missing OUT
   (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
-  `--dump-grains` or script (and an unreadable script, including `run -` on empty stdin), any
+  an empty or missing `--dump-grains` path, or a missing, empty or unreadable script (including `run -` on empty stdin; a valid `--dump-grains` path writes the take's grain log after recording), any
   script/OUT/`--dump-grains` collision (`refusing to overwrite the script ...`,
   `refusing to overwrite the output ...`), and a grain-log path that names a folder, an existing
   directory or a path under a file (exit 3, `cannot write grain log ...`), before opening the mic
