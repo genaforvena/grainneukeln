@@ -2865,7 +2865,11 @@ fn positive_factor_argument_note(
 ) -> String {
     let generic = || format!("{op} takes one positive {noun} ({examples}); {unchanged}");
     match args {
-        [word] => {
+        [] => generic(),
+        [_, extra, ..] if parse_factor(&args[..1]).is_some() => {
+            format!("{op} takes one positive {noun}, got extra word '{extra}' ({examples}); {unchanged}")
+        }
+        [word, ..] => {
             if let Some(word) = non_finite_number(word) {
                 format!("{op} must be a finite value > 0, got '{word}' ({examples}); {unchanged}")
             } else if word.parse::<f64>().is_ok() {
@@ -2874,10 +2878,6 @@ fn positive_factor_argument_note(
                 format!("{op} takes one positive {noun}, got '{word}' ({examples}); {unchanged}")
             }
         }
-        [_, extra, ..] if parse_factor(&args[..1]).is_some() => {
-            format!("{op} takes one positive {noun}, got extra word '{extra}' ({examples}); {unchanged}")
-        }
-        _ => generic(),
     }
 }
 
@@ -2904,7 +2904,7 @@ fn band_argument_note(args: &[String]) -> String {
             args[2]
         );
     }
-    if let [low, high] = args {
+    if let [low, high, ..] = args {
         match (low.parse::<f64>(), high.parse::<f64>()) {
             (Ok(l), Ok(h)) => {
                 if l <= 0.0 || h <= 0.0 {
@@ -2945,7 +2945,10 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
     match op {
         "backwards" if !args.is_empty() && parse_probability(args).is_none() => Some(
             match args {
-                [word] => match non_finite_word(args) {
+                [_, extra, ..] if parse_probability(&args[..1]).is_some() => format!(
+                    "backwards takes a probability 0..1, got extra word '{extra}' (e.g. backwards 0.5); the grains are unchanged"
+                ),
+                [word, ..] => match non_finite_word(args) {
                     Some(word) => format!(
                         "backwards must be a finite probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
                     ),
@@ -2956,9 +2959,6 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                         "backwards takes a probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
                     ),
                 },
-                [_, extra, ..] if parse_probability(&args[..1]).is_some() => format!(
-                    "backwards takes a probability 0..1, got extra word '{extra}' (e.g. backwards 0.5); the grains are unchanged"
-                ),
                 _ => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
                     .into(),
             },
@@ -2989,7 +2989,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                 [w, extra, ..] if w == "random" || w == "onset" => format!(
                     "pick {w} takes no argument, got '{extra}' (write pick {w}); the source positions are unchanged"
                 ),
-                [w] => format!(
+                [w, ..] => format!(
                     "pick takes random or onset, got '{w}' (pick random); the source positions are unchanged"
                 ),
                 _ => {
@@ -5470,6 +5470,10 @@ mod tests {
             parse("pick foo").notes,
             ["'pick foo' (statement 1): pick takes random or onset, got 'foo' (pick random); the source positions are unchanged (dropped)"]
         );
+        assert_eq!(
+            parse("pick abc def").notes,
+            ["'pick abc def' (statement 1): pick takes random or onset, got 'abc' (pick random); the source positions are unchanged (dropped)"]
+        );
         // A malformed slice was already before the grid in `slice 0 | grid 1`; do not tell the
         // writer to move it when the argument is what stopped it.
         for script in ["slice 0 | grid 1", "pat x | slice 0", "grid 1 | slice"] {
@@ -6077,6 +6081,10 @@ mod tests {
                 "'backwards 0.5 foo' (statement 1): backwards takes a probability 0..1, got extra word 'foo' (e.g. backwards 0.5); the grains are unchanged (dropped)",
             ),
             (
+                "backwards x y",
+                "'backwards x y' (statement 1): backwards takes a probability 0..1, got 'x' (e.g. backwards 0.5); the grains are unchanged (dropped)",
+            ),
+            (
                 "snap 1",
                 "'snap 1' (statement 1): snap takes no argument, got '1' (write snap); the list is unchanged (dropped)",
             ),
@@ -6130,6 +6138,14 @@ mod tests {
                 "speed abc",
                 "'speed abc' (statement 1): speed takes one positive ratio, got 'abc' (e.g. speed 0.9); the speeds are unchanged (dropped)",
             ),
+            (
+                "gain abc foo",
+                "'gain abc foo' (statement 1): gain takes one positive number, got 'abc' (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+            ),
+            (
+                "gain 0 foo",
+                "'gain 0 foo' (statement 1): gain must be above 0, got 0 (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+            ),
         ] {
             let s = parse(script);
             assert_eq!(s.notes, [expected], "{script}");
@@ -6158,6 +6174,10 @@ mod tests {
             (
                 "band abc def",
                 "'band abc def' (statement 1): band frequencies must be numbers, got 'abc' and 'def' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band abc def foo",
+                "'band abc def foo' (statement 1): band frequencies must be numbers, got 'abc' and 'def' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
             ),
             (
                 "band 200 3000 foo",

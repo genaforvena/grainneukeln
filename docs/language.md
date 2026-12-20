@@ -532,7 +532,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `speed`, `backwards` and `band`: a word that parses as a float but is not finite
   (`1e400`, `nan`, `inf`) says it must be a finite value in range, naming the word, and a
   word that is not a number names that word too (`gain abc` says `gain takes one positive
-  number, got 'abc'`, and `backwards x` says `backwards takes a probability 0..1, got 'x'`).
+  number, got 'abc'`, and `backwards x` says `backwards takes a probability 0..1, got 'x'`),
+  even when more words follow (`gain abc foo` still names `'abc'`).
   A bare non-numeric slice length names its word (`slice abc` says `slice length must be a
   whole number of ms, got 'abc'`). A finite number outside
   the range names the value too: `backwards 2` says `backwards must be a probability 0..1, got
