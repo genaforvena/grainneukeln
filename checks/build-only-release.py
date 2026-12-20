@@ -11,13 +11,17 @@ Targets: the Windows import and macOS floor checks cannot run on this host
 duty (checks/cross-target.py) is the authority for them. So this checklist can
 never report GREEN on this host while those targets remain unchecked.
 
-Exit codes: 2 RED (a local run failed), 3 UNKNOWN (binary missing, or a
-local check could not run, or a target is unchecked). Exit 0 is reserved for a
+Exit codes: 2 RED (a local run failed, or the checkout's release build
+failed), 3 UNKNOWN (cargo/binary missing, or a local check could not run, or
+a target is unchecked). Exit 0 is reserved for a
 run where every local check passed AND every target was checked; that does
 not happen on this host today.
 
 Generated files go to SCRATCH (outside the repo). Binary: GK_CLI env var,
-else the scratch release build.
+else the script builds the current checkout's release `gk` with cargo
+(`--release -p gk-cli --bin gk --locked`, jobs=2, shared target dir) and
+copies it to SCRATCH/gk so the checklist always exercises HEAD, not a stale
+scratch binary.
 """
 import math
 import os
@@ -27,8 +31,10 @@ import subprocess
 import sys
 import wave
 
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRATCH = "/mnt/mishe-scratch/grainneukeln/release-checklist"
-DEFAULT_CLI = "/mnt/mishe-scratch/grainneukeln/target-oracle/release/gk"
+TARGET_DIR = os.environ.get("CARGO_TARGET_DIR", "/mnt/mishe-scratch/grainneukeln/target")
+BUILD_TIMEOUT = 600
 RATE = 44100
 RUN_TIMEOUT = 240
 RENDER_SCRIPT = "seed 1 | grid 1 | pat gnawa | snap | speed 0.95 | env 12"
@@ -91,8 +97,41 @@ def check(name, rc, err, out_dir, ext):
     return ok
 
 
+def build_cli():
+    """Build the release gk from the checkout. Returns (path, error, red)."""
+    env = dict(os.environ)
+    env["PATH"] = os.path.join(os.path.expanduser("~"), ".cargo", "bin") + os.pathsep + env.get("PATH", "")
+    env.setdefault("CARGO_TARGET_DIR", TARGET_DIR)
+    env.setdefault("CARGO_BUILD_JOBS", "2")
+    if shutil.which("cargo", path=env["PATH"]) is None:
+        return None, "cargo not found (set GK_CLI to test an existing binary)", False
+    cmd = ["cargo", "build", "--release", "-p", "gk-cli", "--bin", "gk", "--locked"]
+    try:
+        p = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, timeout=BUILD_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None, f"cargo build timed out after {BUILD_TIMEOUT}s", False
+    if p.returncode != 0:
+        tail = p.stderr.decode(errors="replace")[-600:]
+        return None, f"cargo build failed (exit {p.returncode}): {tail}", True
+    built = os.path.join(env["CARGO_TARGET_DIR"], "release", "gk")
+    if not os.path.isfile(built):
+        return None, f"cargo build succeeded but no binary at {built}", True
+    os.makedirs(SCRATCH, exist_ok=True)
+    copy = os.path.join(SCRATCH, "gk")
+    shutil.copy2(built, copy)
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True)
+    sha = head.stdout.strip() if head.returncode == 0 else "unknown"
+    print(f"built {copy} from HEAD {sha}")
+    return copy, None, False
+
+
 def main() -> int:
-    cli = os.environ.get("GK_CLI", DEFAULT_CLI)
+    cli = os.environ.get("GK_CLI")
+    if not cli:
+        cli, err, red = build_cli()
+        if cli is None:
+            print(f"{'RED' if red else 'UNKNOWN'} release-checklist: {err}")
+            return 2 if red else 3
     if not os.path.isfile(cli) or not os.access(cli, os.X_OK):
         print(f"UNKNOWN release-checklist: no CLI binary at {cli} (set GK_CLI)")
         return 3
