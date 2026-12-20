@@ -2846,15 +2846,18 @@ fn poly_argument_note(args: &[String]) -> String {
     } else {
         (args, None)
     };
-    if core.len().is_multiple_of(2) {
-        return "poly separates counts with 'against' (poly 4 against 3); the list is unchanged"
-            .into();
-    }
     let mut streams = 0;
     for pair in core.chunks(2) {
         let count = &pair[0];
         if let Some(sep) = pair.get(1) {
             if sep != "against" {
+                // A number where the separator belongs (`poly 4 3`, `poly 4 5 6`) means
+                // `against` was left out; any other word is named as the wrong separator,
+                // even when the statement has even length (`poly 4 against 3 foo against 2`).
+                if sep.parse::<f64>().is_ok() || number_word(sep).is_some() {
+                    return "poly separates counts with 'against' (poly 4 against 3); the list is unchanged"
+                        .into();
+                }
                 return format!(
                     "poly joins counts with 'against', got '{sep}' (poly 4 against 3); the list is unchanged"
                 );
@@ -6603,7 +6606,9 @@ mod tests {
                 "'poly 99999999999999999999 against 3' (statement 9): poly counts must be whole numbers between 1 and 1024, got '99999999999999999999' (poly 4 against 3); the list is unchanged (dropped)",
             ]
         );
-        let s = parse("grid 1 | poly 4 against 3 foo | poly 4 against 3 5 | poly 0 against 3 foo");
+        let s = parse(
+            "grid 1 | poly 4 against 3 foo | poly 4 against 3 5 | poly 0 against 3 foo | poly 4 against 3 foo against 2 | poly 4 5 6",
+        );
         assert_eq!(s.statements.len(), 1, "only grid runs");
         assert_eq!(
             s.notes,
@@ -6611,6 +6616,8 @@ mod tests {
                 "'poly 4 against 3 foo' (statement 2): poly takes counts joined by 'against', got extra word 'foo' (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 4 against 3 5' (statement 3): poly takes counts joined by 'against', got extra word '5' (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 0 against 3 foo' (statement 4): poly count must be between 1 and 1024, got 0 (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4 against 3 foo against 2' (statement 5): poly joins counts with 'against', got 'foo' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4 5 6' (statement 6): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
             ]
         );
     }
