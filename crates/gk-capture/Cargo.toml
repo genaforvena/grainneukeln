@@ -3,7 +3,7 @@ name = "gk-capture"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "Live capture of grainneukeln (Python capture/mic.py, seam 8): the backend ladder and its argv, the device-free WAV measurement and the one-line description. Pure Rust. Dependencies: libc (Unix SIGINT); cpal and hound only on macOS and Windows (native recording)."
+description = "Live microphone capture for gk: input backends, device-free WAV measurement and recording on macOS and Windows."
 
 [dependencies]
 

@@ -3,6 +3,6 @@ name = "gk-names"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "Output file names for the grainneukeln Rust port: the cutter's NAME_MAX clamp (Python cutter/sample_cut_tool.py _clamp_file_name), pure Rust with an inline SHA-1 and no dependencies."
+description = "Output file names for gk: NAME_MAX-safe clamping with an inline SHA-1."
 
 [dependencies]

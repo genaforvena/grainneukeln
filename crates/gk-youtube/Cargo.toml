@@ -3,7 +3,7 @@ name = "gk-youtube"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "YouTube input classification, query parsing, native search and download for the grainneukeln Rust port (seam 9). Pure Rust: TLS is rustls on the ring provider, roots are webpki-roots."
+description = "YouTube input classification, search and native audio download for gk."
 
 [dependencies]
 serde_json = "1"

@@ -3,7 +3,7 @@ name = "gk-onset"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "Seam 2 of the grainneukeln Rust port: onset envelope and tempo estimate (pure Rust, no dependencies)."
+description = "Onset envelope and tempo estimation for gk."
 
 [dependencies]
 
