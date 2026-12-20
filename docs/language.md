@@ -535,7 +535,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   the range names the value too: `backwards 2` says `backwards must be a probability 0..1, got
   2`, and `gain 0`, `stretch -1` and `speed 0` say `<op> must be above 0, got <value>` with
   the valid examples. `band 0 3000` says `band frequencies must be above 0 Hz, got 0`, and
-  `band 3000 200` says `band needs low < high, got 3000 200`. Whole-number options do
+  `band 3000 200` says `band needs low < high, got 3000 200`; a non-number in a pair
+  (`band 200 abc`, `band xyz 3000`) says `band frequencies must be numbers, got 'abc'` (or
+  `'xyz'`), while `band 200` and two non-numbers keep the form note. Whole-number options do
   the same: `pat x rot 1e400` says `'rot' must be a finite whole number`, `grid nan`,
   `euclid nan 8`, `mute 1e400`, `poly 1e400`, `slice /1e400`, `slice 250 env inf` and
   `seed 1e400` name the non-finite word and their range or form instead of blaming valid

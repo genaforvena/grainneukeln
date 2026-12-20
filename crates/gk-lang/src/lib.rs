@@ -2826,8 +2826,9 @@ fn positive_factor_argument_note(
 }
 
 /// Note for a `band` argument pair that `parse_band` rejected: a non-finite word keeps its
-/// wording, a non-positive frequency says so with the value, and a reversed pair says `low <
-/// high` with the values; anything else keeps the generic form note.
+/// wording, a non-numeric frequency names the word when the other is a number, a non-positive
+/// frequency says so with the value, and a reversed pair says `low < high` with the values;
+/// anything else keeps the generic form note.
 fn band_argument_note(args: &[String]) -> String {
     if let Some(word) = non_finite_word(args) {
         return format!(
@@ -2835,18 +2836,31 @@ fn band_argument_note(args: &[String]) -> String {
         );
     }
     if let [low, high] = args {
-        if let (Ok(l), Ok(h)) = (low.parse::<f64>(), high.parse::<f64>()) {
-            if l <= 0.0 || h <= 0.0 {
-                let bad = if l <= 0.0 { low } else { high };
+        match (low.parse::<f64>(), high.parse::<f64>()) {
+            (Ok(l), Ok(h)) => {
+                if l <= 0.0 || h <= 0.0 {
+                    let bad = if l <= 0.0 { low } else { high };
+                    return format!(
+                        "band frequencies must be above 0 Hz, got {bad} (band 200 3000), or raw to turn it off; the band is unchanged"
+                    );
+                }
+                if l >= h {
+                    return format!(
+                        "band needs low < high, got {low} {high} (band 200 3000), or raw to turn it off; the band is unchanged"
+                    );
+                }
+            }
+            (Err(_), Ok(_)) => {
                 return format!(
-                    "band frequencies must be above 0 Hz, got {bad} (band 200 3000), or raw to turn it off; the band is unchanged"
+                    "band frequencies must be numbers, got '{low}' (band 200 3000), or raw to turn it off; the band is unchanged"
                 );
             }
-            if l >= h {
+            (Ok(_), Err(_)) => {
                 return format!(
-                    "band needs low < high, got {low} {high} (band 200 3000), or raw to turn it off; the band is unchanged"
+                    "band frequencies must be numbers, got '{high}' (band 200 3000), or raw to turn it off; the band is unchanged"
                 );
             }
+            (Err(_), Err(_)) => {}
         }
     }
     "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged".into()
@@ -5969,6 +5983,14 @@ mod tests {
             (
                 "band 200",
                 "'band 200' (statement 1): band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band 200 abc",
+                "'band 200 abc' (statement 1): band frequencies must be numbers, got 'abc' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band xyz 3000",
+                "'band xyz 3000' (statement 1): band frequencies must be numbers, got 'xyz' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
             ),
         ] {
             let s = parse(script);
