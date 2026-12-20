@@ -463,6 +463,10 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             }
         };
         let check_text = check_text.strip_prefix('\u{feff}').unwrap_or(&check_text);
+        if let Some(msg) = gk_cli::lang::nul_error(check_text) {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
         if gk_eval::script_is_empty(check_text) {
             eprintln!(
                 "the script is empty: add a placement (grid, euclid, pat, poly, ...); nothing written"

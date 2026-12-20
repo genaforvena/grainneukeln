@@ -72,6 +72,11 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   (CRLF) and classic-Mac (lone CR) line endings separate statements and end comments exactly like LF,
   in script files and on stdin; `gk repl` also reads CRLF and lone CR as line ends, so `:q` on a
   CR-separated line quits rather than being evaluated as a script line.
+- A NUL byte is not script text: `gk -e -`, `gk run FILE` and `gk run -` refuse a script containing one
+  with exit 2, naming its line (`the script contains a NUL byte on line 2: a script must be plain text ...`)
+  before resolving SOURCE or writing anything; `gk repl` drops that line with a note and goes on, like a
+  line with invalid UTF-8 (test `a_nul_byte_in_a_script_is_refused_as_text_naming_its_line` in
+  `crates/gk-cli/tests/lang_stdin.rs`).
 - A `|` inside a double-quoted string does not separate statements. Quote a slot string only when it has a
   space or a `|`: `pat "x..x | x.x."` needs the quotes (one pattern, two bars), `pat x..x..x.` does not.
 - Inside a double-quoted string, `\"` is a literal quote and `\\` a literal backslash; both the outer script

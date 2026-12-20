@@ -57,6 +57,29 @@ pub fn expand_tilde(text: &str) -> String {
     }
 }
 
+/// First NUL byte's 1-based line in script text, if any. A NUL is valid UTF-8, so a binary or
+/// damaged script reaches the parser as part of an operator's words (`grid 2\0` was reported as
+/// `not '2'`, hiding the real problem). The CLI refuses such a script as text before parsing.
+pub fn nul_line(text: &str) -> Option<usize> {
+    let pos = text.find('\0')?;
+    Some(
+        text.as_bytes()[..pos]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+            + 1,
+    )
+}
+
+/// The refusal for a script containing a NUL byte, naming its line.
+pub fn nul_error(text: &str) -> Option<String> {
+    nul_line(text).map(|line| {
+        format!(
+            "the script contains a NUL byte on line {line}: a script must be plain text; remove the NUL byte (save the script as text, not binary)"
+        )
+    })
+}
+
 /// Name unexpected positional words instead of printing the bare usage line. `after` is the
 /// positional they followed (`OUT` or `OUTDIR`), `shape` says what the command takes.
 pub fn extra_words(after: &str, shape: &str, extras: &[String]) -> String {
@@ -372,6 +395,10 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     // Windows editors often save a script with a UTF-8 BOM; strip it rather than reporting the
     // invisible character as part of the first operator (`unknown operator '\u{feff}grid'`).
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
+    if let Some(msg) = nul_error(&text) {
+        eprintln!("{msg}");
+        return ExitCode::from(2);
+    }
     // `gk run FILE` reads a script file; a render or grain log must not replace it either. All
     // three collisions are decidable from the paths alone, so refuse them before resolving
     // SOURCE: a URL download or YouTube search must not run for a doomed command.
@@ -627,6 +654,13 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         let trimmed = line.trim();
         let text = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed);
         if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        if text.contains('\0') {
+            // Like bad UTF-8, a corrupt line is dropped and the session goes on.
+            eprintln!(
+                "note: that line contains a NUL byte; dropped (a script line must be plain text)"
+            );
             continue;
         }
         if text == ":q" || text == ":quit" {

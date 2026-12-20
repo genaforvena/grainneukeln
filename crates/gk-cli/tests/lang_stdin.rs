@@ -81,6 +81,83 @@ fn run_dash_reads_the_script_from_stdin() {
     assert!(bytes.is_some(), "gk run - writes OUT: {stderr}");
 }
 
+/// A NUL byte is valid UTF-8 but not script text: before this guard `grid 2\0` was reported as
+/// `grid needs a whole number of beats, not '2'`, hiding the damaged file. A script file or
+/// stdin script is refused with exit 2 naming the line; a REPL line is dropped like bad UTF-8
+/// and the session goes on.
+#[test]
+fn a_nul_byte_in_a_script_is_refused_as_text_naming_its_line() {
+    let dir = std::env::temp_dir().join(format!("gk-nul-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+
+    let script_file = dir.join("nul.gk");
+    std::fs::write(&script_file, b"seed 1 | grid 2\npick random\0\n").expect("NUL script");
+    let file_out = dir.join("file.wav");
+    let file_run = Command::new(Path::new(env!("CARGO_BIN_EXE_gk")))
+        .arg("run")
+        .arg(&script_file)
+        .arg(&src)
+        .arg(&file_out)
+        .output()
+        .expect("the CLI runs");
+    let file_err = String::from_utf8_lossy(&file_run.stderr).into_owned();
+    assert_eq!(file_run.status.code(), Some(2), "{file_err}");
+    assert!(
+        file_err.contains("NUL byte on line 2"),
+        "names the line: {file_err}"
+    );
+    assert!(!file_out.exists(), "writes nothing: {file_err}");
+
+    let stdin_out = dir.join("stdin.wav");
+    let (ok, stdin_err, bytes) = run_with_stdin(
+        &["-e", "-"],
+        b"seed 1 | grid 2\npick random\0\n",
+        &src,
+        &stdin_out,
+    );
+    assert!(!ok, "stdin NUL script is refused: {stdin_err}");
+    assert!(
+        stdin_err.contains("NUL byte on line 2"),
+        "names the line: {stdin_err}"
+    );
+    assert!(bytes.is_none(), "writes nothing: {stdin_err}");
+
+    let repl_dir = dir.join("takes");
+    let mut child = Command::new(Path::new(env!("CARGO_BIN_EXE_gk")))
+        .arg("repl")
+        .arg(&src)
+        .arg(&repl_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the CLI runs");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"grid 2\0\nseed 1 | grid 2\n:q\n")
+        .expect("write the REPL input");
+    let repl = child.wait_with_output().expect("the REPL ends");
+    let repl_err = String::from_utf8_lossy(&repl.stderr).into_owned();
+    assert!(
+        repl.status.success(),
+        "the REPL keeps going after a NUL line: {repl_err}"
+    );
+    assert!(
+        repl_err.contains("contains a NUL byte; dropped"),
+        "the NUL line is reported and dropped: {repl_err}"
+    );
+    assert!(
+        repl_dir.join("001.wav").exists(),
+        "the next good line rendered: {repl_err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Windows editors often save a script with a UTF-8 BOM; the first statement must not be dropped
 /// (`unknown operator '\u{feff}grid'`), in a script file and on stdin alike.
 #[test]
