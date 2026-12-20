@@ -1195,6 +1195,13 @@ fn run(
                 }
             }
             "pick" if s.args.first().map(String::as_str) == Some("onset") => {
+                drop_pick_onset_notes(
+                    notes,
+                    &mut pick_onset_notes,
+                    &mut clamped_notes,
+                    &mut grid_overflow_note,
+                    &mut bare_grid_note,
+                );
                 let placed = !list.is_empty();
                 if !placed {
                     note_transform_before_placement(notes, script, i, "pick onset");
@@ -1221,8 +1228,17 @@ fn run(
                     note_transform_before_placement(notes, script, i, "pick random");
                 }
                 // `pick_random` draws only when the list has grains and the source has at least
-                // one whole ms to pick from; otherwise the seed stream is untouched.
+                // one whole ms to pick from; otherwise the seed stream is untouched. When it does
+                // draw, every grain gets a new source time, so an earlier `pick onset` note that
+                // the grains kept their own source times is stale.
                 if !list.is_empty() && total_ms.floor() as u64 > 0 {
+                    drop_pick_onset_notes(
+                        notes,
+                        &mut pick_onset_notes,
+                        &mut clamped_notes,
+                        &mut grid_overflow_note,
+                        &mut bare_grid_note,
+                    );
                     drew[i] = true;
                     if !first_seed_seen {
                         drew_before_seed = true;
@@ -1551,6 +1567,36 @@ fn note_grid_replaced(
             *note = format!(
                 "'grid' with no number is 'grid 2' (two beats per window); a later {by} replaces its list, so this grid has no effect"
             );
+        }
+    }
+}
+
+/// Drop the "grains keep their own source times" notes from an earlier `pick onset` once a later
+/// statement re-sources the grains (`pick random`) or a later `pick onset` supersedes it (only
+/// the later statement's note is kept). Keeps clamped/overflow/bare note indices in step.
+fn drop_pick_onset_notes(
+    notes: &mut Vec<String>,
+    pick_onset: &mut Vec<usize>,
+    clamped: &mut [usize],
+    overflow: &mut Option<usize>,
+    bare: &mut Option<usize>,
+) {
+    pick_onset.sort_unstable();
+    pick_onset.dedup();
+    for idx in pick_onset.drain(..).rev() {
+        if notes.get(idx).is_some() {
+            notes.remove(idx);
+            shift_after(clamped, idx);
+            if let Some(o) = overflow.as_mut() {
+                if *o > idx {
+                    *o -= 1;
+                }
+            }
+            if let Some(b) = bare.as_mut() {
+                if *b > idx {
+                    *b -= 1;
+                }
+            }
         }
     }
 }
@@ -4205,6 +4251,28 @@ mod tests {
         let (_, before) = evaluate_with_notes(&parse("pick onset"), 500.0, 2000.0, &[]);
         assert_eq!(before.len(), 1, "{before:?}");
         assert!(before[0].contains("no grains placed yet"), "{before:?}");
+        // `pick random` re-sources every grain right after, so the "keep their own source times"
+        // note from the earlier `pick onset` is stale and must not print (oracle #2845).
+        let (resourced, dropped) = evaluate_with_notes(
+            &parse("grid 1 | pick onset | pick random"),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert!(dropped.is_empty(), "{dropped:?}");
+        assert_eq!(resourced.len(), 4);
+        // A second `pick onset` leaves the grains alone again; only the later statement's note
+        // is kept instead of printing the same note twice (oracle #2845).
+        let (_, twice) = evaluate_with_notes(
+            &parse("grid 1 | pick onset | pick onset"),
+            500.0,
+            2000.0,
+            &[],
+        );
+        assert_eq!(
+            twice,
+            ["'pick onset' (statement 3): no onsets were detected in the source (silence or no sharp attacks), so the grains keep their own source times"]
+        );
     }
 
     #[test]
@@ -4231,6 +4299,25 @@ mod tests {
         let (_, usable) =
             evaluate_with_notes(&parse("grid 1 fill | pick onset"), 500.0, 2000.0, &[1500]);
         assert!(usable.is_empty(), "{usable:?}");
+        // A later `pick random` re-sources the grains, so the no-usable-onset note is stale too.
+        let (_, dropped) = evaluate_with_notes(
+            &parse("grid 1 fill | pick onset | pick random"),
+            500.0,
+            2000.0,
+            &[1999],
+        );
+        assert!(dropped.is_empty(), "{dropped:?}");
+        // A second `pick onset` keeps only the later statement's note.
+        let (_, twice) = evaluate_with_notes(
+            &parse("grid 1 fill | pick onset | pick onset"),
+            500.0,
+            2000.0,
+            &[1999],
+        );
+        assert_eq!(
+            twice,
+            ["'pick onset' (statement 3): no onset at or after any grain's source time could be used, so the grains keep their own source times"]
+        );
     }
 
     fn reversed_flags(s: &str) -> Vec<bool> {
