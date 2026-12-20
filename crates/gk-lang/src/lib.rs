@@ -2500,6 +2500,9 @@ fn slice_argument_note(args: &[String]) -> String {
     if let [_, kw, pct] = args {
         if kw == "env" {
             let word = pct.strip_suffix('%').unwrap_or(pct);
+            if word.is_empty() {
+                return "env needs a percentage 0-50 (try env 8); the slice is unchanged".into();
+            }
             if let Ok(v) = word.parse::<i64>() {
                 if !(0..=50).contains(&v) {
                     return format!(
@@ -6221,7 +6224,7 @@ mod tests {
     #[test]
     fn a_bad_or_missing_slice_env_value_is_named() {
         let s = parse(
-            "grid 1 | slice 250 env abc | slice 250 env | slice 250 env abc% | slice 250 env abc %",
+            "grid 1 | slice 250 env abc | slice 250 env | slice 250 env % | slice 250 env abc% | slice 250 env abc %",
         );
         assert_eq!(s.statements.len(), 1, "only grid runs");
         assert_eq!(
@@ -6229,8 +6232,9 @@ mod tests {
             [
                 "'slice 250 env abc' (statement 2): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
                 "'slice 250 env' (statement 3): env needs a percentage 0-50 (try env 8); the slice is unchanged (dropped)",
-                "'slice 250 env abc%' (statement 4): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
-                "'slice 250 env abc %' (statement 5): env takes a whole number 0-50, got 'abc' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
+                "'slice 250 env %' (statement 4): env needs a percentage 0-50 (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env abc%' (statement 5): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env abc %' (statement 6): env takes a whole number 0-50, got 'abc' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
             ]
         );
     }
