@@ -841,7 +841,9 @@ fn run(
     let mut grid_overflow_note: Option<usize> = None;
     // A bare `grid` says what its default is; if a later placement replaces its list, rewrite
     // that note to say the grid has no effect instead of advising "write 'grid 1'" (novice #2793).
+    // Remember whether the bare grid was `grid fill` so the note and rewrite name `grid 2 fill`.
     let mut bare_grid_note: Option<usize> = None;
+    let mut bare_grid_fill = false;
     // A `slice` written after a placement only matters if a later placement actually places
     // grains. A later statement that looks like a placement but places none (`mix "bogus 3"`,
     // `mix ""`, `grid 0` dropped at parse) does not consume the slice, so the position note must
@@ -1011,9 +1013,13 @@ fn run(
                     let bare = n.is_none();
                     let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
                     // Say what a bare `grid` means: the docs default was a real point of confusion (novice PROGRAM #2548).
-                    let push_bare = |notes: &mut Vec<String>, bare_grid_note: &mut Option<usize>| {
-                        notes.push("'grid' with no number is 'grid 2' (two beats per window); write 'grid 1' for one grain per beat".to_string());
+                    // `grid fill` with no number is `grid 2 fill`, not `grid 2`: say which statement it is.
+                    let push_bare = |notes: &mut Vec<String>,
+                                     bare_grid_note: &mut Option<usize>,
+                                     bare_grid_fill: &mut bool| {
+                        notes.push(bare_grid_note_text(fill));
                         *bare_grid_note = Some(notes.len() - 1);
+                        *bare_grid_fill = fill;
                     };
                     if fill {
                         if let Some((edits, clock)) = filled_grid(beats, beat_ms, length_ms, total_ms, grain) {
@@ -1021,12 +1027,13 @@ fn run(
                                 notes,
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
+                                bare_grid_fill,
                                 &mut clamped_notes,
                                 &mut pick_onset_notes,
                                 "grid",
                             );
                             if bare {
-                                push_bare(notes, &mut bare_grid_note);
+                                push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
                             }
                             note_grid_replaces_placement(
                                 notes,
@@ -1045,7 +1052,7 @@ fn run(
                             cycle = Some(clock);
                         } else {
                             if bare {
-                                push_bare(notes, &mut bare_grid_note);
+                                push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
                             }
                             if beats.is_finite() && beats > 0.0 && beat_ms.is_finite() && beat_ms > 0.0 && length_ms > 0.0 {
                                 notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
@@ -1055,7 +1062,7 @@ fn run(
                     }
                     let Some(edits) = grid_starts(n, beat_ms, total_ms, grain) else {
                         if bare {
-                            push_bare(notes, &mut bare_grid_note);
+                            push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
                         }
                         notes.push(format!(
                             "'grid {}': more than {PAT_MAX_SLOTS} grains over this source; the list is unchanged",
@@ -1067,12 +1074,13 @@ fn run(
                         notes,
                         &mut grid_overflow_note,
                         &mut bare_grid_note,
+                        bare_grid_fill,
                         &mut clamped_notes,
                                 &mut pick_onset_notes,
                         "grid",
                     );
                     if bare {
-                        push_bare(notes, &mut bare_grid_note);
+                        push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
                     }
                     note_grid_replaces_placement(notes, script, s, &list, list_placement);
                     list = edits;
@@ -1110,6 +1118,7 @@ fn run(
                                 notes,
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
+                                bare_grid_fill,
                                 &mut clamped_notes,
                                 &mut pick_onset_notes,
                                 "euclid",
@@ -1144,6 +1153,7 @@ fn run(
                                 notes,
                                 &mut grid_overflow_note,
                                 &mut bare_grid_note,
+                                bare_grid_fill,
                                 &mut clamped_notes,
                                 &mut pick_onset_notes,
                                 "poly",
@@ -1180,6 +1190,7 @@ fn run(
                             notes,
                             &mut grid_overflow_note,
                             &mut bare_grid_note,
+                            bare_grid_fill,
                             &mut clamped_notes,
                                 &mut pick_onset_notes,
                             "pat",
@@ -1542,12 +1553,25 @@ fn run(
     (list, fate)
 }
 
+/// The note for a bare `grid` or `grid fill`: omitting the number keeps the `fill` modifier, so
+/// `grid fill` is `grid 2 fill`, not `grid 2` (the bytes differ once `slice` is shorter than a beat).
+fn bare_grid_note_text(fill: bool) -> String {
+    if fill {
+        "'grid fill' with no number is 'grid 2 fill' (a filled two-beat window); write 'grid 1 fill' for one window per beat"
+            .to_string()
+    } else {
+        "'grid' with no number is 'grid 2' (two beats per window); write 'grid 1' for one grain per beat"
+            .to_string()
+    }
+}
+
 /// A later placement replaced the grid's list: drop its "window longer than the source" note and
 /// rewrite a bare `grid` default note to say the grid had no effect instead of advising `grid 1`.
 fn note_grid_replaced(
     notes: &mut Vec<String>,
     overflow: &mut Option<usize>,
     bare: &mut Option<usize>,
+    bare_fill: bool,
     clamped: &mut [usize],
     pick_onset: &mut Vec<usize>,
     by: &str,
@@ -1581,9 +1605,15 @@ fn note_grid_replaced(
     }
     if let Some(idx) = bare_idx {
         if let Some(note) = notes.get_mut(idx) {
-            *note = format!(
-                "'grid' with no number is 'grid 2' (two beats per window); a later {by} replaces its list, so this grid has no effect"
-            );
+            *note = if bare_fill {
+                format!(
+                    "'grid fill' with no number is 'grid 2 fill' (a filled two-beat window); a later {by} replaces its list, so this grid has no effect"
+                )
+            } else {
+                format!(
+                    "'grid' with no number is 'grid 2' (two beats per window); a later {by} replaces its list, so this grid has no effect"
+                )
+            };
         }
     }
 }
@@ -3309,6 +3339,18 @@ fn euclid_argument_note(args: &[String]) -> String {
 /// A note naming the word or number that kept a `grid` statement from being a whole number of
 /// beats above 0, and one valid rewrite. `grid_args(args)` is None when this is called.
 fn grid_argument_note(args: &[String]) -> String {
+    // `grid fill 3` puts fill before the beat count: name the order and give the statement as
+    // written in docs (number then fill) instead of blaming `fill` as a bad beat count.
+    if args.len() == 2 && args[0] == "fill" {
+        if let Ok(n) = args[1].parse::<i64>() {
+            if n > 0 {
+                return format!(
+                    "fill goes after the number of beats (write grid {n} fill, not grid fill {n}); the list is unchanged"
+                );
+            }
+        }
+        return grid_beats_note(&args[1], " fill");
+    }
     let fill = args.last().is_some_and(|word| word == "fill");
     let suffix = if fill { " fill" } else { "" };
     let length = if fill { &args[..args.len() - 1] } else { args };
@@ -5240,15 +5282,31 @@ mod tests {
         );
         let (_, explicit) = evaluate_with_notes(&parse("grid 2"), 500.0, 2000.0, &[]);
         assert!(explicit.is_empty(), "{explicit:?}");
-        // Omitting the number with `fill` uses the same two-beat default and must say so too.
+        // Omitting the number with `fill` uses the two-beat default too, but keeps `fill`:
+        // `grid fill` is `grid 2 fill`, not `grid 2`, and must say so (the render differs once
+        // `slice` is shorter than a beat).
         let (filled_edits, filled_notes) =
             evaluate_with_notes(&parse("grid fill"), 500.0, 2000.0, &[]);
         assert!(!filled_edits.is_empty());
-        assert!(
-            filled_notes
-                .iter()
-                .any(|n| n.starts_with("'grid' with no number is 'grid 2'")),
-            "{filled_notes:?}"
+        assert_eq!(
+            filled_notes,
+            ["'grid fill' with no number is 'grid 2 fill' (a filled two-beat window); write 'grid 1 fill' for one window per beat"]
+        );
+        // A later replacement rewrites the fill note with the fill form too.
+        let (_, replaced_notes) =
+            evaluate_with_notes(&parse("grid fill | pat tresillo"), 500.0, 2000.0, &[]);
+        assert_eq!(
+            replaced_notes,
+            ["'grid fill' with no number is 'grid 2 fill' (a filled two-beat window); a later pat replaces its list, so this grid has no effect"]
+        );
+        // With a short slice, `grid fill` and `grid 2 fill` match and `grid 2` does not.
+        assert_eq!(
+            evaluate(&parse("slice /3 | grid fill"), 500.0, 2000.0),
+            evaluate(&parse("slice /3 | grid 2 fill"), 500.0, 2000.0)
+        );
+        assert_ne!(
+            evaluate(&parse("slice /3 | grid fill"), 500.0, 2000.0),
+            evaluate(&parse("slice /3 | grid 2"), 500.0, 2000.0)
         );
     }
 
@@ -6236,6 +6294,16 @@ mod tests {
         assert_eq!(
             g.notes,
             ["'grid 2 fill 3' (statement 1): grid takes one number of beats and an optional fill, got extra word '3' (write grid 2 fill); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid fill 3");
+        assert_eq!(
+            g.notes,
+            ["'grid fill 3' (statement 1): fill goes after the number of beats (write grid 3 fill, not grid fill 3); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid fill foo");
+        assert_eq!(
+            g.notes,
+            ["'grid fill foo' (statement 1): grid needs a whole number of beats, not 'foo' (write grid 2 fill); the list is unchanged (dropped)"]
         );
     }
 

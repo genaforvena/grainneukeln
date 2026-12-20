@@ -214,7 +214,7 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   **`grid N`** places one grain at the start of each N-beat window and reads it from that position in
   the source at speed 1.0. A later placement (`pat`, `euclid`, `poly`) replaces the grid's list, so
   `grid 1 | pat tresillo` and `grid 999999 | pat tresillo` behave exactly like `pat tresillo` (the
-  grid's grains and its long-window note are discarded silently; novice PROGRAM #2784). `N` is optional: a `grid` with no number (including `grid fill`) is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"). When a later placement replaces that list, the note is rewritten to name the replacement ("…; a later pat replaces its list, so this grid has no effect") instead of advising `grid 1` (novice PROGRAM #2793). When the grain is shorter than the window, the remaining time is a rest.
+  grid's grains and its long-window note are discarded silently; novice PROGRAM #2784). `N` is optional: a `grid` with no number is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"); `grid fill` with no number is `grid 2 fill` (a filled two-beat window, not `grid 2`) and says so in its own note ("'grid fill' with no number is 'grid 2 fill'…; write 'grid 1 fill' for one window per beat"). When a later placement replaces that list, the note is rewritten to name the replacement ("…; a later pat replaces its list, so this grid has no effect"), keeping the fill wording for `grid fill`, instead of advising `grid 1` (novice PROGRAM #2793). When the grain is shorter than the window, the remaining time is a rest.
   Add `fill` after the number to fit grains across the whole window: `fill` is an argument of `grid`, not a
   statement of its own (`grid 1 fill` works; a bare `fill` is dropped with "unknown operator 'fill'"). A script with `slice` and no placement uses a
   filled two-beat grid.
@@ -593,7 +593,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   one number of beats and an optional fill, got extra word 'foo'` (or `'3'`) instead of counting
   words, and `grid abc foo` names `'abc'` (`grid needs a whole number of beats, not 'abc'`)
   rather than falling back to the form note. `grid 2 3 fill` names `'3'` and suggests
-  `grid 2 fill`.
+  `grid 2 fill`; `grid fill 3` says `fill goes after the number of beats (write grid 3 fill, not
+  grid fill 3)` instead of blaming `fill` as the beat count.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
