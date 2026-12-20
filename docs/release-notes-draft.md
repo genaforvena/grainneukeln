@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A huge `grid` window followed by a later placement names the grid instead of staying
+  silent:** `grid 999999 | pat tresillo` wrote its grains with no note, like a plain
+  `pat tresillo`, so the huge number looked accepted (novice PROGRAM #2868). The long-window
+  note is now rewritten to name the replacement:
+  `grid 999999: the window is longer than the source; a later pat replaces its list, so this
+  grid has no effect` (same for `euclid` and `poly`), dropping the stale "1 grain" wording
+  (novice PROGRAM #2702). A later `grid` still replaces an earlier grid silently. Bytes are
+  unchanged. Test `a_grid_window_longer_than_the_source_says_so`
+  (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **A bad first `seed` word keeps its own note when an extra word follows:** `seed 1e400 foo`,
   `seed -1 foo`, `seed 999999999999999999999999999999 foo`, `seed 1.5 foo` and `seed abc foo`
   used to fall back to the generic `seed takes one whole number, got ...` note, losing the

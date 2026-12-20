@@ -853,9 +853,10 @@ fn run(
     // valid `grid` can say whose grains it replaces — but only while that list is non-empty
     // (a `mute` or zero-hit `euclid` may already have emptied it).
     let mut list_placement: Option<usize> = None;
-    // A grid overflow note describes the grains that grid placed. If a later placement replaces
-    // that list, the note is stale (novice PROGRAM: `grid 999999999999 | pat tresillo` said
-    // "1 grain" while pat wrote many): remember its slot and drop it on replacement.
+    // A grid overflow note describes the grains that grid placed. If a later `pat`, `euclid` or
+    // `poly` replaces that list, the note is rewritten to name the replacement (no stale
+    // "1 grain" beside the real grain count; novice PROGRAM #2868); another `grid` drops it
+    // silently like any grid replacing a grid.
     let mut grid_overflow_note: Option<usize> = None;
     // A bare `grid` says what its default is; if a later placement replaces its list, rewrite
     // that note to say the grid has no effect instead of advising "write 'grid 1'" (novice #2793).
@@ -1583,8 +1584,10 @@ fn bare_grid_note_text(fill: bool) -> String {
     }
 }
 
-/// A later placement replaced the grid's list: drop its "window longer than the source" note and
-/// rewrite a bare `grid` default note to say the grid had no effect instead of advising `grid 1`.
+/// A later placement replaced the grid's list: rewrite its "window longer than the source" note
+/// to say the grid had no effect (drop it when another `grid` replaces it, as grids replace each
+/// other silently), and rewrite a bare `grid` default note to say the grid had no effect instead
+/// of advising `grid 1`.
 fn note_grid_replaced(
     notes: &mut Vec<String>,
     overflow: &mut Option<usize>,
@@ -1597,13 +1600,21 @@ fn note_grid_replaced(
     let mut bare_idx = bare.take();
     if let Some(idx) = overflow.take() {
         if notes.get(idx).is_some() {
-            notes.remove(idx);
-            shift_after(clamped, idx);
-            shift_after(pick_onset, idx);
-            if let Some(b) = bare_idx.as_mut() {
-                if *b > idx {
-                    *b -= 1;
+            if by == "grid" {
+                notes.remove(idx);
+                shift_after(clamped, idx);
+                shift_after(pick_onset, idx);
+                if let Some(b) = bare_idx.as_mut() {
+                    if *b > idx {
+                        *b -= 1;
+                    }
                 }
+            } else if let Some(note) = notes.get_mut(idx) {
+                *note = note.replacen(
+                    "; 1 grain",
+                    &format!("; a later {by} replaces its list, so this grid has no effect"),
+                    1,
+                );
             }
         }
     }
@@ -4313,32 +4324,30 @@ mod tests {
         let (_, calm) = evaluate_with_notes(&parse("grid 2"), 500.0, 10_000.0, &[]);
         assert!(calm.is_empty(), "{calm:?}");
 
-        // A later placement replaces the one grain, so the grid note is stale and must not be
-        // printed beside the real grain count (novice PROGRAM #2702).
-        let (list, notes) = evaluate_with_notes(
-            &parse("grid 999999999999 | pat tresillo"),
-            500.0,
-            10_000.0,
-            &[],
-        );
-        assert!(list.len() > 1, "{}", list.len());
-        assert!(notes.is_empty(), "{notes:?}");
-        let (list, notes) = evaluate_with_notes(
-            &parse("grid 999999999999 | euclid 3 8"),
-            500.0,
-            10_000.0,
-            &[],
-        );
-        assert!(list.len() > 1, "{}", list.len());
-        assert!(notes.is_empty(), "{notes:?}");
-        let (list, notes) = evaluate_with_notes(
-            &parse("grid 999999999999 | poly 4 against 3"),
-            500.0,
-            10_000.0,
-            &[],
-        );
-        assert!(list.len() > 1, "{}", list.len());
-        assert!(notes.is_empty(), "{notes:?}");
+        // A later placement replaces the one grain, so the stale "1 grain" must not be printed
+        // beside the real grain count (novice PROGRAM #2702), but the grid's huge window is still
+        // worth naming: the note is rewritten to say the later placement replaces the grid's list
+        // (novice PROGRAM #2868).
+        for (script, by) in [
+            ("grid 999999999999 | pat tresillo", "pat"),
+            ("grid 999999999999 | euclid 3 8", "euclid"),
+            ("grid 999999999999 | poly 4 against 3", "poly"),
+        ] {
+            let (list, notes) = evaluate_with_notes(&parse(script), 500.0, 10_000.0, &[]);
+            assert!(list.len() > 1, "{script}: {}", list.len());
+            assert_eq!(notes.len(), 1, "{script}: {notes:?}");
+            assert!(
+                notes[0].contains("grid 999999999999: the window is longer than the source"),
+                "{script}: {notes:?}"
+            );
+            assert!(
+                notes[0].contains(&format!(
+                    "a later {by} replaces its list, so this grid has no effect"
+                )),
+                "{script}: {notes:?}"
+            );
+            assert!(!notes[0].contains("1 grain"), "{script}: {notes:?}");
+        }
         // A dropped pattern does not replace the grid: its one grain still plays, so the note stays.
         let (list, notes) = evaluate_with_notes(
             &parse("grid 999999999999 | pat nosuchpattern"),
@@ -7557,11 +7566,22 @@ mod tests {
         assert!(run_notes("slice 999999999999 | grid 1 | mute 1").is_empty());
         assert!(run_notes("slice 999999999999 | mute 1").is_empty());
         assert!(run_notes("grid 1 | slice 999999999999 | pat x... | mute 1").is_empty());
-        // A later placement drops the earlier grid's overflow note, shifting the clamped note's
+        // A later grid replaces the earlier grid's overflow note, shifting the clamped note's
         // index; the stale index must not keep the length note alive when the run ends empty (#2817).
+        let grid_replaced = run_notes("grid 24 | slice 999999999999 | grid 2 | mute 1,2");
+        assert!(grid_replaced.is_empty(), "{grid_replaced:?}");
+        // A pat replacing the grid keeps the rewritten grid note (no "1 grain"), and the clamped
+        // length note is still dropped when mute leaves no grains (#2817/#2868).
+        let pat_replaced =
+            run_notes("grid 24 | slice 999999999999 | mix \"pat tresillo\" | pat x | mute 1");
+        assert_eq!(pat_replaced.len(), 1, "{pat_replaced:?}");
         assert!(
-            run_notes("grid 24 | slice 999999999999 | mix \"pat tresillo\" | pat x | mute 1")
-                .is_empty()
+            pat_replaced[0].contains("a later pat replaces its list"),
+            "{pat_replaced:?}"
+        );
+        assert!(
+            !pat_replaced[0].contains("plays to the source's end"),
+            "{pat_replaced:?}"
         );
         assert!(run_notes("slice 999999999999 | mix \"euclid 0 8\"").is_empty());
         let mixed = run_notes("grid 1 | mix \"slice 999999999999 | euclid 0 8\"");
