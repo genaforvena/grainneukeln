@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Misplaced `fill` after `grid` names the real extra word:** `grid 2 fill foo` and `grid 2 fill 3` used to say `got extra word 'fill'` even though `fill` is valid there; they now name the word that displaces it (`got extra word 'foo' (write grid 2 fill)` / `got extra word '3' (write grid 2 fill)`). Test assertions in `bad_euclid_and_grid_arguments_name_the_word_and_one_fix` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **Bad `mix` scripts are named:** `mix grid 2` and `mix foo` used to fall back to the generic `mix takes one quoted script...` form note; they now name the first word (`got 'grid'`, `got 'foo'`), and an unclosed quote (`mix "grid 1`) says the script has no closing quote. Test assertion in `a_bad_argument_to_backwards_ss_or_mirror_says_so` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
 
 - **Extra `slice` words are named:** `slice 250 foo`, `slice /2 40` and `slice 250 env 8 foo` used to fall back to the generic `slice takes a length in ms...` form note; they now say `slice takes a length in ms ..., got extra word 'foo' (write slice 250)`, while `slice abc foo` and `slice 250 env abc foo` name the first bad length or env value. Test `slice_extra_words_are_named` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.

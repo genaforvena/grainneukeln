@@ -3298,11 +3298,17 @@ fn grid_argument_note(args: &[String]) -> String {
         [word] => grid_beats_note(word, suffix),
         [first, rest @ ..] => {
             if first.parse::<i64>().is_ok_and(|value| value > 0) {
-                let extra = &rest[0];
-                let rewrite = if fill {
-                    "write grid 2 fill"
+                // `grid 2 fill foo` / `grid 2 fill 3`: `fill` after the number is valid, so name
+                // the word that displaces it instead of blaming `fill` itself.
+                let (extra, rewrite) = if !fill && rest[0] == "fill" && rest.len() > 1 {
+                    (&rest[1], "write grid 2 fill")
                 } else {
-                    "write grid 2 or grid 2 fill"
+                    let rewrite = if fill {
+                        "write grid 2 fill"
+                    } else {
+                        "write grid 2 or grid 2 fill"
+                    };
+                    (&rest[0], rewrite)
                 };
                 format!(
                     "grid takes one number of beats and an optional fill, got extra word '{extra}' ({rewrite}); the list is unchanged"
@@ -6201,6 +6207,16 @@ mod tests {
         assert_eq!(
             g.notes,
             ["'grid 2 3 fill' (statement 1): grid takes one number of beats and an optional fill, got extra word '3' (write grid 2 fill); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2 fill foo");
+        assert_eq!(
+            g.notes,
+            ["'grid 2 fill foo' (statement 1): grid takes one number of beats and an optional fill, got extra word 'foo' (write grid 2 fill); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2 fill 3");
+        assert_eq!(
+            g.notes,
+            ["'grid 2 fill 3' (statement 1): grid takes one number of beats and an optional fill, got extra word '3' (write grid 2 fill); the list is unchanged (dropped)"]
         );
     }
 

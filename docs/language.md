@@ -524,7 +524,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
 
   A bad `grid` or `euclid` argument names the word or number that failed and one rewrite that
   works (novice LANGUAGE #2802, #2803): `grid two` says `grid needs a whole number of beats, not
-  the word 'two' (write grid 2)`; `grid 2 | euclid 3` says `euclid needs 2 numbers, hits and steps
+  the word 'two' (write grid 2)`; `grid 2 fill foo` and `grid 2 fill 3` name the word that
+  displaces `fill` (`got extra word 'foo' (write grid 2 fill)`), not `fill` itself;
+  `grid 2 | euclid 3` says `euclid needs 2 numbers, hits and steps
   (you wrote 1 number); try euclid 3 8`; `euclid 3 99999999` names `steps` and suggests
   `euclid 3 1024`; `euclid 9 8` names `hits` and suggests `euclid 8 8`. Spelled-out numbers from
   one to twenty and tens to ninety are recognised as number words in the note. An all-digit
