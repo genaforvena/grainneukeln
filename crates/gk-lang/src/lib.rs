@@ -446,11 +446,16 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                     if matches!(first.as_str(), "cyc" | "rot" | "acc") {
                         return Some("'acc' needs a value (acc K1,K2,...)".to_string());
                     }
+                    let mut map = unquote_word(first).to_string();
                     while words.peek().is_some_and(|w| {
                         !matches!(w.as_str(), "cyc" | "rot" | "acc")
                             && !OPERATORS.contains(&w.as_str())
                     }) {
-                        words.next();
+                        map.push(' ');
+                        map.push_str(unquote_word(words.next().unwrap()));
+                    }
+                    if let Err(e) = crate::pattern::parse_accents(&map) {
+                        return Some(e);
                     }
                 } else {
                     let Some(value) = words.next() else {
@@ -463,36 +468,34 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                         let shape = if word == "cyc" { "cyc C" } else { "rot N" };
                         return Some(format!("'{}' needs a value ({shape})", word));
                     }
-                    let ok = if word == "cyc" {
-                        value.parse::<f64>().is_ok_and(|v| v.is_finite())
-                    } else {
-                        value.parse::<i64>().is_ok()
-                    };
-                    if !ok {
-                        if word == "rot" {
-                            if let Some(negative) = integer_word_sign(value) {
-                                let side = if negative { "too small" } else { "too large" };
-                                return Some(format!("'rot' is {side}, got '{value}'"));
-                            }
-                            if non_finite_number(value).is_some() {
+                    if word == "cyc" {
+                        match value.parse::<f64>() {
+                            Ok(v) if !v.is_finite() => {
                                 return Some(format!(
-                                    "'rot' must be a finite whole number, got '{value}'"
+                                    "'cyc' must be a finite value > 0, got '{value}'"
                                 ));
                             }
+                            Ok(v) if v <= 0.0 => {
+                                return Some(format!(
+                                    "cyc must be a finite value > 0, got {value}"
+                                ));
+                            }
+                            Ok(_) => {}
+                            Err(_) => {
+                                return Some(format!("'cyc' takes a number, got '{value}'"));
+                            }
                         }
-                        // A numeric word that parses to infinity or NaN is out of range, not a
-                        // non-number: `cyc 1e400` used to say `'cyc' takes a number`.
-                        if word == "cyc" && value.parse::<f64>().is_ok() {
+                    } else if value.parse::<i64>().is_err() {
+                        if let Some(negative) = integer_word_sign(value) {
+                            let side = if negative { "too small" } else { "too large" };
+                            return Some(format!("'rot' is {side}, got '{value}'"));
+                        }
+                        if non_finite_number(value).is_some() {
                             return Some(format!(
-                                "'cyc' must be a finite value > 0, got '{value}'"
+                                "'rot' must be a finite whole number, got '{value}'"
                             ));
                         }
-                        let kind = if word == "cyc" {
-                            "a number"
-                        } else {
-                            "a whole number"
-                        };
-                        return Some(format!("'{}' takes {kind}, got '{value}'", word));
+                        return Some(format!("'rot' takes a whole number, got '{value}'"));
                     }
                 }
                 last_number_option = match word.as_str() {
@@ -2408,16 +2411,22 @@ pub fn parse(src: &str) -> Script {
                 let glued = matches!(parts.as_slice(), [_, extra, ..] if OPERATORS.contains(&extra.as_str()))
                     || matches!(parts.as_slice(), [_, count, ..] if count.parse::<f64>().is_ok());
                 if spec_valid && !glued {
-                    let reason = match pat_args(&parts) {
-                        Some((spec, cyc, rot, acc)) => {
-                            match crate::pattern::resolve_pattern(spec, cyc, rot, acc.as_deref()) {
-                                Err(e) => format!(": {e}"),
-                                Ok(_) => String::new(),
+                    let reason = match pat_option_problem(&parts) {
+                        Some(problem) => format!(": {problem}"),
+                        None => match pat_args(&parts) {
+                            Some((spec, cyc, rot, acc)) => {
+                                match crate::pattern::resolve_pattern(
+                                    spec,
+                                    cyc,
+                                    rot,
+                                    acc.as_deref(),
+                                ) {
+                                    Err(e) => format!(": {e}"),
+                                    Ok(_) => String::new(),
+                                }
                             }
-                        }
-                        None => pat_option_problem(&parts)
-                            .map(|m| format!(": {m}"))
-                            .unwrap_or_default(),
+                            None => String::new(),
+                        },
                     };
                     script.notes.push(format!(
                         "{at}: bad pat option{reason} (dropped); check the pat options: cyc C, rot N, acc K1,K2,..."
@@ -4097,6 +4106,63 @@ mod tests {
             "{:?}",
             bad.notes
         );
+    }
+
+    #[test]
+    fn pat_option_notes_name_the_first_bad_option_left_to_right() {
+        // An earlier option's range or accent mistake must be named before a later option
+        // problem, a later extra word, or a later glued operator.
+        let cases = [
+            (
+                "grid 1 | pat tresillo cyc 0 rot abc",
+                "cyc must be a finite value > 0, got 0",
+                "got 'abc'",
+            ),
+            (
+                "grid 1 | pat tresillo cyc -1 rot abc",
+                "cyc must be a finite value > 0, got -1",
+                "got 'abc'",
+            ),
+            (
+                "grid 1 | pat tresillo acc x cyc 0",
+                "\"x\" is not a dB number",
+                "cyc must be",
+            ),
+            (
+                "grid 1 | pat tresillo acc x rot abc",
+                "\"x\" is not a dB number",
+                "takes a whole number",
+            ),
+            (
+                "grid 1 | pat tresillo cyc 0 extra",
+                "cyc must be a finite value > 0, got 0",
+                "unknown pat option",
+            ),
+            (
+                "grid 1 | pat tresillo cyc 0 mute 1",
+                "cyc must be a finite value > 0, got 0",
+                "is an operator",
+            ),
+        ];
+        for (script, expected, hidden) in cases {
+            let bad = parse(script);
+            assert_eq!(bad.notes.len(), 1, "{script}: {:?}", bad.notes);
+            assert!(
+                bad.notes[0].contains("bad pat option"),
+                "{script}: {:?}",
+                bad.notes
+            );
+            assert!(bad.notes[0].contains(expected), "{script}: {:?}", bad.notes);
+            assert!(!bad.notes[0].contains(hidden), "{script}: {:?}", bad.notes);
+        }
+        // Valid options in either order still parse silently.
+        for script in [
+            "grid 1 | pat tresillo acc 0,-6 rot 1",
+            "grid 1 | pat tresillo cyc 2 rot 1 acc 0,-6",
+        ] {
+            let ok = parse(script);
+            assert!(ok.notes.is_empty(), "{script}: {:?}", ok.notes);
+        }
     }
 
     #[test]

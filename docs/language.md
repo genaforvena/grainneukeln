@@ -341,6 +341,7 @@ name, slot string, `cyc`, `rot` or `acc` leaves the list alone, and an option wi
 an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`, or an option
 word where a value belongs, e.g. `pat tresillo cyc rot 1`) names that
 option (`'acc' needs a value (acc K1,K2,...)`, `'cyc' needs a value (cyc C)`) in its `bad pat option` note.
+When several options are wrong, the first bad option in the statement is named: `pat tresillo cyc 0 rot abc` names `cyc` (`cyc must be a finite value > 0, got 0`), `pat tresillo acc x cyc 0` names the accent map (`"x" is not a dB number`), and `pat tresillo cyc 0 extra` or `pat tresillo cyc 0 mute 1` names `cyc` rather than the extra word or glued operator.
 An operator glued after the options (`pat tresillo cyc 2 mute 1`) names the missing `|` and shows the
 rewrite `pat tresillo cyc 2 | mute 1`. `cyc`, `rot` and `acc` are
 options on `pat`, not standalone operators: `grid 2 | rot 1` is dropped with a note pointing at `pat`
