@@ -594,7 +594,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   words, and `grid abc foo` names `'abc'` (`grid needs a whole number of beats, not 'abc'`)
   rather than falling back to the form note. `grid 2 3 fill` names `'3'` and suggests
   `grid 2 fill`; `grid fill 3` says `fill goes after the number of beats (write grid 3 fill, not
-  grid fill 3)` instead of blaming `fill` as the beat count.
+  grid fill 3)` instead of blaming `fill` as the beat count, and with an extra word
+  (`grid fill 3 foo`) it keeps that order hint and names `'foo'` as the extra word
+  (`write grid 3 fill`), while a bad word after `fill` (`grid fill foo bar`) still names
+  `'foo'` first.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A

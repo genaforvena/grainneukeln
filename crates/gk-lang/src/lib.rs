@@ -3344,16 +3344,25 @@ fn euclid_argument_note(args: &[String]) -> String {
 /// beats above 0, and one valid rewrite. `grid_args(args)` is None when this is called.
 fn grid_argument_note(args: &[String]) -> String {
     // `grid fill 3` puts fill before the beat count: name the order and give the statement as
-    // written in docs (number then fill) instead of blaming `fill` as a bad beat count.
-    if args.len() == 2 && args[0] == "fill" {
-        if let Ok(n) = args[1].parse::<i64>() {
+    // written in docs (number then fill) instead of blaming `fill` as a bad beat count. That
+    // holds with extra words too (`grid fill 3 foo`), where the first word is still valid.
+    if args.first().is_some_and(|word| word == "fill") {
+        let rest = &args[1..];
+        if let Some(n) = rest.first().and_then(|word| word.parse::<i64>().ok()) {
             if n > 0 {
+                if let Some(extra) = rest.get(1) {
+                    return format!(
+                        "fill goes after the number of beats (write grid {n} fill), got extra word '{extra}'; the list is unchanged"
+                    );
+                }
                 return format!(
                     "fill goes after the number of beats (write grid {n} fill, not grid fill {n}); the list is unchanged"
                 );
             }
         }
-        return grid_beats_note(&args[1], " fill");
+        if let Some(word) = rest.first() {
+            return grid_beats_note(word, " fill");
+        }
     }
     let fill = args.last().is_some_and(|word| word == "fill");
     let suffix = if fill { " fill" } else { "" };
@@ -6315,6 +6324,21 @@ mod tests {
         assert_eq!(
             g.notes,
             ["'grid fill foo' (statement 1): grid needs a whole number of beats, not 'foo' (write grid 2 fill); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid fill 3 foo");
+        assert_eq!(
+            g.notes,
+            ["'grid fill 3 foo' (statement 1): fill goes after the number of beats (write grid 3 fill), got extra word 'foo'; the list is unchanged (dropped)"]
+        );
+        let g = parse("grid fill 2 fill");
+        assert_eq!(
+            g.notes,
+            ["'grid fill 2 fill' (statement 1): fill goes after the number of beats (write grid 2 fill), got extra word 'fill'; the list is unchanged (dropped)"]
+        );
+        let g = parse("grid fill foo bar");
+        assert_eq!(
+            g.notes,
+            ["'grid fill foo bar' (statement 1): grid needs a whole number of beats, not 'foo' (write grid 2 fill); the list is unchanged (dropped)"]
         );
     }
 
