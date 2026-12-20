@@ -2068,14 +2068,21 @@ pub fn split_statements(src: &str) -> Vec<(usize, String)> {
 /// blamed on its first operator.
 fn unquoted_semicolon(stmt: &str) -> bool {
     let mut in_quotes = false;
-    stmt.chars().any(|ch| match ch {
-        '"' => {
-            in_quotes = !in_quotes;
-            false
+    let mut chars = stmt.chars();
+    while let Some(ch) = chars.next() {
+        // `\"` and `\\` inside quotes are escaped, as in `split_statements` and `words`;
+        // toggling on the escaped quote would miss a `;` after the real closing quote.
+        if in_quotes && ch == '\\' {
+            chars.next();
+            continue;
         }
-        ';' => !in_quotes,
-        _ => false,
-    })
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            ';' if !in_quotes => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Split one statement into words; a double-quoted run is one word (quotes kept).
@@ -4433,10 +4440,27 @@ mod tests {
         let seed = parse("seed 7; grid 2");
         assert!(seed.statements.is_empty());
         assert!(seed.notes[0].contains("';' is not a separator"));
+        // An escaped quote inside a quoted string does not close it: a `;` after the real
+        // closing quote is still outside quotes and named as the separator.
+        let escaped = parse("pat \"x\\\"x\"; grid 2");
+        assert!(escaped.statements.is_empty());
+        assert!(
+            escaped.notes[0].contains("';' is not a separator"),
+            "{:?}",
+            escaped.notes
+        );
         // A `;` inside a quoted slot string is data (a rest), not a separator.
         let quoted = parse("grid 1 | mix \"pat bembe | stretch 2\"");
         assert!(quoted.notes.is_empty());
         assert_eq!(quoted.statements.len(), 2);
+        // The same after an escaped quote inside the quoted argument: still one string, data.
+        let quoted_after_escape = parse("grid 1 | mix \"pat \\\"x;x\\\"\"");
+        assert!(
+            quoted_after_escape.notes.is_empty(),
+            "{:?}",
+            quoted_after_escape.notes
+        );
+        assert_eq!(quoted_after_escape.statements.len(), 2);
     }
 
     #[test]
