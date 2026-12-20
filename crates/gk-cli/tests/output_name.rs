@@ -89,6 +89,30 @@ fn mp3_out_name_keeps_both_halves() {
 }
 
 #[test]
+fn dotdot_wav_out_keeps_its_name_and_swaps_the_other_extension() {
+    for (tag, out_name, other_name) in [
+        ("dotdotwav", "..wav", "..mp3"),
+        ("dotdotmp3", "..mp3", "..wav"),
+    ] {
+        let (dir, src) = setup(tag);
+        let out = dir.join(out_name);
+        let run = gk(&[
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out.as_os_str(),
+        ]);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let named_exists = dir.join(out_name).exists();
+        let other_exists = dir.join(other_name).exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(run.status.success(), "{out_name} render failed: {stderr}");
+        assert!(named_exists, "{out_name} written under its own name");
+        assert!(other_exists, "{other_name} written as the swapped half");
+    }
+}
+
+#[test]
 fn existing_out_folder_gets_out_names_inside() {
     let (dir, src) = setup("folder");
     let folder = dir.join("takes");

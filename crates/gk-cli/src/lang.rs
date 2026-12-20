@@ -989,10 +989,10 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     }
     match base.extension().and_then(|x| x.to_str()) {
         Some(x) if x.eq_ignore_ascii_case("wav") => {
-            (base.to_path_buf(), base.with_extension("mp3"))
+            (base.to_path_buf(), swap_extension(base, "mp3"))
         }
         Some(x) if x.eq_ignore_ascii_case("mp3") => {
-            (base.with_extension("wav"), base.to_path_buf())
+            (swap_extension(base, "wav"), base.to_path_buf())
         }
         _ => {
             let mut wav = base.as_os_str().to_os_string();
@@ -1002,6 +1002,18 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
             (PathBuf::from(wav), PathBuf::from(mp3))
         }
     }
+}
+
+/// Replace a matched `.wav`/`.mp3` suffix by another three-letter extension without going
+/// through `Path::with_extension`, which turns a dot-leading name like `..wav` into `..`
+/// (the parent folder) because Rust's file stem is `.`.
+fn swap_extension(base: &Path, to: &str) -> PathBuf {
+    let Some(name) = base.file_name().and_then(|n| n.to_str()) else {
+        return base.with_extension(to);
+    };
+    let mut swapped = name[..name.len() - 3].to_string();
+    swapped.push_str(to);
+    base.with_file_name(swapped)
 }
 
 /// What sits where a folder must be: a plain file, or a symlink whose target is missing (so
