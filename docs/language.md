@@ -419,7 +419,7 @@ Writing `sparse` is dropped with a note that says the same (novice LANGUAGE #270
 **`poly A against B …`** runs streams at different rates: `poly 4 against 3` plays 4 grains in the time 3 would play them.
 Example: `poly 4 against 3 against 5`. Status: written in gk-lang: each stream divides every beat into its count of hits,
 the streams are merged, and hits on the same time are one grain. A slash is not used: `pr`'s band colon is a band, not a
-ratio. Replaces the list; a malformed statement leaves it alone with a note naming what is wrong: `poly 4 against` says `poly needs a count after 'against'`, `poly 4 3` says `poly separates counts with 'against'`, a complete statement with an extra word (`poly 4 against 3 foo`) says `poly takes counts joined by 'against', got extra word 'foo' (poly 4 against 3)`, a wrong separator word is named even when more counts follow (`poly 4 foo 3 against 2` and `poly 4 against 3 foo against 2` say `poly joins counts with 'against', got 'foo'`, while a number where `against` belongs, `poly 4 5 6`, says `poly separates counts with 'against'`), a fractional count says `poly counts must be whole numbers between 1 and 1024, got '4.5'`, and an out-of-range count says `poly count must be between 1 and 1024, got 1025`. A bad count in the prefix is still named before a trailing word (`poly 0 against 3 foo` says `got 0`). Each count is 1 to 1024 (`POLY_MAX_HITS`, the same
+ratio. Replaces the list; a malformed statement leaves it alone with a note naming what is wrong: `poly 4 against` says `poly needs a count after 'against'`, `poly 4 3` says `poly separates counts with 'against'`, a complete statement with an extra word (`poly 4 against 3 foo`) says `poly takes counts joined by 'against', got extra word 'foo' (poly 4 against 3)`, a wrong separator word is named even when more counts follow (`poly 4 foo 3 against 2` and `poly 4 against 3 foo against 2` say `poly joins counts with 'against', got 'foo'`, while a number where `against` belongs, `poly 4 5 6`, says `poly separates counts with 'against'`; a glued operator such as `poly 4 against 3 mute 1` adds `'mute' is an operator, put it after '|': 'poly 4 against 3 | mute 1'`), a fractional count says `poly counts must be whole numbers between 1 and 1024, got '4.5'`, and an out-of-range count says `poly count must be between 1 and 1024, got 1025`. A bad count in the prefix is still named before a trailing word (`poly 0 against 3 foo` says `got 0`). Each count is 1 to 1024 (`POLY_MAX_HITS`, the same
 kind of cost cap as `euclid`'s 1024 steps) and a statement takes at most 64 streams (`POLY_MAX_STREAMS`): a larger
 count or more streams is dropped with a note naming the limit. The merged placement is also capped at 65536 placed
 slots over the source (counting every stream before equal times are merged): a long source with dense streams is
@@ -590,7 +590,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   A bad `euclid` word is named even when the statement has the wrong shape: `euclid abc` says
   `euclid needs 2 numbers, hits and steps; got 'abc' (try euclid 3 8)`, and an extra word after
   a valid pair is named as `euclid takes 2 numbers, hits and steps, got extra word 'extra'`
-  instead of counting it as a number (`euclid 3 8 extra`).
+  instead of counting it as a number (`euclid 3 8 extra`). When that extra word is an operator
+  glued without a `|` (`euclid 3 8 mute 1`), the note also shows the rewrite
+  `euclid 3 8 | mute 1`.
 
   A bad or extra `grid` word is named the same way: `grid 1 foo` and `grid 2 3` say `grid takes
   one number of beats and an optional fill, got extra word 'foo'` (or `'3'`) instead of counting
@@ -600,7 +602,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   grid fill 3)` instead of blaming `fill` as the beat count, and with an extra word
   (`grid fill 3 foo`) it keeps that order hint and names `'foo'` as the extra word
   (`write grid 3 fill`), while a bad word after `fill` (`grid fill foo bar`) still names
-  `'foo'` first.
+  `'foo'` first. An operator glued after a valid grid (`grid 2 mute 1`, `grid 2 fill mute 1`)
+  is named with the rewrite `grid 2 | mute 1` (or `grid 2 fill | mute 1`).
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A

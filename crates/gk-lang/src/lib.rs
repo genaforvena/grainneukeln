@@ -2862,7 +2862,7 @@ fn poly_argument_note(args: &[String]) -> String {
         (args, None)
     };
     let mut streams = 0;
-    for pair in core.chunks(2) {
+    for (pair_index, pair) in core.chunks(2).enumerate() {
         let count = &pair[0];
         if let Some(sep) = pair.get(1) {
             if sep != "against" {
@@ -2873,8 +2873,11 @@ fn poly_argument_note(args: &[String]) -> String {
                     return "poly separates counts with 'against' (poly 4 against 3); the list is unchanged"
                         .into();
                 }
+                let cut = pair_index * 2 + 1;
+                let head = format!("poly {}", args[..cut].join(" "));
+                let hint = operator_pipe_hint(&head, &args[cut..]);
                 return format!(
-                    "poly joins counts with 'against', got '{sep}' (poly 4 against 3); the list is unchanged"
+                    "poly joins counts with 'against', got '{sep}' (poly 4 against 3){hint}; the list is unchanged"
                 );
             }
         }
@@ -2899,8 +2902,10 @@ fn poly_argument_note(args: &[String]) -> String {
         );
     }
     if let Some(extra) = extra {
+        let head = format!("poly {}", core.join(" "));
+        let hint = operator_pipe_hint(&head, std::slice::from_ref(extra));
         return format!(
-            "poly takes counts joined by 'against', got extra word '{extra}' (poly 4 against 3); the list is unchanged"
+            "poly takes counts joined by 'against', got extra word '{extra}' (poly 4 against 3){hint}; the list is unchanged"
         );
     }
     "poly takes up to 64 streams of counts 1 to 1024 joined by against (poly 4 against 3); the list is unchanged".into()
@@ -3234,14 +3239,29 @@ fn not_this_word(word: &str) -> String {
     }
 }
 
+/// `; 'mute' is an operator, put it after '|': 'euclid 3 8 | mute 1'` when the first word of
+/// `tail` is a known operator glued onto a complete statement, naming the missing separator.
+/// Empty for any other word. Called only on the failure path.
+fn operator_pipe_hint(head: &str, tail: &[String]) -> String {
+    match tail.first() {
+        Some(op) if OPERATORS.contains(&op.as_str()) => format!(
+            "; '{op}' is an operator, put it after '|': '{head} | {}'",
+            tail.join(" ")
+        ),
+        _ => String::new(),
+    }
+}
+
 /// A note naming which `euclid` argument is wrong, what was written, and one valid rewrite.
 /// `euclid_args_parse(args)` is false when this is called.
 fn euclid_argument_note(args: &[String]) -> String {
     if args.len() > 2 {
         let pair = &args[..2];
         if euclid_args_parse(pair) {
+            let head = format!("euclid {}", pair.join(" "));
+            let hint = operator_pipe_hint(&head, &args[2..]);
             return format!(
-                "euclid takes 2 numbers, hits and steps, got extra word '{}' (try euclid 3 8); the list is unchanged",
+                "euclid takes 2 numbers, hits and steps, got extra word '{}' (try euclid 3 8){hint}; the list is unchanged",
                 args[2]
             );
         }
@@ -3389,18 +3409,27 @@ fn grid_argument_note(args: &[String]) -> String {
             if first.parse::<i64>().is_ok_and(|value| value > 0) {
                 // `grid 2 fill foo` / `grid 2 fill 3`: `fill` after the number is valid, so name
                 // the word that displaces it instead of blaming `fill` itself.
-                let (extra, rewrite) = if !fill && rest[0] == "fill" && rest.len() > 1 {
-                    (&rest[1], "write grid 2 fill")
+                let (extra, rewrite, hint) = if !fill && rest[0] == "fill" && rest.len() > 1 {
+                    (
+                        &rest[1],
+                        "write grid 2 fill",
+                        operator_pipe_hint(&format!("grid {first} fill"), &rest[1..]),
+                    )
+                } else if fill {
+                    (
+                        &rest[0],
+                        "write grid 2 fill",
+                        operator_pipe_hint(&format!("grid {first} fill"), rest),
+                    )
                 } else {
-                    let rewrite = if fill {
-                        "write grid 2 fill"
-                    } else {
-                        "write grid 2 or grid 2 fill"
-                    };
-                    (&rest[0], rewrite)
+                    (
+                        &rest[0],
+                        "write grid 2 or grid 2 fill",
+                        operator_pipe_hint(&format!("grid {first}"), rest),
+                    )
                 };
                 format!(
-                    "grid takes one number of beats and an optional fill, got extra word '{extra}' ({rewrite}); the list is unchanged"
+                    "grid takes one number of beats and an optional fill, got extra word '{extra}' ({rewrite}){hint}; the list is unchanged"
                 )
             } else {
                 grid_beats_note(first, suffix)
@@ -6709,6 +6738,43 @@ mod tests {
                 "'poly 4 5 6' (statement 6): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
             ]
         );
+    }
+
+    #[test]
+    fn a_glued_operator_after_euclid_poly_or_grid_suggests_a_pipe() {
+        let e = parse("euclid 3 8 mute 1");
+        assert_eq!(
+            e.notes,
+            ["'euclid 3 8 mute 1' (statement 1): euclid takes 2 numbers, hits and steps, got extra word 'mute' (try euclid 3 8); 'mute' is an operator, put it after '|': 'euclid 3 8 | mute 1'; the list is unchanged (dropped)"]
+        );
+        let p = parse("poly 4 against 3 mute 1");
+        assert_eq!(
+            p.notes,
+            ["'poly 4 against 3 mute 1' (statement 1): poly joins counts with 'against', got 'mute' (poly 4 against 3); 'mute' is an operator, put it after '|': 'poly 4 against 3 | mute 1'; the list is unchanged (dropped)"]
+        );
+        let p = parse("poly 4 against 3 mute");
+        assert_eq!(
+            p.notes,
+            ["'poly 4 against 3 mute' (statement 1): poly takes counts joined by 'against', got extra word 'mute' (poly 4 against 3); 'mute' is an operator, put it after '|': 'poly 4 against 3 | mute'; the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2 mute 1");
+        assert_eq!(
+            g.notes,
+            ["'grid 2 mute 1' (statement 1): grid takes one number of beats and an optional fill, got extra word 'mute' (write grid 2 or grid 2 fill); 'mute' is an operator, put it after '|': 'grid 2 | mute 1'; the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2 fill mute 1");
+        assert_eq!(
+            g.notes,
+            ["'grid 2 fill mute 1' (statement 1): grid takes one number of beats and an optional fill, got extra word 'mute' (write grid 2 fill); 'mute' is an operator, put it after '|': 'grid 2 fill | mute 1'; the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2 mute fill");
+        assert_eq!(
+            g.notes,
+            ["'grid 2 mute fill' (statement 1): grid takes one number of beats and an optional fill, got extra word 'mute' (write grid 2 fill); 'mute' is an operator, put it after '|': 'grid 2 fill | mute'; the list is unchanged (dropped)"]
+        );
+        // A non-operator extra word keeps the old note without a pipe suggestion.
+        let e = parse("euclid 3 8 extra");
+        assert!(!e.notes[0].contains("is an operator"), "{:?}", e.notes);
     }
 
     #[test]

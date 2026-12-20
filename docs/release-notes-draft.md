@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An operator glued after `euclid`, `poly` or `grid` arguments shows the missing `|`:** `euclid 3
+  8 mute 1`, `poly 4 against 3 mute 1` and `grid 2 mute 1` named the extra word but left the
+  rewrite implicit; each now adds `'mute' is an operator, put it after '|': '<statement> | mute ...'`
+  with the statement as written (also `grid 2 fill mute 1`, and the single-word tail `poly 4
+  against 3 mute`). Non-operator extra words keep their old notes. Test
+  `a_glued_operator_after_euclid_poly_or_grid_suggests_a_pipe` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **An operator glued after `pat` options names the missing `|`:** `pat tresillo cyc 2 mute 1`
   used to say only `unknown pat option 'mute'`, and `pat tresillo acc 0,-6 mute 1` blamed `mute` as
   a dB number. Both now name `mute` as an operator and show the rewrite `pat tresillo cyc 2 | mute 1`
