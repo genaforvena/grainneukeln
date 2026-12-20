@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An extra word after a complete `poly` statement is named:** `poly 4 against 3 foo` and `poly 4 against 3 5` used to say `poly separates counts with 'against'` although `against` was written; they now say `poly takes counts joined by 'against', got extra word 'foo' (poly 4 against 3)` (or `'5'`). A bad count before the trailing word is still named first (`poly 0 against 3 foo` says `got 0`), and `poly 4 3` keeps `poly separates counts with 'against'`. Test `poly_bad_counts_and_dangling_against_are_named` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **Misplaced `fill` after `grid` names the real extra word:** `grid 2 fill foo` and `grid 2 fill 3` used to say `got extra word 'fill'` even though `fill` is valid there; they now name the word that displaces it (`got extra word 'foo' (write grid 2 fill)` / `got extra word '3' (write grid 2 fill)`). Test assertions in `bad_euclid_and_grid_arguments_name_the_word_and_one_fix` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
 
 - **Bad `mix` scripts are named:** `mix grid 2` and `mix foo` used to fall back to the generic `mix takes one quoted script...` form note; they now name the first word (`got 'grid'`, `got 'foo'`), and an unclosed quote (`mix "grid 1`) says the script has no closing quote. Test assertion in `a_bad_argument_to_backwards_ss_or_mirror_says_so` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
