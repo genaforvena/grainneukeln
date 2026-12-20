@@ -724,6 +724,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 - **The sparser/denser examples state the direction plainly** (docs only, novice DOCS #2861): `docs/language.md` now says larger K in `euclid K N` means more hits (smaller K fewer: `euclid 3 8` -> `euclid 2 8` is 71 -> 48 grains on the click fixture), gives a grid example that really shrinks (`grid 1` -> `grid 4`: 24 -> 6), notes that a `grid` before `pat` changes nothing because `pat` replaces its list (`grid 4 | pat x...` and `grid 2 | pat x...` both log 24), and corrects "a longer cycle for the same hits" to "same pattern".
 
+- **An invalid `slice` length is named before its `env` value** (porter note-ordering audit): `slice 0 env 60` / `slice 0 env xyz` / `slice 1e400 env 99` / `slice /0 env 60` / `slice /abc env xyz` used to blame the later `env` value; they now name the first bad word, the length. A valid length with a bad env (`slice 250 env 60`) still names the env. Test `invalid_slice_length_is_named_before_env`; `docs/language.md` says so.
+
 ## What does not work yet
 
 - **YouTube download** works on a live re-test of 2026-12-20 (13:11Z, debug gk at cc099e7): a live

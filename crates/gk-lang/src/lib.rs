@@ -2557,12 +2557,54 @@ fn cut_hint(op: &str) -> Option<String> {
     Some(hint.into())
 }
 
+/// Why the `slice` length word itself is unusable, checked before any `env` value so the first
+/// bad argument is named. Returns `None` for a valid length and for a word whose form note the
+/// ordinary fallback covers (`slice 250%`).
+fn slice_length_note(args: &[String]) -> Option<String> {
+    let word = args.first()?;
+    let single = std::slice::from_ref(word);
+    if parse_slice(single, 1000.0).is_some() {
+        return None;
+    }
+    if word.starts_with('/') || word.starts_with('*') {
+        return slice_relative_note(single);
+    }
+    let word = word.strip_suffix("ms").unwrap_or(word);
+    if non_finite_number(word).is_some() {
+        return Some(format!(
+            "slice length must be a finite whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
+        ));
+    }
+    if let Ok(v) = word.parse::<f64>() {
+        if v <= 0.0 {
+            return Some(format!(
+                "slice length must be above 0, not {word} (e.g. slice 250); the slice is unchanged"
+            ));
+        }
+        if v.fract() != 0.0 || word.parse::<i64>().is_err() {
+            return Some(format!(
+                "slice length must be a whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
+            ));
+        }
+    } else if !word.ends_with('%') {
+        return Some(format!(
+            "slice length must be a whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
+        ));
+    }
+    None
+}
+
 /// Why `slice` arguments are unusable. A numeric `env` outside 0..=50 is named with its range
 /// and value (docs/language.md: `env` takes 0-50), so the note says what to change.
 fn slice_argument_note(args: &[String]) -> String {
+    // The length is the first argument, so an invalid length is named before a later env value
+    // (`slice 0 env 60`, `slice /0 env xyz`, `slice 1e400 env 99`). Only a malformed word the
+    // ordinary form note covers (`slice 250%`) still falls through to the env checks below.
+    if let Some(note) = slice_length_note(args) {
+        return note;
+    }
     // A non-numeric length word is the earlier mistake (`slice abc env 200`), so do not blame
-    // the env value before naming it; numeric lengths (even out of range, `1e400 env 99`) and
-    // relative lengths keep the env-first note.
+    // the env value before naming it; other form errors (`slice 250% env 200`) keep the form note.
     let bare_length_is_malformed = args.first().is_some_and(|w| {
         !w.starts_with('/')
             && !w.starts_with('*')
@@ -2650,46 +2692,6 @@ fn slice_argument_note(args: &[String]) -> String {
         return format!(
             "slice is one statement: separate statements with '|' or a newline (e.g. 'slice {left} | {right}'); the slice is unchanged"
         );
-    }
-    // A bare length that parses to infinity or NaN (`slice 1e400`, `slice nanms`) is an
-    // out-of-range number, not a malformed word; `env` is checked first so `slice 1e400 env 99`
-    // still names the env value.
-    if let Some(word) = args.first().map(|w| w.strip_suffix("ms").unwrap_or(w)) {
-        let shape_ok = match args.get(1..) {
-            None | Some([]) => true,
-            Some([kw, pct]) if kw == "env" => pct
-                .strip_suffix('%')
-                .unwrap_or(pct)
-                .parse::<i64>()
-                .is_ok_and(|p| (0..=50).contains(&p)),
-            _ => false,
-        };
-        if shape_ok {
-            if non_finite_number(word).is_some() {
-                return format!(
-                    "slice length must be a finite whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
-                );
-            }
-            if let Ok(v) = word.parse::<f64>() {
-                if v <= 0.0 {
-                    return format!(
-                        "slice length must be above 0, not {word} (e.g. slice 250); the slice is unchanged"
-                    );
-                }
-                if v.fract() != 0.0 || word.parse::<i64>().is_err() {
-                    return format!(
-                        "slice length must be a whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
-                    );
-                }
-            } else if !word.starts_with('/') && !word.starts_with('*') && !word.ends_with('%') {
-                return format!(
-                    "slice length must be a whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
-                );
-            }
-        }
-    }
-    if let Some(note) = slice_relative_note(args) {
-        return note;
     }
     // Extra words after a valid slice setting (`slice 250 foo`, `slice /2 40`,
     // `slice 250 env 8 foo`) name the extra word and the valid prefix to keep; a malformed
@@ -6905,7 +6907,7 @@ mod tests {
                 "'slice nanms' (statement 3): slice length must be a finite whole number of ms, got 'nan' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice inf env 8' (statement 4): slice length must be a finite whole number of ms, got 'inf' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'mute 2,nan' (statement 5): mute beats must be finite whole numbers, got 'nan' (mute 2 or mute 2,4); the list is unchanged (dropped)",
-                "'slice 1e400 env 99' (statement 6): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
+                "'slice 1e400 env 99' (statement 6): slice length must be a finite whole number of ms, got '1e400' (e.g. slice 250); the slice is unchanged (dropped)",
             ]
         );
     }
@@ -6950,6 +6952,25 @@ mod tests {
                 "'slice 250 env %' (statement 4): env needs a percentage 0-50 (try env 8); the slice is unchanged (dropped)",
                 "'slice 250 env abc%' (statement 5): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)",
                 "'slice 250 env abc %' (statement 6): env takes a whole number 0-50, got 'abc' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn invalid_slice_length_is_named_before_env() {
+        let s = parse(
+            "grid 1 | slice 0 env 60 | slice 0 env xyz | slice 1e400 env 99 | slice /0 env 60 | slice /abc env xyz | slice 250 env 60",
+        );
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'slice 0 env 60' (statement 2): slice length must be above 0, not 0 (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice 0 env xyz' (statement 3): slice length must be above 0, not 0 (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice 1e400 env 99' (statement 4): slice length must be a finite whole number of ms, got '1e400' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice /0 env 60' (statement 5): slice /N needs N above 0, not 0 (try slice /4); the slice is unchanged (dropped)",
+                "'slice /abc env xyz' (statement 6): slice /N needs N as a positive whole number, not 'abc' (try slice /4); the slice is unchanged (dropped)",
+                "'slice 250 env 60' (statement 7): env is 0-50; you wrote 60 (try env 8); the slice is unchanged (dropped)",
             ]
         );
     }
@@ -7052,7 +7073,7 @@ mod tests {
                 "'slice 250 env 12.5 %' (statement 7): env takes a whole number 0-50, got '12.5' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
                 "'slice 1e3' (statement 8): slice length must be a whole number of ms, got '1e3' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice 250.0' (statement 9): slice length must be a whole number of ms, got '250.0' (e.g. slice 250); the slice is unchanged (dropped)",
-                "'slice 2.5 env 99' (statement 10): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
+                "'slice 2.5 env 99' (statement 10): slice length must be a whole number of ms, got '2.5' (e.g. slice 250); the slice is unchanged (dropped)",
                 "'slice abc' (statement 11): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)",
             ]
         );
