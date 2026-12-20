@@ -2572,7 +2572,12 @@ fn slice_argument_note(args: &[String]) -> String {
                     );
                 }
             } else if let Ok(number) = word.parse::<f64>() {
-                if number.is_finite() && (0.0..=50.0).contains(&number) {
+                if !number.is_finite() {
+                    return format!(
+                        "env must be a finite whole number 0-50, got '{word}' (try env 8); the slice is unchanged"
+                    );
+                }
+                if (0.0..=50.0).contains(&number) {
                     return format!(
                         "env takes a whole number 0-50, got '{word}' (try env 8); the slice is unchanged"
                     );
@@ -2604,7 +2609,12 @@ fn slice_argument_note(args: &[String]) -> String {
                 );
             }
         } else if let Ok(number) = word.parse::<f64>() {
-            if number.is_finite() && (0.0..=50.0).contains(&number) {
+            if !number.is_finite() {
+                return format!(
+                    "env must be a finite whole number 0-50, got '{word}' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
+                );
+            }
+            if (0.0..=50.0).contains(&number) {
                 return format!(
                     "env takes a whole number 0-50, got '{word}' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged"
                 );
@@ -3356,19 +3366,26 @@ fn euclid_argument_note(args: &[String]) -> String {
     let n_parse = nw.parse::<i64>();
     let k_overflow = integer_word_sign(kw);
     let n_overflow = integer_word_sign(nw);
-    // A malformed first word with a non-finite second word (`euclid abc inf`) is the earlier
-    // mistake; name it rather than blaming the later non-finite word. Two malformed words keep
-    // the combined note below, and a malformed first word alone falls through to the same note.
-    if k_parse.is_err()
-        && k_overflow.is_none()
-        && non_finite_number(kw).is_none()
-        && non_finite_number(nw).is_some()
-    {
-        let what = not_this_word(kw);
-        return format!(
+    let k_malformed = k_parse.is_err() && k_overflow.is_none() && non_finite_number(kw).is_none();
+    let n_malformed = n_parse.is_err() && n_overflow.is_none() && non_finite_number(nw).is_none();
+    let hits_malformed = |word: &str| {
+        let what = not_this_word(word);
+        format!(
             "euclid hits must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
-        );
-    }
+        )
+    };
+    // An all-digit hits word too large for i64 is an out-of-range whole number, not a malformed
+    // word or a reason to blame a later non-finite/malformed steps word.
+    let hits_overflow = || {
+        let side = if k_overflow == Some(true) {
+            "too small"
+        } else {
+            "too large"
+        };
+        format!(
+            "euclid hits must be a whole number, {kw} is {side} (write e.g. euclid 3 8); the list is unchanged"
+        )
+    };
     match (non_finite_number(kw), non_finite_number(nw)) {
         (Some(k), Some(n)) => {
             return format!(
@@ -3381,33 +3398,42 @@ fn euclid_argument_note(args: &[String]) -> String {
             );
         }
         (None, Some(n)) => {
+            // The first word's fault is the earlier mistake (`euclid abc inf`, `euclid <big>
+            // inf`): name it rather than the later non-finite steps word.
+            if k_malformed {
+                return hits_malformed(kw);
+            }
+            if k_parse.is_err() && k_overflow.is_some() {
+                return hits_overflow();
+            }
             return format!(
                 "euclid steps must be a finite whole number, got '{n}' (write e.g. euclid 3 8); the list is unchanged"
             );
         }
         (None, None) => {}
     }
-    if k_parse.is_err() && k_overflow.is_none() || n_parse.is_err() && n_overflow.is_none() {
-        return match (k_parse, n_parse) {
-            (Err(_), Ok(_)) => {
-                let what = not_this_word(kw);
-                format!(
-                    "euclid hits must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
-                )
-            }
-            (Ok(_), Err(_)) => {
-                let what = not_this_word(nw);
-                format!(
-                    "euclid steps must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
-                )
-            }
-            _ => {
+    if k_malformed || k_parse.is_err() && k_overflow.is_some() && n_parse.is_err() {
+        // Name the first bad word: a malformed hits word alone or before a malformed/overflowing
+        // steps word; two malformed words keep the combined note; an overflowing hits word is
+        // named as too large/small instead of being called malformed or letting steps win.
+        if k_malformed {
+            if n_malformed {
                 let (a, b) = (not_this_word(kw), not_this_word(nw));
-                format!(
+                return format!(
                     "euclid hits and steps must be whole numbers, {a}, {b} (write e.g. euclid 3 8); the list is unchanged"
-                )
+                );
             }
-        };
+            return hits_malformed(kw);
+        }
+        if k_parse.is_err() {
+            return hits_overflow();
+        }
+    }
+    if n_malformed && k_parse.is_ok() {
+        let what = not_this_word(nw);
+        return format!(
+            "euclid steps must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
+        );
     }
     // Both words are integers (possibly out of range): an overflowing positive word is written
     // back as written and clamped to the nearest valid value.
@@ -6688,7 +6714,7 @@ mod tests {
                 "'mute 1e400' (statement 6): mute beats must be finite whole numbers, got '1e400' (mute 2 or mute 2,4); the list is unchanged (dropped)",
                 "'poly 1e400' (statement 7): poly counts must be finite whole numbers between 1 and 1024, got '1e400' (poly 4 against 3); the list is unchanged (dropped)",
                 "'slice /1e400' (statement 8): slice /N needs N as a positive finite whole number, got '1e400' (try slice /4); the slice is unchanged (dropped)",
-                "'slice 250 env inf' (statement 9): env is 0-50; you wrote inf (try env 8); the slice is unchanged (dropped)",
+                "'slice 250 env inf' (statement 9): env must be a finite whole number 0-50, got 'inf' (try env 8); the slice is unchanged (dropped)",
                 "'seed 1e400' (statement 10): seed must be a finite non-negative whole number, got '1e400' (e.g. seed 7); the seed is unchanged (dropped)",
             ]
         );
@@ -6769,6 +6795,32 @@ mod tests {
     }
 
     #[test]
+    fn a_non_finite_slice_env_value_says_it_must_be_finite() {
+        for (script, expected) in [
+            (
+                "grid 1 | slice 250 env nan",
+                "'slice 250 env nan' (statement 2): env must be a finite whole number 0-50, got 'nan' (try env 8); the slice is unchanged (dropped)",
+            ),
+            (
+                "grid 1 | slice 250 env 1e400%",
+                "'slice 250 env 1e400%' (statement 2): env must be a finite whole number 0-50, got '1e400' (try env 8); the slice is unchanged (dropped)",
+            ),
+            (
+                "grid 1 | slice 250 env inf %",
+                "'slice 250 env inf %' (statement 2): env must be a finite whole number 0-50, got 'inf' (try env 8%); write the '%' suffix attached: env 12% (not env 12 %); the slice is unchanged (dropped)",
+            ),
+            (
+                "grid 1 | slice abc env inf",
+                "'slice abc env inf' (statement 2): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)",
+            ),
+        ] {
+            let s = parse(script);
+            assert_eq!(s.statements.len(), 1, "{script}");
+            assert_eq!(s.notes, [expected], "{script}");
+        }
+    }
+
+    #[test]
     fn a_bad_or_missing_slice_env_value_is_named() {
         let s = parse(
             "grid 1 | slice 250 env abc | slice 250 env | slice 250 env % | slice 250 env abc% | slice 250 env abc %",
@@ -6820,6 +6872,51 @@ mod tests {
             assert!(s.statements.is_empty(), "{script}: {:?}", s.statements);
             assert_eq!(s.notes, [expected], "{script}");
         }
+    }
+
+    #[test]
+    fn euclid_first_bad_word_beats_later_overflow_or_non_finite() {
+        let big = "99999999999999999999";
+        let neg = format!("-{big}");
+        for (script, expected) in [
+            (
+                format!("euclid {big} inf"),
+                format!(
+                    "'euclid {big} inf' (statement 1): euclid hits must be a whole number, {big} is too large (write e.g. euclid 3 8); the list is unchanged (dropped)"
+                ),
+            ),
+            (
+                format!("euclid {neg} inf"),
+                format!(
+                    "'euclid {neg} inf' (statement 1): euclid hits must be a whole number, {neg} is too small (write e.g. euclid 3 8); the list is unchanged (dropped)"
+                ),
+            ),
+            (
+                format!("euclid {big} abc"),
+                format!(
+                    "'euclid {big} abc' (statement 1): euclid hits must be a whole number, {big} is too large (write e.g. euclid 3 8); the list is unchanged (dropped)"
+                ),
+            ),
+            (
+                format!("euclid abc {big}"),
+                "'euclid abc 99999999999999999999' (statement 1): euclid hits must be a whole number, not 'abc' (write e.g. euclid 3 8); the list is unchanged (dropped)".to_string(),
+            ),
+            (
+                format!("euclid {big} {big}"),
+                format!(
+                    "'euclid {big} {big}' (statement 1): euclid hits must be a whole number, {big} is too large (write e.g. euclid 3 8); the list is unchanged (dropped)"
+                ),
+            ),
+        ] {
+            let s = parse(&script);
+            assert!(s.statements.is_empty(), "{script}: {:?}", s.statements);
+            assert_eq!(s.notes, [expected], "{script}");
+        }
+        // A parseable but out-of-range steps word keeps the range note with a valid rewrite.
+        let s = parse(&format!("euclid {big} 8"));
+        assert!(s.notes[0].contains(&format!(
+            "euclid hits must be between 0 and 8 (you wrote {big}); try euclid 8 8"
+        )));
     }
 
     #[test]

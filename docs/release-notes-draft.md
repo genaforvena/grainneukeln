@@ -4,6 +4,22 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A bad first `euclid` word is named before a later bad word, including overflow:** `euclid
+  99999999999999999999 inf` used to blame `inf` as non-finite steps and `euclid
+  99999999999999999999 abc` used to say both words were not whole numbers; they now name the
+  overflowing hits word as `too large` (or `too small` when negative), and `euclid abc
+  99999999999999999999` names `'abc'`. Two malformed words keep the combined note, and a
+  parseable out-of-range steps word keeps its range rewrite (`euclid <big> 8`). Test
+  `euclid_first_bad_word_beats_later_overflow_or_non_finite` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
+- **A non-finite `slice` `env` value says it must be finite:** `slice 250 env inf`,
+  `slice 250 env nan` and `slice 250 env 1e400%` used to say `env is 0-50; you wrote inf`,
+  implying the word was a finite number out of range; they now say `env must be a finite whole
+  number 0-50, got 'inf'`. A malformed length is still named first (`slice abc env inf` names
+  `'abc'`). Test `a_non_finite_slice_env_value_says_it_must_be_finite`
+  (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **A malformed `euclid` hits word is named before non-finite steps:** `euclid abc inf` used to say
   `euclid steps must be a finite whole number, got 'inf'`, hiding that `abc` was the earlier
   bad word; it now says `euclid hits must be a whole number, not 'abc'`. `euclid nan inf`
