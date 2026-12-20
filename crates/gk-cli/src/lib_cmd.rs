@@ -186,8 +186,13 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     let n: i64 = match core.parse() {
                         Ok(n) => n,
                         Err(_) => match crate::integer_word_negative(core) {
+                            Some(true) => {
+                                return Err(format!("--slice length must be positive, not {v}"))
+                            }
                             Some(false) => return Err(format!("--slice is too large, not {v:?}")),
-                            _ => return Err(format!("--slice takes LEN ms, /N or *N, not {v:?}")),
+                            None => {
+                                return Err(format!("--slice takes LEN ms, /N or *N, not {v:?}"))
+                            }
                         },
                     };
                     if n <= 0 {

@@ -1585,6 +1585,11 @@ fn lib_reports_out_of_range_integer_flags_as_too_large() {
         ("clusters", &["--clusters", huge], "--clusters is too large"),
         ("seed", &["--seed", huge], "--seed is too large"),
         ("slice", &["--slice", huge], "--slice is too large"),
+        (
+            "slice-negative-overflow",
+            &["--slice", "-99999999999999999999999999999999999999999"],
+            "--slice length must be positive",
+        ),
     ];
     for (tag, flag, want) in cases {
         let mut args = vec!["lib".to_string(), fixture.to_string(), out.clone()];
