@@ -337,8 +337,9 @@ its slots twice and double the cycle: `pat x..x..x.x..x..x. cyc 2` (16 slots ove
 the same doubled slots without `cyc 2` put those six hits in 1 beat instead, doubling the density. `pat SPEC cyc C` sets the cycle in beats: it only changes a pattern whose own cycle differs from C (tresillo is already 2 beats, so `pat tresillo cyc 2` changes nothing; `x...` is 1 beat, so `cyc 2` halves it). `grid 1 | pat tresillo cyc 1` is the 1-beat form. Replaces the list; a malformed
 name, slot string, `cyc`, `rot` or `acc` leaves the list alone, and an option without a pattern
 (`pat acc 0,-6`) says the options need a pattern before them. A bare `pat` says it needs a pattern;
-an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`) names that
-option (`'acc' needs a value (acc K1,K2,...)`) in its `bad pat option` note. `cyc`, `rot` and `acc` are
+an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`, or an option
+word where a value belongs, e.g. `pat tresillo cyc rot 1`) names that
+option (`'acc' needs a value (acc K1,K2,...)`, `'cyc' needs a value (cyc C)`) in its `bad pat option` note. `cyc`, `rot` and `acc` are
 options on `pat`, not standalone operators: `grid 2 | rot 1` is dropped with a note pointing at `pat`
 (`rot is a pat option: pat tresillo rot 1`), likewise `cyc` and `acc`. `pat SPEC rot N` rotates the
 cycle left by N slots, as the removed amc `rot` did, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`

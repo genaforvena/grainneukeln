@@ -458,6 +458,12 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                         let shape = if word == "cyc" { "cyc C" } else { "rot N" };
                         return Some(format!("'{}' needs a value ({shape})", word));
                     };
+                    // `pat tresillo cyc rot 1`: the option word is the next option, so cyc has
+                    // no value; don't blame the option word as a bad number.
+                    if matches!(value.as_str(), "cyc" | "rot" | "acc") {
+                        let shape = if word == "cyc" { "cyc C" } else { "rot N" };
+                        return Some(format!("'{}' needs a value ({shape})", word));
+                    }
                     let ok = if word == "cyc" {
                         value.parse::<f64>().is_ok_and(|v| v.is_finite())
                     } else {
@@ -4312,6 +4318,18 @@ mod tests {
             ),
             ("grid 1 | pat tresillo cyc", "'cyc' needs a value (cyc C)"),
             ("grid 1 | pat tresillo rot", "'rot' needs a value (rot N)"),
+            (
+                "grid 1 | pat tresillo cyc rot 1",
+                "'cyc' needs a value (cyc C)",
+            ),
+            (
+                "grid 1 | pat tresillo rot cyc 2",
+                "'rot' needs a value (rot N)",
+            ),
+            (
+                "grid 1 | pat tresillo cyc acc 0,-6",
+                "'cyc' needs a value (cyc C)",
+            ),
         ] {
             let bad = parse(script);
             assert_eq!(bad.notes.len(), 1, "{script}: {:?}", bad.notes);
