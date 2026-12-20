@@ -3263,45 +3263,57 @@ fn grid_argument_note(args: &[String]) -> String {
     let length = if fill { &args[..args.len() - 1] } else { args };
     match length {
         [] => unreachable!("grid fill parses as a valid grid"),
-        [word] => {
-            if let Some(n) = number_word(word).or_else(|| word.parse::<i64>().ok()) {
-                if n <= 0 {
-                    return format!(
-                        "grid needs a whole number of beats above 0 (you wrote {n}); write grid 2{suffix}; the list is unchanged"
-                    );
-                }
-            }
-            if let Some(negative) = integer_word_sign(word) {
-                if negative {
-                    return format!(
-                        "grid needs a whole number of beats above 0 (you wrote {word}); write grid 2{suffix}; the list is unchanged"
-                    );
-                }
-                return format!(
-                    "grid needs a whole number of beats, {word} is too large (write grid 2{suffix}); the list is unchanged"
-                );
-            }
-            if non_finite_number(word).is_some() {
-                return format!(
-                    "grid needs a finite whole number of beats, got '{word}' (write grid 2{suffix}); the list is unchanged"
-                );
-            }
-            let what = if number_word(word).is_some() {
-                format!("not the word '{word}'")
+        [word] => grid_beats_note(word, suffix),
+        [first, rest @ ..] => {
+            if first.parse::<i64>().is_ok_and(|value| value > 0) {
+                let extra = &rest[0];
+                let rewrite = if fill {
+                    "write grid 2 fill"
+                } else {
+                    "write grid 2 or grid 2 fill"
+                };
+                format!(
+                    "grid takes one number of beats and an optional fill, got extra word '{extra}' ({rewrite}); the list is unchanged"
+                )
             } else {
-                format!("not '{word}'")
-            };
-            format!(
-                "grid needs a whole number of beats, {what} (write grid 2{suffix}); the list is unchanged"
-            )
-        }
-        [..] => {
-            let count = length.len();
-            format!(
-                "grid takes one number of beats and an optional fill (you wrote {count} words); write grid 2 or grid 2 fill; the list is unchanged"
-            )
+                grid_beats_note(first, suffix)
+            }
         }
     }
+}
+
+/// The note for a single `grid` beats word that is not a whole number above 0.
+fn grid_beats_note(word: &str, suffix: &str) -> String {
+    if let Some(n) = number_word(word).or_else(|| word.parse::<i64>().ok()) {
+        if n <= 0 {
+            return format!(
+                "grid needs a whole number of beats above 0 (you wrote {n}); write grid 2{suffix}; the list is unchanged"
+            );
+        }
+    }
+    if let Some(negative) = integer_word_sign(word) {
+        if negative {
+            return format!(
+                "grid needs a whole number of beats above 0 (you wrote {word}); write grid 2{suffix}; the list is unchanged"
+            );
+        }
+        return format!(
+            "grid needs a whole number of beats, {word} is too large (write grid 2{suffix}); the list is unchanged"
+        );
+    }
+    if non_finite_number(word).is_some() {
+        return format!(
+            "grid needs a finite whole number of beats, got '{word}' (write grid 2{suffix}); the list is unchanged"
+        );
+    }
+    let what = if number_word(word).is_some() {
+        format!("not the word '{word}'")
+    } else {
+        format!("not '{word}'")
+    };
+    format!(
+        "grid needs a whole number of beats, {what} (write grid 2{suffix}); the list is unchanged"
+    )
 }
 
 /// The closest operator name by edit distance, if it is close enough to be a typo.
@@ -6111,7 +6123,22 @@ mod tests {
         let g = parse("grid 2 3");
         assert_eq!(
             g.notes,
-            ["'grid 2 3' (statement 1): grid takes one number of beats and an optional fill (you wrote 2 words); write grid 2 or grid 2 fill; the list is unchanged (dropped)"]
+            ["'grid 2 3' (statement 1): grid takes one number of beats and an optional fill, got extra word '3' (write grid 2 or grid 2 fill); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 1 foo");
+        assert_eq!(
+            g.notes,
+            ["'grid 1 foo' (statement 1): grid takes one number of beats and an optional fill, got extra word 'foo' (write grid 2 or grid 2 fill); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid abc foo");
+        assert_eq!(
+            g.notes,
+            ["'grid abc foo' (statement 1): grid needs a whole number of beats, not 'abc' (write grid 2); the list is unchanged (dropped)"]
+        );
+        let g = parse("grid 2 3 fill");
+        assert_eq!(
+            g.notes,
+            ["'grid 2 3 fill' (statement 1): grid takes one number of beats and an optional fill, got extra word '3' (write grid 2 fill); the list is unchanged (dropped)"]
         );
     }
 

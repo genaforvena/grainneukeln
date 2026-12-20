@@ -580,6 +580,12 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   a valid pair is named as `euclid takes 2 numbers, hits and steps, got extra word 'extra'`
   instead of counting it as a number (`euclid 3 8 extra`).
 
+  A bad or extra `grid` word is named the same way: `grid 1 foo` and `grid 2 3` say `grid takes
+  one number of beats and an optional fill, got extra word 'foo'` (or `'3'`) instead of counting
+  words, and `grid abc foo` names `'abc'` (`grid needs a whole number of beats, not 'abc'`)
+  rather than falling back to the form note. `grid 2 3 fill` names `'3'` and suggests
+  `grid 2 fill`.
+
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
   dropped statement still counts: runtime notes number later statements as written, so
