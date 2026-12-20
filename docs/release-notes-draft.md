@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A bad `poly` count is named before its separator:** `poly abc 3`, `poly 0 3`, `poly 4.5 3`,
+  `poly 4against 3` and `poly 4,against 3` used to say `poly separates counts with 'against'`,
+  telling the writer to add `against` when the count itself was wrong; they now name the bad
+  count (`got 'abc'`, `got 0`, `got '4.5'`, `got '4against'`, `got '4,against'`). `poly 4 3`
+  still says `poly separates counts with 'against'`. Test
+  `poly_bad_count_is_named_before_the_separator` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A comma or slash between `poly` counts names `against`:** `poly 2,4` and `poly 2/4/6` used to
   say `poly counts must be whole numbers between 1 and 1024, got '2,4'`, hiding that a separator
   convention was the mistake; they now say `poly joins counts with 'against', got ',' in '2,4'

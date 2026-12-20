@@ -2865,24 +2865,9 @@ fn poly_argument_note(args: &[String]) -> String {
     let mut streams = 0;
     for (pair_index, pair) in core.chunks(2).enumerate() {
         let count = &pair[0];
-        if let Some(sep) = pair.get(1) {
-            if sep != "against" {
-                // A number where the separator belongs (`poly 4 3`, `poly 4 5 6`) means
-                // `against` was left out; any other word is named as the wrong separator,
-                // even when the statement has even length (`poly 4 against 3 foo against 2`).
-                if sep.parse::<f64>().is_ok() || number_word(sep).is_some() {
-                    return "poly separates counts with 'against' (poly 4 against 3); the list is unchanged"
-                        .into();
-                }
-                let cut = pair_index * 2 + 1;
-                let head = format!("poly {}", args[..cut].join(" "));
-                let hint = operator_pipe_hint(&head, &args[cut..]);
-                return format!(
-                    "poly joins counts with 'against', got '{sep}' (poly 4 against 3){hint}; the list is unchanged"
-                );
-            }
-        }
-        streams += 1;
+        // Check the count before the separator: `poly abc 3` and `poly 4against 3` have a bad
+        // count, and blaming the separator would miss that the first word is not a number (or
+        // tell the writer to add `against` they already wrote).
         match count.parse::<i64>() {
             Ok(c) if (1..=POLY_MAX_HITS).contains(&c) => {}
             Ok(c) => {
@@ -2901,6 +2886,24 @@ fn poly_argument_note(args: &[String]) -> String {
                 );
             }
         }
+        if let Some(sep) = pair.get(1) {
+            if sep != "against" {
+                // A number where the separator belongs (`poly 4 3`, `poly 4 5 6`) means
+                // `against` was left out; any other word is named as the wrong separator,
+                // even when the statement has even length (`poly 4 against 3 foo against 2`).
+                if sep.parse::<f64>().is_ok() || number_word(sep).is_some() {
+                    return "poly separates counts with 'against' (poly 4 against 3); the list is unchanged"
+                        .into();
+                }
+                let cut = pair_index * 2 + 1;
+                let head = format!("poly {}", args[..cut].join(" "));
+                let hint = operator_pipe_hint(&head, &args[cut..]);
+                return format!(
+                    "poly joins counts with 'against', got '{sep}' (poly 4 against 3){hint}; the list is unchanged"
+                );
+            }
+        }
+        streams += 1;
     }
     if streams > POLY_MAX_STREAMS {
         return format!(
@@ -6783,6 +6786,25 @@ mod tests {
                 "'poly 0 against 3 foo' (statement 4): poly count must be between 1 and 1024, got 0 (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 4 against 3 foo against 2' (statement 5): poly joins counts with 'against', got 'foo' (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 4 5 6' (statement 6): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn poly_bad_count_is_named_before_the_separator() {
+        let s = parse(
+            "poly abc 3 | poly 0 3 | poly 4against 3 | poly 4,against 3 | poly 4.5 3 | poly 4 3",
+        );
+        assert!(s.statements.is_empty(), "{:?}", s.statements);
+        assert_eq!(
+            s.notes,
+            [
+                "'poly abc 3' (statement 1): poly counts must be whole numbers between 1 and 1024, got 'abc' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 0 3' (statement 2): poly count must be between 1 and 1024, got 0 (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4against 3' (statement 3): poly counts must be whole numbers between 1 and 1024, got '4against' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4,against 3' (statement 4): poly counts must be whole numbers between 1 and 1024, got '4,against' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4.5 3' (statement 5): poly counts must be whole numbers between 1 and 1024, got '4.5' (poly 4 against 3); the list is unchanged (dropped)",
+                "'poly 4 3' (statement 6): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
             ]
         );
     }
