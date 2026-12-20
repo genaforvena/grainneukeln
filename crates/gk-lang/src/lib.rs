@@ -2532,18 +2532,35 @@ fn seed_argument_note(args: &[String]) -> String {
     "seed takes one whole number (seed 7); the seed is unchanged".into()
 }
 
+/// A word that parses as a floating-point number but is not finite (`1e400`, `nan`, `inf`):
+/// a range or overflow mistake, not a malformed word. Called only after a parse failed.
+fn non_finite_word(args: &[String]) -> Option<&str> {
+    args.iter()
+        .find(|w| w.parse::<f64>().ok().is_some_and(|v| !v.is_finite()))
+        .map(String::as_str)
+}
+
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
 /// silently. `None` when the arguments are fine (or there are none to check).
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
     match op {
         "backwards" if !args.is_empty() && parse_probability(args).is_none() => Some(
-            "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
-                .into(),
+            match if args.len() == 1 { non_finite_word(args) } else { None } {
+                Some(word) => format!(
+                    "backwards must be a finite probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
+                ),
+                None => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
+                    .into(),
+            },
         ),
         "ss" | "speed" if parse_ratio(args).is_none() => Some(
             if parse_factor(args).is_some() {
                 "speed rounds to 0 thousandths (the smallest is 0.0005); the speeds are unchanged"
                     .into()
+            } else if let Some(word) = if args.len() == 1 { non_finite_word(args) } else { None } {
+                format!(
+                    "speed must be a finite value > 0, got '{word}' (e.g. speed 0.9); the speeds are unchanged"
+                )
             } else {
                 "speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged".into()
             },
@@ -2579,8 +2596,13 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
         ),
         "stretch" if parse_factor(args).is_none() => Some(
-            "stretch takes one positive ratio (e.g. stretch 0.5 or stretch 2); the length is unchanged"
-                .into(),
+            match if args.len() == 1 { non_finite_word(args) } else { None } {
+                Some(word) => format!(
+                    "stretch must be a finite value > 0, got '{word}' (e.g. stretch 0.5 or stretch 2); the length is unchanged"
+                ),
+                None => "stretch takes one positive ratio (e.g. stretch 0.5 or stretch 2); the length is unchanged"
+                    .into(),
+            },
         ),
         "mix" if mix_script(args).is_none() => Some(match nested_inner_mix(args) {
             // The outer mix is fine; the quoted script holds another one. The note names the inner
@@ -2589,11 +2611,22 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             None => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
         }),
         "band" if parse_band(args).is_none() => Some(
-            "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged"
-                .into(),
+            match non_finite_word(args) {
+                Some(word) => format!(
+                    "band must be two finite frequencies in Hz with low < high, got '{word}' (band 200 3000), or raw to turn it off; the band is unchanged"
+                ),
+                None => "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged"
+                    .into(),
+            },
         ),
         "gain" if parse_factor(args).is_none() => Some(
-            "gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged".into(),
+            match if args.len() == 1 { non_finite_word(args) } else { None } {
+                Some(word) => format!(
+                    "gain must be a finite value > 0, got '{word}' (e.g. gain 0.5 or gain 2); the gains are unchanged"
+                ),
+                None => "gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged"
+                    .into(),
+            },
         ),
         _ => None,
     }
@@ -5468,6 +5501,26 @@ mod tests {
                 "'backwards 2' (statement 2): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'ss 0' (statement 3): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)",
                 "'mirror 3' (statement 4): mirror takes no argument; the list is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_non_finite_option_word_is_named_as_out_of_range() {
+        let s = parse(
+            "grid 1 | gain 1e400 | stretch nan | speed inf | backwards 1e400 | band 1e400 3000 | gain abc | gain 0",
+        );
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'gain 1e400' (statement 2): gain must be a finite value > 0, got '1e400' (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+                "'stretch nan' (statement 3): stretch must be a finite value > 0, got 'nan' (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+                "'speed inf' (statement 4): speed must be a finite value > 0, got 'inf' (e.g. speed 0.9); the speeds are unchanged (dropped)",
+                "'backwards 1e400' (statement 5): backwards must be a finite probability 0..1, got '1e400' (e.g. backwards 0.5); the grains are unchanged (dropped)",
+                "'band 1e400 3000' (statement 6): band must be two finite frequencies in Hz with low < high, got '1e400' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+                "'gain abc' (statement 7): gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+                "'gain 0' (statement 8): gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
             ]
         );
     }

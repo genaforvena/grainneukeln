@@ -528,7 +528,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `euclid 3 999...` says `steps must be between 1 and 1024`, and `pat x rot 999...` says
   `'rot' is too large`. A `pat` cycle that parses as a number but is not finite
   (`pat x cyc 1e400`, `pat x cyc nan`) says `'cyc' must be a finite value > 0`, not
-  `'cyc' takes a number`.
+  `'cyc' takes a number`. The same holds for the numeric options of `gain`, `stretch`,
+  `speed`, `backwards` and `band`: a word that parses as a float but is not finite
+  (`1e400`, `nan`, `inf`) says it must be a finite value in range, naming the word, while a
+  word that is not a number (`gain abc`) keeps the ordinary form note.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
