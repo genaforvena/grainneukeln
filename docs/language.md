@@ -154,10 +154,11 @@ A value-taking flag takes the next word verbatim, even when it looks like a flag
 `--record-device -- -e 'SCRIPT' OUT.wav` uses `--` as the device name and still reads `-e` as the
 script command; use `--flag=VALUE` when the value starts with `-`.
 `--list-inputs` lists capture backends and sources and exits,
-with or without the command's SOURCE/OUT words, before or after the command word in every form
-including `gk lib` and `gk --record`; extra words past OUT (or OUTDIR for `gk repl`) are refused
-with exit 2 (`unexpected extra word after OUT: 'extra' ...`) before the listing runs, in the plain
-form too.
+with or without the command's SOURCE/OUT words, before or after the command word in every rendering
+form (the plain form, `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`); extra words past OUT
+(or OUTDIR for `gk repl`) are refused with exit 2 (`unexpected extra word after OUT: 'extra' ...`)
+before the listing runs, in the plain form too. `gk patterns` takes no options, so it refuses
+`--list-inputs` like any other option.
 
 A command-line argument that is not valid UTF-8 (a script, path, option value or flag word) is refused with exit 2 and names its position and lossy text (`argument 2 is not valid UTF-8: 'grid 1�' (gk takes UTF-8 script text, paths and options)`), instead of a Rust panic (exit 101) from `std::env::args()`; this differs from the REPL, which drops a bad line and goes on (test `non_utf8_argument_is_refused_cleanly` in `crates/gk-cli/tests/argv_utf8.rs`).
 
@@ -345,7 +346,10 @@ the same table with each pattern's one-line description and the slot characters;
 `pat list` is dropped with that table as a note because it places no grains. `gk patterns` takes no
 arguments or options (`gk patterns extra` or `gk patterns --pick 2` exits 2 instead of ignoring
 them; a source file named `patterns` is rendered with `gk -e 'SCRIPT' patterns OUT.wav`) and
-`gk patterns --help` prints the top-level help.
+`gk patterns --help` (or `gk --help patterns`) prints its one-line usage. A help word before a known
+command prints that command's own usage (`gk --help run`, `gk --help -e`, `gk --help repl`,
+`gk --help lib`, `gk --help patterns`, the same as `gk run --help`); any other word keeps the
+top-level help (`gk --help`, `gk --help some.gk`).
 
 | name | skeleton | hits/slots | cycle (beats) | acc |
 |---|---|---|---|---|

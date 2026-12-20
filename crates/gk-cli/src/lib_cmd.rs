@@ -11,7 +11,7 @@ use gk_audio::Audio;
 
 const USAGE: &str = "usage: gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]\n                      [--slice LEN] [--env PCT] [--speed R] [--tempo R]\n                      [--backwards P] [--band LOW HIGH]... [--dump-grains PATH]";
 
-const HELP: &str = "\
+pub const HELP: &str = "\
 gk lib — measured, clustered, sequenced grain walk over a source (docs/language.md)
 
 Usage:

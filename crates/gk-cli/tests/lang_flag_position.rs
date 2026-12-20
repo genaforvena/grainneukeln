@@ -1226,16 +1226,16 @@ fn leading_single_dash_unknown_flags_are_refused_with_the_script_hint() {
 }
 
 #[test]
-fn leading_help_wins_over_command_dispatch_but_lib_help_stays_lib() {
+fn leading_help_prints_the_named_command_usage_and_global_help_otherwise() {
     let global = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gk"))
             .args(args)
             .output()
             .expect("run the CLI")
     };
+    // Words that are not a command (a script path, a removed front end or a flag) keep the
+    // top-level help: help still wins over the `.gk` hint and the removed notices.
     for args in [
-        ["--help", "lib"].as_slice(),
-        ["-h", "lib"].as_slice(),
         ["--help", "some.gk"].as_slice(),
         ["--help", "amc"].as_slice(),
         ["--help", "cut"].as_slice(),
@@ -1249,6 +1249,42 @@ fn leading_help_wins_over_command_dispatch_but_lib_help_stays_lib() {
         assert!(
             out.starts_with("Granular rhythm-driven resynthesis") && out.contains("Usage: gk -e"),
             "{args:?}: global help expected, got {out:?}"
+        );
+    }
+    // A known command after a leading help word gets that command's own usage (`gk --help run`
+    // as well as `gk run --help`).
+    for (args, want) in [
+        (
+            ["--help", "-e"].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
+        ),
+        (
+            ["-h", "run"].as_slice(),
+            "usage: gk run FILE SOURCE OUT.wav",
+        ),
+        (
+            ["--help", "repl"].as_slice(),
+            "usage: gk repl [--play] SOURCE OUTDIR",
+        ),
+        (
+            ["--low-memory", "--help", "run"].as_slice(),
+            "usage: gk run FILE SOURCE OUT.wav",
+        ),
+        (["--help", "patterns"].as_slice(), "usage: gk patterns"),
+        (["--help", "lib"].as_slice(), "gk lib —"),
+        (["-h", "lib"].as_slice(), "gk lib —"),
+    ] {
+        let run = global(args);
+        let out = String::from_utf8_lossy(&run.stdout);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(0), "{args:?}: {err}");
+        assert!(
+            out.starts_with(want),
+            "{args:?}: command usage expected ({want:?}), got {out:?}"
+        );
+        assert!(
+            !out.contains("Granular rhythm-driven resynthesis"),
+            "{args:?}: global help printed instead of command usage: {out:?}"
         );
     }
     // `gk lib --help` still asks the lib command for its own help, also after a leading or
@@ -1352,13 +1388,13 @@ fn script_command_help_after_the_command_word_names_that_command() {
             "{args:?}: global help printed instead of command usage: {stdout:?}"
         );
     }
-    // A leading help word still prints the global help, not the command's usage.
+    // A leading help word before `-e` names the `-e` command's usage too, not the global help.
     let out = run(&["--help", "-e"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0));
     assert!(
-        stdout.contains("Usage: gk -e 'SCRIPT'"),
-        "global help expected for leading --help: {stdout:?}"
+        stdout.starts_with("usage: gk -e 'SCRIPT' SOURCE OUT.wav"),
+        "`-e` usage expected for `gk --help -e`: {stdout:?}"
     );
 }
 

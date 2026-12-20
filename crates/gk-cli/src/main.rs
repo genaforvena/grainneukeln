@@ -92,19 +92,37 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         .next()
         .filter(|(i, _)| *i < dash)
         .map(|(_, w)| w);
-    // A leading `-h`/`--help` (before the command word) asks for the global help, even when the next
-    // word is a command (`gk --help lib`, `gk --help script.gk`) or names a removed front end.
-    // `gk lib --help` keeps asking for the lib help: there the flag follows the command word; the
-    // later scan still covers a trailing `gk src -h out`. A help word consumed as an option value
-    // (`--dump-grains --help`) is a path, not a help request.
+    // A leading `-h`/`--help` (before the command word) asks for that command's own usage when
+    // the next positional names one (`gk --help run`, `gk --help -e`, `gk --help repl`,
+    // `gk --help lib`, `gk --help patterns`), and for the global help otherwise (`gk --help
+    // some.gk`, `gk --help amc`, `gk --help cut`, `gk --help --tui`). `gk lib --help` asks the
+    // same way from after the command word; the later scan still covers a trailing
+    // `gk src -h out`. A help word consumed as an option value (`--dump-grains --help`) is a
+    // path, not a help request.
     if let Some(h) = first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")) {
         let command_at = positional_entries(words)
             .into_iter()
             .find(|(i, w)| *i < dash && !matches!(w.as_str(), "-h" | "--help"))
             .map(|(i, _)| i);
         if command_at.is_none_or(|c| h < c) {
-            print!("{HELP}");
-            return ExitCode::SUCCESS;
+            let help = ["--help".to_string()];
+            return match command_pos.as_deref() {
+                Some("-e") => gk_cli::lang::run("-e", &help, None),
+                Some("run") => gk_cli::lang::run("run", &help, None),
+                Some("repl") => gk_cli::lang::repl(&help, None),
+                Some("lib") => {
+                    println!("{}", gk_cli::lib_cmd::HELP);
+                    ExitCode::SUCCESS
+                }
+                Some("patterns") => {
+                    println!("{}", gk_cli::lang::USAGE_PATTERNS);
+                    ExitCode::SUCCESS
+                }
+                _ => {
+                    print!("{HELP}");
+                    ExitCode::SUCCESS
+                }
+            };
         }
     }
     // The removed front ends name their replacement when one of them is the command word, even after
@@ -201,6 +219,14 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     }
+    // `gk patterns --help` prints the patterns usage, not the top-level help (the generic scan
+    // below would print the top-level help first).
+    if command_pos.as_deref() == Some("patterns")
+        && first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some()
+    {
+        println!("{}", gk_cli::lang::USAGE_PATTERNS);
+        return ExitCode::SUCCESS;
+    }
     if first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some() {
         print!("{HELP}");
         return ExitCode::SUCCESS;
@@ -224,10 +250,6 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     // Extra words or flags used to be silently ignored (and unknown flags skipped parse_options),
     // so `gk patterns foo.wav bar.wav` printed the table with exit 0 instead of naming the mistake.
     if command_pos.as_deref() == Some("patterns") {
-        if first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some() {
-            print!("{HELP}");
-            return ExitCode::SUCCESS;
-        }
         if opts.record.is_some()
             || opts.record_device.is_some()
             || opts.record_backend.is_some()

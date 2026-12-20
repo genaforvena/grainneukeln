@@ -107,7 +107,11 @@ fn patterns_refuses_extra_words_and_options_instead_of_ignoring_them() {
         .output()
         .expect("gk patterns --help runs");
     assert!(help.status.success());
-    assert!(String::from_utf8_lossy(&help.stdout).contains("Usage: gk -e"));
+    let out = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        out.starts_with("usage: gk patterns"),
+        "patterns usage expected, not the top-level help: {out}"
+    );
 }
 
 #[test]
