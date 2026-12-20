@@ -3356,6 +3356,19 @@ fn euclid_argument_note(args: &[String]) -> String {
     let n_parse = nw.parse::<i64>();
     let k_overflow = integer_word_sign(kw);
     let n_overflow = integer_word_sign(nw);
+    // A malformed first word with a non-finite second word (`euclid abc inf`) is the earlier
+    // mistake; name it rather than blaming the later non-finite word. Two malformed words keep
+    // the combined note below, and a malformed first word alone falls through to the same note.
+    if k_parse.is_err()
+        && k_overflow.is_none()
+        && non_finite_number(kw).is_none()
+        && non_finite_number(nw).is_some()
+    {
+        let what = not_this_word(kw);
+        return format!(
+            "euclid hits must be a whole number, {what} (write e.g. euclid 3 8); the list is unchanged"
+        );
+    }
     match (non_finite_number(kw), non_finite_number(nw)) {
         (Some(k), Some(n)) => {
             return format!(
@@ -6785,6 +6798,28 @@ mod tests {
                 "'slice abc env 99' (statement 4): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)",
             ]
         );
+    }
+
+    #[test]
+    fn malformed_euclid_hits_are_named_before_non_finite_steps() {
+        for (script, expected) in [
+            (
+                "euclid abc inf",
+                "'euclid abc inf' (statement 1): euclid hits must be a whole number, not 'abc' (write e.g. euclid 3 8); the list is unchanged (dropped)",
+            ),
+            (
+                "euclid nan inf",
+                "'euclid nan inf' (statement 1): euclid hits and steps must be finite whole numbers, got 'nan' and 'inf' (write e.g. euclid 3 8); the list is unchanged (dropped)",
+            ),
+            (
+                "euclid 3 inf",
+                "'euclid 3 inf' (statement 1): euclid steps must be a finite whole number, got 'inf' (write e.g. euclid 3 8); the list is unchanged (dropped)",
+            ),
+        ] {
+            let s = parse(script);
+            assert!(s.statements.is_empty(), "{script}: {:?}", s.statements);
+            assert_eq!(s.notes, [expected], "{script}");
+        }
     }
 
     #[test]

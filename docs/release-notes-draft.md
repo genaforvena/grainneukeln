@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A malformed `euclid` hits word is named before non-finite steps:** `euclid abc inf` used to say
+  `euclid steps must be a finite whole number, got 'inf'`, hiding that `abc` was the earlier
+  bad word; it now says `euclid hits must be a whole number, not 'abc'`. `euclid nan inf`
+  keeps the combined finite notice, and `euclid 3 inf` still names `inf`. Test
+  `malformed_euclid_hits_are_named_before_non_finite_steps` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A malformed `slice` length is named before its `env` value:** `slice abc env 200`,
   `slice abc env 12 %` and `slice abc env 99` used to say `env is 0-50; you wrote 200` and
   blamed the `env` value while the length word was not a number at all; they now say
