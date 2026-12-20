@@ -1195,16 +1195,26 @@ fn run(
                 }
             }
             "pick" if s.args.first().map(String::as_str) == Some("onset") => {
-                if list.is_empty() {
+                let placed = !list.is_empty();
+                if !placed {
                     note_transform_before_placement(notes, script, i, "pick onset");
-                } else if onsets.is_empty() {
-                    notes.push(format!(
-                        "'pick onset' (statement {}): no onsets were detected in the source (silence or no sharp attacks), so the grains keep their own source times",
-                        s.number
-                    ));
-                    pick_onset_notes.push(notes.len() - 1);
                 }
-                pick_onset(&mut list, onsets, total_ms);
+                let used = pick_onset(&mut list, onsets, total_ms);
+                if placed {
+                    if onsets.is_empty() {
+                        notes.push(format!(
+                            "'pick onset' (statement {}): no onsets were detected in the source (silence or no sharp attacks), so the grains keep their own source times",
+                            s.number
+                        ));
+                        pick_onset_notes.push(notes.len() - 1);
+                    } else if !used {
+                        notes.push(format!(
+                            "'pick onset' (statement {}): no onset at or after any grain's source time could be used, so the grains keep their own source times",
+                            s.number
+                        ));
+                        pick_onset_notes.push(notes.len() - 1);
+                    }
+                }
             }
             "pick" if s.args.first().map(String::as_str) == Some("random") => {
                 if list.is_empty() {
@@ -1775,17 +1785,20 @@ fn snap(list: &mut [Edit], cycle: Option<Cycle>) {
     }
 }
 
-fn pick_onset(list: &mut [Edit], onsets: &[i64], total_ms: f64) {
+fn pick_onset(list: &mut [Edit], onsets: &[i64], total_ms: f64) -> bool {
+    let mut used = false;
     for e in list.iter_mut() {
         let at = e.source_ms.unwrap_or(e.place_ms);
         let i = onsets.partition_point(|&o| o < at);
         let last = (total_ms.floor() as i64 - e.len_ms).max(0);
         if let Some(&o) = onsets.get(i).filter(|&&o| e.fill_ms.is_none() || o <= last) {
             e.source_ms = Some(o);
+            used = true;
         } else {
             e.source_ms = Some(at);
         }
     }
+    used
 }
 
 /// The repeating cycle a list was written in, and its step (the slot one hit occupies). `mirror`
@@ -4155,6 +4168,32 @@ mod tests {
         let (_, before) = evaluate_with_notes(&parse("pick onset"), 500.0, 2000.0, &[]);
         assert_eq!(before.len(), 1, "{before:?}");
         assert!(before[0].contains("no grains placed yet"), "{before:?}");
+    }
+
+    #[test]
+    fn pick_onset_with_no_usable_onset_says_the_grains_keep_their_times() {
+        // Filled grains must leave room before the source ends: an onset at 1999 ms cannot
+        // serve any 500 ms grain of a 2000 ms source, so every grain keeps its own time.
+        let (edits, notes) =
+            evaluate_with_notes(&parse("grid 1 fill | pick onset"), 500.0, 2000.0, &[1999]);
+        let src: Vec<Option<i64>> = edits.iter().map(|e| e.source_ms).collect();
+        assert_eq!(src, [Some(0), Some(500), Some(1000), Some(1500)]);
+        assert_eq!(
+            notes,
+            ["'pick onset' (statement 2): no onset at or after any grain's source time could be used, so the grains keep their own source times"]
+        );
+        // A later placement replaces that list, so the note goes with it.
+        let (_, replaced) = evaluate_with_notes(
+            &parse("grid 1 fill | pick onset | grid 2"),
+            500.0,
+            2000.0,
+            &[1999],
+        );
+        assert!(replaced.is_empty(), "{replaced:?}");
+        // When any grain reaches an onset, there is no note.
+        let (_, usable) =
+            evaluate_with_notes(&parse("grid 1 fill | pick onset"), 500.0, 2000.0, &[1500]);
+        assert!(usable.is_empty(), "{usable:?}");
     }
 
     fn reversed_flags(s: &str) -> Vec<bool> {
