@@ -552,7 +552,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `band 3000 200` says `band needs low < high, got 3000 200`; a non-number in a pair
   (`band 200 abc`, `band xyz 3000`) says `band frequencies must be numbers, got 'abc'` (or
   `'xyz'`), `band abc def` says `band frequencies must be numbers, got 'abc' and 'def'`, and
-  `band 200` keeps the form note. A non-numeric or missing
+  `band 200` keeps the form note. A structural fault is named before the frequencies and the
+  first bad frequency is named left to right: `band raw nan` and `band raw 1e400` say
+  `band raw takes no argument, got '<word>'`, `band 200 3000 nan` names `nan` as the extra
+  word, `band 200 100 nan` says `band needs low < high, got 200 100`, `band abc 1e400` names
+  `'abc'`, and `band 0 inf` says `band frequencies must be above 0 Hz, got 0`. A non-numeric or missing
   `slice` `env` value says `env takes a whole number 0-50, got 'abc'` or `env needs a
   percentage 0-50` instead of the generic slice form note (`slice 250 env abc`, `slice 250
   env`, `slice 250 env %`); with a space before `%`, `slice 250 env abc %` names the bad value and says to write

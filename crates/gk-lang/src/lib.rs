@@ -3026,16 +3026,11 @@ fn positive_factor_argument_note(
     }
 }
 
-/// Note for a `band` argument pair that `parse_band` rejected: a non-finite word keeps its
-/// wording, a non-numeric frequency names the word when the other is a number, a non-positive
-/// frequency says so with the value, and a reversed pair says `low < high` with the values;
-/// anything else keeps the generic form note.
+/// Note for a `band` argument pair that `parse_band` rejected: structural errors (`raw` with an
+/// argument, a valid pair followed by an extra word) are named before the frequencies, then the
+/// first bad frequency is named left to right (non-finite, non-numeric, non-positive, or a
+/// reversed pair), so a later non-finite or extra word never hides an earlier mistake.
 fn band_argument_note(args: &[String]) -> String {
-    if let Some(word) = non_finite_word(args) {
-        return format!(
-            "band must be two finite frequencies in Hz with low < high, got '{word}' (band 200 3000), or raw to turn it off; the band is unchanged"
-        );
-    }
     if let [w, extra, ..] = args {
         if w == "raw" {
             let hint = operator_pipe_hint("band raw", &args[1..]);
@@ -3052,35 +3047,49 @@ fn band_argument_note(args: &[String]) -> String {
         );
     }
     if let [low, high, ..] = args {
-        match (low.parse::<f64>(), high.parse::<f64>()) {
-            (Ok(l), Ok(h)) => {
-                if l <= 0.0 || h <= 0.0 {
-                    let bad = if l <= 0.0 { low } else { high };
-                    return format!(
-                        "band frequencies must be above 0 Hz, got {bad} (band 200 3000), or raw to turn it off; the band is unchanged"
-                    );
-                }
-                if l >= h {
-                    return format!(
-                        "band needs low < high, got {low} {high} (band 200 3000), or raw to turn it off; the band is unchanged"
-                    );
-                }
-            }
-            (Err(_), Ok(_)) => {
-                return format!(
-                    "band frequencies must be numbers, got '{low}' (band 200 3000), or raw to turn it off; the band is unchanged"
-                );
-            }
-            (Ok(_), Err(_)) => {
-                return format!(
-                    "band frequencies must be numbers, got '{high}' (band 200 3000), or raw to turn it off; the band is unchanged"
-                );
-            }
-            (Err(_), Err(_)) => {
-                return format!(
-                    "band frequencies must be numbers, got '{low}' and '{high}' (band 200 3000), or raw to turn it off; the band is unchanged"
-                );
-            }
+        let finite_note = |word: &str| {
+            format!(
+                "band must be two finite frequencies in Hz with low < high, got '{word}' (band 200 3000), or raw to turn it off; the band is unchanged"
+            )
+        };
+        let (low_parse, high_parse) = (low.parse::<f64>(), high.parse::<f64>());
+        if low_parse.is_err() && high_parse.is_err() {
+            return format!(
+                "band frequencies must be numbers, got '{low}' and '{high}' (band 200 3000), or raw to turn it off; the band is unchanged"
+            );
+        }
+        if low_parse.is_err() {
+            return format!(
+                "band frequencies must be numbers, got '{low}' (band 200 3000), or raw to turn it off; the band is unchanged"
+            );
+        }
+        if non_finite_number(low).is_some() {
+            return finite_note(low);
+        }
+        let l = low_parse.unwrap_or_default();
+        if l <= 0.0 {
+            return format!(
+                "band frequencies must be above 0 Hz, got {low} (band 200 3000), or raw to turn it off; the band is unchanged"
+            );
+        }
+        if high_parse.is_err() {
+            return format!(
+                "band frequencies must be numbers, got '{high}' (band 200 3000), or raw to turn it off; the band is unchanged"
+            );
+        }
+        if non_finite_number(high).is_some() {
+            return finite_note(high);
+        }
+        let h = high_parse.unwrap_or_default();
+        if h <= 0.0 {
+            return format!(
+                "band frequencies must be above 0 Hz, got {high} (band 200 3000), or raw to turn it off; the band is unchanged"
+            );
+        }
+        if l >= h {
+            return format!(
+                "band needs low < high, got {low} {high} (band 200 3000), or raw to turn it off; the band is unchanged"
+            );
         }
     }
     "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged".into()
@@ -6805,6 +6814,25 @@ mod tests {
                 "'poly 4,against 3' (statement 4): poly counts must be whole numbers between 1 and 1024, got '4,against' (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 4.5 3' (statement 5): poly counts must be whole numbers between 1 and 1024, got '4.5' (poly 4 against 3); the list is unchanged (dropped)",
                 "'poly 4 3' (statement 6): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn band_extra_and_non_finite_words_name_the_first_mistake() {
+        let s = parse(
+            "band raw nan | band raw 1e400 | band 200 3000 nan | band 200 100 nan | band abc 1e400 | band 0 inf",
+        );
+        assert!(s.statements.is_empty(), "{:?}", s.statements);
+        assert_eq!(
+            s.notes,
+            [
+                "'band raw nan' (statement 1): band raw takes no argument, got 'nan' (write band raw); the band is unchanged (dropped)",
+                "'band raw 1e400' (statement 2): band raw takes no argument, got '1e400' (write band raw); the band is unchanged (dropped)",
+                "'band 200 3000 nan' (statement 3): band takes two frequencies in Hz with low < high, got extra word 'nan' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+                "'band 200 100 nan' (statement 4): band needs low < high, got 200 100 (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+                "'band abc 1e400' (statement 5): band frequencies must be numbers, got 'abc' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+                "'band 0 inf' (statement 6): band frequencies must be above 0 Hz, got 0 (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
             ]
         );
     }

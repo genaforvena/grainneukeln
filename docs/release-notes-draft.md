@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A `band` note names the first real mistake:** `band raw nan`, `band raw 1e400`,
+  `band 200 3000 nan` and `band 200 3000 1e400` used to say `band must be two finite
+  frequencies in Hz with low < high, got '<word>'`, blaming an extra word instead of the
+  statement's shape; they now say `band raw takes no argument, got '<word>'` or
+  `got extra word '<word>'`. When a pair has several faults the earlier one is named:
+  `band 200 100 nan` says `band needs low < high, got 200 100`, `band abc 1e400` names
+  `'abc'`, and `band 0 inf` says `band frequencies must be above 0 Hz, got 0`. Test
+  `band_extra_and_non_finite_words_name_the_first_mistake` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A bad `poly` count is named before its separator:** `poly abc 3`, `poly 0 3`, `poly 4.5 3`,
   `poly 4against 3` and `poly 4,against 3` used to say `poly separates counts with 'against'`,
   telling the writer to add `against` when the count itself was wrong; they now name the bad
