@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A bad first `backwards` word is named before a later non-finite word:** `backwards 2 1e400`
+  used to say `backwards must be a finite probability 0..1, got '1e400'`, hiding the earlier
+  out-of-range `2`; it now names `2`, and `backwards abc 1e400` names `'abc'`. `backwards
+  1e400 2` still names `1e400` and `backwards 1 1e400` names the extra word `1e400`. Test
+  `backwards_first_word_beats_later_non_finite_word` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A bad first `poly` word is named before a later non-finite count:** `poly abc 1e400` used
   to say `poly counts must be finite whole numbers ..., got '1e400'`, hiding that `abc` was the
   earlier bad word; it now names `abc`, and `poly 0 1e400` names `0`. `poly 1e400` keeps its

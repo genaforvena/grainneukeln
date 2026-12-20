@@ -2837,13 +2837,6 @@ fn seed_argument_note(args: &[String]) -> String {
 
 /// A word that parses as a floating-point number but is not finite (`1e400`, `nan`, `inf`):
 /// a range or overflow mistake, not a malformed word. Called only after a parse failed.
-fn non_finite_word(args: &[String]) -> Option<&str> {
-    args.iter()
-        .find(|w| w.parse::<f64>().ok().is_some_and(|v| !v.is_finite()))
-        .map(String::as_str)
-}
-
-/// As [`non_finite_word`] for one word.
 fn non_finite_number(word: &str) -> Option<&str> {
     word.parse::<f64>()
         .ok()
@@ -3129,7 +3122,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                         "backwards takes a probability 0..1, got extra word '{extra}' (e.g. backwards 0.5){hint}; the grains are unchanged"
                     )
                 }
-                [word, ..] => match non_finite_word(args) {
+                [word, ..] => match non_finite_number(word) {
                     Some(word) => format!(
                         "backwards must be a finite probability 0..1, got '{word}' (e.g. backwards 0.5); the grains are unchanged"
                     ),
@@ -6537,6 +6530,32 @@ mod tests {
             g.notes,
             ["'grid fill foo bar' (statement 1): grid needs a whole number of beats, not 'foo' (write grid 2 fill); the list is unchanged (dropped)"]
         );
+    }
+
+    #[test]
+    fn backwards_first_word_beats_later_non_finite_word() {
+        for (script, expected) in [
+            (
+                "backwards 2 1e400",
+                "'backwards 2 1e400' (statement 1): backwards must be a probability 0..1, got 2 (e.g. backwards 0.5); the grains are unchanged (dropped)",
+            ),
+            (
+                "backwards abc 1e400",
+                "'backwards abc 1e400' (statement 1): backwards takes a probability 0..1, got 'abc' (e.g. backwards 0.5); the grains are unchanged (dropped)",
+            ),
+            (
+                "backwards 1e400 2",
+                "'backwards 1e400 2' (statement 1): backwards must be a finite probability 0..1, got '1e400' (e.g. backwards 0.5); the grains are unchanged (dropped)",
+            ),
+            (
+                "backwards 1 1e400",
+                "'backwards 1 1e400' (statement 1): backwards takes a probability 0..1, got extra word '1e400' (e.g. backwards 0.5); the grains are unchanged (dropped)",
+            ),
+        ] {
+            let s = parse(script);
+            assert!(s.statements.is_empty(), "{script}: {:?}", s.statements);
+            assert_eq!(s.notes, [expected], "{script}");
+        }
     }
 
     #[test]
