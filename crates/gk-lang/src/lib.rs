@@ -467,6 +467,13 @@ fn pat_option_problem(args: &[String]) -> Option<String> {
                                 return Some(format!("'rot' is {side}, got '{value}'"));
                             }
                         }
+                        // A numeric word that parses to infinity or NaN is out of range, not a
+                        // non-number: `cyc 1e400` used to say `'cyc' takes a number`.
+                        if word == "cyc" && value.parse::<f64>().is_ok() {
+                            return Some(format!(
+                                "'cyc' must be a finite value > 0, got '{value}'"
+                            ));
+                        }
                         let kind = if word == "cyc" {
                             "a number"
                         } else {
@@ -3256,6 +3263,18 @@ mod tests {
         // The note names the option problem itself and never says the pattern was not understood.
         let cases = [
             ("grid 1 | pat bembe cyc 0", "cyc must be a finite value > 0"),
+            (
+                "grid 1 | pat bembe cyc 1e400",
+                "must be a finite value > 0, got '1e400'",
+            ),
+            (
+                "grid 1 | pat bembe cyc nan",
+                "must be a finite value > 0, got 'nan'",
+            ),
+            (
+                "grid 1 | pat bembe cyc abc",
+                "'cyc' takes a number, got 'abc'",
+            ),
             ("grid 1 | pat bembe acc \"\"", "empty accent map"),
             ("grid 1 | pat bembe acc 0, -6 extra", "is not a dB number"),
         ];

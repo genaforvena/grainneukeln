@@ -526,7 +526,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   integer too large to fit is named as too large or out of range instead of as "not a whole
   number": `seed 999...` says `seed is too large`, `grid 999...` says `... is too large`,
   `euclid 3 999...` says `steps must be between 1 and 1024`, and `pat x rot 999...` says
-  `'rot' is too large`.
+  `'rot' is too large`. A `pat` cycle that parses as a number but is not finite
+  (`pat x cyc 1e400`, `pat x cyc nan`) says `'cyc' must be a finite value > 0`, not
+  `'cyc' takes a number`.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
