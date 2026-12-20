@@ -302,7 +302,7 @@ crates/gk-lang/tests/fill_golden.rs.
 
 
 **`slice LEN [env PCT]`** sets grain length and edge taper for the grains that follow (`l`, and `env` moved here). `env` is only an argument of `slice`: a statement of its own (`slice 200 | env 8`) is dropped with "unknown operator 'env'", so write `slice 200 env 8` (novice LANGUAGE #2270).
-Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). `env` takes 0-50, the same range as amc's `env`: a larger value is dropped with a note that says `env` is 0-50 and names your value (e.g. `env is 0-50; you wrote 80 (try env 8)`). Status: written in gk-lang.
+Examples: `slice 250`, `slice /2` (half a beat), `slice 250 env 0` (no taper). `env` takes 0-50, the same range as the removed amc's `env`: a larger value is dropped with a note that says `env` is 0-50 and names your value (e.g. `env is 0-50; you wrote 80 (try env 8)`). Status: written in gk-lang.
 Adjacent slices compound their relative lengths. `slice /3 | slice *2` takes a third of a beat and
 doubles it, then fills the default grid with three grains across each two-beat window. An absolute
 length resets that calculation.
@@ -326,7 +326,7 @@ name, slot string, `cyc`, `rot` or `acc` leaves the list alone, and an option wi
 (`pat acc 0,-6`) says the options need a pattern before them. A bare `pat` says it needs a pattern;
 an option with no value (`pat tresillo acc`, `pat tresillo cyc`, `pat tresillo rot`) names that
 option (`'acc' needs a value (acc K1,K2,...)`) in its `bad pat option` note. `pat SPEC rot N` rotates the
-cycle left by N slots, as the amc `rot` does, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
+cycle left by N slots, as the removed amc `rot` did, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
 (spaces after commas and surrounding quotes are fine, e.g. `acc 3, -3` or `acc "0, -6"`) scales each hit by its accent in dB (negative is quieter): the map is expanded over the
 cycle's slots first (slot k takes map entry K[k mod map_len]), then each hit takes its own slot's
 entry, before millisecond rounding. So a map whose length divides every hit's slot spacing can be a
@@ -475,9 +475,9 @@ time is divided by R once, after rounding. Several stretches multiply. A stretch
 play longer (its length stays the `slice`/`speed` result; use `speed` to change grain length),
 except a filled slot, whose fill is divided too so the grain stays covering its slot (`grid N fill`).
 
-**`band LOW HIGH`** band-passes every grain (Hz, `LOW < HIGH`), as amc's `c LOW HIGH` does; `band raw` turns it off (`c raw`).
+**`band LOW HIGH`** band-passes every grain (Hz, `LOW < HIGH`), as the removed amc's `c LOW HIGH` did; `band raw` turns it off (`c raw`).
 Example: `grid 2 | pat bembe | band 300 4000` keeps the grains' low and high ends out. Status: written in gk-lang:
-the filter is `gk_filter::band_pass` (the same pydub-order filter amc uses per slice), applied to each rendered grain after
+the filter is `gk_filter::band_pass` (the same pydub-order filter the removed amc used per slice), applied to each rendered grain after
 its speed, taper and reverse, so it changes no edit-list position and the `--dump-grains` log is the same with or without it.
 A malformed band (`band 3000 200`, `band 0 3000`, one frequency) is dropped with a note and the earlier band stays.
 Golden: tests/reference/gk_lang_band_golden.tsv (14 scripts: the last band wins, `raw` clears it, a
@@ -624,7 +624,8 @@ on purpose).
 
 The bot presets come from `~/gk-bot/bot.py` STYLES (the Telegram buttons; `rn` is random words); `commands.py`
 maps typed presets and legacy amc-style tokens to gk script statements, and the bot runs those scripts through
-`gk -e`. The table maps the old flags to their script form.
+`gk -e`. The table maps the removed amc flags to their script form (historical: the amc command line was
+removed on 2026-12-16, so the script column is today's command).
 
 | old `amc` flag | script (sketch) | notes |
 |---|---|---|
