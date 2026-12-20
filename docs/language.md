@@ -535,7 +535,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   the same: `pat x rot 1e400` says `'rot' must be a finite whole number`, `grid nan`,
   `euclid nan 8`, `mute 1e400`, `poly 1e400`, `slice /1e400`, `slice 250 env inf` and
   `seed 1e400` name the non-finite word and their range or form instead of blaming valid
-  digits.
+  digits. It also reaches comma lists and bare slice lengths: `mute 2,nan` names `nan`, and
+  `slice 1e400` / `slice nanms` say the length must be a finite whole number of ms.
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A

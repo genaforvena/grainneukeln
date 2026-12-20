@@ -2433,6 +2433,25 @@ fn slice_argument_note(args: &[String]) -> String {
             "slice is one statement: separate statements with '|' or a newline (e.g. 'slice {left} | {right}'); the slice is unchanged"
         );
     }
+    // A bare length that parses to infinity or NaN (`slice 1e400`, `slice nanms`) is an
+    // out-of-range number, not a malformed word; `env` is checked first so `slice 1e400 env 99`
+    // still names the env value.
+    if let Some(word) = args.first().map(|w| w.strip_suffix("ms").unwrap_or(w)) {
+        let shape_ok = match args.get(1..) {
+            None | Some([]) => true,
+            Some([kw, pct]) if kw == "env" => pct
+                .strip_suffix('%')
+                .unwrap_or(pct)
+                .parse::<i64>()
+                .is_ok_and(|p| (0..=50).contains(&p)),
+            _ => false,
+        };
+        if shape_ok && non_finite_number(word).is_some() {
+            return format!(
+                "slice length must be a finite whole number of ms, got '{word}' (e.g. slice 250); the slice is unchanged"
+            );
+        }
+    }
     if let Some(note) = slice_relative_note(args) {
         return note;
     }
@@ -2620,12 +2639,18 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                 "poly takes up to {POLY_MAX_STREAMS} streams of counts 1 to {POLY_MAX_HITS} joined by against (poly 4 against 3); the list is unchanged"
             ),
         }),
-        "mute" if mute_beats(args).is_none() => Some(match non_finite_word(args) {
-            Some(word) => format!(
-                "mute beats must be finite whole numbers, got '{word}' (mute 2 or mute 2,4); the list is unchanged"
-            ),
-            None => "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
-        }),
+        "mute" if mute_beats(args).is_none() => Some(
+            match args
+                .iter()
+                .flat_map(|a| a.split(','))
+                .find(|part| non_finite_number(part).is_some())
+            {
+                Some(word) => format!(
+                    "mute beats must be finite whole numbers, got '{word}' (mute 2 or mute 2,4); the list is unchanged"
+                ),
+                None => "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
+            },
+        ),
         "stretch" if parse_factor(args).is_none() => Some(
             match if args.len() == 1 { non_finite_word(args) } else { None } {
                 Some(word) => format!(
@@ -5597,6 +5622,24 @@ mod tests {
                 "'slice /1e400' (statement 8): slice /N needs N as a positive finite whole number, got '1e400' (try slice /4); the slice is unchanged (dropped)",
                 "'slice 250 env inf' (statement 9): env is 0-50; you wrote inf (try env 8); the slice is unchanged (dropped)",
                 "'seed 1e400' (statement 10): seed must be a finite non-negative whole number, got '1e400' (e.g. seed 7); the seed is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_non_finite_slice_length_or_mute_list_token_is_named() {
+        let s = parse(
+            "grid 1 | slice 1e400 | slice nanms | slice inf env 8 | mute 2,nan | slice 1e400 env 99",
+        );
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'slice 1e400' (statement 2): slice length must be a finite whole number of ms, got '1e400' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice nanms' (statement 3): slice length must be a finite whole number of ms, got 'nan' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'slice inf env 8' (statement 4): slice length must be a finite whole number of ms, got 'inf' (e.g. slice 250); the slice is unchanged (dropped)",
+                "'mute 2,nan' (statement 5): mute beats must be finite whole numbers, got 'nan' (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'slice 1e400 env 99' (statement 6): env is 0-50; you wrote 99 (try env 8); the slice is unchanged (dropped)",
             ]
         );
     }
