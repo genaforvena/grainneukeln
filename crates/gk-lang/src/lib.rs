@@ -1924,7 +1924,7 @@ fn mute_beats(args: &[String]) -> Option<Vec<i64>> {
     }
     let mut out = Vec::new();
     for a in args {
-        for part in a.split(',').filter(|p| !p.is_empty()) {
+        for part in a.split(',').map(str::trim).filter(|p| !p.is_empty()) {
             let k: i64 = part.parse().ok().filter(|&k| k >= 1)?;
             out.push(k);
         }
@@ -2897,6 +2897,7 @@ fn mute_argument_note(args: &[String]) -> String {
     if let Some(word) = args
         .iter()
         .flat_map(|a| a.split(','))
+        .map(str::trim)
         .find(|part| non_finite_number(part).is_some())
     {
         return format!(
@@ -2904,7 +2905,7 @@ fn mute_argument_note(args: &[String]) -> String {
         );
     }
     let mut seen = false;
-    for part in args.iter().flat_map(|a| a.split(',')) {
+    for part in args.iter().flat_map(|a| a.split(',')).map(str::trim) {
         if part.is_empty() {
             continue;
         }
@@ -6506,6 +6507,21 @@ mod tests {
                 "'mute 99999999999999999999' (statement 7): mute beats must be whole numbers, 99999999999999999999 is too large (mute 2 or mute 2,4); the list is unchanged (dropped)",
                 "'mute -99999999999999999999' (statement 8): mute beats start at 1, got -99999999999999999999 (mute 1 or mute 2,4); the list is unchanged (dropped)",
             ]
+        );
+        // Spaces around commas are ignored: `mute 1, 2` is `mute 1,2`; a bad token is still named
+        // with the spaces trimmed.
+        let spaced = parse("grid 1 | mute 1, 2");
+        assert_eq!(spaced.statements.len(), 2, "{:?}", spaced.notes);
+        assert!(spaced.notes.is_empty(), "{:?}", spaced.notes);
+        assert_eq!(
+            evaluate(&spaced, 500.0, 2000.0),
+            evaluate(&parse("grid 1 | mute 1,2"), 500.0, 2000.0)
+        );
+        assert_eq!(parse("grid 1 | mute 1 , 2").notes, Vec::<String>::new());
+        let bad = parse("grid 1 | mute 2, nan");
+        assert_eq!(
+            bad.notes,
+            ["'mute 2, nan' (statement 2): mute beats must be finite whole numbers, got 'nan' (mute 2 or mute 2,4); the list is unchanged (dropped)"]
         );
     }
 
