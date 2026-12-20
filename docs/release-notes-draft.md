@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A bad first `poly` word is named before a later non-finite count:** `poly abc 1e400` used
+  to say `poly counts must be finite whole numbers ..., got '1e400'`, hiding that `abc` was the
+  earlier bad word; it now names `abc`, and `poly 0 1e400` names `0`. `poly 1e400` keeps its
+  finite wording and `poly 4 against 1e400` still names `1e400`, while `poly against 1e400`
+  says a count is missing before `against` and `poly 4 1e400` says `against` separates counts.
+  Test `poly_first_bad_word_beats_later_non_finite` (`crates/gk-lang/src/lib.rs`);
+  `docs/language.md` says so.
+
 - **A bad first `euclid` word is named before a later bad word, including overflow:** `euclid
   99999999999999999999 inf` used to blame `inf` as non-finite steps and `euclid
   99999999999999999999 abc` used to say both words were not whole numbers; they now name the

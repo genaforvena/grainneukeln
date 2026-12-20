@@ -2853,13 +2853,9 @@ fn non_finite_number(word: &str) -> Option<&str> {
 
 /// Why a `poly` statement's arguments are unusable, when their combined cycle fits: a missing
 /// count, a missing or wrong `against`, a count outside 1..=1024, or too many streams. The
-/// non-finite word keeps its own wording (`poly 1e400`).
+/// first bad word is named in argument order; a non-finite count keeps its own finite wording
+/// (`poly 1e400`), and an earlier bad count beats a later non-finite one (`poly abc 1e400`).
 fn poly_argument_note(args: &[String]) -> String {
-    if let Some(word) = non_finite_word(args) {
-        return format!(
-            "poly counts must be finite whole numbers between 1 and {POLY_MAX_HITS}, got '{word}' (poly 4 against 3); the list is unchanged"
-        );
-    }
     if args.is_empty() {
         return "poly needs counts joined by against (poly 4 against 3); the list is unchanged"
             .into();
@@ -2900,6 +2896,11 @@ fn poly_argument_note(args: &[String]) -> String {
                 );
             }
             Err(_) => {
+                if let Some(word) = non_finite_number(count) {
+                    return format!(
+                        "poly counts must be finite whole numbers between 1 and {POLY_MAX_HITS}, got '{word}' (poly 4 against 3); the list is unchanged"
+                    );
+                }
                 if let Some(sep) = numeric_count_separator(count) {
                     return format!(
                         "poly joins counts with 'against', got '{sep}' in '{count}' (poly 4 against 3); the list is unchanged"
@@ -6994,6 +6995,51 @@ mod tests {
                 "'poly 4 3' (statement 6): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)",
             ]
         );
+    }
+
+    #[test]
+    fn poly_first_bad_word_beats_later_non_finite() {
+        let big = "99999999999999999999";
+        for (script, expected) in [
+            (
+                "poly abc 1e400".to_string(),
+                "'poly abc 1e400' (statement 1): poly counts must be whole numbers between 1 and 1024, got 'abc' (poly 4 against 3); the list is unchanged (dropped)".to_string(),
+            ),
+            (
+                "poly 0 1e400".to_string(),
+                "'poly 0 1e400' (statement 1): poly count must be between 1 and 1024, got 0 (poly 4 against 3); the list is unchanged (dropped)".to_string(),
+            ),
+            (
+                format!("poly {big} 1e400"),
+                format!(
+                    "'poly {big} 1e400' (statement 1): poly counts must be whole numbers between 1 and 1024, got '{big}' (poly 4 against 3); the list is unchanged (dropped)"
+                ),
+            ),
+            (
+                "poly 1e400 against abc".to_string(),
+                "'poly 1e400 against abc' (statement 1): poly counts must be finite whole numbers between 1 and 1024, got '1e400' (poly 4 against 3); the list is unchanged (dropped)".to_string(),
+            ),
+            (
+                "poly 4 against 1e400".to_string(),
+                "'poly 4 against 1e400' (statement 1): poly counts must be finite whole numbers between 1 and 1024, got '1e400' (poly 4 against 3); the list is unchanged (dropped)".to_string(),
+            ),
+            (
+                "poly against 1e400".to_string(),
+                "'poly against 1e400' (statement 1): poly needs a count before 'against' (poly 4 against 3); the list is unchanged (dropped)".to_string(),
+            ),
+            (
+                "poly 4 1e400".to_string(),
+                "'poly 4 1e400' (statement 1): poly separates counts with 'against' (poly 4 against 3); the list is unchanged (dropped)".to_string(),
+            ),
+            (
+                "poly 4 against 3 1e400".to_string(),
+                "'poly 4 against 3 1e400' (statement 1): poly takes counts joined by 'against', got extra word '1e400' (poly 4 against 3); the list is unchanged (dropped)".to_string(),
+            ),
+        ] {
+            let s = parse(&script);
+            assert!(s.statements.is_empty(), "{script}: {:?}", s.statements);
+            assert_eq!(s.notes, [expected], "{script}");
+        }
     }
 
     #[test]
