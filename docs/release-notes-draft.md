@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Bad `mix` scripts are named:** `mix grid 2` and `mix foo` used to fall back to the generic `mix takes one quoted script...` form note; they now name the first word (`got 'grid'`, `got 'foo'`), and an unclosed quote (`mix "grid 1`) says the script has no closing quote. Test assertion in `a_bad_argument_to_backwards_ss_or_mirror_says_so` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **Extra `slice` words are named:** `slice 250 foo`, `slice /2 40` and `slice 250 env 8 foo` used to fall back to the generic `slice takes a length in ms...` form note; they now say `slice takes a length in ms ..., got extra word 'foo' (write slice 250)`, while `slice abc foo` and `slice 250 env abc foo` name the first bad length or env value. Test `slice_extra_words_are_named` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
 
 - **Standalone `pat` option words point at `pat`:** `grid 2 | rot 1` used to be dropped with only `did you mean 'pat'?` (and `grid 2 | cyc 2` with no hint at all) although `cyc` and `rot` are `pat` options listed in the docs; standalone `cyc`, `rot` and `acc` now say `cyc is a pat option: pat tresillo cyc 2` (or `pat tresillo rot 1`, `pat tresillo acc 3,-3`). Test `standalone_pat_option_words_point_at_pat` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.

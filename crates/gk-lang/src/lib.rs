@@ -3074,7 +3074,13 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                         "mix takes one quoted script, got extra word '{extra}' (mix \"grid 2 | pat bembe\"); the list is unchanged"
                     )
                 }
-                _ => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
+                [first, ..] if first.starts_with('"') && !first.ends_with('"') => {
+                    "mix takes one quoted script, the script has no closing quote (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string()
+                }
+                [first, ..] => format!(
+                    "mix takes one quoted script, got '{first}' (mix \"grid 2 | pat bembe\"); the list is unchanged"
+                ),
+                [] => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
             },
         }),
         "band" if parse_band(args).is_none() => Some(band_argument_note(args)),
@@ -6232,6 +6238,14 @@ mod tests {
             (
                 "mix \"grid 1\" foo",
                 "'mix \"grid 1\" foo' (statement 1): mix takes one quoted script, got extra word 'foo' (mix \"grid 2 | pat bembe\"); the list is unchanged (dropped)",
+            ),
+            (
+                "mix grid 2",
+                "'mix grid 2' (statement 1): mix takes one quoted script, got 'grid' (mix \"grid 2 | pat bembe\"); the list is unchanged (dropped)",
+            ),
+            (
+                "mix \"grid 1",
+                "'mix \"grid 1' (statement 1): mix takes one quoted script, the script has no closing quote (mix \"grid 2 | pat bembe\"); the list is unchanged (dropped)",
             ),
         ] {
             let s = parse(script);

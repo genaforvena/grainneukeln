@@ -573,7 +573,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   'foo' (write band raw)`. The same holds for `backwards 0.5 foo` (`backwards takes a probability
   0..1, got extra word 'foo'`), `seed 7 foo` (`seed takes one whole number, got extra word
   'foo'`), and `mirror 3` / `snap 1` (`mirror takes no argument, got '3' (write mirror)`).
-  `mix "grid 1" foo` says `mix takes one quoted script, got extra word 'foo'`, and a second
+  `mix "grid 1" foo` says `mix takes one quoted script, got extra word 'foo'`, an unquoted
+  `mix grid 2` names the first word (`got 'grid'`), and an unclosed quote says the script has no
+  closing quote, and a second
   number after a `pat` option value says `'rot' takes one value, got extra word '2'`
   (`pat tresillo rot 1 2`, likewise `cyc`). A bad `seed` word is named with the whole-number
   rule: `seed abc` and `seed 1.5` say `seed must be a non-negative whole number, got 'abc'`
