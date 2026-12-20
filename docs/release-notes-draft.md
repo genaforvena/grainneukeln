@@ -524,9 +524,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   per-video 403s (`aqz-KE-bpKQ`, `9bZkp7q19f0`) were re-run on 2026-12-18 with release gk at 71ec8e7 and still
   answer `403 Forbidden` on every candidate url (exit 2 in 37 s and 20 s), so a blocked video can still fail, and
   this remains a sample, not a clean-machine proof. Standing commitment (docs/rust-port.md).
-- **Parity:** 10 of 141 rows in `docs/parity-matrix.md` are not verified (2026-12-18 parity signal):
-  Uxn panel (65), pattern-run output file name (88, an owner decision), the Sasha Vnov / Obscura / Gong / yyCZ /
-  YouTube / World / Ethnic grind batches (236, 238-243) and release binaries per target (255).
+- **Parity:** all 141 rows in `docs/parity-matrix.md` are verified or dispositioned (oracle `d9dcfc6`,
+  2026-12-20). The Uxn panel (65), pattern-run output file name (88) and the Sasha Vnov / Obscura / Gong / yyCZ /
+  YouTube / World / Ethnic grind batches (236, 238-243) are marked dropped, citing the 2026-12-16 owner removal of
+  amc, the TUI, cutter, pult, Uxn and series; release binaries per target (255) is verified with host
+  `release_smoke` evidence plus CI runs, with macOS/Windows execution left to CI/cross-target.
 - **Frame count, settled as reference behaviour:** a 16000-frame source at 8000 Hz writes 16992 frames
   (2.124 s). The Python reference (python-final 77cd1b0) gives the same ~124 ms tail past the 2.0 s end, in its
   11025 Hz units (057b3cb). Not a bug.
