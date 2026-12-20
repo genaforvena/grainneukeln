@@ -2684,6 +2684,13 @@ fn seed_argument_note(args: &[String]) -> String {
             return format!("seed is too large, not '{word}' (e.g. seed 7); the seed is unchanged");
         }
     }
+    if let [word, extra, ..] = args {
+        if word.parse::<u64>().is_ok() {
+            return format!(
+                "seed takes one whole number, got extra word '{extra}' (seed 7); the seed is unchanged"
+            );
+        }
+    }
     "seed takes one whole number (seed 7); the seed is unchanged".into()
 }
 
@@ -2910,6 +2917,9 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                     None => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
                         .into(),
                 },
+                [_, extra, ..] if parse_probability(&args[..1]).is_some() => format!(
+                    "backwards takes a probability 0..1, got extra word '{extra}' (e.g. backwards 0.5); the grains are unchanged"
+                ),
                 _ => "backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged"
                     .into(),
             },
@@ -2929,7 +2939,10 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             },
         ),
         "mirror" | "snap" if !args.is_empty() => {
-            Some(format!("{op} takes no argument; the list is unchanged"))
+            let extra = &args[0];
+            Some(format!(
+                "{op} takes no argument, got '{extra}' (write {op}); the list is unchanged"
+            ))
         }
         // The evaluator acts only on `pick random` and `pick onset`; anything else was a silent no-op.
         "pick" if !matches!(args, [w] if w == "random" || w == "onset") => {
@@ -5992,9 +6005,26 @@ mod tests {
                 "'backwards 1.5' (statement 3): backwards must be a probability 0..1, got 1.5 (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'backwards x' (statement 4): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'ss 0' (statement 5): speed must be above 0, got 0 (e.g. speed 0.9); the speeds are unchanged (dropped)",
-                "'mirror 3' (statement 6): mirror takes no argument; the list is unchanged (dropped)",
+                "'mirror 3' (statement 6): mirror takes no argument, got '3' (write mirror); the list is unchanged (dropped)",
             ]
         );
+        for (script, expected) in [
+            (
+                "backwards 0.5 foo",
+                "'backwards 0.5 foo' (statement 1): backwards takes a probability 0..1, got extra word 'foo' (e.g. backwards 0.5); the grains are unchanged (dropped)",
+            ),
+            (
+                "snap 1",
+                "'snap 1' (statement 1): snap takes no argument, got '1' (write snap); the list is unchanged (dropped)",
+            ),
+            (
+                "seed 7 foo",
+                "'seed 7 foo' (statement 1): seed takes one whole number, got extra word 'foo' (seed 7); the seed is unchanged (dropped)",
+            ),
+        ] {
+            let s = parse(script);
+            assert_eq!(s.notes, [expected], "{script}");
+        }
         // Zero or negative gain/stretch/speed name the value instead of only the form.
         for (script, expected) in [
             (

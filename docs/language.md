@@ -558,7 +558,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   word: `gain 0.5 foo` says `gain takes one positive number, got extra word 'foo' (e.g. gain 0.5
   or gain 2)`, `stretch 0.5 2` and `speed 0.9 2` the same with their noun, `band 200 3000 foo`
   says `band ... got extra word 'foo'`, and `band raw foo` says `band raw takes no argument, got
-  'foo' (write band raw)`.
+  'foo' (write band raw)`. The same holds for `backwards 0.5 foo` (`backwards takes a probability
+  0..1, got extra word 'foo'`), `seed 7 foo` (`seed takes one whole number, got extra word
+  'foo'`), and `mirror 3` / `snap 1` (`mirror takes no argument, got '3' (write mirror)`).
 
   The note names the statement as you wrote it, and counts statements, not lines. A one-line script
   gives no line number; a file also gives its line (`'eucld 3 8' (statement 3, line 4): ...`). A
