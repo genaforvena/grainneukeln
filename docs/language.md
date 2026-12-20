@@ -342,7 +342,7 @@ option (`'acc' needs a value (acc K1,K2,...)`) in its `bad pat option` note. `cy
 options on `pat`, not standalone operators: `grid 2 | rot 1` is dropped with a note pointing at `pat`
 (`rot is a pat option: pat tresillo rot 1`), likewise `cyc` and `acc`. `pat SPEC rot N` rotates the
 cycle left by N slots, as the removed amc `rot` did, e.g. `grid 1 | pat tresillo rot 1`. `pat SPEC acc K1,K2,...`
-(spaces after commas and surrounding quotes are fine, e.g. `acc 3, -3` or `acc "0, -6"`) scales each hit by its accent in dB (negative is quieter): the map is expanded over the
+(spaces after commas and surrounding quotes are fine, e.g. `acc 3, -3` or `acc "0, -6"`; a bad token is named on its own, `acc 0, -6 extra` says `"extra" is not a dB number`, and two numbers with no comma say `entries need commas between numbers, got "1 2"`) scales each hit by its accent in dB (negative is quieter): the map is expanded over the
 cycle's slots first (slot k takes map entry K[k mod map_len]), then each hit takes its own slot's
 entry, before millisecond rounding. So a map whose length divides every hit's slot spacing can be a
 no-op: `pat tresillo` hits slots 0, 3 and 6 of 8, so `acc 0,-6,-12` picks entry 0 for all three

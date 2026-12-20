@@ -446,9 +446,33 @@ pub fn parse_accents(spec: &str) -> Result<Vec<f64>, String> {
         if tok.is_empty() {
             continue;
         }
-        let v: f64 = tok
-            .parse()
-            .map_err(|_| format!("accent map {raw:?}: {tok:?} is not a dB number"))?;
+        let v: f64 = match tok.parse() {
+            Ok(v) => v,
+            Err(_) => {
+                // `acc 0, -6 extra` and `acc 1 2`: a token with a space is either an extra
+                // word after valid numbers (`extra`) or numbers missing their comma.
+                let pieces: Vec<&str> = tok.split_whitespace().collect();
+                if pieces.len() > 1 {
+                    if let Some(bad) = pieces
+                        .iter()
+                        .find(|p| !p.parse::<f64>().is_ok_and(|v| v.is_finite()))
+                    {
+                        if bad.parse::<f64>().is_ok_and(|v| !v.is_finite()) {
+                            return Err(format!(
+                                "accent map {raw:?}: {bad:?} is not a finite dB number"
+                            ));
+                        }
+                        return Err(format!(
+                            "accent map {raw:?}: {bad:?} is not a dB number (acc K1,K2,...)"
+                        ));
+                    }
+                    return Err(format!(
+                        "accent map {raw:?}: entries need commas between numbers, got {tok:?} (acc 0,-6)"
+                    ));
+                }
+                return Err(format!("accent map {raw:?}: {tok:?} is not a dB number"));
+            }
+        };
         if !v.is_finite() {
             return Err(format!(
                 "accent map {raw:?}: {tok:?} is not a finite dB number"
@@ -624,5 +648,11 @@ mod tests {
         assert!(resolve_pattern("x..x", Some(f64::NAN), 0, None).is_err());
         assert!(resolve_pattern("x..x", Some(f64::INFINITY), 0, None).is_err());
         assert_eq!(parse_accents("0,-9,-5").unwrap(), [0.0, -9.0, -5.0]);
+        assert!(parse_accents("0, -6 extra")
+            .unwrap_err()
+            .contains("\"extra\" is not a dB number"));
+        assert!(parse_accents("1 2")
+            .unwrap_err()
+            .contains("entries need commas between numbers"));
     }
 }

@@ -3895,7 +3895,14 @@ mod tests {
                 "'cyc' takes a number, got 'abc'",
             ),
             ("grid 1 | pat bembe acc \"\"", "empty accent map"),
-            ("grid 1 | pat bembe acc 0, -6 extra", "is not a dB number"),
+            (
+                "grid 1 | pat bembe acc 0, -6 extra",
+                "\"extra\" is not a dB number",
+            ),
+            (
+                "grid 1 | pat bembe acc 1 2",
+                "entries need commas between numbers",
+            ),
             (
                 "grid 1 | pat tresillo rot 1 2",
                 "'rot' takes one value, got extra word '2'",
