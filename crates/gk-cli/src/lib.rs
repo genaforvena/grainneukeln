@@ -16,6 +16,26 @@ pub fn which_on_path(binary: &str) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Quote a word for a copy-pasteable shell command. Plain paths stay bare (`song.wav`); a word
+/// with a space, quote or shell metacharacter is single-quoted with `'` as `'\''` (novice
+/// PROGRAM #2847: the needs-a-script hint printed `my song.wav` bare, so the suggested command
+/// split the source in two when copied).
+pub fn shell_arg(word: &str) -> String {
+    let safe = !word.is_empty()
+        && word.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'_' | b'-' | b'.' | b'/' | b':' | b'@' | b'%' | b'+' | b',' | b'=' | b'~'
+                )
+        });
+    if safe {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
 /// A word that failed integer parsing but looks like one: `Some(true)` for an all-digit word
 /// with a leading `-` (or `+`), `None` for anything else (letters, empty, fractional).
 pub fn integer_word_negative(v: &str) -> Option<bool> {

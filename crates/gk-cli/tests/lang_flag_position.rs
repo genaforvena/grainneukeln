@@ -584,6 +584,25 @@ fn script_without_e_names_the_real_command() {
             && err.contains("gk -e 'grid 2 | pick random' song.wav out.wav"),
         "{err}"
     );
+    // Paths with spaces are shell-quoted so the printed command runs when copied verbatim
+    // (novice PROGRAM #2847).
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["my song.wav", "my out.wav"])
+        .output()
+        .expect("run the CLI");
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("gk -e 'grid 2 | pick random' 'my song.wav' 'my out.wav'"),
+        "{err}"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["grid 2", "my out.wav"])
+        .output()
+        .expect("run the CLI");
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("gk -e 'grid 2' SOURCE 'my out.wav'"), "{err}");
 }
 
 #[test]

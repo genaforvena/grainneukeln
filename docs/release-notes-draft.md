@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Suggested commands shell-quote paths with spaces and shell metacharacters:** `gk "my song.wav"
+  sp2.wav` used to say `Write gk -e 'grid 2 | pick random' my song.wav sp2.wav`, and copying that
+  command split the source in two and failed with `unexpected extra word after OUT`; it now prints
+  `gk -e 'grid 2 | pick random' 'my song.wav' sp2.wav`, which runs as printed. The missing-SOURCE
+  and missing-`-e` hints quote their path words the same way, while plain paths stay bare. Test
+  `script_without_e_names_the_real_command` (`crates/gk-cli/tests/lang_flag_position.rs`);
+  `docs/language.md` says so.
+
 - **A `band` note names the first real mistake:** `band raw nan`, `band raw 1e400`,
   `band 200 3000 nan` and `band 200 3000 1e400` used to say `band must be two finite
   frequencies in Hz with low < high, got '<word>'`, blaming an extra word instead of the

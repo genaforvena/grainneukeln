@@ -334,12 +334,13 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             let command = if mode == "-e" {
                 format!("gk -e '{}'", positional[0])
             } else {
-                format!("gk run {}", positional[0])
+                format!("gk run {}", crate::shell_arg(&positional[0]))
             };
             if let Some(src) = positional.get(1) {
                 eprintln!(
                     "{command} SOURCE is missing OUT.wav: name the audio output file after SOURCE:\n  \
-                     {command} {src} out.wav"
+                     {command} {} out.wav",
+                    crate::shell_arg(src)
                 );
             } else {
                 eprintln!(

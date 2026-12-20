@@ -529,7 +529,11 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         if src == "-" || !src.starts_with('-') {
             if pos.len() >= 3 && looks_like_script(src) {
                 let script = src;
-                let rest = pos[1..].join(" ");
+                let rest = pos[1..]
+                    .iter()
+                    .map(|w| gk_cli::shell_arg(w))
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 eprintln!(
                     "gk {script} {rest} is missing -e before the script:\n  \
                      gk -e '{script}' {rest}\n\
@@ -551,13 +555,16 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 // not a script to fill in.
                 eprintln!(
                     "gk {src} {dest} is missing SOURCE: name the audio file or URL before OUT.wav:\n  \
-                     gk -e '{src}' SOURCE {dest}\n\
-                     (or see docs/language.md for every operator)"
+                     gk -e '{src}' SOURCE {}\n\
+                     (or see docs/language.md for every operator)",
+                    gk_cli::shell_arg(dest)
                 );
             } else {
                 eprintln!(
                     "gk {src} {dest} needs a script: a scriptless render was the amc command line, removed 2026-12-16.\n\
-                     Write gk -e 'grid 2 | pick random' {src} {dest}, or see docs/language.md for every operator"
+                     Write gk -e 'grid 2 | pick random' {} {}, or see docs/language.md for every operator",
+                    gk_cli::shell_arg(src),
+                    gk_cli::shell_arg(dest)
                 );
             }
             return ExitCode::from(2);
