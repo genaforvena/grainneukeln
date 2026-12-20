@@ -286,6 +286,12 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // `--list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
     if opts.list_inputs {
+        // An empty `--dump-grains` value is refused like in the other forms (`gk lib` does the
+        // same at its parser) instead of silently listing over the bad option.
+        if opts.dump_grains.as_deref() == Some("") {
+            eprintln!("--dump-grains needs a PATH");
+            return ExitCode::from(2);
+        }
         // `--list-inputs` may be given with or without the command's SOURCE/OUT words, before or
         // after the command word, but words past OUT are still refused (like `gk lib` above)
         // instead of silently listing over them.

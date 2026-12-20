@@ -1152,6 +1152,35 @@ fn list_inputs_refuses_extra_words_past_out_in_every_command_form() {
             "{args:?}: no listing on the refusal: {stdout}"
         );
     }
+    // An empty --dump-grains value is refused before the listing, not ignored.
+    for args in [
+        ["--list-inputs", "--dump-grains", ""].as_slice(),
+        ["--list-inputs", "--dump-grains="].as_slice(),
+        ["--list-inputs", "--dump-grains", "", "--record", "1"].as_slice(),
+        [
+            "--list-inputs",
+            "--dump-grains",
+            "",
+            "-e",
+            "grid 1",
+            fixture,
+            out_s.as_str(),
+        ]
+        .as_slice(),
+    ] {
+        let got = run(args);
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let stdout = String::from_utf8_lossy(&got.stdout);
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            err.contains("--dump-grains needs a PATH"),
+            "{args:?}: {err}"
+        );
+        assert!(
+            !stdout.contains("capture backends"),
+            "{args:?}: no listing on the refusal: {stdout}"
+        );
+    }
     // Valid forms still list: no positionals or the full SOURCE/OUT pair for each command.
     for args in [
         ["--list-inputs"].as_slice(),
