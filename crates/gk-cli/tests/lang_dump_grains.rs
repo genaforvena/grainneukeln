@@ -502,6 +502,48 @@ fn a_dangling_grain_log_symlink_to_the_output_is_refused() {
 }
 
 #[test]
+fn dump_grains_folder_must_not_change_a_missing_out_name() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-missing-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    // OUT `take` is missing when gk starts, so its outputs are `take.wav`/`take.mp3`; the grain
+    // log is inside a folder of the same name, and staging that log must not create `take` before
+    // the output names are chosen (which used to make the log replace `take/out.wav`).
+    let out = dir.join("take");
+    let log = dir.join("take/out.wav");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{err}");
+    let wav = dir.join("take.wav");
+    let bytes = std::fs::read(&wav).expect("the audio is written to take.wav");
+    assert_eq!(
+        &bytes[..4],
+        b"RIFF",
+        "take.wav is the WAV, not the grain log"
+    );
+    assert!(dir.join("take.mp3").is_file(), "take.mp3 is written");
+    let text = std::fs::read_to_string(&log).expect("the grain log is written");
+    assert!(text.lines().all(|l| l.split(' ').count() == 3), "{text}");
+    assert!(
+        !dir.join("take/out.mp3").exists(),
+        "the dump folder must not turn OUT into a folder"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn dump_grains_inline_value_is_accepted() {
     let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir: PathBuf =

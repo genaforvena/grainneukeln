@@ -1208,11 +1208,17 @@ pub(crate) fn write_wav_mp3_and_dump(
     grains: usize,
     dump: Option<(&Path, String)>,
 ) -> Result<(PathBuf, String), (u8, String)> {
+    // Resolve the output names before staging the grain log: staging creates the log's
+    // missing parent folder, and if that folder is also OUT (`OUT take --dump-grains
+    // take/out.wav` with `take` missing) resolving afterwards sees a directory and flips the
+    // audio from `take.wav`/`take.mp3` to `take/out.wav`/`take/out.mp3`, after the conflict
+    // check compared the dump against the first pair, so the grain log replaces the WAV.
+    let (wav_path, mp3_path) = output_paths(out);
     let staged_log = match dump {
         Some((path, ref content)) => Some((path, stage_grain_log(path, content)?)),
         None => None,
     };
-    let (wav, summary) = match write_wav_mp3(out, audio, grains) {
+    let (wav, summary) = match write_wav_mp3(&wav_path, &mp3_path, audio, grains) {
         Ok(x) => x,
         Err(e) => {
             if let Some((_, tmp)) = &staged_log {
@@ -1347,11 +1353,11 @@ fn stage_grain_log(path: &Path, content: &str) -> Result<PathBuf, (u8, String)> 
 }
 
 pub(crate) fn write_wav_mp3(
-    out: &Path,
+    wav: &Path,
+    mp3: &Path,
     mut audio: Audio,
     grains: usize,
 ) -> Result<(PathBuf, String), (u8, String)> {
-    let (wav, mp3) = output_paths(out);
     for s in audio.samples.iter_mut() {
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
     }
@@ -1374,7 +1380,7 @@ pub(crate) fn write_wav_mp3(
             return Err((3, format!("UNKNOWN: cannot write {}: {why}", wav.display())));
         }
     }
-    for target in [&wav, &mp3] {
+    for target in [wav, mp3] {
         if target.is_dir() {
             return Err((
                 3,
@@ -1388,8 +1394,8 @@ pub(crate) fn write_wav_mp3(
     }
     // Stage both files beside the targets, then put them in place only after both encodings and
     // writes succeeded: a blocked MP3 target names the MP3 and leaves no fresh WAV behind.
-    let tmp_wav = temp_sibling(&wav);
-    let tmp_mp3 = temp_sibling(&mp3);
+    let tmp_wav = temp_sibling(wav);
+    let tmp_mp3 = temp_sibling(mp3);
     if let Err(e) = File::create(&tmp_wav)
         .map_err(gk_audio::AudioError::Io)
         .and_then(|f| gk_audio::encode_wav_i16(BufWriter::new(f), &audio))
@@ -1422,7 +1428,7 @@ pub(crate) fn write_wav_mp3(
             ),
         ));
     }
-    if let Err((target, e)) = install_audio_pair(&tmp_mp3, &mp3, &tmp_wav, &wav) {
+    if let Err((target, e)) = install_audio_pair(&tmp_mp3, mp3, &tmp_wav, wav) {
         return Err((
             3,
             format!(
@@ -1440,7 +1446,7 @@ pub(crate) fn write_wav_mp3(
         audio.frames(),
         audio.sample_rate
     );
-    Ok((wav, summary))
+    Ok((wav.to_path_buf(), summary))
 }
 
 /// Put the staged MP3 and WAV in place, or neither. Existing targets are moved aside before
