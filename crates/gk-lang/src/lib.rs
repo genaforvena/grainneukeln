@@ -2791,6 +2791,31 @@ fn mute_argument_note(args: &[String]) -> String {
     }
 }
 
+/// Note for a `gain`/`stretch`/`speed` argument that `parse_factor` rejected: a non-finite number
+/// keeps its `finite value > 0` wording, a finite number at or below 0 says `above 0` with the
+/// value, and a non-number or extra word keeps the generic form note.
+fn positive_factor_argument_note(
+    op: &str,
+    args: &[String],
+    examples: &str,
+    noun: &str,
+    unchanged: &str,
+) -> String {
+    let generic = || format!("{op} takes one positive {noun} ({examples}); {unchanged}");
+    match args {
+        [word] => {
+            if let Some(word) = non_finite_number(word) {
+                format!("{op} must be a finite value > 0, got '{word}' ({examples}); {unchanged}")
+            } else if word.parse::<f64>().is_ok() {
+                format!("{op} must be above 0, got {word} ({examples}); {unchanged}")
+            } else {
+                generic()
+            }
+        }
+        _ => generic(),
+    }
+}
+
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
 /// silently. `None` when the arguments are fine (or there are none to check).
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
@@ -2815,12 +2840,14 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             if parse_factor(args).is_some() {
                 "speed rounds to 0 thousandths (the smallest is 0.0005); the speeds are unchanged"
                     .into()
-            } else if let Some(word) = if args.len() == 1 { non_finite_word(args) } else { None } {
-                format!(
-                    "speed must be a finite value > 0, got '{word}' (e.g. speed 0.9); the speeds are unchanged"
-                )
             } else {
-                "speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged".into()
+                positive_factor_argument_note(
+                    "speed",
+                    args,
+                    "e.g. speed 0.9",
+                    "ratio",
+                    "the speeds are unchanged",
+                )
             },
         ),
         "mirror" | "snap" if !args.is_empty() => {
@@ -2849,15 +2876,13 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         ),
         "poly" if poly_counts(args).is_none() => Some(poly_argument_note(args)),
         "mute" if mute_beats(args).is_none() => Some(mute_argument_note(args)),
-        "stretch" if parse_factor(args).is_none() => Some(
-            match if args.len() == 1 { non_finite_word(args) } else { None } {
-                Some(word) => format!(
-                    "stretch must be a finite value > 0, got '{word}' (e.g. stretch 0.5 or stretch 2); the length is unchanged"
-                ),
-                None => "stretch takes one positive ratio (e.g. stretch 0.5 or stretch 2); the length is unchanged"
-                    .into(),
-            },
-        ),
+        "stretch" if parse_factor(args).is_none() => Some(positive_factor_argument_note(
+            "stretch",
+            args,
+            "e.g. stretch 0.5 or stretch 2",
+            "ratio",
+            "the length is unchanged",
+        )),
         "mix" if mix_script(args).is_none() => Some(match nested_inner_mix(args) {
             // The outer mix is fine; the quoted script holds another one. The note names the inner
             // statement (see the call site), or it reads as if the outer mix were malformed.
@@ -2873,15 +2898,13 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                     .into(),
             },
         ),
-        "gain" if parse_factor(args).is_none() => Some(
-            match if args.len() == 1 { non_finite_word(args) } else { None } {
-                Some(word) => format!(
-                    "gain must be a finite value > 0, got '{word}' (e.g. gain 0.5 or gain 2); the gains are unchanged"
-                ),
-                None => "gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged"
-                    .into(),
-            },
-        ),
+        "gain" if parse_factor(args).is_none() => Some(positive_factor_argument_note(
+            "gain",
+            args,
+            "e.g. gain 0.5 or gain 2",
+            "number",
+            "the gains are unchanged",
+        )),
         _ => None,
     }
 }
@@ -4135,7 +4158,7 @@ mod tests {
         assert_eq!(
             notes,
             [
-                "statement 2's inner mix: 'speed 0' (statement 2): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)"
+                "statement 2's inner mix: 'speed 0' (statement 2): speed must be above 0, got 0 (e.g. speed 0.9); the speeds are unchanged (dropped)"
             ]
         );
     }
@@ -5884,10 +5907,28 @@ mod tests {
                 "'backwards 2' (statement 2): backwards must be a probability 0..1, got 2 (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'backwards 1.5' (statement 3): backwards must be a probability 0..1, got 1.5 (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'backwards x' (statement 4): backwards takes a probability 0..1 (e.g. backwards 0.5); the grains are unchanged (dropped)",
-                "'ss 0' (statement 5): speed takes one positive ratio (e.g. speed 0.9); the speeds are unchanged (dropped)",
+                "'ss 0' (statement 5): speed must be above 0, got 0 (e.g. speed 0.9); the speeds are unchanged (dropped)",
                 "'mirror 3' (statement 6): mirror takes no argument; the list is unchanged (dropped)",
             ]
         );
+        // Zero or negative gain/stretch/speed name the value instead of only the form.
+        for (script, expected) in [
+            (
+                "gain 0",
+                "'gain 0' (statement 1): gain must be above 0, got 0 (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+            ),
+            (
+                "stretch -1",
+                "'stretch -1' (statement 1): stretch must be above 0, got -1 (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+            ),
+            (
+                "speed 0",
+                "'speed 0' (statement 1): speed must be above 0, got 0 (e.g. speed 0.9); the speeds are unchanged (dropped)",
+            ),
+        ] {
+            let s = parse(script);
+            assert_eq!(s.notes, [expected], "{script}");
+        }
     }
 
     #[test]
@@ -5905,7 +5946,7 @@ mod tests {
                 "'backwards 1e400' (statement 5): backwards must be a finite probability 0..1, got '1e400' (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'band 1e400 3000' (statement 6): band must be two finite frequencies in Hz with low < high, got '1e400' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
                 "'gain abc' (statement 7): gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
-                "'gain 0' (statement 8): gain takes one positive number (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
+                "'gain 0' (statement 8): gain must be above 0, got 0 (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
             ]
         );
     }
