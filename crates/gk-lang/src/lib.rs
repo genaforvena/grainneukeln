@@ -2704,6 +2704,47 @@ fn poly_argument_note(args: &[String]) -> String {
     "poly takes up to 64 streams of counts 1 to 1024 joined by against (poly 4 against 3); the list is unchanged".into()
 }
 
+/// Why `mute`'s beat list is unusable. A non-finite token keeps its wording; otherwise the first
+/// bad beat is named with why (empty list, below 1, or not a whole number), so `mute 0` says
+/// beats start at 1 and `mute 1.5` says whole numbers instead of only printing the form note.
+/// Called only when `mute_beats(args)` is `None`.
+fn mute_argument_note(args: &[String]) -> String {
+    if let Some(word) = args
+        .iter()
+        .flat_map(|a| a.split(','))
+        .find(|part| non_finite_number(part).is_some())
+    {
+        return format!(
+            "mute beats must be finite whole numbers, got '{word}' (mute 2 or mute 2,4); the list is unchanged"
+        );
+    }
+    let mut seen = false;
+    for part in args.iter().flat_map(|a| a.split(',')) {
+        if part.is_empty() {
+            continue;
+        }
+        seen = true;
+        match part.parse::<i64>() {
+            Ok(k) if k < 1 => {
+                return format!(
+                    "mute beats start at 1, got {k} (mute 1 or mute 2,4); the list is unchanged"
+                );
+            }
+            Ok(_) => {}
+            Err(_) => {
+                return format!(
+                    "mute beats must be whole numbers, got '{part}' (mute 2 or mute 2,4); the list is unchanged"
+                );
+            }
+        }
+    }
+    if seen {
+        "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into()
+    } else {
+        "mute needs at least one beat number (mute 2 or mute 2,4); the list is unchanged".into()
+    }
+}
+
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
 /// silently. `None` when the arguments are fine (or there are none to check).
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
@@ -2754,18 +2795,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
                 .into(),
         ),
         "poly" if poly_counts(args).is_none() => Some(poly_argument_note(args)),
-        "mute" if mute_beats(args).is_none() => Some(
-            match args
-                .iter()
-                .flat_map(|a| a.split(','))
-                .find(|part| non_finite_number(part).is_some())
-            {
-                Some(word) => format!(
-                    "mute beats must be finite whole numbers, got '{word}' (mute 2 or mute 2,4); the list is unchanged"
-                ),
-                None => "mute takes beat numbers (mute 2 or mute 2,4); the list is unchanged".into(),
-            },
-        ),
+        "mute" if mute_beats(args).is_none() => Some(mute_argument_note(args)),
         "stretch" if parse_factor(args).is_none() => Some(
             match if args.len() == 1 { non_finite_word(args) } else { None } {
                 Some(word) => format!(
@@ -5802,6 +5832,22 @@ mod tests {
                 "'slice /1e400' (statement 8): slice /N needs N as a positive finite whole number, got '1e400' (try slice /4); the slice is unchanged (dropped)",
                 "'slice 250 env inf' (statement 9): env is 0-50; you wrote inf (try env 8); the slice is unchanged (dropped)",
                 "'seed 1e400' (statement 10): seed must be a finite non-negative whole number, got '1e400' (e.g. seed 7); the seed is unchanged (dropped)",
+            ]
+        );
+    }
+
+    #[test]
+    fn mute_bad_beat_values_are_named_with_the_1_based_rule() {
+        let s = parse("grid 1 | mute 0 | mute -1 | mute 1.5 | mute 2,x | mute ,");
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'mute 0' (statement 2): mute beats start at 1, got 0 (mute 1 or mute 2,4); the list is unchanged (dropped)",
+                "'mute -1' (statement 3): mute beats start at 1, got -1 (mute 1 or mute 2,4); the list is unchanged (dropped)",
+                "'mute 1.5' (statement 4): mute beats must be whole numbers, got '1.5' (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute 2,x' (statement 5): mute beats must be whole numbers, got 'x' (mute 2 or mute 2,4); the list is unchanged (dropped)",
+                "'mute ,' (statement 6): mute needs at least one beat number (mute 2 or mute 2,4); the list is unchanged (dropped)",
             ]
         );
     }
