@@ -597,7 +597,7 @@ on purpose).
 
 ## Examples
 
-1. Default automix (today's `amc` with no flags):
+1. Default automix (the removed `amc` with no flags; its script form):
    `slice *1 | grid 2 | pick random` (a grain is one beat, docs/language.md `l`; `/2` is half a beat, not the default)
 2. Euclidean tresillo, 8 slots, grains of a quarter beat:
    `slice /4 | grid 1 | euclid 3 8`
@@ -626,7 +626,7 @@ The bot presets come from `~/gk-bot/bot.py` STYLES (the Telegram buttons; `rn` i
 maps typed presets and legacy amc-style tokens to gk script statements, and the bot runs those scripts through
 `gk -e`. The table maps the old flags to their script form.
 
-| today | script (sketch) | notes |
+| old `amc` flag | script (sketch) | notes |
 |---|---|---|
 | `amc` (default, `rw`, bot `rw`) | `slice *1 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). `*1` is the real default (`l` is 1 beat, docs/language.md): `slice /2` was wrong here (hash check below). |
 | bot `hs`: `l /2 ss 0.9 s 0.85` | `slice /2 \| grid 2 \| speed 0.9 \| stretch 0.85` | direct (`ss` in the bot flag is written `speed` here). |
