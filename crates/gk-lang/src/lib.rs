@@ -2816,6 +2816,33 @@ fn positive_factor_argument_note(
     }
 }
 
+/// Note for a `band` argument pair that `parse_band` rejected: a non-finite word keeps its
+/// wording, a non-positive frequency says so with the value, and a reversed pair says `low <
+/// high` with the values; anything else keeps the generic form note.
+fn band_argument_note(args: &[String]) -> String {
+    if let Some(word) = non_finite_word(args) {
+        return format!(
+            "band must be two finite frequencies in Hz with low < high, got '{word}' (band 200 3000), or raw to turn it off; the band is unchanged"
+        );
+    }
+    if let [low, high] = args {
+        if let (Ok(l), Ok(h)) = (low.parse::<f64>(), high.parse::<f64>()) {
+            if l <= 0.0 || h <= 0.0 {
+                let bad = if l <= 0.0 { low } else { high };
+                return format!(
+                    "band frequencies must be above 0 Hz, got {bad} (band 200 3000), or raw to turn it off; the band is unchanged"
+                );
+            }
+            if l >= h {
+                return format!(
+                    "band needs low < high, got {low} {high} (band 200 3000), or raw to turn it off; the band is unchanged"
+                );
+            }
+        }
+    }
+    "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged".into()
+}
+
 /// Why a statement's arguments are unusable, for the statements that would otherwise do nothing
 /// silently. `None` when the arguments are fine (or there are none to check).
 fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
@@ -2889,15 +2916,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             Some(_) => "the script inside mix contains another mix; a mix cannot be nested (write the inner part without mix, e.g. grid 1 | pat bembe); the list is unchanged".to_string(),
             None => "mix takes one quoted script (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string(),
         }),
-        "band" if parse_band(args).is_none() => Some(
-            match non_finite_word(args) {
-                Some(word) => format!(
-                    "band must be two finite frequencies in Hz with low < high, got '{word}' (band 200 3000), or raw to turn it off; the band is unchanged"
-                ),
-                None => "band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged"
-                    .into(),
-            },
-        ),
+        "band" if parse_band(args).is_none() => Some(band_argument_note(args)),
         "gain" if parse_factor(args).is_none() => Some(positive_factor_argument_note(
             "gain",
             args,
@@ -5924,6 +5943,23 @@ mod tests {
             (
                 "speed 0",
                 "'speed 0' (statement 1): speed must be above 0, got 0 (e.g. speed 0.9); the speeds are unchanged (dropped)",
+            ),
+        ] {
+            let s = parse(script);
+            assert_eq!(s.notes, [expected], "{script}");
+        }
+        for (script, expected) in [
+            (
+                "band 0 3000",
+                "'band 0 3000' (statement 1): band frequencies must be above 0 Hz, got 0 (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band 3000 200",
+                "'band 3000 200' (statement 1): band needs low < high, got 3000 200 (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
+            ),
+            (
+                "band 200",
+                "'band 200' (statement 1): band takes two frequencies in Hz with low < high (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",
             ),
         ] {
             let s = parse(script);
