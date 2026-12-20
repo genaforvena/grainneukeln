@@ -2613,6 +2613,29 @@ fn slice_argument_note(args: &[String]) -> String {
     if let Some(note) = slice_relative_note(args) {
         return note;
     }
+    // Extra words after a valid slice setting (`slice 250 foo`, `slice /2 40`,
+    // `slice 250 env 8 foo`) name the extra word and the valid prefix to keep; a malformed
+    // env or length before extra words keeps naming the first bad word.
+    if args.len() > 3 && args[1] == "env" {
+        if parse_slice(&args[..3], 1000.0).is_some() {
+            let kept = args[..3].join(" ");
+            return format!(
+                "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8), got extra word '{}' (write slice {kept}); the slice is unchanged",
+                args[3]
+            );
+        }
+        return slice_argument_note(&args[..3]);
+    }
+    if args.len() > 1 {
+        if parse_slice(&args[..1], 1000.0).is_some() {
+            let kept = args[..1].join(" ");
+            return format!(
+                "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8), got extra word '{}' (write slice {kept}); the slice is unchanged",
+                args[1]
+            );
+        }
+        return slice_argument_note(&args[..1]);
+    }
     "slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8); the slice is unchanged"
         .into()
 }
@@ -5492,6 +5515,36 @@ mod tests {
                 s.notes
             );
         }
+    }
+
+    #[test]
+    fn slice_extra_words_are_named() {
+        let s = parse("grid 2 | slice 250 foo");
+        assert_eq!(
+            s.notes,
+            ["'slice 250 foo' (statement 2): slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8), got extra word 'foo' (write slice 250); the slice is unchanged (dropped)"]
+        );
+        assert_eq!(s.statements.len(), 1, "only grid runs");
+        let s = parse("grid 2 | slice /2 40");
+        assert_eq!(
+            s.notes,
+            ["'slice /2 40' (statement 2): slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8), got extra word '40' (write slice /2); the slice is unchanged (dropped)"]
+        );
+        let s = parse("grid 2 | slice 250 env 8 foo");
+        assert_eq!(
+            s.notes,
+            ["'slice 250 env 8 foo' (statement 2): slice takes a length in ms (slice 250), or /N or *N beats (slice /4), with an optional env PCT 0-50 (slice 250 env 8), got extra word 'foo' (write slice 250 env 8); the slice is unchanged (dropped)"]
+        );
+        let s = parse("slice abc foo");
+        assert_eq!(
+            s.notes,
+            ["'slice abc foo' (statement 1): slice length must be a whole number of ms, got 'abc' (e.g. slice 250); the slice is unchanged (dropped)"]
+        );
+        let s = parse("slice 250 env abc foo");
+        assert_eq!(
+            s.notes,
+            ["'slice 250 env abc foo' (statement 1): env takes a whole number 0-50, got 'abc' (try env 8); the slice is unchanged (dropped)"]
+        );
     }
 
     #[test]

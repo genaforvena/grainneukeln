@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Extra `slice` words are named:** `slice 250 foo`, `slice /2 40` and `slice 250 env 8 foo` used to fall back to the generic `slice takes a length in ms...` form note; they now say `slice takes a length in ms ..., got extra word 'foo' (write slice 250)`, while `slice abc foo` and `slice 250 env abc foo` name the first bad length or env value. Test `slice_extra_words_are_named` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **Standalone `pat` option words point at `pat`:** `grid 2 | rot 1` used to be dropped with only `did you mean 'pat'?` (and `grid 2 | cyc 2` with no hint at all) although `cyc` and `rot` are `pat` options listed in the docs; standalone `cyc`, `rot` and `acc` now say `cyc is a pat option: pat tresillo cyc 2` (or `pat tresillo rot 1`, `pat tresillo acc 3,-3`). Test `standalone_pat_option_words_point_at_pat` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
 
 - **Bad or extra `grid` words are named:** `grid 1 foo` and `grid 2 3` used to say `grid takes one number of beats and an optional fill (you wrote 2 words)`, and `grid abc foo` fell back to that same form note; they now say `grid takes one number of beats and an optional fill, got extra word 'foo'` (or `'3'`), and `grid abc foo` names `'abc'` (`grid needs a whole number of beats, not 'abc'`). `grid 2 3 fill` names `'3'` and suggests `write grid 2 fill`. Test `bad_euclid_and_grid_arguments_name_the_word_and_one_fix` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.

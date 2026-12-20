@@ -104,7 +104,10 @@ dropped with a note to attach it. The docs do not promise them: write the bare n
 A malformed `slice` (`slice 250%`, `slice 0`, `slice 250 env 200`) is dropped with a note that says the slice is
 unchanged (before this it was dropped silently, novice finding 2026-12-10). Extra words after a complete slice
 followed by another operator (`slice /2 grid 2`) are two statements missing a separator, and the note says to write
-`slice /2 | grid 2` or put them on separate lines; other extra words (`slice 250 foo`) get the ordinary form note.
+`slice /2 | grid 2` or put them on separate lines; other extra words after a valid slice setting
+(`slice 250 foo`, `slice /2 40`, `slice 250 env 8 foo`) name the first extra word and suggest the
+valid rewrite (`write slice 250`), and a bad length or `env` before them still names that word
+(`slice abc foo`, `slice 250 env abc foo`).
 A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clamped to the source's length, so it
 plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
 note. A positive all-digit length too large for a 64-bit integer (e.g. `slice 999999999999999999999999`, with or
