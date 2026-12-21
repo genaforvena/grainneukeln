@@ -756,14 +756,14 @@ maps typed presets and legacy amc-style tokens to gk script statements, and the 
 `gk -e`. The table maps the removed amc flags to their script form (historical: the amc command line was
 removed on 2026-12-16, so the script column is today's command).
 
-| old `amc` flag | script (sketch) | notes |
+| old `amc` flag | script (today's command) | notes |
 |---|---|---|
 | `amc` (default, `rw`, bot `rw`) | `slice *1 \| grid 2 \| pick random` | `w` becomes the `grid` argument; `l` becomes `slice` (and must come before `grid`, or it does not reach the grid grains). `*1` is the real default (`l` is 1 beat, docs/language.md): `slice /2` was wrong here (hash check below). |
 | bot `hs`: `l /2 ss 0.9 s 0.85` | `slice /2 \| grid 2 \| speed 0.9 \| stretch 0.85` | direct (`ss` in the bot flag is written `speed` here). |
-| bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | sketch only: amc's `q` places a grain on every slot (gap fill on by default, `fg`), the script only on the hits (measured, below). |
+| bot `tr`: `m q pat tresillo snap` | `grid 1 \| pat tresillo \| snap` | the removed amc `q` placed a grain on every slot (gap fill on by default, `fg`), the script only on the hits. On `tests/reference/seam2_click_120bpm_22050.wav` the historical amc wrote 94 grains (270244 frames, `--seed 7`), the script 36 (seed 7: sha256 `e9e046cc…`; checked against the current binary 2026-12-21). |
 | bot `bm`: `m q pat bembe snap` | `grid 1 \| pat bembe \| snap` | `bembe` brings its own `cyc`/`acc` (see `pat` above). |
-| `m q ek K en N` | `grid 1 \| euclid K N` | sketch only: the removed amc `q` tiled one cycle per beat and filled the rests; `ek`/`en` become `euclid`. |
-| `m q pat NAME` | `grid 1 \| pat NAME` | sketch only: `pat` uses the pattern's own cycle, amc one cycle per beat. Measured: `amc m q pat tresillo` 16 grains 125 ms apart (every slot), the script 6 (the hits); `grid 1 \| pat tresillo cyc 1` 12. |
+| `m q ek K en N` | `grid 1 \| euclid K N` | the removed amc `q` tiled one cycle per beat and filled the rests; `ek`/`en` become `euclid`. On the click fixture the historical amc `m q ek 3 en 8` wrote 188 grains (267422 frames), `grid 1 \| euclid 3 8 \| snap` 71 (seed 7: sha256 `15b37086…`; checked 2026-12-21). |
+| `m q pat NAME` | `grid 1 \| pat NAME` | `pat` uses the pattern's own 2-beat cycle, amc one cycle per beat. On the click fixture `grid 1 \| pat tresillo` writes 36 grains and `grid 1 \| pat tresillo cyc 1` 71 (both seed 0; checked 2026-12-21). |
 | bot `py`: `m poly pr 4;3` | `grid 1 \| poly 4 against 3` | `pr` ratios map to `poly A against B`; `pr` bands (`:low-high`) are decided out of v1 (oracle, 2026-12-17: one render-wide `band LOW HIGH`, one source per script). |
 | `env P` | `slice LEN env P` | an argument of `slice`, not its own operator. |
 | `rv P` | `backwards P` | draw order: legacy order kept (see Determinism). |
@@ -774,7 +774,7 @@ removed on 2026-12-16, so the script column is today's command).
 | `c` bands, `2:` second source | not in v1 | no `layer`, no `source2` in v1. |
 | `pr` band `4:1-2000` | not in v1 (decided 2026-12-17) | per-stream band and `source2` are out of v1: one render-wide `band LOW HIGH` (last wins, `band raw` clears it, shared with `mix`), one source per script; `gk lib --band` covers repeated-band renders. |
 
-The `amc` default is not the sketch's length: on `tests/reference/seam2_click_120bpm_22050.wav` `amc` writes 213655 frames (19 grains) while `slice *1 | grid 2 | pick random` writes 264600 frames (12 grains), so the sketch differs in length on purpose: the script expresses the hits, not the sliding window (a row marked sketch is not a byte-for-byte equivalent). `rw` slides a window over the grid and fills one beat of output per step (crates/gk-grains/src/lib.rs `plan_rw_core`), which `slice`, `grid` and `pick random` do not express.
+The `amc` default is not the script's length: on `tests/reference/seam2_click_120bpm_22050.wav` `amc` writes 213655 frames (19 grains) while `slice *1 | grid 2 | pick random` writes 264600 frames (12 grains), so the script differs in length on purpose: the script expresses the hits, not the sliding window (a row with a measured difference is not a byte-for-byte equivalent). `rw` slides a window over the grid and fills one beat of output per step (crates/gk-grains/src/lib.rs `plan_rw_core`), which `slice`, `grid` and `pick random` do not express.
 
 **Hash check (porter, 2026-12-12, debug gk built 02:14Z from d1810f1, seed 7, on `tests/reference/seam2_click_120bpm_22050.wav`, 22050 Hz).** No row is byte-identical:
 
