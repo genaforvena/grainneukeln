@@ -4,6 +4,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **ADTS AAC (`.aac`) sources decode instead of being refused:** `gk -e 'grid 1' take.aac out.wav`
+  exited 2 with `unsupported audio: source extension 'aac'` although `gk-query::AUDIO_EXTS` (so a
+  bare `take.aac` is a local path, not a search) and the browser's file list already include
+  `aac`, and the Python program decoded AAC via pydub/ffmpeg. `read_source` and
+  `read_audio_bytes` now route `aac` to symphonia's ADTS reader (`read_aac`), the same pure-Rust
+  decoder already enabled for AAC in M4A; F1.aac (transcoded from `tests/reference/decode/F1.flac`
+  with `ffmpeg -c:a aac -b:a 96k -f adts`) decodes to 71680 frames at 22050 Hz (70 AAC frames of
+  1024 samples, the same count ffmpeg gives; ADTS carries no edit list to trim) and renders like
+  the other F1 encodings. Tests `aac_extension_decodes_adts_aac_from_path_and_bytes` (`crates/gk-audio`)
+  and the `F1.aac` case in `every_documented_source_format_renders_through_the_script_cli`
+  (`crates/gk-cli/tests/source_formats.rs`); README, `docs/language.md`, `gk --help` and the
+  browser page list AAC.
+
 - **`.opus` and `.oga` sources decode as Ogg (Opus/Vorbis) instead of being refused:** a standard
   Ogg Opus file named `take.opus` (or `take.oga`) exited 2 with `unsupported audio: source
   extension 'opus'` although README lists OGG (Vorbis or Opus) as an accepted source and the

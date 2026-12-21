@@ -3,7 +3,7 @@ name = "gk-audio"
 version = "0.0.1"
 edition = "2021"
 license = "CC0-1.0"
-description = "Audio input and output for gk: WAV, MP3, OGG, FLAC, M4A and WebM decoding, WAV encoding and MP3 export."
+description = "Audio input and output for gk: WAV, MP3, OGG, FLAC, M4A, AAC and WebM decoding, WAV encoding and MP3 export."
 
 [features]
 # mp3 export (LAME, C). Off by default so a wasm build (gk-web) can depend on this crate without a C
@@ -12,7 +12,7 @@ mp3-encode = ["dep:mp3lame-encoder"]
 
 [dependencies]
 hound = "3.5"
-# Pure Rust. Reason: in-process decoding of MP3, OGG, FLAC, M4A and WebM/AAC without external tools.
+# Pure Rust. Reason: in-process decoding of MP3, OGG, FLAC, M4A, ADTS AAC and WebM without external tools.
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "isomp4", "aac", "alac", "mkv"] }
 symphonia-opus = "0.1.3"
 # LAME (C, compiled in by cc, statically linked): the single C exception, owner decision 2026-12-07

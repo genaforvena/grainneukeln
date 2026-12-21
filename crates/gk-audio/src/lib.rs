@@ -677,8 +677,8 @@ pub fn decode_symphonia(
 }
 
 /// Decode a source file by its extension, as the Python program accepts them (pydub via ffmpeg): wav, mp3,
-/// ogg (`.ogg`, `.oga`, `.opus` — Ogg Vorbis or Ogg Opus), flac, m4a and webm. Other extensions are
-/// `Unsupported`, not guessed from content.
+/// ogg (`.ogg`, `.oga`, `.opus` — Ogg Vorbis or Ogg Opus), flac, m4a, aac (ADTS native AAC) and webm.
+/// Other extensions are `Unsupported`, not guessed from content.
 pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let path = path.as_ref();
     let ext = path
@@ -704,6 +704,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         "ogg" | "oga" | "opus" => read_ogg(path),
         "flac" => read_flac(path),
         "m4a" => read_m4a(path),
+        "aac" => read_aac(path),
         "webm" => read_webm(path),
         other => Err(AudioError::Unsupported(format!(
             "source extension '{other}'"
@@ -712,7 +713,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 }
 
 /// Decode a source held in memory, the bytes of a file with the same extension rule as
-/// [`read_source`]: wav, mp3, ogg/oga/opus, flac, m4a or webm (the M4A edit list and WebM trims included).
+/// [`read_source`]: wav, mp3, ogg/oga/opus, flac, m4a, aac or webm (the M4A edit list and WebM trims included).
 /// A browser (gk-web) has bytes, not paths, and this keeps one decode rule for both.
 pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioError> {
     if data.is_empty() {
@@ -731,7 +732,9 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             }
             other => other,
         },
-        "mp3" | "flac" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext)),
+        "mp3" | "flac" | "aac" => {
+            decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext))
+        }
         "ogg" | "oga" | "opus" => {
             let mut audio =
                 decode_symphonia(Box::new(std::io::Cursor::new(data.clone())), Some("ogg"))?;
@@ -783,6 +786,12 @@ pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let file = std::fs::File::open(path)?;
     decode_symphonia(Box::new(file), Some("flac"))
+}
+
+/// Decode an ADTS AAC (`.aac`) file from disk.
+pub fn read_aac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let file = std::fs::File::open(path)?;
+    decode_symphonia(Box::new(file), Some("aac"))
 }
 
 /// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia 0.5 ignores the MP4 edit list, so the AAC
@@ -2268,5 +2277,43 @@ mod ogg_opus_tests {
             audio.samples,
             (2..10).map(|i| i as f32).collect::<Vec<f32>>()
         );
+    }
+}
+
+#[cfg(test)]
+mod aac_tests {
+    use super::*;
+
+    #[test]
+    fn aac_extension_decodes_adts_aac_from_path_and_bytes() {
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.aac");
+        let data = std::fs::read(&fixture).expect("read the ADTS AAC fixture");
+        let expected = read_aac(&fixture).expect("the .aac fixture decodes");
+        assert_eq!(expected.sample_rate, 22050);
+        assert_eq!(expected.channels, 1);
+        // 70 AAC frames of 1024 samples; ffmpeg decodes the same ADTS file to 71680 frames (ADTS
+        // carries no encoder-delay metadata to trim, unlike M4A's edit list).
+        assert_eq!(expected.samples.len(), 71680);
+        assert_eq!(
+            read_source(&fixture)
+                .expect("read_source dispatches .aac")
+                .samples,
+            expected.samples
+        );
+        let dir = std::env::temp_dir().join(format!("gk-aac-ext-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let upper = dir.join("take.AAC");
+        std::fs::write(&upper, &data).unwrap();
+        assert_eq!(
+            read_source(&upper).expect(".AAC decodes").samples,
+            expected.samples
+        );
+        for ext in ["aac", "AAC"] {
+            let got = read_audio_bytes(data.clone(), ext).expect("AAC bytes decode");
+            assert_eq!(got.samples.len(), expected.samples.len(), "{ext}");
+            assert_eq!(got.samples, expected.samples, "{ext}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

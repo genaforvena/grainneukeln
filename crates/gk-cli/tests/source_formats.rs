@@ -1,5 +1,5 @@
 //! End-to-end render coverage for the source formats the decoder supports (wav, mp3, ogg, flac,
-//! m4a, webm), through the script CLI (`gk -e`) and `gk lib`. `gk-audio/tests/decode_formats.rs`
+//! m4a, aac, webm), through the script CLI (`gk -e`) and `gk lib`. `gk-audio/tests/decode_formats.rs`
 //! checks decoded samples; this checks a real render from each container, and an 8-bit WAV layout
 //! built by hand so the format set does not depend on ffmpeg being installed.
 
@@ -65,6 +65,7 @@ fn every_documented_source_format_renders_through_the_script_cli() {
         ("F1.ogg", "78387 frames at 22050 Hz"),
         ("F1.flac", "78387 frames at 22050 Hz"),
         ("F1.m4a", "78387 frames at 22050 Hz"),
+        ("F1.aac", "78387 frames at 22050 Hz"),
         ("F1.webm", "170640 frames at 48000 Hz"),
     ];
     for (name, expect) in cases {

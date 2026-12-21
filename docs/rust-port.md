@@ -207,7 +207,7 @@ tolerances and version pins in them still hold.
 - Seam 1 (audio I/O) started 2026-12-06: `crates/gk-audio`. WAV decode and encode
   via `hound`, f32 scaling as `soundfile` (value / 2^(bits-1)). WAV PCM16/24 is bit-identical to
   the oracle's soundfile golden (`tests/reference/rust-oracle`, GREEN). mp3 decode via `symphonia`
-  (pure Rust) is in, with a deterministic error-path test. Decode of mp3, ogg, flac, m4a (AAC or ALAC) and webm
+  (pure Rust) is in, with a deterministic error-path test. Decode of mp3, ogg, flac, m4a (AAC or ALAC), aac (ADTS) and webm
   (Opus) runs on symphonia 0.6.1 with `symphonia-opus` 0.1.3 (pure Rust, MPL-2.0; the only pure-Rust Opus
   decoder that plugs into symphonia that I found). Gapless trims: mp3/flac and ogg Vorbis by symphonia, m4a by the MP4
   `elst` media_time, webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
@@ -640,7 +640,7 @@ load 14.5 s, render 1.3 s, peak RSS 532 MB. The CLI on the same 3-minute source:
 Wasm is slower because wasm32-unknown-unknown has no threads and the module is single-threaded;
 memory is the browser budget risk, so the page warns on long sources.
 
-Update 2026-12-16 (7c7b9a8): the page decodes non-WAV audio (MP3/OGG/FLAC/M4A/opus) and a video file's audio
+Update 2026-12-16 (7c7b9a8): the page decodes non-WAV audio (MP3/OGG/FLAC/M4A/AAC/opus) and a video file's audio
 track in-page (`decodeAudioData` -> WAV16, then the same wasm WAV path); a video source also gets a picture
 preview synced to the edit list and a grain timeline (playback only, no muxed export). "An example" generates
 a fresh script each click (`web/examples.js`) and `web/explain.js` explains each script segment. Chromium-
