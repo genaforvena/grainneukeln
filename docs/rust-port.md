@@ -223,7 +223,9 @@ tolerances and version pins in them still hold.
   not trigger a trim; Ogg Vorbis untouched).
   Chained Ogg files (several physical/logical links concatenated, usually with different serials) decode
   every link and join them in order, trimming Opus per link (`ogg_chain_links`/`decode_ogg_data`;
-  porter 2026-12-21: concatenated Opus links match ffmpeg and twice the single-link samples).
+  porter 2026-12-21, corrected by oracle 2879: concatenated Opus links match ffmpeg's frame count and
+  equal twice the single-link samples; ffmpeg 6.1.1 carries Opus decoder state across chained links,
+  so its second link's samples differ from its own single-link decode; gk's per-link join is clean).
   Chained Vorbis matches twice the single-link samples too; ffmpeg 6.1.1 does not decode chained
   Vorbis cleanly (a 1 s single-page libvorbis link loses its last 128 samples, and two concatenated
   `F1.ogg` links gain 256 samples at the boundary), so its frame count differs from the clean

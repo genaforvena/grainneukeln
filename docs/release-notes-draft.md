@@ -11,8 +11,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   trims each link separately (each Opus link gets its own pre-skip and granule trim), and joins them in
   order as ffmpeg/pydub do. Test `chained_ogg_links_decode_and_trim_per_link` (`crates/gk-audio`):
   two concatenated `F1.ogg` and two `opus_trim.ogg` decode to twice the single-link samples.
-  Chained Opus matches ffmpeg (two 1 s links: 96000 frames, and two distinct-serial copies of
-  `opus_trim.ogg`: 48000 frames). Chained Vorbis matches twice the single-link samples; ffmpeg 6.1.1
+  Chained Opus matches ffmpeg's frame count (two 1 s links: 96000 frames, and two distinct-serial
+  copies of `opus_trim.ogg`: 48000 frames) and equals twice the single-link samples; ffmpeg 6.1.1
+  carries Opus decoder state across chained links, so its second link's samples differ from its
+  single-link decode. Chained Vorbis matches twice the single-link samples; ffmpeg 6.1.1
   decodes chained Vorbis with boundary artifacts (a 1 s single-page libvorbis link loses its last
   128 samples; two concatenated `F1.ogg` links yield 256 extra samples at the boundary), so its
   frame count differs from gk's clean per-link join.
