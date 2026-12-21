@@ -11,7 +11,7 @@
 - **Reading the plant's signals.** `value` is GREEN/RED, `state` only says the observation happened. Check
   `.mishe-tauftauf/signals/NAME.json` field `value`. `checks/signal-coverage.py` (duty `signal-coverage`)
   lists signals with no live producer, no subscriber role or an unattended RED.
-- **Duty paths.** A duty's `{repo}` is the pinned release, not the checkout: `checks/*.py` are copied in by
+- **Duty paths.** A duty's `{repo}` is the pinned release, not the checkout: `checks/*.py` and `checks/*.sh` are copied in by
   `tools/release-sync.sh`, anything else (`tools/`, `docs/`) must be addressed as `{home}/..` (the checkout).
 - **Doctor.** Run it as the unit does (`PYTHONPATH` = the release `src`); without it the main plant's code is
   imported and every unit reads as foreign-generated.

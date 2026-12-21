@@ -164,8 +164,8 @@
     {
       "name": "parity",
       "command": [
-        "{python}",
-        "{home}/../checks/parity.py",
+        "/bin/sh",
+        "{home}/../checks/parity.sh",
         "--matrix",
         "{home}/../docs/parity-matrix.md"
       ],

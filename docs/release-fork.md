@@ -11,7 +11,7 @@ nothing here is read as, or routed to, the main plant:
 | `arm.py` | `TIMER_UNIT = "gk-next-due"` |
 | `release_promotion.py`, `duties.py` | `prefix="gk"` |
 | `failure.py` | `DEFAULT_RESOLVER` and `FALLBACK_RESOLVER` (who a failed unit wakes) are `porter` (were `health`/`genome`); the work-accounting fallback routes to `porter` |
-| `duties.json`, `checks/*.py` | copied from the checkout by `tools/release-sync.sh` |
+| `duties.json`, `checks/*.py`, `checks/*.sh` | copied from the checkout by `tools/release-sync.sh` |
 
 A plant has no `health` or `genome` role, so any default that names one is a signal nobody hears. After a
 re-fork, grep the snapshot for `"health"` and `"genome"` and run `checks/signal-coverage.py`.
