@@ -64,8 +64,8 @@
     {
       "name": "bot-first-use",
       "command": [
-        "{python}",
-        "{home}/../checks/bot-first-use.py",
+        "/bin/sh",
+        "{home}/../checks/bot-first-use.sh",
         "--home",
         "{home}"
       ],
