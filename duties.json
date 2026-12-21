@@ -305,8 +305,8 @@
     {
       "name": "release-checklist",
       "command": [
-        "{python}",
-        "{home}/../checks/build-only-release.py"
+        "/bin/sh",
+        "{home}/../checks/build-only-release.sh"
       ],
       "every": 3600,
       "timeout": 900,
