@@ -488,7 +488,7 @@ Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a fail
 - m4a (aac, `F1.m4a`, 70656 frames at 22050) and webm (libopus, `F1.webm`, 153600 frames at 48000; opus always
   decodes at 48 kHz in pydub/ffmpeg, so the native rate is part of the reference): the same rules, written 2026-12-07
   before any Rust decoder exists for them. Frame count exact, head 4 LSB. The Rust dump carries no sample rate, so
-  `compare_decode.py` checks frame count, not rate; a rate mismatch shows up as a frame-count FAIL.
+  `oracle-compare-decode` (tests/reference/rust-oracle) checks frame count, not rate; a rate mismatch shows up as a frame-count FAIL.
 - Layouts added 2026-12-18, written BEFORE these four rows are compared against their golden and with the existing
   bound unchanged (frame count exact, first 4096 int16 samples `|rust - python| <= 4 LSB`): `alac.m4a` (ffmpeg
   `-c:a alac`, 11025 frames at 22050), `opus_trim.ogg` (ffmpeg libopus, 24000 frames at 48000, so OpusHead pre-skip

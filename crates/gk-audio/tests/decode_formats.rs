@@ -2,7 +2,7 @@
 //! webm" in TOLERANCES.md). Decodes the committed F1 encodings plus the ALAC, trimmed Ogg Opus,
 //! float64 WAV and WAVEFORMATEX PCM32 WAV layouts, and dumps each as int16 little-endian
 //! (round(x * 32768), clipped) to $GK_DECODE_DUMP_DIR/<file>.i16.
-//! The comparison is done by tests/reference/compare_decode.py. Skips when the env var is unset.
+//! The comparison is done by tests/reference/rust-oracle (`oracle-compare-decode`). Skips when the env var is unset.
 
 use gk_audio::{read_flac, read_m4a, read_mp3, read_ogg, read_wav, read_webm, Audio};
 use std::path::PathBuf;

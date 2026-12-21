@@ -37,3 +37,7 @@ path = "src/bin/pattern_sha.rs"
 [[bin]]
 name = "oracle-audio-encode"
 path = "src/bin/audio_encode.rs"
+
+[[bin]]
+name = "oracle-compare-decode"
+path = "src/bin/compare_decode.rs"
