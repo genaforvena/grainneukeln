@@ -882,6 +882,67 @@ fn send_sigint(pid: u32) {
 #[cfg(not(unix))]
 fn send_sigint(_pid: u32) {}
 
+/// Set by the abort handler below while a take runs; `record_take` polls it as its `stop` flag.
+static ABORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The signal that set [`ABORT`] (0 while none), so the caller can exit with 128+signal.
+static ABORT_SIGNAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// The flag a take polls to stop early; a signal handler set it means "terminate `gk`".
+pub fn abort_flag() -> &'static std::sync::atomic::AtomicBool {
+    &ABORT
+}
+
+/// The signal that stopped the take, if one did.
+pub fn abort_signal() -> Option<i32> {
+    let sig = ABORT_SIGNAL.load(std::sync::atomic::Ordering::SeqCst);
+    (sig > 0).then_some(sig)
+}
+
+#[cfg(unix)]
+extern "C" fn on_abort_signal(sig: libc::c_int) {
+    ABORT_SIGNAL.store(sig, std::sync::atomic::Ordering::SeqCst);
+    ABORT.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(unix)]
+static SAVED_HANDLERS: std::sync::Mutex<Vec<(libc::c_int, libc::sighandler_t)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Catch SIGINT, SIGTERM and SIGHUP so a running take stops its recorder child and exits instead of
+/// leaving the recorder (pw-record, parecord, ffmpeg or arecord) behind holding the microphone.
+/// Call [`restore_abort_handlers`] when the take is over. Off Unix there is no child recorder to stop.
+pub fn install_abort_handler() {
+    #[cfg(unix)]
+    {
+        if let Ok(mut saved) = SAVED_HANDLERS.lock() {
+            for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+                // SAFETY: the handler only stores to atomics; signal(2) touches no Rust memory.
+                let prev = unsafe {
+                    libc::signal(sig, on_abort_signal as *const () as libc::sighandler_t)
+                };
+                if prev != libc::SIG_ERR {
+                    saved.push((sig, prev));
+                }
+            }
+        }
+    }
+}
+
+/// Put back the handlers that were there before [`install_abort_handler`].
+pub fn restore_abort_handlers() {
+    #[cfg(unix)]
+    {
+        if let Ok(mut saved) = SAVED_HANDLERS.lock() {
+            for (sig, prev) in saved.drain(..) {
+                // SAFETY: `prev` is a handler returned by signal(2) for this signal.
+                unsafe {
+                    libc::signal(sig, prev);
+                }
+            }
+        }
+    }
+}
+
 impl Take {
     /// Finish the take: SIGINT (every rung finalises and exits on it), escalate to a kill after `timeout`,
     /// then repair the header on disk and measure what is there. A file with no audio is an error that

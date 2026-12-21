@@ -198,7 +198,8 @@ video can be cut with the same timing as the sound.
 `paplay` or `aplay` (Linux) or the built-in output (macOS, Windows). Recording uses `pw-record`,
 `parecord`, `ffmpeg` or `arecord` (Linux), or the built-in input through CoreAudio/WASAPI (macOS,
 Windows, no external tool needed); `--record-backend` pins one, including `native` on macOS and
-Windows. YouTube links and `artist - track`
+Windows. Ctrl-C (or SIGTERM/SIGHUP, or SIGINT sent to gk alone) stops the recorder child before gk
+exits (130/143/129), so the microphone is not left held. YouTube links and `artist - track`
 searches are fetched by gk itself, though YouTube refuses some videos.
 
 ## More

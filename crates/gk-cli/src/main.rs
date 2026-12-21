@@ -926,6 +926,7 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
         gk_cli::which_on_path,
         gk_capture::run_stdout,
     );
+    gk_capture::install_abort_handler();
     let m = plan.and_then(|p| {
         gk_capture::record_take(
             p.rung.name,
@@ -934,10 +935,14 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
             secs,
             rate,
             channels,
-            // The CLI take runs its full length: nothing sets this flag.
-            &std::sync::atomic::AtomicBool::new(false),
+            gk_capture::abort_flag(),
         )
     });
+    gk_capture::restore_abort_handlers();
+    if let Some(sig) = gk_capture::abort_signal() {
+        eprintln!("record stopped by signal {sig}");
+        return Err(ExitCode::from((128 + sig).min(255) as u8));
+    }
     let m = match m {
         Ok(m) => m,
         Err(e) => {
