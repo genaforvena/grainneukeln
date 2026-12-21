@@ -3592,6 +3592,38 @@ mod aiff_tests {
     }
 
     #[test]
+    fn aiff_decodes_when_ssnd_precedes_comm() {
+        // IFF allows the chunks in any order; some writers put SSND before COMM.
+        let pcm: [i16; 3] = [128, -256, 1024];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+        let normal = aiff(false, 1, 3, 16, 22050, None, &data, &[]);
+        let expected = decode_aiff(&normal).unwrap();
+
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&1u16.to_be_bytes());
+        comm.extend_from_slice(&3u32.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes());
+        comm.extend_from_slice(&ext80(22050));
+        let mut ssnd = Vec::new();
+        ssnd.extend_from_slice(&0u32.to_be_bytes());
+        ssnd.extend_from_slice(&0u32.to_be_bytes());
+        ssnd.extend_from_slice(&data);
+        let mut body = Vec::new();
+        body.extend_from_slice(&chunk(b"SSND", &ssnd));
+        body.extend_from_slice(&chunk(b"COMM", &comm));
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"FORM");
+        bytes.extend_from_slice(&((4 + body.len()) as u32).to_be_bytes());
+        bytes.extend_from_slice(b"AIFF");
+        bytes.extend_from_slice(&body);
+
+        let got = decode_aiff(&bytes).unwrap();
+        assert_eq!(got.channels, expected.channels);
+        assert_eq!(got.sample_rate, expected.sample_rate);
+        assert_eq!(got.samples, expected.samples);
+    }
+
+    #[test]
     fn aiff_refuses_damaged_or_unreadable_files() {
         assert!(decode_aiff(b"not an aiff file").is_err());
         let pcm = [0u8; 4];
