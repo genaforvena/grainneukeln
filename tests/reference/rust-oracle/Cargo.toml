@@ -24,6 +24,7 @@ path = "src/bin/structure.rs"
 
 [dependencies]
 # Pure Rust. Reason: SHA-256 of decoded float32 bytes, to compare bit-identity without a C toolchain.
+gk-onset = { path = "../../../crates/gk-onset" }
 gk-audio = { path = "../../../crates/gk-audio" }
 gk-grains = { path = "../../../crates/gk-grains" }
 sha2 = "0.10"
@@ -59,3 +60,7 @@ path = "src/bin/lib_cli_view.rs"
 [[bin]]
 name = "oracle-decode-golden"
 path = "src/bin/decode_golden.rs"
+
+[[bin]]
+name = "oracle-m1-dist40"
+path = "src/bin/compare_m1_dist40.rs"

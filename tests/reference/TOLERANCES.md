@@ -219,7 +219,7 @@ falls outside a 40-seed Python range about 1 time in 20). Only F2 `beats_range` 
   Reported beside the verdict, never used to decide it.
 
 **Result (2026-12-06, after the 200-seed golden, on the release binary built from 4e52cd2):** M1 is **RED**.
-Command: `compare_m1_dist40.py <rust_root> F1|F2|F3` with Rust renders for seeds 0..39 (release binary, 120 renders).
+Command: `oracle-m1-dist40 <rust_root> F1|F2|F3` with Rust renders for seeds 0..39 (release binary, 120 renders).
 
 - F1: GREEN on all four (fc 74088 = 74088; tempo 41.68 everywhere; beats 2..2 inside 2..2).
 - F2: **RED `beats_range`**: Rust 15..34, Python 200-seed range 14..33; the one value outside is Rust seed 4 (34).

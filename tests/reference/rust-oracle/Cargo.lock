@@ -132,6 +132,10 @@ name = "gk-grains"
 version = "0.0.1"
 
 [[package]]
+name = "gk-onset"
+version = "0.0.1"
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -243,6 +247,7 @@ dependencies = [
  "flate2",
  "gk-audio",
  "gk-grains",
+ "gk-onset",
  "serde_json",
  "sha2",
 ]
