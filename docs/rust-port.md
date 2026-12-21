@@ -217,6 +217,9 @@ tolerances and version pins in them still hold.
   patched F1.m4a), webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
   since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead pre-skip and the last Ogg
   granule position (gk-audio, since symphonia's Ogg reader leaves both to the caller; Ogg Vorbis untouched).
+  Chained Ogg files (several physical/logical links concatenated, usually with different serials) decode
+  every link and join them in order, trimming Opus per link, as ffmpeg does (`ogg_chain_links`/`decode_ogg_data`;
+  porter 2026-12-21: concatenated Vorbis/Opus links match ffmpeg and twice the single-link samples).
   All five match `tests/reference/decode_golden.json`
   (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle. The golden also covers
   ALAC in M4A, trimmed Ogg Opus, 64-bit float WAV and 18-byte WAVEFORMATEX PCM32 WAV (oracle 2026-12-18,

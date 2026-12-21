@@ -812,12 +812,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "mp3" | "flac" | "aac" => {
             decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext))
         }
-        "ogg" | "oga" | "opus" => {
-            let mut audio =
-                decode_symphonia(Box::new(std::io::Cursor::new(data.clone())), Some("ogg"))?;
-            trim_ogg_opus(&data, &mut audio);
-            Ok(audio)
-        }
+        "ogg" | "oga" | "opus" => decode_ogg_data(&data),
         "m4a" => {
             let edits = mp4_edits(&data);
             decode_symphonia_with_edits(Box::new(std::io::Cursor::new(data)), Some("m4a"), &edits)
@@ -847,9 +842,80 @@ pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// Decode an ogg (Vorbis or Opus) file from disk.
 pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let data = std::fs::read(path)?;
-    let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data.clone())), Some("ogg"))?;
-    trim_ogg_opus(&data, &mut audio);
-    Ok(audio)
+    decode_ogg_data(&data)
+}
+
+/// Byte ranges of the physical streams in an Ogg file. A chained file is several complete
+/// logical streams (each starting with a BOS page, usually with its own serial) concatenated in
+/// one file; ffmpeg/pydub play every link, while symphonia replaces its track list at each link
+/// and drops the later packets, so each link is decoded on its own and concatenated here.
+fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let mut links = Vec::new();
+    let mut pos = 0usize;
+    let mut link_start = 0usize;
+    let mut seen_data = false;
+    while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
+        let flags = data[pos + 5];
+        let segments = data[pos + 26] as usize;
+        let table_end = pos + 27 + segments;
+        if table_end > data.len() {
+            break;
+        }
+        let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
+        if table_end + body > data.len() {
+            break;
+        }
+        let bos = flags & 0x02 != 0;
+        // Multiplexed logical streams open with consecutive BOS pages before any data page;
+        // a BOS page after data has started opens the next link of a chained file.
+        if bos && seen_data {
+            links.push(link_start..pos);
+            link_start = pos;
+            seen_data = false;
+        }
+        if !bos {
+            seen_data = true;
+        }
+        pos = table_end + body;
+    }
+    if pos == 0 {
+        links.push(0..data.len());
+        return links;
+    }
+    links.push(link_start..data.len());
+    links
+}
+
+/// Decode Ogg Vorbis/Opus bytes, handling a chained file link by link (each link gets its own
+/// Opus pre-skip and last-granule trim, as ffmpeg decodes it).
+fn decode_ogg_data(data: &[u8]) -> Result<Audio, AudioError> {
+    let links = ogg_chain_links(data);
+    if links.len() <= 1 {
+        let mut audio =
+            decode_symphonia(Box::new(std::io::Cursor::new(data.to_vec())), Some("ogg"))?;
+        trim_ogg_opus(data, &mut audio);
+        return Ok(audio);
+    }
+    let mut joined: Option<Audio> = None;
+    for range in links {
+        let link = &data[range];
+        let mut audio =
+            decode_symphonia(Box::new(std::io::Cursor::new(link.to_vec())), Some("ogg"))?;
+        trim_ogg_opus(link, &mut audio);
+        match &mut joined {
+            None => joined = Some(audio),
+            Some(first) => {
+                if first.channels != audio.channels || first.sample_rate != audio.sample_rate {
+                    return Err(AudioError::Decode(format!(
+                        "chained Ogg streams differ in format ({} Hz {} ch then {} Hz {} ch)",
+                        first.sample_rate, first.channels, audio.sample_rate, audio.channels
+                    )));
+                }
+                first.samples.extend_from_slice(&audio.samples);
+            }
+        }
+    }
+    joined.ok_or_else(|| AudioError::Unsupported("no decoded audio".into()))
 }
 
 /// Decode a flac file from disk.
@@ -2421,6 +2487,27 @@ mod ogg_opus_tests {
         h.extend_from_slice(&48000u32.to_le_bytes());
         h.extend_from_slice(&[0, 0, 0]); // gain, mapping family
         h
+    }
+
+    #[test]
+    fn chained_ogg_links_decode_and_trim_per_link() {
+        for name in ["F1.ogg", "opus_trim.ogg"] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/reference/decode")
+                .join(name);
+            let data = std::fs::read(&path).expect("read the Ogg fixture");
+            let single = read_ogg(&path).expect("single link decodes");
+            assert!(!single.samples.is_empty(), "{name}");
+            let mut chained = data.clone();
+            chained.extend_from_slice(&data);
+            assert_eq!(ogg_chain_links(&chained).len(), 2, "{name}");
+            let got = read_audio_bytes(chained, "ogg").expect("chained links decode");
+            let mut expected = single.samples.clone();
+            expected.extend_from_slice(&single.samples);
+            assert_eq!(got.samples, expected, "{name}");
+            assert_eq!(got.channels, single.channels, "{name}");
+            assert_eq!(got.sample_rate, single.sample_rate, "{name}");
+        }
     }
 
     #[test]

@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Chained Ogg files play every link:** an `.ogg`/`.oga`/`.opus` file that concatenates two or more
+  complete Ogg streams (chained links, usually with different serial numbers) used to decode only the
+  first link (symphonia replaces its track list at each link), so a 2 s chained file sounded like 1 s.
+  `gk-audio` now splits the file at the BOS page that follows data (`ogg_chain_links`), decodes and
+  trims each link separately (each Opus link gets its own pre-skip and granule trim), and joins them in
+  order as ffmpeg/pydub do. Test `chained_ogg_links_decode_and_trim_per_link` (`crates/gk-audio`):
+  two concatenated `F1.ogg` and two `opus_trim.ogg` decode to twice the single-link samples; ffmpeg
+  and gk agree on a 2 s chained Vorbis and chained Opus file (4 grains, 88200/96000 frames).
+
 - **M4A edit lists with more than one non-empty edit concatenate their segments like ffmpeg:** an `.m4a` whose `elst` has two or more non-empty entries (e.g. a clipped or reordered excerpt) used to decode only the first edit; ffmpeg concatenates every segment. The decoder now applies all non-empty entries in order: the first keeps packets starting below its end and trims `media_time` samples from the front, later entries keep whole packets starting at or after their `media_time` and below their end. Checked against ffmpeg 6.1.1 on patched F1.m4a (timescale 1000/22050, AAC 1024-sample packets): edits `[(1000 ms, mt 500), (1000 ms, mt 30000)]` give 44556 frames, `[(1000, 1024), (1000, 30500)]` 45056, `[(1000, 1024), (1000, 30000)]` 44032 (sample-for-sample equal to the two source ranges), and a single `(1000, 30000)` gives 22224; single-edit files (F1.m4a, alac.m4a) are unchanged. Test `multiple_non_empty_edits_concatenate_their_packet_ranges_like_ffmpeg` in `crates/gk-audio/src/lib.rs`; docs/rust-port.md seam 1 says so.
 
 - **M4A edit-list durations trim the tail at packet granularity, like ffmpeg:** an `.m4a` whose `elst` entry has a shorter `segment_duration` than the media (a trimmed clip) used to decode the whole media track, only trimming the start `media_time`, so it was longer than ffmpeg/pydub. The decoder now stops before the first packet whose start reaches `media_time + duration` (movie timescale rescaled to the media timescale), then trims `media_time` samples from the front, exactly as ffmpeg's MP4 demuxer does. Checked against ffmpeg on patched F1.m4a (timescale 1000/22050, AAC 1024-sample packets): durations 1500/2000/1000/0 ms and media_time 1000/512 decode to 33792/45056/22528/0 and 70680/71168 frames, identical to ffmpeg; F1.m4a and alac.m4a are unchanged. Test `an_edit_list_duration_trims_the_tail_at_packet_granularity` (`crates/gk-audio`).
