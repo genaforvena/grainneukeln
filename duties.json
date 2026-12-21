@@ -202,8 +202,8 @@
     {
       "name": "signal-coverage",
       "command": [
-        "{python}",
-        "{home}/../checks/signal-coverage.py",
+        "/bin/sh",
+        "{home}/../checks/signal-coverage.sh",
         "--home",
         "{home}"
       ],

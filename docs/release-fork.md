@@ -14,5 +14,5 @@ nothing here is read as, or routed to, the main plant:
 | `duties.json`, `checks/*.py`, `checks/*.sh` | copied from the checkout by `tools/release-sync.sh` |
 
 A plant has no `health` or `genome` role, so any default that names one is a signal nobody hears. After a
-re-fork, grep the snapshot for `"health"` and `"genome"` and run `checks/signal-coverage.py`.
+re-fork, grep the snapshot for `"health"` and `"genome"` and run `checks/signal-coverage.sh`.
 Never run a bare `mishe sync`: use `tools/release-sync.sh`.
