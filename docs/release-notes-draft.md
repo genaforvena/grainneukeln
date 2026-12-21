@@ -13,6 +13,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   the decoder in `crates/gk-audio/src/lib.rs` (`aiff_tests`). Checked against ffmpeg-generated
   big-endian AIFF, `sowt` AIFC and `fl`/μ-law variants (git-ignored probe).
 
+- **Wave64 (`.w64`) sources decode:** `rebuild_w64` converts the GUID chunk list (u64 sizes that
+  include the 24-byte header, 8-byte alignment) to RIFF/WAVE and reuses the WAV layout support, so
+  every WAV PCM/float/G.711/ADPCM layout works for `.w64` too. Test
+  `a_w64_source_renders_the_same_bytes_as_the_same_wav_pcm`
+  (`crates/gk-cli/tests/source_formats.rs`) and `w64_tests` (`crates/gk-audio`).
+
 - **Chained Ogg files play every link:** an `.ogg`/`.oga`/`.opus` file that concatenates two or more
   complete Ogg streams (chained links, usually with different serial numbers) used to decode only the
   first link (symphonia replaces its track list at each link), so a 2 s chained file sounded like 1 s.

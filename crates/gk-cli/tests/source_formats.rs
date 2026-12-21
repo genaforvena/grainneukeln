@@ -246,6 +246,96 @@ fn an_aiff_source_renders_the_same_bytes_as_the_same_wav_pcm() {
 }
 
 #[test]
+fn a_w64_source_renders_the_same_bytes_as_the_same_wav_pcm() {
+    let dir = workdir("w64");
+    let frames: u32 = 22050;
+    let rate: u32 = 22050;
+    let samples: Vec<i16> = (0..frames)
+        .map(|i| {
+            let t = i as f32 / rate as f32;
+            ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 12000.0) as i16
+        })
+        .collect();
+    let pcm_le: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut wav: Vec<u8> = Vec::new();
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + pcm_le.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(pcm_le.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&pcm_le);
+    let wav_path = dir.join("tone.wav");
+    std::fs::write(&wav_path, wav).expect("write tone WAV");
+
+    const TAIL: [u8; 12] = [
+        0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a,
+    ];
+    let mut fmt = Vec::new();
+    fmt.extend_from_slice(&1u16.to_le_bytes());
+    fmt.extend_from_slice(&1u16.to_le_bytes());
+    fmt.extend_from_slice(&rate.to_le_bytes());
+    fmt.extend_from_slice(&(rate * 2).to_le_bytes());
+    fmt.extend_from_slice(&2u16.to_le_bytes());
+    fmt.extend_from_slice(&16u16.to_le_bytes());
+    let chunk = |tag: &[u8; 4], body: &[u8]| -> Vec<u8> {
+        let mut c = Vec::new();
+        c.extend_from_slice(tag);
+        c.extend_from_slice(&TAIL);
+        c.extend_from_slice(&((24 + body.len()) as u64).to_le_bytes());
+        c.extend_from_slice(body);
+        while !c.len().is_multiple_of(8) {
+            c.push(0);
+        }
+        c
+    };
+    let mut body = chunk(b"fmt ", &fmt);
+    body.extend_from_slice(&chunk(b"data", &pcm_le));
+    let mut w64 = Vec::new();
+    w64.extend_from_slice(b"riff");
+    w64.extend_from_slice(&[
+        0x2e, 0x91, 0xcf, 0x11, 0xa5, 0xd6, 0x28, 0xdb, 0x04, 0xc1, 0x00, 0x00,
+    ]);
+    w64.extend_from_slice(&((40 + body.len()) as u64).to_le_bytes());
+    w64.extend_from_slice(b"wave");
+    w64.extend_from_slice(&TAIL);
+    w64.extend_from_slice(&body);
+    let w64_path = dir.join("tone.w64");
+    std::fs::write(&w64_path, w64).expect("write tone W64");
+
+    let mut rendered = Vec::new();
+    for (name, src) in [("wav", &wav_path), ("w64", &w64_path)] {
+        let out = dir.join(format!("out-{name}.wav"));
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .arg("-e")
+            .arg("grid 2")
+            .arg(src)
+            .arg(&out)
+            .output()
+            .expect("the CLI runs");
+        assert!(
+            run.status.success(),
+            "W64 must render: {:?}\n{}\n{}",
+            run.status,
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        rendered.push(std::fs::read(&out).expect("read rendered WAV"));
+    }
+    assert_eq!(
+        rendered[0], rendered[1],
+        "W64 and WAV render identical bytes"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_low_sample_rate_wav_renders_to_wav_and_mp3() {
     // A 4 kHz WAV is below the MP3's 8 kHz minimum: LAME resamples it up, so the MP3 output
     // buffer needs the expanded frame count instead of failing with "flush: BufferTooSmall".

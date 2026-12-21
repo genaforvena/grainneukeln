@@ -36,7 +36,7 @@ PATH` writes the edit list as `place_ms source_ms reversed` lines. Every render 
 MP3 with the same stem. `gk patterns` lists the built-in `pat NAME` rhythms and the slot characters
 (the REPL has the same list as `:patterns`).
 
-SOURCE is a local audio file (WAV, AIFF/AIFC, MP3, FLAC, Ogg, M4A, AAC, WebM), a YouTube URL, or `artist - track` search
+SOURCE is a local audio file (WAV, W64, AIFF/AIFC, MP3, FLAC, Ogg, M4A, AAC, WebM), a YouTube URL, or `artist - track` search
 text. `--pick N` chooses search result N (1-based, default 1).
 
 Options:

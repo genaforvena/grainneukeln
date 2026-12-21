@@ -640,6 +640,95 @@ pub fn read_aiff(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     decode_aiff(&bytes)
 }
 
+/// Wave64 (`.w64`) GUIDs: the first four bytes are an ASCII tag, the rest is shared.
+const W64_RIFF: [u8; 16] = [
+    b'r', b'i', b'f', b'f', 0x2e, 0x91, 0xcf, 0x11, 0xa5, 0xd6, 0x28, 0xdb, 0x04, 0xc1, 0x00, 0x00,
+];
+const W64_WAVE: [u8; 16] = [
+    b'w', b'a', b'v', b'e', 0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a,
+];
+const W64_FMT: [u8; 16] = [
+    b'f', b'm', b't', b' ', 0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a,
+];
+const W64_DATA: [u8; 16] = [
+    b'd', b'a', b't', b'a', 0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a,
+];
+
+/// Convert a Wave64 file (16-byte GUID chunk ids, u64 sizes that include the 24-byte chunk header,
+/// 8-byte chunk alignment) into the RIFF/WAVE bytes `rebuild_wav` already normalizes, so every
+/// layout the WAV path reads (WAVEFORMATEX, floats, G.711, ADPCM, cut `data`) works the same here.
+/// `None` when the bytes are not Wave64, a chunk size cannot fit, or there is no `fmt `/`data`.
+fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 40 || bytes[0..16] != W64_RIFF || bytes[24..40] != W64_WAVE {
+        return None;
+    }
+    let (mut fmt, mut data): (Option<&[u8]>, Option<&[u8]>) = (None, None);
+    let mut at = 40usize;
+    while at + 24 <= bytes.len() {
+        let id = &bytes[at..at + 16];
+        let size = u64::from_le_bytes(bytes[at + 16..at + 24].try_into().ok()?);
+        let body_len = usize::try_from(size.checked_sub(24)?).ok()?;
+        let body_start = at + 24;
+        let body_end = body_start.checked_add(body_len)?;
+        let is_data = id == W64_DATA;
+        if body_end > bytes.len() {
+            // A cut final `data` chunk keeps its whole frames; any other cut chunk is unusable.
+            if !is_data {
+                break;
+            }
+        }
+        let body = &bytes[body_start..body_end.min(bytes.len())];
+        if id == W64_FMT {
+            fmt = Some(body);
+        } else if is_data {
+            data = Some(body);
+        }
+        let advance = usize::try_from(size).ok()?;
+        let next = at.checked_add(advance.checked_add(7)? & !7)?;
+        if next <= at {
+            break;
+        }
+        at = next;
+    }
+    let (fmt, data) = (fmt?, data?);
+    if fmt.is_empty() || fmt.len() > u32::MAX as usize || data.len() > u32::MAX as usize {
+        return None;
+    }
+    let mut wav = Vec::with_capacity(44 + fmt.len() + data.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&0u32.to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+    wav.extend_from_slice(fmt);
+    if !fmt.len().is_multiple_of(2) {
+        wav.push(0);
+    }
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(data);
+    let riff_len = u32::try_from(wav.len().checked_sub(8)?).ok()?;
+    wav[4..8].copy_from_slice(&riff_len.to_le_bytes());
+    rebuild_wav(&wav)
+}
+
+/// Decode a Wave64 (`.w64`) file into f32 samples.
+pub fn decode_w64(bytes: &[u8]) -> Result<Audio, AudioError> {
+    let fixed = rebuild_w64(bytes).ok_or_else(|| {
+        AudioError::Decode(
+            "not a readable Wave64 (.w64) file: its content is not Wave64 audio, or it is truncated or damaged"
+                .to_string(),
+        )
+    })?;
+    decode_wav(std::io::Cursor::new(fixed))
+}
+
+/// Decode a Wave64 file from disk.
+pub fn read_w64(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let bytes = std::fs::read(path)?;
+    decode_w64(&bytes)
+}
+
 /// Rebuild a WAV as `RIFF` + a canonical 16-byte `fmt ` + `data`, walking the chunk list by the
 /// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
 /// an RF64 header (64-bit sizes in its `ds64` chunk, as ffmpeg writes for large files), 32-bit PCM
@@ -980,7 +1069,7 @@ fn decode_symphonia_with_edits(
 }
 
 /// Decode a source file by its extension, as the Python program accepts them (pydub via ffmpeg): wav,
-/// aiff/aif/aifc, mp3, ogg (`.ogg`, `.oga`, `.opus` — Ogg Vorbis or Ogg Opus), flac, m4a, aac (ADTS
+/// w64, aiff/aif/aifc, mp3, ogg (`.ogg`, `.oga`, `.opus` — Ogg Vorbis or Ogg Opus), flac, m4a, aac (ADTS
 /// native AAC) and webm. Other extensions are `Unsupported`, not guessed from content.
 pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let path = path.as_ref();
@@ -1003,6 +1092,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     }
     match ext.as_str() {
         "wav" => read_wav(path),
+        "w64" => read_w64(path),
         "aiff" | "aif" | "aifc" => read_aiff(path),
         "mp3" => read_mp3(path),
         "ogg" | "oga" | "opus" => read_ogg(path),
@@ -1018,7 +1108,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// file with no extension, telling the user to add one: the decoder is chosen by extension, not sniffed).
 fn unsupported_extension(extension: &str) -> AudioError {
     const ACCEPTED: &str =
-        ".wav, .aiff/.aif/.aifc, .mp3, .ogg/.oga/.opus, .flac, .m4a, .aac or .webm";
+        ".wav, .w64, .aiff/.aif/.aifc, .mp3, .ogg/.oga/.opus, .flac, .m4a, .aac or .webm";
     if extension.is_empty() {
         AudioError::Unsupported(format!(
             "the file has no extension; gk chooses the decoder from the extension, so rename it to end in {ACCEPTED}"
@@ -1051,6 +1141,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             }
             other => other,
         },
+        "w64" => decode_w64(&data),
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
         "mp3" | "flac" | "aac" => {
             decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext))
@@ -3516,5 +3607,71 @@ mod aiff_tests {
         // Missing SSND chunk.
         bytes.truncate(12 + 8 + 18);
         assert!(decode_aiff(&bytes).is_err());
+    }
+}
+
+#[cfg(test)]
+mod w64_tests {
+    use super::*;
+
+    fn w64_chunk(id: &[u8; 16], body: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(id);
+        out.extend_from_slice(&((24 + body.len()) as u64).to_le_bytes());
+        out.extend_from_slice(body);
+        while !out.len().is_multiple_of(8) {
+            out.push(0);
+        }
+        out
+    }
+
+    fn w64_fmt(channels: u16, rate: u32, bits: u16) -> Vec<u8> {
+        let mut fmt = Vec::new();
+        fmt.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        fmt.extend_from_slice(&channels.to_le_bytes());
+        fmt.extend_from_slice(&rate.to_le_bytes());
+        fmt.extend_from_slice(&(rate * u32::from(channels) * u32::from(bits / 8)).to_le_bytes());
+        fmt.extend_from_slice(&(channels * (bits / 8)).to_le_bytes());
+        fmt.extend_from_slice(&bits.to_le_bytes());
+        fmt
+    }
+
+    fn w64_file(fmt: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(&w64_chunk(&W64_FMT, fmt));
+        body.extend_from_slice(&w64_chunk(&W64_DATA, data));
+        let mut out = Vec::new();
+        out.extend_from_slice(&W64_RIFF);
+        out.extend_from_slice(&((40 + body.len()) as u64).to_le_bytes());
+        out.extend_from_slice(&W64_WAVE);
+        out.extend_from_slice(&body);
+        out
+    }
+
+    #[test]
+    fn w64_pcm_decodes_the_same_as_wav() {
+        let pcm: [i16; 4] = [0, 16384, -16384, -32768];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let bytes = w64_file(&w64_fmt(1, 22050, 16), &data);
+        let a = decode_w64(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate), (1, 22050));
+        assert_eq!(
+            a.samples,
+            pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn w64_refuses_damaged_files_and_keeps_whole_frames_of_cut_data() {
+        let fmt = w64_fmt(1, 22050, 16);
+        let pcm: [i16; 5] = [1, 2, 3, 4, 5];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut cut = w64_file(&fmt, &data);
+        cut.truncate(cut.len() - 9); // three whole frames and one byte left
+        assert_eq!(decode_w64(&cut).unwrap().frames(), 3);
+        assert!(decode_w64(b"not a w64 file").is_err());
+        let mut missing_data = w64_file(&fmt, &data);
+        missing_data.truncate(40 + w64_chunk(&W64_FMT, &fmt).len());
+        assert!(decode_w64(&missing_data).is_err());
     }
 }
