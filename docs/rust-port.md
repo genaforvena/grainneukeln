@@ -222,7 +222,8 @@ tolerances and version pins in them still hold.
   caller; page walkers skip a leading ID3v2 tag, and a Vorbis comment containing "OpusHead" does
   not trigger a trim; Ogg Vorbis untouched).
   Chained Ogg files (several physical/logical links concatenated, usually with different serials) decode
-  every link and join them in order, trimming Opus per link (`ogg_chain_links`/`decode_ogg_data`;
+  every link and join them in order, trimming Opus per link; an ID3v2 tag before any link (including
+  between concatenated tagged links) belongs to that link and does not end the walk (`ogg_chain_links`/`decode_ogg_data`;
   porter 2026-12-21, corrected by oracle 2879: concatenated Opus links match ffmpeg's frame count and
   equal twice the single-link samples; ffmpeg 6.1.1 carries Opus decoder state across chained links,
   so its second link's samples differ from its own single-link decode; gk's per-link join is clean).

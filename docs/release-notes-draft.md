@@ -15,6 +15,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (unsigned 8-bit PCM) matches ffmpeg's `pcm_u8` decode of the same samples
   (`aifc_raw_is_unsigned_eight_bit_pcm`).
 
+- **Chained Ogg links with ID3v2 tags decode fully:** a chained Ogg file whose links each carry a
+  leading ID3v2 tag used to render only the first link; `ogg_chain_links` now skips a tag before
+  any link and starts that link's range at the tag, so every link decodes and trims as untagged
+  chained links do (checked against ffmpeg on chained Vorbis and Opus). Test
+  `id3_prefixed_ogg_opus_still_trims_preskip_and_granule` (`crates/gk-audio`).
+
 - **Wave64 (`.w64`) sources decode:** `rebuild_w64` converts the GUID chunk list (u64 sizes that
   include the 24-byte header, 8-byte alignment) to RIFF/WAVE and reuses the WAV layout support, so
   every WAV PCM/float/G.711/ADPCM layout works for `.w64` too. Test

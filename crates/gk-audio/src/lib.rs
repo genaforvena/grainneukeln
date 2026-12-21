@@ -1183,10 +1183,27 @@ pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
     let mut links = Vec::new();
     let start = ogg_skip_id3(data);
+    if start + 27 > data.len() || &data[start..start + 4] != b"OggS" {
+        links.push(0..data.len());
+        return links;
+    }
     let mut pos = start;
     let mut link_start = 0usize;
     let mut seen_data = false;
-    while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
+    while pos + 27 <= data.len() {
+        // A concatenated tagged Ogg file can put an ID3v2 tag before any link; the tag belongs
+        // to the link that follows it (symphonia and the Opus trim helpers skip a leading tag).
+        let tag_start = pos;
+        let after_tags = pos + ogg_skip_id3(&data[pos..]);
+        if after_tags != pos {
+            pos = after_tags;
+            if pos + 27 > data.len() || &data[pos..pos + 4] != b"OggS" {
+                break;
+            }
+        }
+        if &data[pos..pos + 4] != b"OggS" {
+            break;
+        }
         let flags = data[pos + 5];
         let segments = data[pos + 26] as usize;
         let table_end = pos + 27 + segments;
@@ -1201,18 +1218,14 @@ fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
         // Multiplexed logical streams open with consecutive BOS pages before any data page;
         // a BOS page after data has started opens the next link of a chained file.
         if bos && seen_data {
-            links.push(link_start..pos);
-            link_start = pos;
+            links.push(link_start..tag_start);
+            link_start = tag_start;
             seen_data = false;
         }
         if !bos {
             seen_data = true;
         }
         pos = table_end + body;
-    }
-    if pos == start {
-        links.push(0..data.len());
-        return links;
     }
     links.push(link_start..data.len());
     links
@@ -3112,9 +3125,24 @@ mod ogg_opus_tests {
         chained.extend(ogg_page(4, b"packet"));
         let mut second = ogg_page(0, &opus_head(0));
         second[5] = 0x02; // BOS
-        chained.extend(second);
+        chained.extend(second.clone());
         chained.extend(ogg_page(4, b"packet"));
         assert_eq!(ogg_chain_links(&chained).len(), 2);
+
+        // Tags before each concatenated link stay with their link: both links are found and
+        // each range starts at its own tag, so the Opus trim helpers still see its first page.
+        let mut both = id3_tag(4, 0);
+        both.extend(ogg_page(0, &opus_head(0)));
+        both.extend(ogg_page(4, b"packet"));
+        let tag2_at = both.len();
+        both.extend(id3_tag(4, 0));
+        both.extend(second.clone());
+        both.extend(ogg_page(4, b"packet"));
+        let ranges = ogg_chain_links(&both);
+        assert_eq!(ranges.len(), 2);
+        assert_eq!(ranges[0], 0..tag2_at);
+        assert_eq!(ranges[1].start, tag2_at);
+        assert_eq!(ogg_chain_links(&both[ranges[1].clone()]).len(), 1);
     }
 
     #[test]
