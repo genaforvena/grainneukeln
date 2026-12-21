@@ -91,8 +91,8 @@
     {
       "name": "disk-floor",
       "command": [
-        "{python}",
-        "{home}/../checks/disk-floor.py"
+        "/bin/sh",
+        "{home}/../checks/disk-floor.sh"
       ],
       "every": 600,
       "timeout": 600,
