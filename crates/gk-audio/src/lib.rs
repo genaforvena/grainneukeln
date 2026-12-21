@@ -492,8 +492,8 @@ fn aiff_pcm_to_f32(
 
 /// Decode an AIFF or AIFC file (big-endian IFF chunks): `COMM` (channels, frames, bits, 80-bit
 /// sample rate, and for AIFC the compression type) plus `SSND` (offset, block size, samples).
-/// Uncompressed PCM (`NONE`, `twos`, `sowt`, `in24`, `in32`), `fl32`/`fl64` floats and G.711
-/// μ-law/A-law are accepted; other compression types are `Unsupported`.
+/// Uncompressed PCM (`NONE`, `twos`, `sowt`, `in24`, `in32`), unsigned 8-bit `raw `, `fl32`/`fl64`
+/// floats and G.711 μ-law/A-law are accepted; other compression types are `Unsupported`.
 pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     let not_aiff = || {
         AudioError::Decode(
@@ -568,12 +568,13 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     let channels_usize = channels as usize;
     let is_float = matches!(&compression, b"fl32" | b"FL32" | b"fl64" | b"FL64");
     let is_companded = matches!(&compression, b"ulaw" | b"ULAW" | b"alaw" | b"ALAW");
+    let is_unsigned8 = matches!(&compression, b"raw " | b"RAW ");
     let width = if is_float {
         match &compression {
             b"fl32" | b"FL32" => 4,
             _ => 8,
         }
-    } else if is_companded {
+    } else if is_companded || is_unsigned8 {
         1
     } else {
         if !(8..=32).contains(&bits) || !bits.is_multiple_of(8) {
@@ -616,6 +617,13 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
             .iter()
             .take(count)
             .map(|&b| expand(b) as f32 / 32768.0)
+            .collect()
+    } else if is_unsigned8 {
+        // AIFC `raw ` stores 8-bit unsigned PCM (ffmpeg's pcm_u8), as WAV 8-bit does.
+        audio
+            .iter()
+            .take(count)
+            .map(|&b| (b as f32 - 128.0) / 128.0)
             .collect()
     } else if &compression == b"sowt" {
         aiff_pcm_to_f32(audio, count, bits, false)?
@@ -3598,6 +3606,14 @@ mod aiff_tests {
                 mulaw_to_i16(0) as f32 / 32768.0
             ]
         );
+    }
+
+    #[test]
+    fn aifc_raw_is_unsigned_eight_bit_pcm() {
+        // AIFC `raw ` is 8-bit unsigned PCM, the same scaling as WAV 8-bit (ffmpeg pcm_u8).
+        let bytes = aiff(true, 1, 3, 8, 22050, Some(b"raw "), &[0, 128, 255], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.samples, vec![-1.0, 0.0, 127.0 / 128.0]);
     }
 
     #[test]

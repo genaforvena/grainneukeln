@@ -7,11 +7,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **AIFF and AIFC sources decode:** `.aiff`, `.aif` and `.aifc` files now render like WAV; they were
   refused before ("source extension 'aiff' is not supported"). `gk-audio` reads the `COMM`/`SSND`
   chunks directly (no C library): big-endian PCM (`NONE`/`twos`/`in24`/`in32`), `sowt` little-endian
-  PCM, `fl32`/`fl64` floats, and 8-bit μ-law/A-law. Test
+  PCM, 8-bit unsigned `raw `, `fl32`/`fl64` floats, and 8-bit μ-law/A-law. Test
   `an_aiff_source_renders_the_same_bytes_as_the_same_wav_pcm` (`crates/gk-cli/tests/source_formats.rs`)
   renders the same 16-bit tone from AIFF and WAV and requires identical output bytes; unit tests cover
   the decoder in `crates/gk-audio/src/lib.rs` (`aiff_tests`). Checked against ffmpeg-generated
-  big-endian AIFF, `sowt` AIFC and `fl`/μ-law variants (git-ignored probe).
+  big-endian AIFF, `sowt` AIFC and `fl`/μ-law variants (git-ignored probe); AIFC `raw `
+  (unsigned 8-bit PCM) matches ffmpeg's `pcm_u8` decode of the same samples
+  (`aifc_raw_is_unsigned_eight_bit_pcm`).
 
 - **Wave64 (`.w64`) sources decode:** `rebuild_w64` converts the GUID chunk list (u64 sizes that
   include the 24-byte header, 8-byte alignment) to RIFF/WAVE and reuses the WAV layout support, so
