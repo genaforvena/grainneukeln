@@ -804,7 +804,7 @@ which the v1 operator set does not express. It becomes a separate tool, `gk lib`
 The command line below was reviewed by oracle (2026-12-17: whole-track `--tempo`, repeated `--band`, and
 the six behavioural pins below) and implemented in `crates/gk-cli/src/lib_cmd.rs` with the mixer
 restored in `crates/gk-mix` (the `lib` goldens remain in `tests/reference/lib_*.json`). The oracle's
-independent CLI check is `python3 tests/reference/compare_lib_goldens.py --gk PATH`: it renders the
+independent CLI check is `oracle-lib-goldens --gk PATH` (tests/reference/rust-oracle): it renders the
 five CLI-level m1/stereo goldens and compares frames, exact int16 samples, head and full sha; the
 axis/cluster golden needs the in-crate measurement test. The four mono m1 goldens came from the raw
 `AutoMixerRunner` render (matched exactly by `crates/gk-mix/tests/lib_render_goldens.rs`), while

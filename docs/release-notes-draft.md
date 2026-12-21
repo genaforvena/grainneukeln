@@ -610,7 +610,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `--speed R`, `--tempo R` (whole-track), `--backwards P`, repeatable `--band LOW HIGH` and
   `--dump-grains PATH`, and writes levelled WAV/MP3 like `gk -e`. The raw mono renders match the four
   m1 goldens exactly (`lib_render_goldens.rs`), and the levelled CLI output matches all five m1/stereo
-  goldens byte-for-byte (`tests/reference/compare_lib_goldens.py`, oracle 2026-12-17 on c5f9bcd,
+  goldens byte-for-byte (`oracle-lib-goldens`, tests/reference/rust-oracle; former `compare_lib_goldens.py`, oracle 2026-12-17 on c5f9bcd,
   commit 2c08bcb: 5 of 5 exact). The four mono goldens were raw renders; oracle verified each raw
   full sha and added levelled `cli_*` views (Python's `_save_mix` levelled every export), so `gk lib`
   stays levelled like `gk -e`.
