@@ -380,7 +380,7 @@ one deletion group per commit, gate after each, history kept (no force-push):
 The Python implementation was deleted in `ba13e5e` (tag `python-final` on `67af1f9`,
 2026-12-08); `.github/workflows/ci.yml`, the Python packages and the PyInstaller build went with
 it. `a67210f` (2026-12-16) removed the legacy `amc` command line, TUI, cutter, pult and Uxn crates.
-21 tracked `.py` files remain as of 2026-12-21, none in the shipped program or in `checks/` (all ten check duties are shell: `checks/parity.sh`, `checks/disk-floor.sh`, `checks/push-lag.sh`, `checks/repo-tidy.sh`, `checks/bot-first-use.sh`, `checks/release.sh`, `checks/cross-target.sh`, `checks/rust-ci.sh`, `checks/build-only-release.sh` and `checks/signal-coverage.sh`):
+20 tracked `.py` files remain as of 2026-12-21, none in the shipped program or in `checks/` (all ten check duties are shell: `checks/parity.sh`, `checks/disk-floor.sh`, `checks/push-lag.sh`, `checks/repo-tidy.sh`, `checks/bot-first-use.sh`, `checks/release.sh`, `checks/cross-target.sh`, `checks/rust-ci.sh`, `checks/build-only-release.sh` and `checks/signal-coverage.sh`):
 
 | Where | What runs Python | Python files | Remaining replacement work |
 |---|---|---|---|
@@ -388,7 +388,7 @@ it. `a67210f` (2026-12-16) removed the legacy `amc` command line, TUI, cutter, p
 | `.github/workflows/rust-release.yml:127` | `sh .github/verify_macos_min.sh` reads the minimum macOS from `otool -l` (LC_BUILD_VERSION minos / LC_VERSION_MIN_MACOSX version) per load-command block; falls back to `vtool -show-build` | none | done 2026-12-21: shell port (`.github/verify_macos_min.sh`) |
 | `.github/workflows/rust-release.yml:136` | `sh tests/reference/release_smoke.sh BIN OUTDIR` (0 GREEN, 3 UNKNOWN, 2 RED) | none | done 2026-12-21: shell port with the same exit contract (`tests/reference/release_smoke.sh`) |
 | `tools/gate.sh` (full, optional) | `compare_m1_dist40.py` against the pinned Python venv; UNKNOWN when missing | `tests/reference/compare_m1_dist40.py` (1) | Rust comparator in `tests/reference/rust-oracle`; the main gate oracle comparison already runs Rust |
-| oracle checks and golden generators | `tests/lang_pin_check.py` and `tests/reference/*.py` (`make_*`, `compare_lib_goldens.py`, `make_lib_cli_view.py`) | `tests/lang_pin_check.py` (1) and 18 others under `tests/reference/` besides `compare_m1_dist40.py` | move what is still useful to Rust or shell; the goldens stay as data |
+| oracle checks and golden generators | `tests/lang_pin_check.sh` and `tests/reference/*.py` (`make_*`, `compare_lib_goldens.py`, `make_lib_cli_view.py`) | 18 under `tests/reference/` besides `compare_m1_dist40.py` | move what is still useful to Rust or shell; the goldens stay as data |
 
 `tools/release-sync.sh:11` calls the Mishe plant tool through the Mishe venv; that is the plant,
 not project code. `.github/workflows/rust.yml` uses only Rust.
@@ -561,14 +561,16 @@ exactly `start_ms`, `cut_exact_ms`, `length_ms` and `reversed`, all of which `Gr
 - Checks: `cargo test -j2 -p gk-mix` 78 unit + integration ok; `cargo test -j2 -p gk-cli` all result lines ok;
   `python3 -I tests/l2_pin_check.py --gk target/release/gk` 12/12 SAME (3 intentional lib rows after 88547fe).
 
-### Script-path pin (oracle, 2026-12-12): `tests/lang_pin_check.py`
+### Script-path pin (oracle, 2026-12-12): `tests/lang_pin_check.sh`
 
 The amc pin (`tests/l2_pin_check.py`) covers the amc path only. The L2 refactor must also keep the
-script path (`gk -e 'SCRIPT' SOURCE OUT.wav`) byte-identical, so `tests/lang_pin_check.py` records the
+script path (`gk -e 'SCRIPT' SOURCE OUT.wav`) byte-identical, so `tests/lang_pin_check.sh` records the
 sha256 of 11 fixed scripts (seed 7, `tests/reference/hallucination/real_rhythm_100bpm.wav`) in
 `tests/reference/lang_pin_golden.json`, recorded at bee8b62, and exits 2 on any change. Tolerances: none;
-do not edit the golden to pass. `python3 -I tests/lang_pin_check.py --gk target/release/gk` is 11/11
-SAME at bee8b62, and a deliberately wrong hash goes RED (negative control run 2026-12-12).
+do not edit the golden to pass. `sh tests/lang_pin_check.sh --gk target/release/gk` is 11/11
+SAME at bee8b62, and a deliberately wrong hash goes RED (negative control run 2026-12-12). Ported
+from Python to `/bin/sh` on 2026-12-21 (same 11 recipes, `--gk`/`--record`, exit 0/2/1; side-by-side
+output byte-identical, `--record` reproduces the golden byte for byte).
 Re-check 2026-12-12 03:48Z (HEAD a8cd2d1, release gk rebuilt from it): 11/11 SAME, so the two lang
 commits since the recording (a8cd2d1's caps, no pattern in the pin near either bound) kept every byte.
 A RED at HEAD came from the REPO-LOCAL `target/release/gk` (06:35Z, one day old), not from the
@@ -583,7 +585,7 @@ angles before phi_advance). That is the same commit and the same recipe family t
 pin's `rw_snap_sw`; it was re-pinned there (8a39dcd) only after measuring against the Python reference
 (max 2 LSB, 0 samples over 4, same frames and RMS ratio; before 249 LSB). The lang pin golden was
 never updated for it, so only that one hash was re-recorded from the HEAD binary; the other ten still
-equal the bee8b62 recording (`python3 -I tests/lang_pin_check.py --gk ...` 11/11 GREEN after).
+equal the bee8b62 recording (`sh tests/lang_pin_check.sh --gk ...` 11/11 GREEN after).
 
 Same trap on the amc pin, 2026-12-12 18:25Z (porter): `checks/l2-pin.py` reported RED for
 `rw_l_w_s_ss`, `rw_l_w_ss_long` and `rw_snap_sw` against a release gk built at 17:54Z, after e8dedc3
