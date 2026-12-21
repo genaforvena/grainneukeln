@@ -750,15 +750,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## What does not work yet
 
-- **YouTube download** works on a live re-test of 2026-12-21 (09:28Z, release gk at 6433e0b, built 02:26Z):
+- **YouTube download** works on a live re-test of 2026-12-21 (14:41Z, release gk at 6433e0b, built 02:26Z):
   `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 14 s and writes both
   `out.wav` (843412 frames at 44.1 kHz, 3373692 bytes, sha256 `92262f15…`) and `out.mp3` (767999 bytes,
-  sha256 `f13ad01e…`), the same bytes as 2026-12-20 (13:11Z), 2026-12-19 (01:36Z, release gk at 5a22f2b)
-  and 2026-12-17 (22:15Z, debug build at 912b1ad). The earlier 12-17/12-19 notes wrote `pick 1`, which is not a valid pick form and is
+  sha256 `f13ad01e…`), the same bytes as 2026-12-21 (09:28Z), 2026-12-20 (13:11Z), 2026-12-19 (01:36Z,
+  release gk at 5a22f2b) and 2026-12-17 (22:15Z, debug build at 912b1ad). The earlier 12-17/12-19 notes wrote `pick 1`, which is not a valid pick form and is
   dropped with a note; `grid 1` alone gives the same bytes. Pass the full watch
   URL: a bare 11-character id is search text, as in the Python reference, and downloads an unrelated hit. The two
-  per-video 403s (`aqz-KE-bpKQ`, `9bZkp7q19f0`) were re-run on 2026-12-18 with release gk at 71ec8e7 and again
-  on 2026-12-20 13:12Z with debug gk at cc099e7; both still answer `403 Forbidden` on every candidate url
+  per-video 403s (`aqz-KE-bpKQ`, `9bZkp7q19f0`) were re-run on 2026-12-18 with release gk at 71ec8e7, again
+  on 2026-12-20 13:12Z with debug gk at cc099e7, and `9bZkp7q19f0` again on 2026-12-21 14:41Z with release gk
+  at 6433e0b; `9bZkp7q19f0` still answers `403 Forbidden` on every candidate url
   (exit 2), so a blocked video can still fail, and this remains a sample, not a clean-machine proof. Standing
   commitment (docs/rust-port.md).
 - **Parity:** all 141 rows in `docs/parity-matrix.md` are verified or dispositioned (oracle `d9dcfc6`,
