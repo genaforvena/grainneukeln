@@ -10,7 +10,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   is cut at the last frame found by its CRCs. A WebM/Opus file with a leading ID3v2 tag lost its
   OpusHead pre-skip and DiscardPadding trim (wrong frame count and beat grid); the EBML walkers now
   skip the tag as symphonia's probe does. Tests `flac_ignores_trailing_tags_and_junk_like_ffmpeg` and
-  `webm_ignores_a_leading_id3v2_tag_like_ffmpeg` (`crates/gk-audio`).
+  `webm_ignores_a_leading_id3v2_tag_like_ffmpeg` and `id3_prefixed_aiff_decodes_like_ffmpeg`
+  (`crates/gk-audio`); an AIFF/AIFC file with a leading ID3v2 tag also decodes now.
 
 - **AIFF and AIFC sources decode:** `.aiff`, `.aif` and `.aifc` files now render like WAV; they were
   refused before ("source extension 'aiff' is not supported"). `gk-audio` reads the `COMM`/`SSND`

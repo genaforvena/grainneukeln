@@ -501,6 +501,8 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 .to_string(),
         )
     };
+    // ffmpeg and symphonia's probe skip a leading ID3v2 tag (some taggers prepend one).
+    let bytes = &bytes[skip_id3v2(bytes)..];
     if bytes.len() < 12 || &bytes[0..4] != b"FORM" {
         return Err(not_aiff());
     }
@@ -3852,6 +3854,18 @@ mod aiff_tests {
         // Missing SSND chunk.
         bytes.truncate(12 + 8 + 18);
         assert!(decode_aiff(&bytes).is_err());
+    }
+
+    #[test]
+    fn id3_prefixed_aiff_decodes_like_ffmpeg() {
+        let data = aiff(false, 1, 4, 16, 8000, None, &[0, 1, 0, 2, 0, 3, 0, 4], &[]);
+        let expected = decode_aiff(&data).expect("plain aiff");
+        let mut tagged = b"ID3\x03\x00\x00\x00\x00\x00\x04".to_vec();
+        tagged.extend_from_slice(&[0u8; 4]);
+        tagged.extend_from_slice(&data);
+        let got = decode_aiff(&tagged).expect("id3-prefixed aiff");
+        assert_eq!(got.samples, expected.samples);
+        assert_eq!((got.channels, got.sample_rate), (1, 8000));
     }
 }
 
