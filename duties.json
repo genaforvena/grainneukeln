@@ -279,8 +279,8 @@
     {
       "name": "rust-ci",
       "command": [
-        "{python}",
-        "{home}/../checks/rust-ci.py",
+        "/bin/sh",
+        "{home}/../checks/rust-ci.sh",
         "--limit",
         "20"
       ],
