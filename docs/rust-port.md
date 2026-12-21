@@ -380,11 +380,11 @@ one deletion group per commit, gate after each, history kept (no force-push):
 The Python implementation was deleted in `ba13e5e` (tag `python-final` on `67af1f9`,
 2026-12-08); `.github/workflows/ci.yml`, the Python packages and the PyInstaller build went with
 it. `a67210f` (2026-12-16) removed the legacy `amc` command line, TUI, cutter, pult and Uxn crates.
-31 tracked `.py` files remain as of 2026-12-21, none in the shipped program (`checks/parity.sh` and `checks/disk-floor.sh` are converted duties):
+30 tracked `.py` files remain as of 2026-12-21, none in the shipped program (`checks/parity.sh`, `checks/disk-floor.sh` and `checks/push-lag.sh` are converted duties):
 
 | Where | What runs Python | Python files | Remaining replacement work |
 |---|---|---|---|
-| `duties.json` | the plant's duty producers, copied into the release `checks/` by `tools/release-sync.sh:9` | `checks/*.py` (8) and `checks/parity.sh`, `checks/disk-floor.sh` | port the remaining 8 to `.sh` with the same exit contract (0 GREEN, 2 RED, other UNKNOWN) and change its path in `duties.json` in the same commit |
+| `duties.json` | the plant's duty producers, copied into the release `checks/` by `tools/release-sync.sh:9` | `checks/*.py` (7) and `checks/parity.sh`, `checks/disk-floor.sh`, `checks/push-lag.sh` | port the remaining 7 to `.sh` with the same exit contract (0 GREEN, 2 RED, other UNKNOWN) and change its path in `duties.json` in the same commit |
 | `.github/workflows/rust-release.yml:127` | `python3 .github/verify_macos_min.py` checks the macOS minimum version of each binary | `.github/verify_macos_min.py` (1) | shell with `otool -l` (LC_BUILD_VERSION minos) on the macOS runner |
 | `.github/workflows/rust-release.yml:136` | `python3 -I tests/reference/release_smoke.py BIN OUTDIR` (0 GREEN, 3 UNKNOWN, 2 RED) | `tests/reference/release_smoke.py` (1) | shell or a cargo integration test with the same exit contract |
 | `tools/gate.sh` (full, optional) | `compare_m1_dist40.py` against the pinned Python venv; UNKNOWN when missing | `tests/reference/compare_m1_dist40.py` (1) | Rust comparator in `tests/reference/rust-oracle`; the main gate oracle comparison already runs Rust |
