@@ -2612,6 +2612,28 @@ mod odd_chunk_tests {
     }
 
     #[test]
+    fn pcm16_fmt18_with_cbsize_decodes_like_fmt16() {
+        // WAVEFORMATEX PCM16 has an 18-byte fmt chunk with cbSize=0; ffmpeg and editors write it.
+        let samples: [i16; 4] = [0, 16384, -16384, -32768];
+        let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut fmt16 = vec![1u8, 0, 1, 0]; // PCM, mono
+        fmt16.extend_from_slice(&22050u32.to_le_bytes());
+        fmt16.extend_from_slice(&(22050u32 * 2).to_le_bytes());
+        fmt16.extend_from_slice(&2u16.to_le_bytes());
+        fmt16.extend_from_slice(&16u16.to_le_bytes());
+        let mut fmt18 = fmt16.clone();
+        fmt18.extend_from_slice(&0u16.to_le_bytes()); // cbSize
+        let short = wav_with_fmt_data(&fmt16, &data, data.len());
+        let long = wav_with_fmt_data(&fmt18, &data, data.len());
+        let a = read_audio_bytes(short, "wav").expect("fmt16 decodes");
+        let b = read_audio_bytes(long, "wav").expect("fmt18 decodes");
+        assert_eq!((a.channels, a.sample_rate), (1, 22050));
+        assert_eq!(a.samples, b.samples);
+        let want: Vec<f32> = samples.iter().map(|&s| s as f32 / 32768.0).collect();
+        assert_eq!(b.samples, want);
+    }
+
+    #[test]
     fn float64_wav_decodes_as_f32_in_plain_and_extensible_fmt() {
         let values: [f64; 4] = [0.0, 0.25, -0.5, 1.0];
         let data: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
