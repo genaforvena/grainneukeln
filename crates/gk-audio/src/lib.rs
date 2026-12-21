@@ -445,29 +445,72 @@ fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<V
 
 /// Rebuild a WAV as `RIFF` + a canonical 16-byte `fmt ` + `data`, walking the chunk list by the
 /// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
-/// 32-bit PCM in an 18/40-byte WAVEFORMATEX, 64-bit float samples (converted to f32, as soundfile
+/// an RF64 header (64-bit sizes in its `ds64` chunk, as ffmpeg writes for large files), 32-bit PCM
+/// in an 18/40-byte WAVEFORMATEX, 64-bit float samples (converted to f32, as soundfile
 /// and ffmpeg do), 8-bit G.711 A-law/μ-law samples (expanded to 16-bit PCM, the tag ffmpeg
 /// decodes), IMA and MS ADPCM blocks (expanded to 16-bit PCM, including a final partial block of
 /// at least the codec's header as ffmpeg decodes it), and a cut `data` chunk (whole frames
 /// present only). `None` when the bytes are
 /// not RIFF/WAVE, no whole frame is left, or the codec/width is not one of these accepted layouts.
 fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+    if bytes.len() < 12 || &bytes[8..12] != b"WAVE" {
         return None;
     }
+    let rf64 = &bytes[0..4] == b"RF64";
+    if !rf64 && &bytes[0..4] != b"RIFF" {
+        return None;
+    }
+    // RF64: `ds64` (first chunk) carries the real 64-bit RIFF/data sizes; chunks whose 32-bit
+    // size field is 0xFFFFFFFF take it from here (the table covers other chunks by id).
+    struct Ds64 {
+        data_size: u64,
+        table: Vec<([u8; 4], u64)>,
+    }
+    let mut ds64: Option<Ds64> = None;
     let (mut fmt, mut data) = (None, None);
     let mut at = 12usize;
     while at + 8 <= bytes.len() {
         let id = &bytes[at..at + 4];
-        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        let raw = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?);
         let body = at + 8;
-        let end = body.saturating_add(size).min(bytes.len());
+        let size: u64 = if rf64 && raw == u32::MAX {
+            let ds64 = ds64.as_ref()?;
+            if id == b"data" {
+                ds64.data_size
+            } else {
+                ds64.table
+                    .iter()
+                    .find(|(tid, _)| tid == id)
+                    .map(|&(_, s)| s)?
+            }
+        } else {
+            u64::from(raw)
+        };
+        let remaining = bytes.len() - body;
+        let end = body + usize::try_from(size).unwrap_or(usize::MAX).min(remaining);
         match id {
+            b"ds64" if ds64.is_none() && size >= 28 => {
+                let b = &bytes[body..end];
+                let data_size = u64::from_le_bytes(b[8..16].try_into().ok()?);
+                let count = u32::from_le_bytes(b[24..28].try_into().ok()?) as usize;
+                let mut table = Vec::new();
+                for i in 0..count {
+                    let p = 28 + i * 12;
+                    let entry = b.get(p..p + 12)?;
+                    table.push((
+                        entry[0..4].try_into().ok()?,
+                        u64::from_le_bytes(entry[4..12].try_into().ok()?),
+                    ));
+                }
+                ds64 = Some(Ds64 { data_size, table });
+            }
             b"fmt " if fmt.is_none() => fmt = Some(&bytes[body..end]),
             b"data" if data.is_none() => data = Some(&bytes[body..end]),
             _ => {}
         }
-        at = body.saturating_add(size).saturating_add(size & 1);
+        at = body
+            .saturating_add(usize::try_from(size).unwrap_or(usize::MAX))
+            .saturating_add((size & 1) as usize);
     }
     let (fmt, data) = (fmt?, data?);
     if fmt.len() < 16 {
@@ -2183,6 +2226,42 @@ mod odd_chunk_tests {
         let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
         assert_eq!(a.frames(), 4);
         assert!(a.samples.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn rf64_wav_takes_its_data_size_from_ds64() {
+        let samples: [i16; 4] = [1000, -1000, 32767, -32768];
+        let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut fmt = vec![1u8, 0, 1, 0]; // PCM, mono
+        fmt.extend_from_slice(&44100u32.to_le_bytes());
+        fmt.extend_from_slice(&(44100u32 * 2).to_le_bytes());
+        fmt.extend_from_slice(&2u16.to_le_bytes());
+        fmt.extend_from_slice(&16u16.to_le_bytes());
+        let mut ds64 = Vec::new();
+        ds64.extend_from_slice(&0u64.to_le_bytes()); // riff size (unused)
+        ds64.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        ds64.extend_from_slice(&(samples.len() as u64).to_le_bytes());
+        ds64.extend_from_slice(&0u32.to_le_bytes()); // no table
+        let mut bytes = b"RF64".to_vec();
+        bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"ds64");
+        bytes.extend_from_slice(&(ds64.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&ds64);
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&fmt);
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+        bytes.extend_from_slice(&data);
+        let fixed = rebuild_wav(&bytes).expect("an RF64 file with ds64 is rebuilt");
+        let a = decode_wav(std::io::Cursor::new(fixed)).unwrap();
+        let want: Vec<f32> = samples.iter().map(|&s| s as f32 / 32768.0).collect();
+        assert_eq!(a.samples, want);
+        // Without ds64 the 64-bit sizes cannot be resolved.
+        let mut no_ds64 = bytes[..12].to_vec();
+        no_ds64.extend_from_slice(&bytes[12 + 8 + ds64.len()..]);
+        assert!(rebuild_wav(&no_ds64).is_none());
     }
 
     #[test]

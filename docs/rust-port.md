@@ -238,7 +238,8 @@ tolerances and version pins in them still hold.
   present, as Python's readers do (`rebuild_wav` normalizes the chunk walk; porter 2026-12-13: `half.wav`, a
   88244-byte file whose header claims 176400 bytes of data, decodes to 44100 frames, the same count soundfile
   reads). The same fallback accepts layouts hound rejects but soundfile and ffmpeg read: odd-sized chunks with
-  their pad byte, 32-bit PCM in an 18/40-byte WAVEFORMATEX `fmt `, and 64-bit float samples (plain or
+  their pad byte, RF64 headers (64-bit RIFF/data sizes from `ds64`, as ffmpeg writes; porter
+  2026-12-21, rendered bytes equal the same audio as RIFF), 32-bit PCM in an 18/40-byte WAVEFORMATEX `fmt `, and 64-bit float samples (plain or
   WAVE_FORMAT_EXTENSIBLE, converted to f32; porter 2026-12-18), 8-bit G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
   codes checked; porter 2026-12-18), IMA ADPCM WAV (tag 0x0011, expanded to 16-bit linear PCM
