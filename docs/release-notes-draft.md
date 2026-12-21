@@ -4,13 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
-- **FLAC with appended tags or junk, and WebM with a leading ID3v2 tag, decode like ffmpeg:**
+- **FLAC with appended tags or junk, and WebM with a leading ID3v2 tag, decode:**
   a FLAC file ending in ID3v1, APEv2 or an ID3v2.4 footer (or arbitrary trailing bytes) used to stop
   with `cannot read source …: unexpected end of file`; trailing tags are stripped and trailing junk
   is cut at the last frame found by its CRCs. A WebM/Opus file with a leading ID3v2 tag lost its
   OpusHead pre-skip and DiscardPadding trim (wrong frame count and beat grid); the EBML walkers now
-  skip the tag as symphonia's probe does. Tests `flac_ignores_trailing_tags_and_junk_like_ffmpeg` and
-  `webm_ignores_a_leading_id3v2_tag_like_ffmpeg` and `id3_prefixed_aiff_decodes_like_ffmpeg`
+  skip the tag as symphonia's probe does (ffmpeg 6.1.1 rejects a tagged WebM). Tests
+  `flac_ignores_trailing_tags_and_junk_like_ffmpeg`, `webm_ignores_a_leading_id3v2_tag` and
+  `id3_prefixed_aiff_decodes_like_ffmpeg`
   (`crates/gk-audio`); an AIFF/AIFC file with a leading ID3v2 tag also decodes now.
 
 - **AIFF and AIFC sources decode:** `.aiff`, `.aif` and `.aifc` files now render like WAV; they were

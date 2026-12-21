@@ -1273,7 +1273,27 @@ pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// ID3v2) and trailing junk. ffmpeg stops at the stream's last frame; symphonia extends the last
 /// frame's fragment into trailing bytes, fails its CRC, and reports an unexpected end of file.
 fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
+    use std::sync::Arc;
     let tagged = flac_strip_trailing_tags(&data);
+    if tagged == data.len() {
+        let shared: Arc<[u8]> = data.into();
+        let err =
+            match decode_symphonia(Box::new(std::io::Cursor::new(shared.clone())), Some("flac")) {
+                Ok(audio) => return Ok(audio),
+                Err(err) => err,
+            };
+        if let Some(end) = flac_last_frame_end(&shared) {
+            if end < shared.len() {
+                if let Ok(audio) = decode_symphonia(
+                    Box::new(std::io::Cursor::new(shared[..end].to_vec())),
+                    Some("flac"),
+                ) {
+                    return Ok(audio);
+                }
+            }
+        }
+        return Err(err);
+    }
     let first = data[..tagged].to_vec();
     match decode_symphonia(Box::new(std::io::Cursor::new(first)), Some("flac")) {
         Ok(audio) => Ok(audio),
@@ -1566,9 +1586,10 @@ fn decode_webm_data(data: Vec<u8>) -> Result<Audio, AudioError> {
     Ok(audio)
 }
 
-/// Bytes in leading ID3v2 tag(s) before a stream (Ogg, WebM). Some taggers prepend one and ffmpeg
-/// and symphonia both read the container after it (the probe skips to its marker); the page and
-/// EBML walkers must start at the same place.
+/// Bytes in leading ID3v2 tag(s) before a stream (Ogg, WebM, AIFF). Some taggers prepend one and
+/// symphonia's probe skips to the container marker; ffmpeg reads a tagged Ogg through but fails
+/// on a tagged WebM, so this follows symphonia only. The page and EBML walkers must start at
+/// the same place.
 fn skip_id3v2(data: &[u8]) -> usize {
     let mut pos = 0usize;
     loop {
@@ -4007,7 +4028,7 @@ mod trailing_tag_tests {
     }
 
     #[test]
-    fn webm_ignores_a_leading_id3v2_tag_like_ffmpeg() {
+    fn webm_ignores_a_leading_id3v2_tag() {
         let base = fixture("F1.webm");
         let expected = read_audio_bytes(base.clone(), "webm").expect("base webm");
         let mut tagged = id3v2_tag(&[0u8; 64]);
