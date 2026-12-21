@@ -28,7 +28,7 @@ gk-audio = { path = "../../../crates/gk-audio" }
 gk-grains = { path = "../../../crates/gk-grains" }
 sha2 = "0.10"
 # Pure Rust JSON reader for the hallucination golden (H6).
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
 flate2 = "1"
 
@@ -51,3 +51,7 @@ path = "src/bin/compare_lib_goldens.rs"
 [[bin]]
 name = "oracle-lang-goldens"
 path = "src/bin/lang_goldens.rs"
+
+[[bin]]
+name = "oracle-lib-cli-view"
+path = "src/bin/lib_cli_view.rs"

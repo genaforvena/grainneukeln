@@ -809,8 +809,10 @@ five CLI-level m1/stereo goldens and compares frames, exact int16 samples, head 
 axis/cluster golden needs the in-crate measurement test. The four mono m1 goldens came from the raw
 `AutoMixerRunner` render (matched exactly by `crates/gk-mix/tests/lib_render_goldens.rs`), while
 `gk lib`'s WAV — like `gk -e` and the Python CLI's `_save_mix` — is levelled by
-`normalize_loudness`. `tests/reference/make_lib_cli_view.py` verified the raw full sha and added the
-levelled `cli_*` fields to those goldens; the comparator checks the CLI WAV against them. Oracle
+`normalize_loudness`. The oracle's Rust generator `oracle-lib-cli-view`
+(tests/reference/rust-oracle) verifies the raw full sha and adds the levelled `cli_*` fields to
+those goldens (byte-identical to the retired Python `make_lib_cli_view.py`); the comparator checks
+the CLI WAV against them. Oracle
 run 2026-12-17 on gk built from c5f9bcd: all five cases PASS exactly (5 of 5, exit 0):
 
 ```
