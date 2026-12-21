@@ -606,6 +606,17 @@ pub fn decode_symphonia(
     source: Box<dyn MediaSource>,
     extension: Option<&str>,
 ) -> Result<Audio, AudioError> {
+    decode_symphonia_with_end(source, extension, None)
+}
+
+/// Like [`decode_symphonia`], but stops before the first packet whose timestamp reaches
+/// `end_media_ts` (track media timescale units). The M4A edit list uses this to trim the tail
+/// at packet granularity, as ffmpeg's MP4 demuxer does.
+fn decode_symphonia_with_end(
+    source: Box<dyn MediaSource>,
+    extension: Option<&str>,
+    end_media_ts: Option<u64>,
+) -> Result<Audio, AudioError> {
     let mss = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = extension {
@@ -659,6 +670,9 @@ pub fn decode_symphonia(
         };
         if packet.track_id != track_id {
             continue;
+        }
+        if end_media_ts.is_some_and(|end| i128::from(packet.pts.get()) >= i128::from(end)) {
+            break;
         }
         let decoded = decoder
             .decode(&packet)
@@ -734,7 +748,8 @@ fn unsupported_extension(extension: &str) -> AudioError {
 }
 
 /// Decode a source held in memory, the bytes of a file with the same extension rule as
-/// [`read_source`]: wav, mp3, ogg/oga/opus, flac, m4a, aac or webm (the M4A edit list and WebM trims included).
+/// [`read_source`]: wav, mp3, ogg/oga/opus, flac, m4a, aac or webm (the M4A edit list priming
+/// and duration, and WebM trims, included).
 /// A browser (gk-web) has bytes, not paths, and this keeps one decode rule for both.
 pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioError> {
     if data.is_empty() {
@@ -763,8 +778,13 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             Ok(audio)
         }
         "m4a" => {
-            let priming = mp4_edit_media_time(&data).unwrap_or(0);
-            let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("m4a"))?;
+            let edit = mp4_edit_range(&data);
+            let mut audio = decode_symphonia_with_end(
+                Box::new(std::io::Cursor::new(data)),
+                Some("m4a"),
+                edit.as_ref().and_then(|e| e.end_media_sample),
+            )?;
+            let priming = edit.as_ref().map(|e| e.media_time).unwrap_or(0);
             let skip = (priming as usize)
                 .saturating_mul(audio.channels as usize)
                 .min(audio.samples.len());
@@ -813,12 +833,18 @@ pub fn read_aac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     decode_symphonia(Box::new(file), Some("aac"))
 }
 
-/// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia 0.5 ignores the MP4 edit list, so the AAC
-/// priming samples are trimmed here: the `elst` media_time of the first edit (the ffmpeg/pydub rule).
+/// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia ignores the MP4 edit list, so the
+/// first non-empty `elst` entry is applied here as ffmpeg does: trim its `media_time` priming
+/// samples from the front and stop before packets past its duration (packet granularity).
 pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let data = std::fs::read(path)?;
-    let priming = mp4_edit_media_time(&data).unwrap_or(0);
-    let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("m4a"))?;
+    let edit = mp4_edit_range(&data);
+    let mut audio = decode_symphonia_with_end(
+        Box::new(std::io::Cursor::new(data)),
+        Some("m4a"),
+        edit.as_ref().and_then(|e| e.end_media_sample),
+    )?;
+    let priming = edit.as_ref().map(|e| e.media_time).unwrap_or(0);
     let skip = (priming as usize)
         .saturating_mul(audio.channels as usize)
         .min(audio.samples.len());
@@ -850,11 +876,18 @@ fn mp4_boxes(mut buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
     out
 }
 
-/// media_time of the first non-empty `elst` entry of the audio (`soun`) track under
-/// moov/trak/edts, in track timescale units (the sample rate for audio). Leading empty edits
-/// (media_time -1) are skipped, as ffmpeg's MP4 demuxer does. `None` when the audio track has
-/// no edit list or no non-empty edit.
-fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
+/// First non-empty `elst` entry of the audio (`soun`) track, as ffmpeg's MP4 demuxer reads it.
+#[derive(Debug, PartialEq, Eq)]
+struct Mp4Edit {
+    /// Start offset in track media timescale units (samples at the sample rate for audio).
+    media_time: u64,
+    /// End of the edit in media timescale units, when both `mvhd` and `mdhd` timescales are
+    /// present. The decoder keeps every packet whose start is below this (packet granularity,
+    /// as ffmpeg does), then trims `media_time` samples from the front.
+    end_media_sample: Option<u64>,
+}
+
+fn mp4_edit_range(data: &[u8]) -> Option<Mp4Edit> {
     let child = |buf: &[u8], name: &[u8; 4]| -> Option<Vec<u8>> {
         mp4_boxes(buf)
             .into_iter()
@@ -862,6 +895,7 @@ fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
             .map(|(_, b)| b.to_vec())
     };
     let moov = child(data, b"moov")?;
+    let movie_timescale = child(&moov, b"mvhd").and_then(|b| mp4_timescale(&b));
     let trak = mp4_boxes(&moov).into_iter().find_map(|(kind, trak)| {
         if &kind != b"trak" {
             return None;
@@ -870,6 +904,8 @@ fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
         let hdlr = child(&mdia, b"hdlr")?;
         (hdlr.get(8..12) == Some(b"soun".as_slice())).then_some(trak)
     })?;
+    let mdia = child(trak, b"mdia")?;
+    let media_timescale = child(&mdia, b"mdhd").and_then(|b| mp4_timescale(&b));
     let edts = child(trak, b"edts")?;
     let elst = child(&edts, b"elst")?;
     let version = *elst.first()?;
@@ -877,17 +913,45 @@ fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
     let entry_size = if version == 1 { 20usize } else { 12 };
     for i in 0..count as usize {
         let at = 8usize.checked_add(i.checked_mul(entry_size)?)?;
-        let media_time = if version == 1 {
-            i64::from_be_bytes(elst.get(at + 8..at + 16)?.try_into().ok()?)
+        let (segment_duration, media_time) = if version == 1 {
+            (
+                u64::from_be_bytes(elst.get(at..at + 8)?.try_into().ok()?),
+                i64::from_be_bytes(elst.get(at + 8..at + 16)?.try_into().ok()?),
+            )
         } else {
-            i32::from_be_bytes(elst.get(at + 4..at + 8)?.try_into().ok()?) as i64
+            (
+                u64::from(u32::from_be_bytes(elst.get(at..at + 4)?.try_into().ok()?)),
+                i64::from(i32::from_be_bytes(
+                    elst.get(at + 4..at + 8)?.try_into().ok()?,
+                )),
+            )
         };
         if media_time < 0 {
             continue;
         }
-        return Some(media_time as u64);
+        let media_time = media_time as u64;
+        let end_media_sample = match (movie_timescale, media_timescale) {
+            (Some(movie), Some(media)) if movie > 0 => {
+                let scaled = (u128::from(segment_duration) * u128::from(media)
+                    + u128::from(movie) / 2)
+                    / u128::from(movie);
+                Some(media_time.saturating_add(scaled.min(u128::from(u64::MAX)) as u64))
+            }
+            _ => None,
+        };
+        return Some(Mp4Edit {
+            media_time,
+            end_media_sample,
+        });
     }
     None
+}
+
+/// Timescale of an `mvhd` or `mdhd` body (version 0 or 1).
+fn mp4_timescale(body: &[u8]) -> Option<u32> {
+    let version = *body.first()?;
+    let at = if version == 1 { 20 } else { 12 };
+    Some(u32::from_be_bytes(body.get(at..at + 4)?.try_into().ok()?))
 }
 
 /// Decode a WebM (Matroska, Opus) file from disk. Opus decodes at 48 kHz, as ffmpeg and pydub do. Two trims
@@ -2465,7 +2529,11 @@ mod m4a_edit_list_tests {
     fn a_single_edit_uses_its_media_time_in_both_versions() {
         for version in [0u8, 1] {
             let bytes = file(&[trak(b"soun", Some((version, vec![(3000, 1024)])))]);
-            assert_eq!(mp4_edit_media_time(&bytes), Some(1024), "v{version}");
+            assert_eq!(
+                mp4_edit_range(&bytes).map(|e| e.media_time),
+                Some(1024),
+                "v{version}"
+            );
         }
     }
 
@@ -2476,9 +2544,13 @@ mod m4a_edit_list_tests {
                 b"soun",
                 Some((version, vec![(500, -1), (0, -1), (3000, 1024)])),
             )]);
-            assert_eq!(mp4_edit_media_time(&bytes), Some(1024), "v{version}");
+            assert_eq!(
+                mp4_edit_range(&bytes).map(|e| e.media_time),
+                Some(1024),
+                "v{version}"
+            );
             let empty = file(&[trak(b"soun", Some((version, vec![(500, -1)])))]);
-            assert_eq!(mp4_edit_media_time(&empty), None, "v{version}");
+            assert_eq!(mp4_edit_range(&empty), None, "v{version}");
         }
     }
 
@@ -2488,12 +2560,12 @@ mod m4a_edit_list_tests {
             trak(b"vide", Some((0, vec![(3000, 0)]))),
             trak(b"soun", Some((0, vec![(3000, 1024)]))),
         ]);
-        assert_eq!(mp4_edit_media_time(&bytes), Some(1024));
+        assert_eq!(mp4_edit_range(&bytes).map(|e| e.media_time), Some(1024));
         let audio_without_edts = file(&[
             trak(b"vide", Some((0, vec![(3000, 500)]))),
             trak(b"soun", None),
         ]);
-        assert_eq!(mp4_edit_media_time(&audio_without_edts), None);
+        assert_eq!(mp4_edit_range(&audio_without_edts), None);
     }
 
     /// Rebuild `buf` replacing the first `elst` box (descending into moov/trak/edts) with
@@ -2537,6 +2609,52 @@ mod m4a_edit_list_tests {
         assert_eq!(got.samples, expected.samples);
         assert_eq!(got.sample_rate, expected.sample_rate);
         assert_eq!(got.channels, expected.channels);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn one_entry_elst(duration: u32, media_time: i32) -> Vec<u8> {
+        let mut elst = vec![0u8, 0, 0, 0];
+        elst.extend_from_slice(&1u32.to_be_bytes());
+        elst.extend_from_slice(&duration.to_be_bytes());
+        elst.extend_from_slice(&media_time.to_be_bytes());
+        elst.extend_from_slice(&1i16.to_be_bytes());
+        elst.extend_from_slice(&0i16.to_be_bytes());
+        elst
+    }
+
+    #[test]
+    fn an_edit_list_duration_trims_the_tail_at_packet_granularity() {
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.m4a");
+        let original = std::fs::read(&fixture).expect("read F1.m4a");
+        let dir = std::env::temp_dir().join(format!("gk-trailing-edit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // F1.m4a: mvhd timescale 1000, mdhd/media timescale 22050, AAC packet 1024 samples,
+        // media_time 1024. ffmpeg keeps packets whose start sample is below
+        // media_time + duration, then drops media_time samples at the front.
+        let cases = [
+            (3200u32, 1024i32, 70656usize),
+            (1500, 1024, 33792),
+            (2000, 1024, 45056),
+            (1000, 1024, 22528),
+            (0, 1024, 0),
+            (3200, 1000, 70680),
+            (3200, 512, 71168),
+        ];
+        for (duration, media_time, frames) in cases {
+            let path = dir.join(format!("edit-{duration}-{media_time}.m4a"));
+            std::fs::write(
+                &path,
+                replace_elst(&original, &one_entry_elst(duration, media_time)),
+            )
+            .unwrap();
+            let got = read_m4a(&path).expect("the patched m4a decodes");
+            assert_eq!(
+                got.samples.len() / got.channels as usize,
+                frames,
+                "duration {duration} ms, media_time {media_time}"
+            );
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 }
