@@ -124,7 +124,7 @@ jobs:
 
       - name: Verify the macOS floor
         if: runner.os == 'macOS'
-        run: python3 .github/verify_macos_min.py dist/${{ matrix.asset }} ${{ matrix.deployment }}
+        run: sh .github/verify_macos_min.sh dist/${{ matrix.asset }} ${{ matrix.deployment }}
 
       - name: Smoke test (native targets)
         if: matrix.builder == 'cargo' && runner.os != 'Windows' && matrix.smoke != false

@@ -380,12 +380,12 @@ one deletion group per commit, gate after each, history kept (no force-push):
 The Python implementation was deleted in `ba13e5e` (tag `python-final` on `67af1f9`,
 2026-12-08); `.github/workflows/ci.yml`, the Python packages and the PyInstaller build went with
 it. `a67210f` (2026-12-16) removed the legacy `amc` command line, TUI, cutter, pult and Uxn crates.
-22 tracked `.py` files remain as of 2026-12-21, none in the shipped program or in `checks/` (all ten check duties are shell: `checks/parity.sh`, `checks/disk-floor.sh`, `checks/push-lag.sh`, `checks/repo-tidy.sh`, `checks/bot-first-use.sh`, `checks/release.sh`, `checks/cross-target.sh`, `checks/rust-ci.sh`, `checks/build-only-release.sh` and `checks/signal-coverage.sh`):
+21 tracked `.py` files remain as of 2026-12-21, none in the shipped program or in `checks/` (all ten check duties are shell: `checks/parity.sh`, `checks/disk-floor.sh`, `checks/push-lag.sh`, `checks/repo-tidy.sh`, `checks/bot-first-use.sh`, `checks/release.sh`, `checks/cross-target.sh`, `checks/rust-ci.sh`, `checks/build-only-release.sh` and `checks/signal-coverage.sh`):
 
 | Where | What runs Python | Python files | Remaining replacement work |
 |---|---|---|---|
 | `duties.json` | the plant's duty producers, copied into the release `checks/` by `tools/release-sync.sh:9` | `checks/*.py` (0); the ten `checks/*.sh` duties (the sibling `gk-bot/bot_data.py` still serves `bot-usage` and `bot-feedback`) | none for `checks/` |
-| `.github/workflows/rust-release.yml:127` | `python3 .github/verify_macos_min.py` checks the macOS minimum version of each binary | `.github/verify_macos_min.py` (1) | shell with `otool -l` (LC_BUILD_VERSION minos) on the macOS runner |
+| `.github/workflows/rust-release.yml:127` | `sh .github/verify_macos_min.sh` reads the minimum macOS from `otool -l` (LC_BUILD_VERSION minos / LC_VERSION_MIN_MACOSX version) per load-command block; falls back to `vtool -show-build` | none | done 2026-12-21: shell port (`.github/verify_macos_min.sh`) |
 | `.github/workflows/rust-release.yml:136` | `sh tests/reference/release_smoke.sh BIN OUTDIR` (0 GREEN, 3 UNKNOWN, 2 RED) | none | done 2026-12-21: shell port with the same exit contract (`tests/reference/release_smoke.sh`) |
 | `tools/gate.sh` (full, optional) | `compare_m1_dist40.py` against the pinned Python venv; UNKNOWN when missing | `tests/reference/compare_m1_dist40.py` (1) | Rust comparator in `tests/reference/rust-oracle`; the main gate oracle comparison already runs Rust |
 | oracle checks and golden generators | `tests/lang_pin_check.py` and `tests/reference/*.py` (`make_*`, `compare_lib_goldens.py`, `make_lib_cli_view.py`) | `tests/lang_pin_check.py` (1) and 18 others under `tests/reference/` besides `compare_m1_dist40.py` | move what is still useful to Rust or shell; the goldens stay as data |
