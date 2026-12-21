@@ -255,8 +255,8 @@
     {
       "name": "cross-target",
       "command": [
-        "{python}",
-        "{home}/../checks/cross-target.py"
+        "/bin/sh",
+        "{home}/../checks/cross-target.sh"
       ],
       "every": 3600,
       "timeout": 1500,
@@ -274,7 +274,7 @@
         "wake_on": "state"
       },
       "replaces": [],
-      "covers": "the Rust workspace type-checks for Linux musl (x86_64, aarch64), Windows MSVC and macOS (x86_64, aarch64) and Cargo.lock has no C-backed crate; cargo check does not link, so it proves compilation per target, not a linked binary. A missing target std is UNKNOWN, never green (producer: checks/cross-target.py, builds into CARGO_TARGET_DIR)"
+      "covers": "the Rust workspace type-checks for Linux musl (x86_64, aarch64), Windows MSVC and macOS (x86_64, aarch64) and Cargo.lock has no C-backed crate; cargo check does not link, so it proves compilation per target, not a linked binary. A missing target std is UNKNOWN, never green (producer: checks/cross-target.sh, builds into CARGO_TARGET_DIR)"
     },
     {
       "name": "rust-ci",
