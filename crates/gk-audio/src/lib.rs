@@ -69,7 +69,7 @@ impl AudioError {
             AudioError::Io(e) => plain_io(e),
             AudioError::Decode(s) => s.clone(),
             AudioError::Wav(_) => {
-                "not a readable WAV (truncated or damaged; the header or audio data is incomplete)"
+                "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)"
                     .to_string()
             }
             other => other.to_string(),
@@ -611,6 +611,10 @@ pub fn decode_symphonia(
     if let Some(ext) = extension {
         hint.with_extension(ext);
     }
+    let label = match extension {
+        Some(ext) => format!(".{ext}"),
+        None => "audio".to_string(),
+    };
     let mut format = symphonia::default::get_probe()
         .probe(
             &hint,
@@ -618,7 +622,11 @@ pub fn decode_symphonia(
             FormatOptions::default(),
             MetadataOptions::default(),
         )
-        .map_err(|e| AudioError::Decode(e.to_string()))?;
+        .map_err(|e| {
+            AudioError::Decode(format!(
+                "not a readable {label} file: the file is damaged or its content is not {label} (gk chooses the decoder from the file extension; probe said: {e})"
+            ))
+        })?;
     let track = format
         .default_track(TrackType::Audio)
         .ok_or_else(|| AudioError::Unsupported("no decodable track".into()))?;
@@ -2200,6 +2208,50 @@ mod empty_file_tests {
             .expect_err("bytes with no extension must fail")
             .plain();
         assert!(text.contains("no extension"), "got: {text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_known_extension_with_wrong_content_names_that_extension_and_the_mismatch() {
+        let dir = std::env::temp_dir().join(format!("gk-mismatch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("noise.wav");
+        std::fs::write(
+            &wav,
+            [
+                b"RIFF".as_slice(),
+                &32u32.to_le_bytes(),
+                b"WAVEfmt ",
+                &16u32.to_le_bytes(),
+                &1u16.to_le_bytes(),
+                &1u16.to_le_bytes(),
+                &8000u32.to_le_bytes(),
+                &16000u32.to_le_bytes(),
+                &2u16.to_le_bytes(),
+                &16u16.to_le_bytes(),
+                b"data",
+                &0u32.to_le_bytes(),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        let renamed = dir.join("noise.mp3");
+        std::fs::rename(&wav, &renamed).unwrap();
+        let text = read_source(&renamed)
+            .expect_err("WAV bytes named .mp3 must fail")
+            .plain();
+        assert!(
+            text.contains("not a readable .mp3 file")
+                && text.contains("content is not .mp3")
+                && text.contains("extension"),
+            "got: {text}"
+        );
+        let wav = dir.join("song.wav");
+        std::fs::write(&wav, b"plain text, not audio").unwrap();
+        let text = read_source(&wav)
+            .expect_err("text named .wav must fail")
+            .plain();
+        assert!(text.contains("content is not WAV audio"), "got: {text}");
         std::fs::remove_dir_all(&dir).ok();
     }
 
