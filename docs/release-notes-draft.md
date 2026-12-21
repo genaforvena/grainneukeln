@@ -844,9 +844,6 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Long sources (issue #986):** the renderer holds the whole source and the whole render in memory, so time
   and memory grow with the source length. Keep sources modest on the 5 GiB plant; the bot already trims
   sources to 25 minutes.
-- **Missing output directory:** when the output's directory cannot be created, the error names that directory
-  (`cannot write OUT: the directory DIR could not be created: permission denied`) instead of blaming the file
-  (a51e852, 8b50c03). A missing directory that can be created is still created as before.
 - **Cross-target builds:** the host lacks the C cross toolchain, so the musl, Windows and macOS checks are UNKNOWN
   locally. CI is the authority.
 
