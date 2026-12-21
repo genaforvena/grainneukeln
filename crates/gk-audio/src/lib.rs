@@ -1151,9 +1151,8 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         },
         "w64" => decode_w64(&data),
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
-        "mp3" | "flac" | "aac" => {
-            decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext))
-        }
+        "flac" => decode_flac_data(data),
+        "mp3" | "aac" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext)),
         "ogg" | "oga" | "opus" => decode_ogg_data(&data),
         "m4a" => {
             let edits = mp4_edits(&data);
@@ -1182,7 +1181,7 @@ pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// and drops the later packets, so each link is decoded on its own and concatenated here.
 fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
     let mut links = Vec::new();
-    let start = ogg_skip_id3(data);
+    let start = skip_id3v2(data);
     if start + 27 > data.len() || &data[start..start + 4] != b"OggS" {
         links.push(0..data.len());
         return links;
@@ -1194,7 +1193,7 @@ fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
         // A concatenated tagged Ogg file can put an ID3v2 tag before any link; the tag belongs
         // to the link that follows it (symphonia and the Opus trim helpers skip a leading tag).
         let tag_start = pos;
-        let after_tags = pos + ogg_skip_id3(&data[pos..]);
+        let after_tags = pos + skip_id3v2(&data[pos..]);
         if after_tags != pos {
             pos = after_tags;
             if pos + 27 > data.len() || &data[pos..pos + 4] != b"OggS" {
@@ -1265,8 +1264,153 @@ fn decode_ogg_data(data: &[u8]) -> Result<Audio, AudioError> {
 
 /// Decode a flac file from disk.
 pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
-    let file = std::fs::File::open(path)?;
-    decode_symphonia(Box::new(file), Some("flac"))
+    decode_flac_data(std::fs::read(path)?)
+}
+
+/// Decode FLAC bytes, ignoring tag data some taggers append after the last frame (ID3v1, APEv2,
+/// ID3v2) and trailing junk. ffmpeg stops at the stream's last frame; symphonia extends the last
+/// frame's fragment into trailing bytes, fails its CRC, and reports an unexpected end of file.
+fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
+    let tagged = flac_strip_trailing_tags(&data);
+    let first = data[..tagged].to_vec();
+    match decode_symphonia(Box::new(std::io::Cursor::new(first)), Some("flac")) {
+        Ok(audio) => Ok(audio),
+        Err(err) => {
+            if let Some(end) = flac_last_frame_end(&data) {
+                if end < tagged {
+                    if let Ok(audio) = decode_symphonia(
+                        Box::new(std::io::Cursor::new(data[..end].to_vec())),
+                        Some("flac"),
+                    ) {
+                        return Ok(audio);
+                    }
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+/// End of a FLAC stream before trailing tag data (ID3v1, APEv2, ID3v2.4 footer) at the very end.
+fn flac_strip_trailing_tags(data: &[u8]) -> usize {
+    let mut len = data.len();
+    loop {
+        if len >= 128 && &data[len - 128..len - 125] == b"TAG" {
+            len -= 128;
+            continue;
+        }
+        if len >= 32 && &data[len - 32..len - 24] == b"APETAGEX" {
+            let size = u32::from_le_bytes(data[len - 20..len - 16].try_into().unwrap()) as usize;
+            let flags = u32::from_le_bytes(data[len - 12..len - 8].try_into().unwrap());
+            let header = if flags & 0x8000_0000 != 0 { 32 } else { 0 };
+            if size >= 32 && size.saturating_add(header) <= len {
+                len -= size + header;
+                continue;
+            }
+        }
+        if len >= 10 && &data[len - 10..len - 7] == b"3DI" {
+            let s = &data[len - 6..len - 2];
+            if s.iter().all(|b| b & 0x80 == 0) {
+                let size = ((s[0] as usize) << 21)
+                    | ((s[1] as usize) << 14)
+                    | ((s[2] as usize) << 7)
+                    | s[3] as usize;
+                if size + 20 <= len {
+                    len -= size + 20;
+                    continue;
+                }
+            }
+        }
+        break;
+    }
+    len
+}
+
+/// Header length of a FLAC frame starting at `p` when `p` holds a valid frame header (sync,
+/// reserved bits, block/sample-rate/channel/sample-size codes, UTF-8 number and CRC-8).
+fn flac_frame_header_len(data: &[u8], p: usize) -> Option<usize> {
+    if p + 6 > data.len() || data[p] != 0xFF || (data[p + 1] & 0xFE) != 0xF8 {
+        return None;
+    }
+    let b2 = data[p + 2];
+    let b3 = data[p + 3];
+    let (bs, sr) = (b2 >> 4, b2 & 0x0F);
+    let (ch, ss) = (b3 >> 4, (b3 >> 1) & 0x07);
+    if b3 & 0x01 != 0 || ch > 10 || sr == 15 || ss == 3 || ss == 7 {
+        return None;
+    }
+    let mut i = p + 4;
+    let first = *data.get(i)?;
+    let n = if first < 0x80 {
+        1
+    } else {
+        first.leading_zeros() as usize
+    };
+    if !(1..=7).contains(&n) || i + n > data.len() {
+        return None;
+    }
+    if data[i + 1..i + n].iter().any(|&b| b & 0xC0 != 0x80) {
+        return None;
+    }
+    i += n;
+    i += match bs {
+        6 => 1,
+        7 => 2,
+        _ => 0,
+    };
+    i += match sr {
+        12 => 1,
+        13 | 14 => 2,
+        _ => 0,
+    };
+    if i >= data.len() {
+        return None;
+    }
+    let mut crc = 0u8;
+    for &b in &data[p..=i] {
+        crc ^= b;
+        for _ in 0..8 {
+            crc = if crc & 0x80 != 0 {
+                (crc << 1) ^ 0x07
+            } else {
+                crc << 1
+            };
+        }
+    }
+    (crc == 0).then_some(i + 1 - p)
+}
+
+fn flac_crc16(mut crc: u16, byte: u8) -> u16 {
+    crc ^= (byte as u16) << 8;
+    for _ in 0..8 {
+        crc = if crc & 0x8000 != 0 {
+            (crc << 1) ^ 0x8005
+        } else {
+            crc << 1
+        };
+    }
+    crc
+}
+
+/// End of the last FLAC frame: scan valid frame headers and use the frame's CRC-16 footer (CRC
+/// over the whole frame including the footer is zero) to find where each frame ends, keeping the
+/// furthest end. Trailing junk after the last frame is dropped.
+fn flac_last_frame_end(data: &[u8]) -> Option<usize> {
+    let mut best = None;
+    for p in 0..data.len().saturating_sub(6) {
+        if flac_frame_header_len(data, p).is_none() {
+            continue;
+        }
+        let mut crc = 0u16;
+        for (j, &b) in data[p..].iter().enumerate() {
+            crc = flac_crc16(crc, b);
+            if crc == 0 && j >= 6 {
+                best = Some(p + j + 1);
+                break;
+            }
+        }
+    }
+    best
 }
 
 /// Decode an ADTS AAC (`.aac`) file from disk.
@@ -1420,9 +1564,10 @@ fn decode_webm_data(data: Vec<u8>) -> Result<Audio, AudioError> {
     Ok(audio)
 }
 
-/// Bytes in a leading ID3v2 tag before an Ogg stream. Some taggers prepend one and ffmpeg and
-/// symphonia both read the stream after it; the Ogg page walkers must start at the same place.
-fn ogg_skip_id3(data: &[u8]) -> usize {
+/// Bytes in leading ID3v2 tag(s) before a stream (Ogg, WebM). Some taggers prepend one and ffmpeg
+/// and symphonia both read the container after it (the probe skips to its marker); the page and
+/// EBML walkers must start at the same place.
+fn skip_id3v2(data: &[u8]) -> usize {
     let mut pos = 0usize;
     loop {
         if data.len() < pos + 10 || &data[pos..pos + 3] != b"ID3" {
@@ -1450,7 +1595,7 @@ fn ogg_skip_id3(data: &[u8]) -> usize {
 
 /// The first Ogg page's serial and body after any leading ID3v2 tag, when the page is complete.
 fn ogg_first_page_body(data: &[u8]) -> Option<(u32, &[u8])> {
-    let pos = ogg_skip_id3(data);
+    let pos = skip_id3v2(data);
     if data.len() < pos + 27 || &data[pos..pos + 4] != b"OggS" {
         return None;
     }
@@ -1480,7 +1625,7 @@ fn ogg_opus_head(data: &[u8]) -> Option<&[u8]> {
 fn ogg_last_granule(data: &[u8]) -> Option<u64> {
     let (serial, _) = ogg_first_page_body(data)?;
     let serial = serial.to_le_bytes();
-    let mut pos = ogg_skip_id3(data);
+    let mut pos = skip_id3v2(data);
     let mut last = None;
     while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
         let granule = i64::from_le_bytes(data[pos + 6..pos + 14].try_into().ok()?);
@@ -1534,6 +1679,7 @@ fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
 /// is Opus. Metadata (Tags) can contain the bytes "OpusHead" anywhere; every CodecPrivate in
 /// the Tracks element does not belong to the tag, so the EBML structure must be walked.
 fn webm_opus_head(data: &[u8]) -> Option<&[u8]> {
+    let data = &data[skip_id3v2(data)..];
     const SEGMENT: u64 = 0x1853_8067;
     const TRACKS: u64 = 0x1654_AE6B;
     const TRACK_ENTRY: u64 = 0xAE;
@@ -1648,6 +1794,7 @@ fn ebml_vint(buf: &[u8], keep_marker: bool) -> Option<(u64, bool, usize)> {
 /// The DiscardPadding (0x75A2, signed nanoseconds) of the last BlockGroup in the file, walking Segment,
 /// Cluster and BlockGroup masters. Unknown-size masters extend to the end of their parent.
 fn ebml_last_discard_padding(data: &[u8]) -> Option<u64> {
+    let data = &data[skip_id3v2(data)..];
     const SEGMENT: u64 = 0x1853_8067;
     const CLUSTER: u64 = 0x1F43_B675;
     const BLOCK_GROUP: u64 = 0xA0;
@@ -3771,5 +3918,91 @@ mod w64_tests {
         let mut missing_data = w64_file(&fmt, &data);
         missing_data.truncate(40 + w64_chunk(&W64_FMT, &fmt).len());
         assert!(decode_w64(&missing_data).is_err());
+    }
+}
+
+#[cfg(test)]
+mod trailing_tag_tests {
+    use super::*;
+
+    fn id3v2_tag(payload: &[u8]) -> Vec<u8> {
+        let n = payload.len();
+        let mut t = b"ID3\x03\x00\x00".to_vec();
+        t.extend_from_slice(&[
+            ((n >> 21) & 0x7f) as u8,
+            ((n >> 14) & 0x7f) as u8,
+            ((n >> 7) & 0x7f) as u8,
+            (n & 0x7f) as u8,
+        ]);
+        t.extend_from_slice(payload);
+        t
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/reference/decode")
+                .join(name),
+        )
+        .expect("read fixture")
+    }
+
+    #[test]
+    fn flac_ignores_trailing_tags_and_junk_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        let expected = read_flac_bytes(&base).expect("base flac");
+        let mut variants: Vec<Vec<u8>> = Vec::new();
+        // ID3v1 (128 bytes at the end).
+        let mut v = base.clone();
+        v.extend_from_slice(b"TAG");
+        v.extend_from_slice(&[b'X'; 125]);
+        variants.push(v);
+        // APEv2 footer with a header (size counts items and footer, not the header).
+        let mut ape = base.clone();
+        ape.extend_from_slice(b"APETAGEX");
+        ape.extend_from_slice(&2000u32.to_le_bytes());
+        ape.extend_from_slice(&32u32.to_le_bytes());
+        ape.extend_from_slice(&0u32.to_le_bytes());
+        ape.extend_from_slice(&0u32.to_le_bytes()); // flags: footer only, no header
+        ape.extend_from_slice(&[0u8; 8]);
+        variants.push(ape);
+        // ID3v2.4 tag appended with its footer.
+        let mut v = base.clone();
+        v.extend_from_slice(&id3v2_tag(b"abcd")[..10]);
+        v.extend_from_slice(b"abcd");
+        v.extend_from_slice(b"3DI\x04\x00\x00\x00\x00\x00\x04");
+        variants.push(v);
+        // Arbitrary trailing junk with no tag structure.
+        let mut v = base.clone();
+        v.extend_from_slice(b"GARBAGE_TRAILING");
+        v.extend((0..=255u8).collect::<Vec<_>>());
+        v.extend((0..=255u8).collect::<Vec<_>>());
+        variants.push(v);
+        for (i, v) in variants.into_iter().enumerate() {
+            let got = read_flac_bytes(&v).unwrap_or_else(|e| panic!("variant {i}: {e}"));
+            assert_eq!(got.samples, expected.samples, "variant {i}");
+            assert_eq!(
+                (got.channels, got.sample_rate),
+                (expected.channels, expected.sample_rate)
+            );
+        }
+    }
+
+    fn read_flac_bytes(data: &[u8]) -> Result<Audio, AudioError> {
+        read_audio_bytes(data.to_vec(), "flac")
+    }
+
+    #[test]
+    fn webm_ignores_a_leading_id3v2_tag_like_ffmpeg() {
+        let base = fixture("F1.webm");
+        let expected = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        let mut tagged = id3v2_tag(&[0u8; 64]);
+        tagged.extend_from_slice(&base);
+        let got = read_audio_bytes(tagged, "webm").expect("tagged webm");
+        assert_eq!(got.samples, expected.samples);
+        assert_eq!(
+            (got.channels, got.sample_rate),
+            (expected.channels, expected.sample_rate)
+        );
     }
 }
