@@ -439,6 +439,8 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    843412 frames, out.wav 3373692 bytes, out.mp3 767999 bytes. 12-20 13:11Z live re-test (cc099e7, debug gk):
    `gk -e 'grid 1' 'https://www.youtube.com/watch?v=jNQXAC9IVRw' out.wav` exited 0 in 24 s, 75 grains,
    843412 frames at 44.1 kHz, out.wav 3373692 bytes (sha256 92262f15…), out.mp3 767999 bytes (sha256 f13ad01e…).
+   12-21 14:41Z live re-test (release gk mtime 02:26Z from 6433e0b): same command exited 0 in 14 s with the same
+   bytes (both sha256 equal); `9bZkp7q19f0` still exits 2 in 21 s (403, ANDROID stream refused).
    The earlier 12-17/12-19 commands wrote `pick 1`, which is not a valid pick form and is dropped with a note;
    `grid 1` alone gives the same bytes. A bare 11-character id is search text (as in the
    reference): `jNQXAC9IVRw` searched and downloaded hit #1, an unrelated 19 s video, so always pass the full URL.
