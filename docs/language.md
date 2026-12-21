@@ -303,7 +303,7 @@ line above). The history (rev 3: `backwards` renamed from `reverse`,
 `gain` added, oracle decision 2026-12-17 #2704):
 
 Each operator has three short parts: what it does, an example, and its status (what gk-lang runs today).
-Two are easy to confuse: `backwards` reverses the **sound**, `mirror` reverses the **order of hits** (the rule of thumb is repeated after the table, line 266).
+Two are easy to confuse: `backwards` reverses the **sound**, `mirror` reverses the **order of hits** (the rule of thumb is repeated after the table).
 
 **`grid N`** (argument: beats per window, default 2) makes the list from the source's beat grid; replaces `w`.
 Example: `grid 2`. Status: written in gk-lang for constant tempo: each window of N beats holds one grain at its start,
