@@ -1,5 +1,5 @@
 //! Golden edit list for `grid 1 | slice 250 | pat tresillo | snap` (tests/reference/gk_lang_snap_golden.tsv, written by
-//! tests/reference/make_gk_lang_snap_reference.py from the rules in docs/language.md, not from gk-lang).
+//! the Rust generator `oracle-lang-goldens snap` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rules in docs/language.md, not from gk-lang).
 
 use gk_lang::{evaluate, parse};
 

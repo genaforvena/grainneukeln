@@ -1,5 +1,5 @@
 //! Golden edit list for `grid N fill` (tests/reference/gk_lang_fill_golden.tsv, written by
-//! tests/reference/make_gk_lang_fill_reference.py from the rule in docs/language.md, not from gk-lang).
+//! the Rust generator `oracle-lang-goldens fill` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rule in docs/language.md, not from gk-lang).
 
 use gk_lang::{evaluate, parse};
 

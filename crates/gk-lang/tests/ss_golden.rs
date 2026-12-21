@@ -1,5 +1,5 @@
 //! Golden edit lists for `grid 2 | ss 0.9` (tests/reference/gk_lang_ss_golden.tsv, written by
-//! tests/reference/make_gk_lang_ss_reference.py from the rule in docs/language.md, not from gk-lang).
+//! the Rust generator `oracle-lang-goldens ss` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rule in docs/language.md, not from gk-lang).
 
 use gk_lang::{evaluate, parse};
 

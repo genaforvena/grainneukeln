@@ -47,3 +47,7 @@ path = "src/bin/compare_decode.rs"
 [[bin]]
 name = "oracle-lib-goldens"
 path = "src/bin/compare_lib_goldens.rs"
+
+[[bin]]
+name = "oracle-lang-goldens"
+path = "src/bin/lang_goldens.rs"

@@ -1,5 +1,5 @@
 //! Golden edit list for `poly 4 against 3` (tests/reference/gk_lang_poly_golden.tsv, written by
-//! tests/reference/make_gk_lang_poly_reference.py from the rule in docs/language.md, not from gk-lang).
+//! the Rust generator `oracle-lang-goldens poly` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rule in docs/language.md, not from gk-lang).
 
 use gk_lang::{evaluate, parse};
 

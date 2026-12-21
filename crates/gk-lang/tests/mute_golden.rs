@@ -1,5 +1,5 @@
 //! Golden edit list for `grid 1 | pat tresillo | mute 1` (tests/reference/gk_lang_mute_golden.tsv,
-//! written by tests/reference/make_gk_lang_mute_reference.py from the rule in docs/language.md, not from gk-lang).
+//! written by the Rust generator `oracle-lang-goldens mute` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rule in docs/language.md, not from gk-lang).
 //!
 //! A red run is a regression (mute arm landed).
 

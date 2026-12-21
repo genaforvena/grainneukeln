@@ -1,5 +1,5 @@
 //! Golden edit lists for `slice /2 env 12% | grid 2` (tests/reference/gk_lang_slice_golden.tsv, written by
-//! tests/reference/make_gk_lang_slice_reference.py from the rule in docs/language.md, not from gk-lang).
+//! the Rust generator `oracle-lang-goldens slice` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rule in docs/language.md, not from gk-lang).
 
 use gk_lang::{evaluate, parse};
 

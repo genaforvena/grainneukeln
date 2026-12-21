@@ -1,5 +1,5 @@
 //! Golden edit lists for `euclid K N` (tests/reference/gk_lang_euclid_golden.tsv, written by
-//! tests/reference/make_gk_lang_euclid_reference.py from Bjorklund's algorithm, not from gk-mix).
+//! the Rust generator `oracle-lang-goldens euclid` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from Bjorklund's algorithm, not from gk-mix).
 
 use gk_lang::{euclid_places, Grain};
 

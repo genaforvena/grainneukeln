@@ -1,5 +1,5 @@
 //! Golden edit lists for `seed 7 | grid 2 | pick random | backwards P` (tests/reference/gk_lang_random_golden.tsv,
-//! written by tests/reference/make_gk_lang_random_reference.py from splitmix64 written out there, not from gk-lang).
+//! written by the Rust generator `oracle-lang-goldens random` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from splitmix64 written out there, not from gk-lang).
 
 use gk_lang::{evaluate, parse};
 

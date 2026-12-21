@@ -1,5 +1,5 @@
 //! Golden per-grain gains for the `gain R` operator (tests/reference/gk_lang_gain_golden.tsv,
-//! written by tests/reference/make_gk_lang_gain_reference.py from the rule in docs/language.md,
+//! written by the Rust generator `oracle-lang-goldens gain` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rule in docs/language.md,
 //! not from gk-lang): setter last wins, invalid gain leaves the list unchanged, an inner `mix`
 //! gain scales only that layer, a gain after `mix` scales all grains, and `gain` before a
 //! placement in a quoted script is a no-op.

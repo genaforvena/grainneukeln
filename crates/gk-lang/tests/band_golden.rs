@@ -1,5 +1,5 @@
 //! Golden band settings for `band LOW HIGH` / `band raw` (tests/reference/gk_lang_band_golden.tsv,
-//! written by tests/reference/make_gk_lang_band_reference.py from the rule in docs/language.md, not
+//! written by the Rust generator `oracle-lang-goldens band` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rule in docs/language.md, not
 //! from gk-lang).
 
 use gk_lang::{evaluate_with_band, parse};

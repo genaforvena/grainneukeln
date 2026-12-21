@@ -1,5 +1,5 @@
 //! Golden edit list for `grid 1 | slice /2 | euclid 3 8 | stretch 0.5` (tests/reference/gk_lang_stretch_golden.tsv, written by
-//! tests/reference/make_gk_lang_stretch_reference.py from the rules in docs/language.md, not from gk-lang).
+//! the Rust generator `oracle-lang-goldens stretch` (tests/reference/rust-oracle/src/bin/lang_goldens.rs) from the rules in docs/language.md, not from gk-lang).
 
 use gk_lang::{evaluate, parse};
 
