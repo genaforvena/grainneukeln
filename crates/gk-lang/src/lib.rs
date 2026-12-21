@@ -933,6 +933,14 @@ fn run(
                     // A union shares the placed-grain cap: without it, many mix statements pile
                     // up past 65536 edits (each placement alone is capped) and render without bound.
                     if list.len() + inner.len() > PAT_MAX_SLOTS {
+                        // The refusal discards the inner list, but a dropped statement inside
+                        // the quoted script is still the user's mistake and is noted like any
+                        // other; runtime notes about the discarded list are dropped with it.
+                        notes.extend(
+                            sub.notes
+                                .iter()
+                                .map(|n| format!("statement {}'s inner mix: {n}", s.number)),
+                        );
                         notes.push(format!(
                             "'mix' (statement {}): more than {PAT_MAX_SLOTS} grains in the merged list; the list is unchanged",
                             s.number
@@ -4710,6 +4718,26 @@ mod tests {
             "stretch from the refused mix leaked"
         );
         assert_eq!(band, None, "band from the refused mix leaked");
+        assert!(
+            notes.iter().any(
+                |n| n.contains("'mix' (statement 2)") && n.contains(&PAT_MAX_SLOTS.to_string())
+            ),
+            "{notes:?}"
+        );
+        // A dropped statement inside the refused layer still gets its note (inner numbering
+        // located under the outer mix), as for any accepted mix.
+        let (kept, notes) = evaluate_with_notes(
+            &parse("mix \"grid 2\" | mix \"grid 2 | bogus 3\""),
+            beat_ms,
+            total_ms,
+            &[],
+        );
+        assert_eq!(kept.len(), 40_000);
+        assert!(
+            notes.iter().any(|n| n
+                == "statement 2's inner mix: 'bogus 3' (statement 2): unknown operator 'bogus' (dropped)"),
+            "{notes:?}"
+        );
         assert!(
             notes.iter().any(
                 |n| n.contains("'mix' (statement 2)") && n.contains(&PAT_MAX_SLOTS.to_string())
