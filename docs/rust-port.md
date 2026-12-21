@@ -210,9 +210,11 @@ tolerances and version pins in them still hold.
   (pure Rust) is in, with a deterministic error-path test. Decode of mp3, ogg, flac, m4a (AAC or ALAC), aac (ADTS) and webm
   (Opus) runs on symphonia 0.6.1 with `symphonia-opus` 0.1.3 (pure Rust, MPL-2.0; the only pure-Rust Opus
   decoder that plugs into symphonia that I found). Gapless trims: mp3/flac and ogg Vorbis by symphonia, m4a by the MP4
-  `elst` media_time of the first non-empty edit on the audio (`soun`) track and its duration (leading empty edits
-  skipped; the tail is cut at packet granularity, keeping packets whose start is below media_time + duration, as
-  ffmpeg's MP4 demuxer does; porter 2026-12-21), webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
+  `elst` entries on the audio (`soun`) track (leading empty edits skipped; the first non-empty edit trims its
+  media_time priming and cuts the tail at packet granularity, keeping packets whose start is below media_time +
+  duration, and later non-empty edits append whole packets whose start is at or after their media_time and below
+  their end, concatenated, as ffmpeg's MP4 demuxer does; porter 2026-12-21, multi-edit checked against ffmpeg on
+  patched F1.m4a), webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
   since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead pre-skip and the last Ogg
   granule position (gk-audio, since symphonia's Ogg reader leaves both to the caller; Ogg Vorbis untouched).
   All five match `tests/reference/decode_golden.json`

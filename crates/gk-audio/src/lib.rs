@@ -606,16 +606,17 @@ pub fn decode_symphonia(
     source: Box<dyn MediaSource>,
     extension: Option<&str>,
 ) -> Result<Audio, AudioError> {
-    decode_symphonia_with_end(source, extension, None)
+    decode_symphonia_with_edits(source, extension, &[])
 }
 
-/// Like [`decode_symphonia`], but stops before the first packet whose timestamp reaches
-/// `end_media_ts` (track media timescale units). The M4A edit list uses this to trim the tail
-/// at packet granularity, as ffmpeg's MP4 demuxer does.
-fn decode_symphonia_with_end(
+/// Like [`decode_symphonia`], but applies the M4A edit list `edits` (media timescale units) as
+/// ffmpeg's MP4 demuxer does: the first edit keeps the packets whose timestamp is below its end
+/// and drops `media_time` samples at the front; every later edit keeps whole packets whose
+/// start is at or after its `media_time` and below its end, in order, concatenated.
+fn decode_symphonia_with_edits(
     source: Box<dyn MediaSource>,
     extension: Option<&str>,
-    end_media_ts: Option<u64>,
+    edits: &[Mp4Edit],
 ) -> Result<Audio, AudioError> {
     let mss = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
@@ -659,8 +660,14 @@ fn decode_symphonia_with_end(
         .map_err(|e| AudioError::Decode(e.to_string()))?;
 
     let mut samples: Vec<f32> = Vec::new();
+    let mut segments: Vec<Vec<f32>> = vec![Vec::new(); edits.len()];
     let mut layout: Option<(u16, u32)> = None;
     let mut tmp: Vec<f32> = Vec::new();
+    let max_end = if edits.is_empty() || edits.iter().any(|e| e.end_media_sample.is_none()) {
+        None
+    } else {
+        edits.iter().filter_map(|e| e.end_media_sample).max()
+    };
     loop {
         let packet = match format.next_packet() {
             Ok(Some(p)) => p,
@@ -671,7 +678,8 @@ fn decode_symphonia_with_end(
         if packet.track_id != track_id {
             continue;
         }
-        if end_media_ts.is_some_and(|end| i128::from(packet.pts.get()) >= i128::from(end)) {
+        let pts = i128::from(packet.pts.get());
+        if max_end.is_some_and(|end| pts >= i128::from(end)) {
             break;
         }
         let decoded = decoder
@@ -682,7 +690,26 @@ fn decode_symphonia_with_end(
             decoded.spec().rate(),
         ));
         decoded.copy_to_vec_interleaved(&mut tmp);
-        samples.extend_from_slice(&tmp);
+        if edits.is_empty() {
+            samples.extend_from_slice(&tmp);
+            continue;
+        }
+        for (i, edit) in edits.iter().enumerate() {
+            let wanted = match edit.end_media_sample {
+                Some(end) => {
+                    let end = i128::from(end);
+                    if i == 0 {
+                        pts < end
+                    } else {
+                        pts >= i128::from(edit.media_time) && pts < end
+                    }
+                }
+                None => i == 0 || pts >= i128::from(edit.media_time),
+            };
+            if wanted {
+                segments[i].extend_from_slice(&tmp);
+            }
+        }
     }
     let (channels, sample_rate) =
         layout.ok_or_else(|| AudioError::Unsupported("no decoded audio".into()))?;
@@ -690,6 +717,20 @@ fn decode_symphonia_with_end(
         return Err(AudioError::Decode(
             "the stream declares 0 Hz or 0 channels".to_string(),
         ));
+    }
+    if !edits.is_empty() {
+        let mut joined = Vec::new();
+        for (i, edit) in edits.iter().enumerate() {
+            let mut segment = std::mem::take(&mut segments[i]);
+            if i == 0 {
+                let skip = (edit.media_time as usize)
+                    .saturating_mul(channels as usize)
+                    .min(segment.len());
+                segment.drain(..skip);
+            }
+            joined.extend_from_slice(&segment);
+        }
+        samples = joined;
     }
     Ok(Audio {
         samples,
@@ -778,18 +819,8 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             Ok(audio)
         }
         "m4a" => {
-            let edit = mp4_edit_range(&data);
-            let mut audio = decode_symphonia_with_end(
-                Box::new(std::io::Cursor::new(data)),
-                Some("m4a"),
-                edit.as_ref().and_then(|e| e.end_media_sample),
-            )?;
-            let priming = edit.as_ref().map(|e| e.media_time).unwrap_or(0);
-            let skip = (priming as usize)
-                .saturating_mul(audio.channels as usize)
-                .min(audio.samples.len());
-            audio.samples.drain(..skip);
-            Ok(audio)
+            let edits = mp4_edits(&data);
+            decode_symphonia_with_edits(Box::new(std::io::Cursor::new(data)), Some("m4a"), &edits)
         }
         "webm" => {
             let pre_skip = opus_head_pre_skip(&data).unwrap_or(0) as usize;
@@ -833,23 +864,15 @@ pub fn read_aac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     decode_symphonia(Box::new(file), Some("aac"))
 }
 
-/// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia ignores the MP4 edit list, so the
-/// first non-empty `elst` entry is applied here as ffmpeg does: trim its `media_time` priming
-/// samples from the front and stop before packets past its duration (packet granularity).
+/// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia ignores the MP4 edit list, so every
+/// non-empty `elst` entry is applied here as ffmpeg does: the first trims its `media_time`
+/// priming samples from the front and stops before packets past its duration, and later edits
+/// append whole packets starting at or after their `media_time` and below their end (packet
+/// granularity).
 pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let data = std::fs::read(path)?;
-    let edit = mp4_edit_range(&data);
-    let mut audio = decode_symphonia_with_end(
-        Box::new(std::io::Cursor::new(data)),
-        Some("m4a"),
-        edit.as_ref().and_then(|e| e.end_media_sample),
-    )?;
-    let priming = edit.as_ref().map(|e| e.media_time).unwrap_or(0);
-    let skip = (priming as usize)
-        .saturating_mul(audio.channels as usize)
-        .min(audio.samples.len());
-    audio.samples.drain(..skip);
-    Ok(audio)
+    let edits = mp4_edits(&data);
+    decode_symphonia_with_edits(Box::new(std::io::Cursor::new(data)), Some("m4a"), &edits)
 }
 
 /// Iterate the boxes of an ISO-BMFF buffer as (fourcc, body). Handles 64-bit and to-end sizes.
@@ -876,18 +899,25 @@ fn mp4_boxes(mut buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
     out
 }
 
-/// First non-empty `elst` entry of the audio (`soun`) track, as ffmpeg's MP4 demuxer reads it.
+/// One non-empty `elst` entry of the audio (`soun`) track, as ffmpeg's MP4 demuxer reads it.
 #[derive(Debug, PartialEq, Eq)]
 struct Mp4Edit {
     /// Start offset in track media timescale units (samples at the sample rate for audio).
     media_time: u64,
     /// End of the edit in media timescale units, when both `mvhd` and `mdhd` timescales are
     /// present. The decoder keeps every packet whose start is below this (packet granularity,
-    /// as ffmpeg does), then trims `media_time` samples from the front.
+    /// as ffmpeg does), then trims `media_time` samples from the front (first edit; later edits
+    /// keep whole packets starting at or after `media_time`).
     end_media_sample: Option<u64>,
 }
 
-fn mp4_edit_range(data: &[u8]) -> Option<Mp4Edit> {
+/// Every non-empty `elst` entry of the audio (`soun`) track, in order. Empty edits
+/// (`media_time < 0`) are skipped; a file with no edit list returns an empty list.
+fn mp4_edits(data: &[u8]) -> Vec<Mp4Edit> {
+    mp4_edits_inner(data).unwrap_or_default()
+}
+
+fn mp4_edits_inner(data: &[u8]) -> Option<Vec<Mp4Edit>> {
     let child = |buf: &[u8], name: &[u8; 4]| -> Option<Vec<u8>> {
         mp4_boxes(buf)
             .into_iter()
@@ -911,6 +941,7 @@ fn mp4_edit_range(data: &[u8]) -> Option<Mp4Edit> {
     let version = *elst.first()?;
     let count = u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?);
     let entry_size = if version == 1 { 20usize } else { 12 };
+    let mut edits = Vec::new();
     for i in 0..count as usize {
         let at = 8usize.checked_add(i.checked_mul(entry_size)?)?;
         let (segment_duration, media_time) = if version == 1 {
@@ -939,12 +970,12 @@ fn mp4_edit_range(data: &[u8]) -> Option<Mp4Edit> {
             }
             _ => None,
         };
-        return Some(Mp4Edit {
+        edits.push(Mp4Edit {
             media_time,
             end_media_sample,
         });
     }
-    None
+    Some(edits)
 }
 
 /// Timescale of an `mvhd` or `mdhd` body (version 0 or 1).
@@ -2530,8 +2561,11 @@ mod m4a_edit_list_tests {
         for version in [0u8, 1] {
             let bytes = file(&[trak(b"soun", Some((version, vec![(3000, 1024)])))]);
             assert_eq!(
-                mp4_edit_range(&bytes).map(|e| e.media_time),
-                Some(1024),
+                mp4_edits(&bytes)
+                    .iter()
+                    .map(|e| e.media_time)
+                    .collect::<Vec<_>>(),
+                vec![1024],
                 "v{version}"
             );
         }
@@ -2545,12 +2579,15 @@ mod m4a_edit_list_tests {
                 Some((version, vec![(500, -1), (0, -1), (3000, 1024)])),
             )]);
             assert_eq!(
-                mp4_edit_range(&bytes).map(|e| e.media_time),
-                Some(1024),
+                mp4_edits(&bytes)
+                    .iter()
+                    .map(|e| e.media_time)
+                    .collect::<Vec<_>>(),
+                vec![1024],
                 "v{version}"
             );
             let empty = file(&[trak(b"soun", Some((version, vec![(500, -1)])))]);
-            assert_eq!(mp4_edit_range(&empty), None, "v{version}");
+            assert!(mp4_edits(&empty).is_empty(), "v{version}");
         }
     }
 
@@ -2560,12 +2597,18 @@ mod m4a_edit_list_tests {
             trak(b"vide", Some((0, vec![(3000, 0)]))),
             trak(b"soun", Some((0, vec![(3000, 1024)]))),
         ]);
-        assert_eq!(mp4_edit_range(&bytes).map(|e| e.media_time), Some(1024));
+        assert_eq!(
+            mp4_edits(&bytes)
+                .iter()
+                .map(|e| e.media_time)
+                .collect::<Vec<_>>(),
+            vec![1024]
+        );
         let audio_without_edts = file(&[
             trak(b"vide", Some((0, vec![(3000, 500)]))),
             trak(b"soun", None),
         ]);
-        assert_eq!(mp4_edit_range(&audio_without_edts), None);
+        assert!(mp4_edits(&audio_without_edts).is_empty());
     }
 
     /// Rebuild `buf` replacing the first `elst` box (descending into moov/trak/edts) with
@@ -2620,6 +2663,64 @@ mod m4a_edit_list_tests {
         elst.extend_from_slice(&1i16.to_be_bytes());
         elst.extend_from_slice(&0i16.to_be_bytes());
         elst
+    }
+
+    fn entries_elst(entries: &[(u32, i32)]) -> Vec<u8> {
+        let mut elst = vec![0u8, 0, 0, 0];
+        elst.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+        for &(duration, media_time) in entries {
+            elst.extend_from_slice(&duration.to_be_bytes());
+            elst.extend_from_slice(&media_time.to_be_bytes());
+            elst.extend_from_slice(&1i16.to_be_bytes());
+            elst.extend_from_slice(&0i16.to_be_bytes());
+        }
+        elst
+    }
+
+    #[test]
+    fn multiple_non_empty_edits_concatenate_their_packet_ranges_like_ffmpeg() {
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.m4a");
+        let original_bytes = std::fs::read(&fixture).expect("read F1.m4a");
+        let original = read_m4a(&fixture).expect("F1.m4a decodes");
+        let dir = std::env::temp_dir().join(format!("gk-multi-edit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // ffmpeg 6.1.1 frame counts for F1.m4a patched with these elst entries:
+        let cases: &[(&[(u32, i32)], usize)] = &[
+            (&[(1000, 500), (1000, 30000)], 44556),
+            (&[(1000, 1024), (1000, 30500)], 45056),
+            (&[(1000, 1024), (1000, 30000)], 44032),
+            (&[(1000, 30000)], 22224),
+        ];
+        for (i, (entries, frames)) in cases.iter().enumerate() {
+            let path = dir.join(format!("multi-{i}.m4a"));
+            let patched = replace_elst(&original_bytes, &entries_elst(entries));
+            std::fs::write(&path, patched).unwrap();
+            let got = read_m4a(&path).expect("the patched m4a decodes");
+            assert_eq!(
+                got.samples.len() / got.channels as usize,
+                *frames,
+                "entries {entries:?}"
+            );
+        }
+        // The first segment keeps raw samples 1024..23552 (trimmed 1024 from packets < 23074)
+        // and the second keeps packets 30720..52224; relative to F1's decoded samples
+        // (raw 1024..71680) that is [0..22528] then [29696..51200], sample for sample.
+        let path = dir.join("multi-check.m4a");
+        std::fs::write(
+            &path,
+            replace_elst(
+                &original_bytes,
+                &entries_elst(&[(1000, 1024), (1000, 30000)]),
+            ),
+        )
+        .unwrap();
+        let got = read_m4a(&path).expect("the two-edit m4a decodes");
+        let ch = original.channels as usize;
+        let mut expected = original.samples[..22528 * ch].to_vec();
+        expected.extend_from_slice(&original.samples[29696 * ch..51200 * ch]);
+        assert_eq!(got.samples, expected);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
