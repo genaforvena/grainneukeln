@@ -706,9 +706,22 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         "m4a" => read_m4a(path),
         "aac" => read_aac(path),
         "webm" => read_webm(path),
-        other => Err(AudioError::Unsupported(format!(
-            "source extension '{other}'"
-        ))),
+        other => Err(unsupported_extension(other)),
+    }
+}
+
+/// The error for a source extension gk does not decode, naming the accepted extensions (and, for a
+/// file with no extension, telling the user to add one: the decoder is chosen by extension, not sniffed).
+fn unsupported_extension(extension: &str) -> AudioError {
+    const ACCEPTED: &str = ".wav, .mp3, .ogg/.oga/.opus, .flac, .m4a, .aac or .webm";
+    if extension.is_empty() {
+        AudioError::Unsupported(format!(
+            "the file has no extension; gk chooses the decoder from the extension, so rename it to end in {ACCEPTED}"
+        ))
+    } else {
+        AudioError::Unsupported(format!(
+            "source extension '{extension}' is not supported; accepted extensions are {ACCEPTED} (rename the file if its content is one of these)"
+        ))
     }
 }
 
@@ -762,9 +775,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
             Ok(audio)
         }
-        other => Err(AudioError::Unsupported(format!(
-            "source extension '{other}'"
-        ))),
+        other => Err(unsupported_extension(other)),
     }
 }
 
@@ -2158,6 +2169,37 @@ mod empty_file_tests {
         let text = err.plain();
         assert!(text.contains("empty (0 bytes)"), "got: {text}");
         assert!(!text.contains("enough bytes"), "got: {text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_missing_or_unknown_extension_names_the_accepted_ones() {
+        let dir = std::env::temp_dir().join(format!("gk-ext-msg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let noext = dir.join("song");
+        std::fs::write(&noext, b"not audio").unwrap();
+        let text = read_source(&noext)
+            .expect_err("no extension must fail")
+            .plain();
+        assert!(
+            text.contains("no extension") && text.contains(".wav") && text.contains(".webm"),
+            "got: {text}"
+        );
+        let unknown = dir.join("song.xyz");
+        std::fs::write(&unknown, b"not audio").unwrap();
+        let text = read_source(&unknown)
+            .expect_err("unknown extension must fail")
+            .plain();
+        assert!(
+            text.contains("source extension 'xyz' is not supported")
+                && text.contains(".wav")
+                && text.contains(".webm"),
+            "got: {text}"
+        );
+        let text = read_audio_bytes(b"not audio".to_vec(), "")
+            .expect_err("bytes with no extension must fail")
+            .plain();
+        assert!(text.contains("no extension"), "got: {text}");
         std::fs::remove_dir_all(&dir).ok();
     }
 
