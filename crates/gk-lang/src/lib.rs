@@ -4744,6 +4744,36 @@ mod tests {
             ),
             "{notes:?}"
         );
+        // A refused layer's inner random draw does not use the enclosing seed: a seed before it
+        // still warns, and a seed inside the refused quotes does not shadow that seed.
+        let (kept, notes) = evaluate_with_notes(
+            &parse("mix \"grid 2\" | seed 7 | mix \"grid 2 | pick random\""),
+            beat_ms,
+            total_ms,
+            &[],
+        );
+        assert_eq!(kept.len(), 40_000);
+        assert!(
+            notes.iter().any(|n| n.contains("'seed 7' (statement 2)")
+                && n.contains("no later operator uses the seed")),
+            "{notes:?}"
+        );
+        let (kept, notes) = evaluate_with_notes(
+            &parse("mix \"grid 2\" | seed 7 | mix \"grid 2 | seed 9 | pick random\""),
+            beat_ms,
+            total_ms,
+            &[],
+        );
+        assert_eq!(kept.len(), 40_000);
+        assert!(
+            notes.iter().any(|n| n.contains("'seed 7' (statement 2)")
+                && n.contains("no later operator uses the seed")),
+            "{notes:?}"
+        );
+        assert!(
+            !notes.iter().any(|n| n.contains("a later seed replaces it")),
+            "{notes:?}"
+        );
     }
 
     #[test]
