@@ -544,7 +544,8 @@ porting error this oracle can find, but whether 12 samples at 5 LSB is acceptabl
 
 Written 2026-12-07 21:30Z by oracle, before any Rust render of these cases was compared. Golden
 `tests/reference/mq_seed0_golden.json`, generator and comparator `tests/reference/make_mq_reference.py`
-(`--compare <rust-cli>`). Sources: `m1/m1_F1_canonical.wav` (22050 Hz) and `m1/m1_F3_click90_44k.wav` (44100 Hz).
+(`--compare <rust-cli>`). The comparator was removed on 2026-12-21 with the amc command line it drove;
+the golden stays as historical reference. Sources: `m1/m1_F1_canonical.wav` (22050 Hz) and `m1/m1_F3_click90_44k.wav` (44100 Hz).
 
 - Frame count, rate, channel count: exact.
 - Every int16 sample of the whole levelled render: `|rust - python| <= 4` LSB, the same bound as the band-list

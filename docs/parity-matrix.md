@@ -15,7 +15,8 @@ Read before trusting an "exact CLI WAV" claim: the CLI export has been loudness-
 (pre-level) golden by one constant gain (~0.89-2.36 depending on the mix; oracle 2026-12-12 measured
 resid max <= 1.2 LSB after dividing it out). Rows dated before that commit that claim "CLI head
 bit-identical / sha equal" against a raw golden cannot reproduce at HEAD by construction; compare
-the levelled export (`mq_seed0_golden.json` via `make_mq_reference.py`) or the in-memory library
+the levelled export (`mq_seed0_golden.json`; its Python comparator was retired with the amc path on
+2026-12-21) or the in-memory library
 path instead. The raw goldens remain valid for the library render (e.g.
 `quantized_and_poly_heads_match_oracle_goldens_exactly`).
 
