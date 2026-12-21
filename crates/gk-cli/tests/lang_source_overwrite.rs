@@ -424,3 +424,40 @@ fn a_missing_folder_before_dotdot_cannot_launder_an_overwrite() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_hard_link_to_the_source_is_refused_like_a_symlink() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-hardlink-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("song.wav");
+    write_silent_wav(&src, 44100);
+    let link = dir.join("link.wav");
+    std::fs::hard_link(&src, &link).expect("hard link to source");
+    let out = dir.join("out.wav");
+    let before = std::fs::read(&src).expect("read source");
+    // OUT naming the hard link, and --dump-grains naming it: both are the source file.
+    for (out_arg, dump_arg) in [(&link, None), (&out, Some(&link))] {
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "-e".as_ref(),
+            "grid 2".as_ref(),
+            src.as_os_str(),
+            out_arg.as_os_str(),
+        ];
+        if let Some(d) = dump_arg {
+            args.push("--dump-grains".as_ref());
+            args.push(d.as_os_str());
+        }
+        let run = gk(&args);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "refused: {err}");
+        assert!(err.contains("refusing to overwrite the source"), "{err}");
+        assert_eq!(std::fs::read(&src).expect("source still there"), before);
+        assert_eq!(std::fs::read(&link).expect("link still there"), before);
+        assert!(!out.exists(), "no output was written");
+        assert!(!dir.join("out.mp3").exists(), "no MP3 was written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

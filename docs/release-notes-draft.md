@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A hard link to the source or script is refused like a symlink:** `ln song.mp3 copy.mp3; gk -e 'grid 2' song.mp3 copy.mp3` (and `--dump-grains copy.mp3`, or a hard link to a `gk run` script) exited 0 and wrote over the hard link, although a symlink or a `./`/`..` spelling of the same path was refused with `refusing to overwrite the source ...`. `same_file` now also compares device and inode on Unix, so any existing path that reaches the same file is refused with exit 2 before anything is written; the render itself was already temp-and-rename so the other link kept its bytes, but the documented refusal was skipped. Test `a_hard_link_to_the_source_is_refused_like_a_symlink` (`crates/gk-cli/tests/lang_source_overwrite.rs`); `docs/language.md` says so. Windows keeps the path-only check (hard links there are not compared by inode).
+
 - **ADTS AAC (`.aac`) sources decode instead of being refused:** `gk -e 'grid 1' take.aac out.wav`
   exited 2 with `unsupported audio: source extension 'aac'` although `gk-query::AUDIO_EXTS` (so a
   bare `take.aac` is a local path, not a search) and the browser's file list already include

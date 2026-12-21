@@ -657,7 +657,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
 - A source with no beat interval (under the 1 s floor grid, or an empty beat list) says so instead of asking for a placement: `no beat was found in a 0.2 s source; nothing written` (novice PROGRAM #2615). An unknown flag (`--bogus` or `-x`) anywhere in the script form is rejected with `unknown flag …` and exit 2, never taken as an output name or a source to search for (novice PROGRAM #2614).
 - An OUT or `--dump-grains` path that would overwrite the source file is refused with exit 2 and
   nothing is written (`refusing to overwrite the source ...`): `gk -e 'grid 2' song.mp3 song.wav`
-  would write `song.wav` and `song.mp3`, replacing the source MP3. A `--dump-grains` path that names
+  would write `song.wav` and `song.mp3`, replacing the source MP3. A path naming the source through
+  a symlink, through a `.`/`..` spelling or (on Unix) through a hard link is the same file and is
+  refused the same way. A `--dump-grains` path that names
   the render's own WAV or MP3 output is refused the same way (`refusing to overwrite the output ...`),
   instead of being silently replaced by the audio. With `gk run FILE`, an OUT whose rendered WAV
   or MP3 would overwrite FILE (or a `--dump-grains` path naming FILE) is refused with

@@ -1197,13 +1197,31 @@ fn normalized_path(p: &Path) -> Option<PathBuf> {
     Some(cur)
 }
 
-/// True when two paths name the same file, including through a symlink, a `.`/`..` spelling or
-/// a not-yet-existing folder before `..` (as in `missing/../d/song.wav`).
+/// True when two paths name the same file, including through a symlink, a hard link, a `.`/`..`
+/// spelling or a not-yet-existing folder before `..` (as in `missing/../d/song.wav`).
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    match (normalized_path(a), normalized_path(b)) {
-        (Some(x), Some(y)) => same_spelling(&x, &y, cfg!(any(windows, target_os = "macos"))),
+    if let (Some(x), Some(y)) = (normalized_path(a), normalized_path(b)) {
+        if same_spelling(&x, &y, cfg!(any(windows, target_os = "macos"))) {
+            return true;
+        }
+    }
+    same_file_identity(a, b)
+}
+
+/// True when two existing paths are the same file on disk (same device and inode on Unix), so a
+/// hard link to the source or to the script is refused like a symlink.
+#[cfg(unix)]
+fn same_file_identity(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
         _ => false,
     }
+}
+
+#[cfg(not(unix))]
+fn same_file_identity(_a: &Path, _b: &Path) -> bool {
+    false
 }
 
 fn path_components_match(x: &Component<'_>, y: &Component<'_>, case_insensitive: bool) -> bool {
