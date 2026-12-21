@@ -1,10 +1,10 @@
 //! Oracle decode check (tests/reference/decode_golden.json, section "Decode mp3, ogg, flac, m4a,
-//! webm" in TOLERANCES.md). Decodes the committed F1 encodings plus the ALAC, trimmed Ogg Opus,
+//! aac, webm" in TOLERANCES.md). Decodes the committed F1 encodings plus the ALAC, trimmed Ogg Opus,
 //! float64 WAV and WAVEFORMATEX PCM32 WAV layouts, and dumps each as int16 little-endian
 //! (round(x * 32768), clipped) to $GK_DECODE_DUMP_DIR/<file>.i16.
 //! The comparison is done by tests/reference/rust-oracle (`oracle-compare-decode`). Skips when the env var is unset.
 
-use gk_audio::{read_flac, read_m4a, read_mp3, read_ogg, read_wav, read_webm, Audio};
+use gk_audio::{read_aac, read_flac, read_m4a, read_mp3, read_ogg, read_wav, read_webm, Audio};
 use std::path::PathBuf;
 
 fn dump(audio: &Audio, path: PathBuf) {
@@ -34,6 +34,8 @@ fn dump_decode_fixtures() {
     dump(&m4a, out.join("F1.m4a.i16"));
     let webm = read_webm(root.join("F1.webm")).expect("F1.webm decodes");
     dump(&webm, out.join("F1.webm.i16"));
+    let aac = read_aac(root.join("F1.aac")).expect("F1.aac decodes");
+    dump(&aac, out.join("F1.aac.i16"));
     let alac = read_m4a(root.join("alac.m4a")).expect("alac.m4a decodes");
     dump(&alac, out.join("alac.m4a.i16"));
     let opus_trim = read_ogg(root.join("opus_trim.ogg")).expect("opus_trim.ogg decodes");

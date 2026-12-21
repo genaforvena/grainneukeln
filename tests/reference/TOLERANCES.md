@@ -470,7 +470,7 @@ Deterministic, so checked EXACTLY. Generator `tests/reference/make_series_refere
 - `expand_amc_series`: exact list-of-token-lists equality, including cartesian order (last param fastest).
 - Not loosened after a failing result.
 
-## Decode mp3, ogg, flac, m4a, webm (oracle, parity row "mp3, ogg, flac, m4a, webm decode", golden `tests/reference/decode_golden.json`)
+## Decode mp3, ogg, flac, m4a, aac, webm (oracle, parity row "mp3, ogg, flac, aac decode" and "m4a, webm decode", golden `tests/reference/decode_golden.json`)
 
 Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a failing result.
 
@@ -499,6 +499,11 @@ Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a fail
   above. All four come from one deterministic 0.5 s synthetic clip (200 Hz tone plus 8 Hz pulse envelope, 22050 Hz
   mono, no third-party audio). Generator `oracle-decode-golden` (`tests/reference/rust-oracle/src/bin/decode_golden.rs`) regenerates the golden
   byte-for-byte; the golden is never regenerated to match a Rust result.
+
+- ADTS AAC added 2026-12-21 before comparing it, same bound unchanged: `F1.aac` (ffmpeg `-c:a aac -b:a 96k -f adts`
+  from the F1 canonical source, 71680 frames at 22050 = 70 AAC frames of 1024; ADTS has no edit list, so the
+  encoder priming stays in the decoded count exactly as pydub/ffmpeg returns it). Frame count exact, first 4096
+  int16 samples `|rust - python| <= 4 LSB`.
 
 ## Band list on q, poly, lib (`c 0,0;1000,15000`, mono)
 

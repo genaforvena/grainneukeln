@@ -6,7 +6,7 @@
 //! pydub 0.25 uses (`AudioSegment.from_file`); for the two WAV layouts pydub cannot read
 //! (64-bit float, 18-byte WAVEFORMATEX PCM32): `gk_audio::read_wav` (soundfile semantics)
 //! scaled to int16 the same way the Rust dump does. Tolerances: TOLERANCES.md section
-//! "Decode mp3, ogg, flac, m4a, webm".
+//! "Decode mp3, ogg, flac, m4a, aac, webm".
 //!
 //! Usage: cargo run -q --manifest-path tests/reference/rust-oracle/Cargo.toml --bin oracle-decode-golden
 
@@ -25,6 +25,7 @@ const ENCODES: &[(&str, &[&str])] = &[
     ("F1.flac", &["-codec:a", "flac"]),
     ("F1.m4a", &["-codec:a", "aac", "-b:a", "128k"]),
     ("F1.webm", &["-codec:a", "libopus", "-b:a", "96k"]),
+    ("F1.aac", &["-codec:a", "aac", "-b:a", "96k", "-f", "adts"]),
 ];
 
 const FORMAT_NAMES: &[(&str, &str)] = &[
@@ -33,6 +34,7 @@ const FORMAT_NAMES: &[(&str, &str)] = &[
     ("F1.flac", "flac"),
     ("F1.m4a", "m4a"),
     ("F1.webm", "webm"),
+    ("F1.aac", "aac"),
 ];
 
 const NEW_ENCODES: &[(&str, &[&str])] = &[
@@ -551,7 +553,9 @@ fn main() -> Result<(), String> {
     );
     golden.insert(
         "tolerance".into(),
-        Value::from("tests/reference/TOLERANCES.md section 'Decode mp3, ogg, flac, m4a, webm'"),
+        Value::from(
+            "tests/reference/TOLERANCES.md section 'Decode mp3, ogg, flac, m4a, aac, webm'",
+        ),
     );
     golden.insert("head_samples".into(), Value::from(HEAD as u64));
     golden.insert("files".into(), Value::Object(files));

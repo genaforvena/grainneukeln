@@ -1,7 +1,7 @@
-//! Decode oracle comparator (row: mp3, ogg, flac, m4a, webm decode).
+//! Decode oracle comparator (row: mp3, ogg, flac, aac / m4a, webm decode).
 //!
 //! Compares Rust decode dumps with tests/reference/decode_golden.json. Tolerances:
-//! TOLERANCES.md "Decode mp3, ogg, flac, m4a, webm". Per file: frame count exact
+//! TOLERANCES.md "Decode mp3, ogg, flac, m4a, aac, webm". Per file: frame count exact
 //! (frames = samples / channels); first 4096 samples |rust - python| <= 4 LSB.
 //!
 //! Usage: oracle-compare-decode <dump_dir>
