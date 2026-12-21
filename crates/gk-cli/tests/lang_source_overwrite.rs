@@ -217,6 +217,33 @@ fn out_naming_the_script_is_refused() {
 }
 
 #[test]
+fn out_spelling_the_gk_script_writes_siblings_and_keeps_the_script() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-overwrite-self-out-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let script = dir.join("script.gk");
+    let text = b"grid 2\n";
+    std::fs::write(&script, text).expect("write script");
+    // OUT equal to the script path has an unknown audio extension, so it writes script.gk.wav and
+    // script.gk.mp3, not the script itself; the collision check must not refuse it.
+    let run = gk(&[
+        "run".as_ref(),
+        script.as_os_str(),
+        src.as_os_str(),
+        script.as_os_str(),
+    ]);
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "renders: {err}");
+    assert_eq!(std::fs::read(&script).expect("script still there"), text);
+    assert!(dir.join("script.gk.wav").exists(), "WAV sibling written");
+    assert!(dir.join("script.gk.mp3").exists(), "MP3 sibling written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn path_conflicts_are_refused_before_the_source_is_resolved() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("gk-overwrite-url-order-{}", std::process::id()));

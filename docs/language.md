@@ -659,8 +659,11 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   nothing is written (`refusing to overwrite the source ...`): `gk -e 'grid 2' song.mp3 song.wav`
   would write `song.wav` and `song.mp3`, replacing the source MP3. A `--dump-grains` path that names
   the render's own WAV or MP3 output is refused the same way (`refusing to overwrite the output ...`),
-  instead of being silently replaced by the audio. With `gk run FILE`, an OUT or `--dump-grains` that
-  names FILE is refused with `refusing to overwrite the script ...`, and nothing is written. These
+  instead of being silently replaced by the audio. With `gk run FILE`, an OUT whose rendered WAV
+  or MP3 would overwrite FILE (or a `--dump-grains` path naming FILE) is refused with
+  `refusing to overwrite the script ...`, and nothing is written; an OUT that merely spells FILE
+  (for example a `.gk` script with OUT equal to its own name) writes the `.wav`/`.mp3` siblings
+  and leaves the script intact. These
   path-only collisions (including `--dump-grains` naming the render's WAV/MP3 in `gk -e`, `gk run`
   and `gk lib`) are checked before SOURCE is resolved, so a URL download or YouTube search does not
   run for a command that can only be refused. A script that can place nothing on any source
