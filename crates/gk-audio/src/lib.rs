@@ -817,18 +817,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             let edits = mp4_edits(&data);
             decode_symphonia_with_edits(Box::new(std::io::Cursor::new(data)), Some("m4a"), &edits)
         }
-        "webm" => {
-            let pre_skip = opus_head_pre_skip(&data).unwrap_or(0) as usize;
-            let tail_ns = ebml_last_discard_padding(&data).unwrap_or(0);
-            let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("webm"))?;
-            let channels = audio.channels as usize;
-            let tail = (tail_ns as u128 * 48_000 / 1_000_000_000) as usize;
-            let total = audio.samples.len() / channels.max(1);
-            let keep_from = pre_skip.min(total);
-            let keep_to = total.saturating_sub(tail).max(keep_from);
-            audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
-            Ok(audio)
-        }
+        "webm" => decode_webm_data(data),
         other => Err(unsupported_extension(other)),
     }
 }
@@ -851,7 +840,8 @@ pub fn read_ogg(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// and drops the later packets, so each link is decoded on its own and concatenated here.
 fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
     let mut links = Vec::new();
-    let mut pos = 0usize;
+    let start = ogg_skip_id3(data);
+    let mut pos = start;
     let mut link_start = 0usize;
     let mut seen_data = false;
     while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
@@ -878,7 +868,7 @@ fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
         }
         pos = table_end + body;
     }
-    if pos == 0 {
+    if pos == start {
         links.push(0..data.len());
         return links;
     }
@@ -1055,12 +1045,19 @@ fn mp4_timescale(body: &[u8]) -> Option<u32> {
 /// that symphonia's Opus decoder and mkv reader leave to the caller are applied here: the OpusHead pre-skip
 /// (samples at 48 kHz from the start) and the last block's Matroska DiscardPadding (nanoseconds from the end).
 pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
-    let data = std::fs::read(path)?;
-    let pre_skip = opus_head_pre_skip(&data).unwrap_or(0) as usize;
+    decode_webm_data(std::fs::read(path)?)
+}
+
+/// Decode WebM/Matroska bytes with the two trims symphonia leaves to the caller: the OpusHead
+/// pre-skip (only when the first audio track is Opus) and the last block's Matroska
+/// DiscardPadding (nanoseconds converted at the decoded sample rate).
+fn decode_webm_data(data: Vec<u8>) -> Result<Audio, AudioError> {
+    let pre_skip = webm_opus_head_pre_skip(&data).unwrap_or(0) as usize;
     let tail_ns = ebml_last_discard_padding(&data).unwrap_or(0);
     let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("webm"))?;
     let channels = audio.channels as usize;
-    let tail = (tail_ns as u128 * 48_000 / 1_000_000_000) as usize;
+    let tail = usize::try_from((tail_ns as u128 * audio.sample_rate as u128) / 1_000_000_000)
+        .unwrap_or(usize::MAX);
     let total = audio.samples.len() / channels.max(1);
     let keep_from = pre_skip.min(total);
     let keep_to = total.saturating_sub(tail).max(keep_from);
@@ -1068,10 +1065,67 @@ pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     Ok(audio)
 }
 
-/// The last non-negative granule position in an Ogg stream (RFC 3533): total PCM frames at the
-/// stream's rate, which for Ogg Opus includes the OpusHead pre-skip.
-fn ogg_last_granule(data: &[u8]) -> Option<u64> {
+/// Bytes in a leading ID3v2 tag before an Ogg stream. Some taggers prepend one and ffmpeg and
+/// symphonia both read the stream after it; the Ogg page walkers must start at the same place.
+fn ogg_skip_id3(data: &[u8]) -> usize {
     let mut pos = 0usize;
+    loop {
+        if data.len() < pos + 10 || &data[pos..pos + 3] != b"ID3" {
+            return pos;
+        }
+        let flags = data[pos + 5];
+        let s = &data[pos + 6..pos + 10];
+        if s.iter().any(|&b| b & 0x80 != 0) {
+            return pos;
+        }
+        let size = ((s[0] as usize) << 21)
+            | ((s[1] as usize) << 14)
+            | ((s[2] as usize) << 7)
+            | s[3] as usize;
+        let mut end = pos + 10 + size;
+        if flags & 0x10 != 0 {
+            end += 10; // ID3v2.4 footer
+        }
+        if end > data.len() || end <= pos {
+            return pos;
+        }
+        pos = end;
+    }
+}
+
+/// The first Ogg page's serial and body after any leading ID3v2 tag, when the page is complete.
+fn ogg_first_page_body(data: &[u8]) -> Option<(u32, &[u8])> {
+    let pos = ogg_skip_id3(data);
+    if data.len() < pos + 27 || &data[pos..pos + 4] != b"OggS" {
+        return None;
+    }
+    let serial = u32::from_le_bytes(data[pos + 14..pos + 18].try_into().ok()?);
+    let segments = data[pos + 26] as usize;
+    let table_end = pos + 27 + segments;
+    if table_end > data.len() {
+        return None;
+    }
+    let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
+    if table_end + body > data.len() {
+        return None;
+    }
+    Some((serial, &data[table_end..table_end + body]))
+}
+
+/// The Ogg Opus identification packet, only when the stream's first page starts with "OpusHead".
+/// A Vorbis comment or tag may contain the string "OpusHead" without being an Opus stream.
+fn ogg_opus_head(data: &[u8]) -> Option<&[u8]> {
+    let (_, body) = ogg_first_page_body(data)?;
+    body.starts_with(b"OpusHead").then_some(body)
+}
+
+/// The last non-negative granule position of the first logical stream in an Ogg link (RFC 3533):
+/// total PCM frames at the stream's rate, which for Ogg Opus includes the OpusHead pre-skip.
+/// Pages of other serials (multiplexed streams) do not contribute.
+fn ogg_last_granule(data: &[u8]) -> Option<u64> {
+    let (serial, _) = ogg_first_page_body(data)?;
+    let serial = serial.to_le_bytes();
+    let mut pos = ogg_skip_id3(data);
     let mut last = None;
     while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
         let granule = i64::from_le_bytes(data[pos + 6..pos + 14].try_into().ok()?);
@@ -1081,7 +1135,7 @@ fn ogg_last_granule(data: &[u8]) -> Option<u64> {
             break;
         }
         let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
-        if granule >= 0 {
+        if &data[pos + 14..pos + 18] == serial.as_slice() && granule >= 0 {
             last = Some(granule as u64);
         }
         let next = table_end + body;
@@ -1098,9 +1152,9 @@ fn ogg_last_granule(data: &[u8]) -> Option<u64> {
 /// `.ogg` Opus source has the same frame count as ffmpeg/pydub (the Python reference), as
 /// `read_webm` already does for WebM Opus.
 fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
-    if !data.windows(8).any(|w| w == b"OpusHead") {
+    let Some(head) = ogg_opus_head(data) else {
         return;
-    }
+    };
     let Some(granule) = ogg_last_granule(data) else {
         return;
     };
@@ -1108,7 +1162,10 @@ fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
     if channels == 0 {
         return;
     }
-    let pre_skip = opus_head_pre_skip(data).unwrap_or(0) as usize;
+    let pre_skip = head
+        .get(10..12)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+        .unwrap_or(0);
     let total = audio.samples.len() / channels;
     let keep_from = pre_skip.min(total);
     let end = usize::try_from(granule).unwrap_or(usize::MAX);
@@ -1118,10 +1175,98 @@ fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
     }
 }
 
-/// pre_skip (u16 LE at byte 10) of the first `OpusHead` in the file: the CodecPrivate of the Opus track.
-fn opus_head_pre_skip(data: &[u8]) -> Option<u16> {
-    let at = data.windows(8).position(|w| w == b"OpusHead")?;
-    let b = data.get(at + 10..at + 12)?;
+/// The OpusHead CodecPrivate of the first audio track in a WebM/Matroska file, when that track
+/// is Opus. Metadata (Tags) can contain the bytes "OpusHead" anywhere; every CodecPrivate in
+/// the Tracks element does not belong to the tag, so the EBML structure must be walked.
+fn webm_opus_head(data: &[u8]) -> Option<&[u8]> {
+    const SEGMENT: u64 = 0x1853_8067;
+    const TRACKS: u64 = 0x1654_AE6B;
+    const TRACK_ENTRY: u64 = 0xAE;
+    const TRACK_TYPE: u64 = 0x83;
+    const CODEC_ID: u64 = 0x86;
+    const CODEC_PRIVATE: u64 = 0x63A2;
+    const TRACK_TYPE_AUDIO: u64 = 2;
+
+    fn children(buf: &[u8]) -> Vec<(u64, &[u8])> {
+        let mut out = Vec::new();
+        let mut pos = 0usize;
+        while pos < buf.len() {
+            let Some((id, _, idl)) = ebml_vint(&buf[pos..], true) else {
+                break;
+            };
+            let Some((size, unknown, szl)) = ebml_vint(&buf[pos + idl..], false) else {
+                break;
+            };
+            let Some(body_start) = pos.checked_add(idl + szl) else {
+                break;
+            };
+            if body_start > buf.len() {
+                break;
+            }
+            let body_end = if unknown {
+                buf.len()
+            } else {
+                (body_start as u64)
+                    .saturating_add(size)
+                    .min(buf.len() as u64) as usize
+            };
+            out.push((id, &buf[body_start..body_end]));
+            if body_end <= pos {
+                break;
+            }
+            pos = body_end;
+        }
+        out
+    }
+
+    for (id, body) in children(data) {
+        if id != SEGMENT {
+            continue;
+        }
+        for (id, body) in children(body) {
+            if id != TRACKS {
+                continue;
+            }
+            for (id, entry) in children(body) {
+                if id != TRACK_ENTRY {
+                    continue;
+                }
+                let mut track_type = None;
+                let mut codec_id = None;
+                let mut codec_private = None;
+                for (cid, cbody) in children(entry) {
+                    match cid {
+                        TRACK_TYPE => {
+                            let mut v = 0u64;
+                            for &b in cbody {
+                                v = (v << 8) | b as u64;
+                            }
+                            track_type = Some(v);
+                        }
+                        CODEC_ID => codec_id = Some(cbody),
+                        CODEC_PRIVATE => codec_private = Some(cbody),
+                        _ => {}
+                    }
+                }
+                if track_type != Some(TRACK_TYPE_AUDIO) {
+                    continue;
+                }
+                // The decoder picks the first audio track; only its codec decides the trim.
+                return if codec_id == Some(b"A_OPUS".as_slice()) {
+                    codec_private.filter(|p| p.starts_with(b"OpusHead"))
+                } else {
+                    None
+                };
+            }
+        }
+    }
+    None
+}
+
+/// pre_skip (u16 LE at byte 10) of the first audio track's OpusHead, when that track is Opus.
+fn webm_opus_head_pre_skip(data: &[u8]) -> Option<u16> {
+    let head = webm_opus_head(data)?;
+    let b = head.get(10..12)?;
     Some(u16::from_le_bytes([b[0], b[1]]))
 }
 
@@ -2528,6 +2673,109 @@ mod ogg_opus_tests {
             audio.samples,
             (4..16).map(|i| i as f32).collect::<Vec<f32>>()
         );
+    }
+
+    fn id3_tag(size: usize, flags: u8) -> Vec<u8> {
+        let mut t = b"ID3".to_vec();
+        t.extend_from_slice(&[3, 0, flags]);
+        t.extend_from_slice(&[
+            ((size >> 21) & 0x7f) as u8,
+            ((size >> 14) & 0x7f) as u8,
+            ((size >> 7) & 0x7f) as u8,
+            (size & 0x7f) as u8,
+        ]);
+        t.extend(vec![0u8; size]);
+        t
+    }
+
+    #[test]
+    fn id3_prefixed_ogg_opus_still_trims_preskip_and_granule() {
+        let mut data = id3_tag(4, 0);
+        data.extend(ogg_page(0, &opus_head(2)));
+        data.extend(ogg_page(0, b"packet"));
+        data.extend(ogg_page(8, b"packet"));
+        assert_eq!(ogg_last_granule(&data), Some(8));
+        let mut audio = Audio {
+            samples: (0..20).map(|i| i as f32).collect(),
+            channels: 2,
+            sample_rate: 48000,
+        };
+        trim_ogg_opus(&data, &mut audio);
+        assert_eq!(
+            audio.samples,
+            (4..16).map(|i| i as f32).collect::<Vec<f32>>()
+        );
+
+        // A chained file behind a leading ID3v2 tag still splits at the second BOS page.
+        let mut chained = id3_tag(4, 0);
+        chained.extend(ogg_page(0, &opus_head(0)));
+        chained.extend(ogg_page(4, b"packet"));
+        let mut second = ogg_page(0, &opus_head(0));
+        second[5] = 0x02; // BOS
+        chained.extend(second);
+        chained.extend(ogg_page(4, b"packet"));
+        assert_eq!(ogg_chain_links(&chained).len(), 2);
+    }
+
+    #[test]
+    fn a_vorbis_comment_containing_opus_head_is_not_trimmed() {
+        // The bytes "OpusHead" in a Vorbis comment (or any later page) are not the Opus
+        // identification header; only a first page starting with it enables Opus trimming.
+        let mut data = ogg_page(0, b"\x01vorbis fake first page");
+        let mut comment = b"xxOpusHead".to_vec();
+        comment.extend_from_slice(&3u16.to_le_bytes());
+        data.extend(ogg_page(10, &comment));
+        let mut audio = Audio {
+            samples: (0..10).map(|i| i as f32).collect(),
+            channels: 1,
+            sample_rate: 48000,
+        };
+        trim_ogg_opus(&data, &mut audio);
+        assert_eq!(
+            audio.samples,
+            (0..10).map(|i| i as f32).collect::<Vec<f32>>()
+        );
+    }
+
+    fn ebml(id: &[u8], body: &[u8]) -> Vec<u8> {
+        assert!(body.len() < 0x40);
+        let mut out = id.to_vec();
+        out.push(0x80 | body.len() as u8);
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn webm_opus_preskip_comes_from_the_audio_tracks_codec_private() {
+        let track_entry = ebml(
+            &[0xae],
+            &[
+                ebml(&[0x83], &[2]), // TrackType audio
+                ebml(&[0x86], b"A_OPUS"),
+                ebml(&[0x63, 0xa2], &opus_head(312)),
+            ]
+            .concat(),
+        );
+        let tracks = ebml(&[0x16, 0x54, 0xae, 0x6b], &track_entry);
+        // Metadata written before Tracks must not be mistaken for the CodecPrivate header.
+        let tags = ebml(&[0x12, 0x54, 0xc3, 0x67], b"OpusHead\xff\xff");
+        let segment = ebml(&[0x18, 0x53, 0x80, 0x67], &[tags, tracks].concat());
+        assert_eq!(webm_opus_head_pre_skip(&segment), Some(312));
+
+        let vorbis_entry = ebml(
+            &[0xae],
+            &[
+                ebml(&[0x83], &[2]),
+                ebml(&[0x86], b"A_VORBIS"),
+                ebml(&[0x63, 0xa2], b"\x03vorbis"),
+            ]
+            .concat(),
+        );
+        let vorbis_tracks = ebml(&[0x16, 0x54, 0xae, 0x6b], &vorbis_entry);
+        let mut vorbis = ebml(&[0x12, 0x54, 0xc3, 0x67], b"TITLE=OpusHead");
+        vorbis.extend(vorbis_tracks);
+        let vorbis_segment = ebml(&[0x18, 0x53, 0x80, 0x67], &vorbis);
+        assert_eq!(webm_opus_head_pre_skip(&vorbis_segment), None);
     }
 
     #[test]

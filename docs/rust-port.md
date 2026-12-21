@@ -214,12 +214,20 @@ tolerances and version pins in them still hold.
   media_time priming and cuts the tail at packet granularity, keeping packets whose start is below media_time +
   duration, and later non-empty edits append whole packets whose start is at or after their media_time and below
   their end, concatenated, as ffmpeg's MP4 demuxer does; porter 2026-12-21, multi-edit checked against ffmpeg on
-  patched F1.m4a), webm by the OpusHead pre-skip and the Matroska DiscardPadding (both read in gk-audio,
-  since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead pre-skip and the last Ogg
-  granule position (gk-audio, since symphonia's Ogg reader leaves both to the caller; Ogg Vorbis untouched).
+  patched F1.m4a), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
+  that track's CodecID is `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
+  both read in gk-audio since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead
+  pre-skip (only when the stream's first page starts with `OpusHead`) and the last Ogg granule
+  position of the first logical stream (gk-audio, since symphonia's Ogg reader leaves both to the
+  caller; page walkers skip a leading ID3v2 tag, and a Vorbis comment containing "OpusHead" does
+  not trigger a trim; Ogg Vorbis untouched).
   Chained Ogg files (several physical/logical links concatenated, usually with different serials) decode
-  every link and join them in order, trimming Opus per link, as ffmpeg does (`ogg_chain_links`/`decode_ogg_data`;
-  porter 2026-12-21: concatenated Vorbis/Opus links match ffmpeg and twice the single-link samples).
+  every link and join them in order, trimming Opus per link (`ogg_chain_links`/`decode_ogg_data`;
+  porter 2026-12-21: concatenated Opus links match ffmpeg and twice the single-link samples).
+  Chained Vorbis matches twice the single-link samples too; ffmpeg 6.1.1 does not decode chained
+  Vorbis cleanly (a 1 s single-page libvorbis link loses its last 128 samples, and two concatenated
+  `F1.ogg` links gain 256 samples at the boundary), so its frame count differs from the clean
+  per-link join while single-link `F1.ogg` matches the golden.
   All five match `tests/reference/decode_golden.json`
   (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle. The golden also covers
   ALAC in M4A, trimmed Ogg Opus, 64-bit float WAV and 18-byte WAVEFORMATEX PCM32 WAV (oracle 2026-12-18,

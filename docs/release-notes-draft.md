@@ -10,8 +10,26 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `gk-audio` now splits the file at the BOS page that follows data (`ogg_chain_links`), decodes and
   trims each link separately (each Opus link gets its own pre-skip and granule trim), and joins them in
   order as ffmpeg/pydub do. Test `chained_ogg_links_decode_and_trim_per_link` (`crates/gk-audio`):
-  two concatenated `F1.ogg` and two `opus_trim.ogg` decode to twice the single-link samples; ffmpeg
-  and gk agree on a 2 s chained Vorbis and chained Opus file (4 grains, 88200/96000 frames).
+  two concatenated `F1.ogg` and two `opus_trim.ogg` decode to twice the single-link samples.
+  Chained Opus matches ffmpeg (two 1 s links: 96000 frames, and two distinct-serial copies of
+  `opus_trim.ogg`: 48000 frames). Chained Vorbis matches twice the single-link samples; ffmpeg 6.1.1
+  decodes chained Vorbis with boundary artifacts (a 1 s single-page libvorbis link loses its last
+  128 samples; two concatenated `F1.ogg` links yield 256 extra samples at the boundary), so its
+  frame count differs from gk's clean per-link join.
+
+- **Opus trimming no longer misfires on metadata or a leading ID3v2 tag:** gk-audio looked for the
+  bytes `OpusHead` anywhere in the file and started its Ogg page walk at byte 0. A Vorbis file whose
+  comment contained `OpusHead` (e.g. `-metadata title=OpusHead`) was trimmed as Opus, and a WebM with
+  that metadata before Tracks read a garbage pre-skip from the title: a 1.5 s 44.1 kHz Vorbis
+  `.ogg` decoded 37616 frames instead of 66150, WebM Vorbis 47539 instead of 67136, WebM Opus 52715
+  instead of 72000. An Ogg Opus file with a leading ID3v2 tag skipped the granule trim entirely
+  (`opus_trim.ogg` behind a tag: 24960 frames instead of 24000). The Ogg helpers now skip a leading
+  ID3v2 tag and take the `OpusHead` only from a first page that starts with it; WebM reads the
+  pre-skip from the first audio track's `CodecPrivate` in the EBML Tracks element (only when its
+  `CodecID` is `A_OPUS`), and DiscardPadding is converted at the decoded sample rate. All four
+  files now match ffmpeg's frame counts. Tests `id3_prefixed_ogg_opus_still_trims_preskip_and_granule`,
+  `a_vorbis_comment_containing_opus_head_is_not_trimmed` and
+  `webm_opus_preskip_comes_from_the_audio_tracks_codec_private` in `crates/gk-audio`.
 
 - **M4A edit lists with more than one non-empty edit concatenate their segments like ffmpeg:** an `.m4a` whose `elst` has two or more non-empty entries (e.g. a clipped or reordered excerpt) used to decode only the first edit; ffmpeg concatenates every segment. The decoder now applies all non-empty entries in order: the first keeps packets starting below its end and trims `media_time` samples from the front, later entries keep whole packets starting at or after their `media_time` and below their end. Checked against ffmpeg 6.1.1 on patched F1.m4a (timescale 1000/22050, AAC 1024-sample packets): edits `[(1000 ms, mt 500), (1000 ms, mt 30000)]` give 44556 frames, `[(1000, 1024), (1000, 30500)]` 45056, `[(1000, 1024), (1000, 30000)]` 44032 (sample-for-sample equal to the two source ranges), and a single `(1000, 30000)` gives 22224; single-edit files (F1.m4a, alac.m4a) are unchanged. Test `multiple_non_empty_edits_concatenate_their_packet_ranges_like_ffmpeg` in `crates/gk-audio/src/lib.rs`; docs/rust-port.md seam 1 says so.
 
