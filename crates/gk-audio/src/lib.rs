@@ -850,8 +850,10 @@ fn mp4_boxes(mut buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
     out
 }
 
-/// media_time of the first `elst` entry under moov/trak/edts, in track timescale units (the sample rate
-/// for audio). `None` when there is no edit list or its first edit is an empty edit (media_time -1).
+/// media_time of the first non-empty `elst` entry of the audio (`soun`) track under
+/// moov/trak/edts, in track timescale units (the sample rate for audio). Leading empty edits
+/// (media_time -1) are skipped, as ffmpeg's MP4 demuxer does. `None` when the audio track has
+/// no edit list or no non-empty edit.
 fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
     let child = |buf: &[u8], name: &[u8; 4]| -> Option<Vec<u8>> {
         mp4_boxes(buf)
@@ -860,27 +862,30 @@ fn mp4_edit_media_time(data: &[u8]) -> Option<u64> {
             .map(|(_, b)| b.to_vec())
     };
     let moov = child(data, b"moov")?;
-    for (kind, trak) in mp4_boxes(&moov) {
+    let trak = mp4_boxes(&moov).into_iter().find_map(|(kind, trak)| {
         if &kind != b"trak" {
-            continue;
-        }
-        let Some(edts) = child(trak, b"edts") else {
-            continue;
-        };
-        let Some(elst) = child(&edts, b"elst") else {
-            continue;
-        };
-        let version = *elst.first()?;
-        let count = u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?);
-        if count == 0 {
             return None;
         }
+        let mdia = child(trak, b"mdia")?;
+        let hdlr = child(&mdia, b"hdlr")?;
+        (hdlr.get(8..12) == Some(b"soun".as_slice())).then_some(trak)
+    })?;
+    let edts = child(trak, b"edts")?;
+    let elst = child(&edts, b"elst")?;
+    let version = *elst.first()?;
+    let count = u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?);
+    let entry_size = if version == 1 { 20usize } else { 12 };
+    for i in 0..count as usize {
+        let at = 8usize.checked_add(i.checked_mul(entry_size)?)?;
         let media_time = if version == 1 {
-            i64::from_be_bytes(elst.get(16..24)?.try_into().ok()?)
+            i64::from_be_bytes(elst.get(at + 8..at + 16)?.try_into().ok()?)
         } else {
-            i32::from_be_bytes(elst.get(12..16)?.try_into().ok()?) as i64
+            i32::from_be_bytes(elst.get(at + 4..at + 8)?.try_into().ok()?) as i64
         };
-        return u64::try_from(media_time).ok();
+        if media_time < 0 {
+            continue;
+        }
+        return Some(media_time as u64);
     }
     None
 }
@@ -2408,6 +2413,130 @@ mod aac_tests {
             assert_eq!(got.samples.len(), expected.samples.len(), "{ext}");
             assert_eq!(got.samples, expected.samples, "{ext}");
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod m4a_edit_list_tests {
+    use super::*;
+
+    fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + body.len());
+        out.extend_from_slice(&((8 + body.len()) as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn hdlr(kind: &[u8; 4]) -> Vec<u8> {
+        let mut body = vec![0u8; 8];
+        body.extend_from_slice(kind);
+        body.extend_from_slice(&[0u8; 12]);
+        bx(b"hdlr", &body)
+    }
+
+    fn trak(handler: &[u8; 4], elst: Option<(u8, Vec<(u32, i64)>)>) -> Vec<u8> {
+        let mut parts = vec![bx(b"mdia", &hdlr(handler))];
+        if let Some((version, entries)) = elst {
+            let mut body = vec![version, 0, 0, 0];
+            body.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+            for (dur, media_time) in entries {
+                if version == 1 {
+                    body.extend_from_slice(&(u64::from(dur)).to_be_bytes());
+                    body.extend_from_slice(&media_time.to_be_bytes());
+                } else {
+                    body.extend_from_slice(&dur.to_be_bytes());
+                    body.extend_from_slice(&(media_time as i32).to_be_bytes());
+                }
+                body.extend_from_slice(&1i16.to_be_bytes());
+                body.extend_from_slice(&0i16.to_be_bytes());
+            }
+            parts.push(bx(b"edts", &bx(b"elst", &body)));
+        }
+        bx(b"trak", &parts.concat())
+    }
+
+    fn file(traks: &[Vec<u8>]) -> Vec<u8> {
+        bx(b"moov", &traks.concat())
+    }
+
+    #[test]
+    fn a_single_edit_uses_its_media_time_in_both_versions() {
+        for version in [0u8, 1] {
+            let bytes = file(&[trak(b"soun", Some((version, vec![(3000, 1024)])))]);
+            assert_eq!(mp4_edit_media_time(&bytes), Some(1024), "v{version}");
+        }
+    }
+
+    #[test]
+    fn leading_empty_edits_are_skipped() {
+        for version in [0u8, 1] {
+            let bytes = file(&[trak(
+                b"soun",
+                Some((version, vec![(500, -1), (0, -1), (3000, 1024)])),
+            )]);
+            assert_eq!(mp4_edit_media_time(&bytes), Some(1024), "v{version}");
+            let empty = file(&[trak(b"soun", Some((version, vec![(500, -1)])))]);
+            assert_eq!(mp4_edit_media_time(&empty), None, "v{version}");
+        }
+    }
+
+    #[test]
+    fn the_audio_track_edit_list_is_used_not_a_leading_video_track() {
+        let bytes = file(&[
+            trak(b"vide", Some((0, vec![(3000, 0)]))),
+            trak(b"soun", Some((0, vec![(3000, 1024)]))),
+        ]);
+        assert_eq!(mp4_edit_media_time(&bytes), Some(1024));
+        let audio_without_edts = file(&[
+            trak(b"vide", Some((0, vec![(3000, 500)]))),
+            trak(b"soun", None),
+        ]);
+        assert_eq!(mp4_edit_media_time(&audio_without_edts), None);
+    }
+
+    /// Rebuild `buf` replacing the first `elst` box (descending into moov/trak/edts) with
+    /// `new_body`, as a muxer writing a leading empty edit would.
+    fn replace_elst(buf: &[u8], new_body: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (kind, body) in mp4_boxes(buf) {
+            let body = if &kind == b"elst" {
+                new_body.to_vec()
+            } else if matches!(&kind, b"moov" | b"trak" | b"edts") {
+                replace_elst(body, new_body)
+            } else {
+                body.to_vec()
+            };
+            out.extend_from_slice(&bx(&kind, &body));
+        }
+        out
+    }
+
+    #[test]
+    fn a_leading_empty_edit_on_a_real_m4a_trims_the_same_priming() {
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.m4a");
+        let original = std::fs::read(&fixture).expect("read F1.m4a");
+        let expected = read_m4a(&fixture).expect("F1.m4a decodes");
+        let mut elst = vec![0u8, 0, 0, 0];
+        elst.extend_from_slice(&2u32.to_be_bytes());
+        elst.extend_from_slice(&500u32.to_be_bytes());
+        elst.extend_from_slice(&(-1i32).to_be_bytes());
+        elst.extend_from_slice(&1i16.to_be_bytes());
+        elst.extend_from_slice(&0i16.to_be_bytes());
+        elst.extend_from_slice(&3200u32.to_be_bytes());
+        elst.extend_from_slice(&1024i32.to_be_bytes());
+        elst.extend_from_slice(&1i16.to_be_bytes());
+        elst.extend_from_slice(&0i16.to_be_bytes());
+        let dir = std::env::temp_dir().join(format!("gk-empty-edit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("empty-edit.m4a");
+        std::fs::write(&path, replace_elst(&original, &elst)).unwrap();
+        let got = read_m4a(&path).expect("the patched m4a decodes");
+        assert_eq!(got.samples, expected.samples);
+        assert_eq!(got.sample_rate, expected.sample_rate);
+        assert_eq!(got.channels, expected.channels);
         std::fs::remove_dir_all(&dir).ok();
     }
 }
