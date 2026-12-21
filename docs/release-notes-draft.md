@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **The sparser/denser grain counts name their fixture** (docs only, novice DOCS #2885):
+  `docs/language.md` quoted 71 -> 48, 24 -> 6 and 24 -> 12 without saying they are counts on
+  the committed 120 BPM click fixture, so a reader comparing them on a longer source thought
+  the program was wrong. The section now states the fixture (`tests/reference/seam2_click_120bpm_22050.wav`),
+  gives the ratio as the general rule, and says counts depend on source length; verified on the
+  fixture with the release gk (`grid 1` 24, `grid 4` 6, `euclid 3 8` 71, `euclid 2 8` 48,
+  `pat x... cyc 2` 12, `grid 2 | pat x...` 24).
+
 - **FLAC with appended tags or junk, and WebM with a leading ID3v2 tag, decode:**
   a FLAC file ending in ID3v1, APEv2 or an ID3v2.4 footer (or arbitrary trailing bytes) used to stop
   with `cannot read source …: unexpected end of file`; trailing tags are stripped and trailing junk

@@ -40,11 +40,16 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   sound longer, `stretch 0.5` makes the mix slower. For slower *and* longer grains, use both.
 - **Faster**: `stretch 2` (whole mix) or `speed 2` (per grain).
 - **Sparser** (fewer hits; larger K = more hits, smaller K = fewer): smaller K in `euclid K N` (`euclid 3 8`
-  -> `euclid 2 8`; on the 120 BPM click fixture 71 -> 48 grains), a longer `grid N` window when no later
-  placement replaces it (`grid 1` -> `grid 4`: 24 -> 6 grains), a longer cycle for the same pattern
-  (`pat x... cyc 2` halves `pat x...`: 24 -> 12), or `mute 1` to drop beat 1 of each cycle
+  -> `euclid 2 8`: fewer hits per cycle), a longer `grid N` window when no later
+  placement replaces it (`grid 1` -> `grid 4`: a quarter as many grains), a longer cycle for the same pattern
+  (`pat x... cyc 2` halves `pat x...`), or `mute 1` to drop beat 1 of each cycle
   (`grid 2 | pat tresillo | mute 1`). A `grid` before `pat` changes nothing because `pat` replaces its list
-  (`grid 4 | pat x...` and `grid 2 | pat x...` both log 24 grains).
+  (`grid 4 | pat x...` and `grid 2 | pat x...` produce the same grains).
+  The absolute counts quoted in this section are for the committed 120 BPM click fixture
+  (`tests/reference/seam2_click_120bpm_22050.wav`, ~12 s): there `euclid 3 8` -> `euclid 2 8` is 71 -> 48,
+  `grid 1` -> `grid 4` is 24 -> 6, `pat x... cyc 2` is 24 -> 12, and `pat x...` with a preceding grid is 24.
+  A longer source has more beats and therefore more grains, but the ratios stay the same; compare a script
+  with itself on one source, not its counts with another's.
   There is no `sparse` operator; `sparse` is dropped with a note saying the same (see `euclid` and `pat` below).
 - **Denser** (more hits): larger K in `euclid K N` (`euclid 5 8`: 118 grains on the click fixture), a shorter
   cycle (`pat tresillo cyc 1`), a shorter `grid N` window (`grid 1`), or `grid 1 fill` to pack grains across
