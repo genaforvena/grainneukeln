@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`.opus` and `.oga` sources decode as Ogg (Opus/Vorbis) instead of being refused:** a standard
+  Ogg Opus file named `take.opus` (or `take.oga`) exited 2 with `unsupported audio: source
+  extension 'opus'` although README lists OGG (Vorbis or Opus) as an accepted source and the
+  browser page accepts `.opus`/`.oga`; only `.ogg` worked, so an Opus file had to be renamed.
+  `read_source` and `read_audio_bytes` now route `opus` and `oga` to the Ogg decoder (same
+  OpusHead pre-skip and granule trim as `.ogg`); the rendered bytes match the same file named
+  `.ogg`. Tests `opus_and_oga_extensions_decode_the_same_ogg_opus_file` (`crates/gk-audio`) and
+  `opus_and_oga_extensions_render_the_same_bytes_as_ogg` (`crates/gk-cli/tests/source_formats.rs`);
+  README and `docs/language.md` list the extensions.
+
 - **`gk --record` stops its recorder child when gk is terminated:** SIGTERM or SIGINT sent to gk
   alone (e.g. `timeout` or a service stop; not Ctrl-C from a terminal, which already signals the
   whole process group) killed gk but left `pw-record`/`parecord`/`ffmpeg`/`arecord` running and

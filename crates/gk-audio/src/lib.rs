@@ -677,7 +677,8 @@ pub fn decode_symphonia(
 }
 
 /// Decode a source file by its extension, as the Python program accepts them (pydub via ffmpeg): wav, mp3,
-/// ogg, flac, m4a and webm. Other extensions are `Unsupported`, not guessed from content.
+/// ogg (`.ogg`, `.oga`, `.opus` — Ogg Vorbis or Ogg Opus), flac, m4a and webm. Other extensions are
+/// `Unsupported`, not guessed from content.
 pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let path = path.as_ref();
     let ext = path
@@ -700,7 +701,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     match ext.as_str() {
         "wav" => read_wav(path),
         "mp3" => read_mp3(path),
-        "ogg" => read_ogg(path),
+        "ogg" | "oga" | "opus" => read_ogg(path),
         "flac" => read_flac(path),
         "m4a" => read_m4a(path),
         "webm" => read_webm(path),
@@ -711,7 +712,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 }
 
 /// Decode a source held in memory, the bytes of a file with the same extension rule as
-/// [`read_source`]: wav, mp3, ogg, flac, m4a or webm (the M4A edit list and WebM trims included).
+/// [`read_source`]: wav, mp3, ogg/oga/opus, flac, m4a or webm (the M4A edit list and WebM trims included).
 /// A browser (gk-web) has bytes, not paths, and this keeps one decode rule for both.
 pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioError> {
     if data.is_empty() {
@@ -731,7 +732,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             other => other,
         },
         "mp3" | "flac" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext)),
-        "ogg" => {
+        "ogg" | "oga" | "opus" => {
             let mut audio =
                 decode_symphonia(Box::new(std::io::Cursor::new(data.clone())), Some("ogg"))?;
             trim_ogg_opus(&data, &mut audio);
@@ -2170,6 +2171,28 @@ mod empty_file_tests {
 #[cfg(test)]
 mod ogg_opus_tests {
     use super::*;
+
+    #[test]
+    fn opus_and_oga_extensions_decode_the_same_ogg_opus_file() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/reference/decode/opus_trim.ogg");
+        let data = std::fs::read(&fixture).expect("read the Ogg Opus fixture");
+        let expected = read_ogg(&fixture).expect("the .ogg fixture decodes");
+        let dir = std::env::temp_dir().join(format!("gk-opus-ext-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["take.opus", "take.oga", "take.OPUS"] {
+            let path = dir.join(name);
+            std::fs::write(&path, &data).unwrap();
+            let got = read_source(&path).expect("an Opus-extension source decodes");
+            assert_eq!(got.samples, expected.samples, "{name}");
+            assert_eq!(got.sample_rate, expected.sample_rate, "{name}");
+        }
+        for ext in ["opus", "OGA"] {
+            let got = read_audio_bytes(data.clone(), ext).expect("bytes decode");
+            assert_eq!(got.samples, expected.samples, "{ext}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn ogg_page(granule: i64, body: &[u8]) -> Vec<u8> {
         assert!(body.len() <= 255);

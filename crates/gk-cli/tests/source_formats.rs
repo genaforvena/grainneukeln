@@ -78,6 +78,38 @@ fn every_documented_source_format_renders_through_the_script_cli() {
     }
 }
 
+#[test]
+fn opus_and_oga_extensions_render_the_same_bytes_as_ogg() {
+    let dir = workdir("opus-ext");
+    let data = std::fs::read(fixture("opus_trim.ogg")).expect("read the Ogg Opus fixture");
+    let mut rendered = Vec::new();
+    for name in ["take.ogg", "take.opus", "take.oga"] {
+        let src = dir.join(name);
+        std::fs::write(&src, &data).expect("write the Opus fixture under another extension");
+        let out = dir.join(format!("out-{name}.wav"));
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .arg("-e")
+            .arg("grid 2")
+            .arg(&src)
+            .arg(&out)
+            .output()
+            .expect("the CLI runs");
+        assert!(
+            run.status.success(),
+            "{name} must render: {:?}\nstdout: {}\nstderr: {}",
+            run.status,
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        rendered.push((name, std::fs::read(&out).expect("read the rendered WAV")));
+    }
+    let (_, first) = &rendered[0];
+    for (name, wav) in &rendered[1..] {
+        assert_eq!(wav, first, "{name} renders the same bytes as take.ogg");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Mono unsigned 8-bit PCM WAV of a 440 Hz tone at 22050 Hz, 2 seconds.
 fn write_u8_tone_wav(path: &Path, frames: u32, sample_rate: u32) {
     let data_len = frames;
