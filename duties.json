@@ -329,8 +329,8 @@
     {
       "name": "release",
       "command": [
-        "{python}",
-        "{home}/../checks/release.py",
+        "/bin/sh",
+        "{home}/../checks/release.sh",
         "--repo",
         "{home}/.."
       ],
