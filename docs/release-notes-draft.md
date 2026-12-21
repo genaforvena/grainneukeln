@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFF and AIFC sources decode:** `.aiff`, `.aif` and `.aifc` files now render like WAV; they were
+  refused before ("source extension 'aiff' is not supported"). `gk-audio` reads the `COMM`/`SSND`
+  chunks directly (no C library): big-endian PCM (`NONE`/`twos`/`in24`/`in32`), `sowt` little-endian
+  PCM, `fl32`/`fl64` floats, and 8-bit μ-law/A-law. Test
+  `an_aiff_source_renders_the_same_bytes_as_the_same_wav_pcm` (`crates/gk-cli/tests/source_formats.rs`)
+  renders the same 16-bit tone from AIFF and WAV and requires identical output bytes; unit tests cover
+  the decoder in `crates/gk-audio/src/lib.rs` (`aiff_tests`). Checked against ffmpeg-generated
+  big-endian AIFF, `sowt` AIFC and `fl`/μ-law variants (git-ignored probe).
+
 - **Chained Ogg files play every link:** an `.ogg`/`.oga`/`.opus` file that concatenates two or more
   complete Ogg streams (chained links, usually with different serial numbers) used to decode only the
   first link (symphonia replaces its track list at each link), so a 2 s chained file sounded like 1 s.

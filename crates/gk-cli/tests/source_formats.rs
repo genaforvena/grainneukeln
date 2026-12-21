@@ -163,6 +163,88 @@ fn an_eight_bit_wav_renders_at_its_own_rate() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Mono 16-bit 22050 Hz WAV and an AIFF with the same big-endian samples.
+fn write_wav_and_aiff_tone(wav_path: &Path, aiff_path: &Path, frames: u32, sample_rate: u32) {
+    let mut pcm = Vec::with_capacity(frames as usize * 2);
+    for i in 0..frames {
+        let t = i as f32 / sample_rate as f32;
+        let s = ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 12000.0) as i16;
+        pcm.extend_from_slice(&s.to_be_bytes());
+    }
+    let mut w: Vec<u8> = Vec::with_capacity(44 + pcm.len());
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&sample_rate.to_le_bytes());
+    w.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    let samples_le: Vec<u8> = pcm.chunks_exact(2).flat_map(|c| [c[1], c[0]]).collect(); // the WAV holds the same values little-endian
+    w.extend_from_slice(&samples_le);
+    std::fs::write(wav_path, w).expect("write the tone WAV");
+
+    // 22050 Hz as 80-bit extended: 0x400D AC44000000000000.
+    let mut comm = Vec::new();
+    comm.extend_from_slice(&1u16.to_be_bytes());
+    comm.extend_from_slice(&frames.to_be_bytes());
+    comm.extend_from_slice(&16u16.to_be_bytes());
+    comm.extend_from_slice(&[0x40, 0x0d, 0xac, 0x44, 0, 0, 0, 0, 0, 0]);
+    let mut ssnd = Vec::new();
+    ssnd.extend_from_slice(&0u32.to_be_bytes());
+    ssnd.extend_from_slice(&0u32.to_be_bytes());
+    ssnd.extend_from_slice(&pcm);
+    let mut body = Vec::new();
+    body.extend_from_slice(b"COMM");
+    body.extend_from_slice(&(comm.len() as u32).to_be_bytes());
+    body.extend_from_slice(&comm);
+    body.extend_from_slice(b"SSND");
+    body.extend_from_slice(&(ssnd.len() as u32).to_be_bytes());
+    body.extend_from_slice(&ssnd);
+    let mut a = Vec::new();
+    a.extend_from_slice(b"FORM");
+    a.extend_from_slice(&((4 + body.len()) as u32).to_be_bytes());
+    a.extend_from_slice(b"AIFF");
+    a.extend_from_slice(&body);
+    std::fs::write(aiff_path, a).expect("write the tone AIFF");
+}
+
+#[test]
+fn an_aiff_source_renders_the_same_bytes_as_the_same_wav_pcm() {
+    let dir = workdir("aiff");
+    let wav = dir.join("tone.wav");
+    let aiff = dir.join("tone.aiff");
+    write_wav_and_aiff_tone(&wav, &aiff, 22050, 22050);
+    let mut rendered = Vec::new();
+    for (name, src) in [("wav", &wav), ("aiff", &aiff)] {
+        let out = dir.join(format!("out-{name}.wav"));
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .arg("-e")
+            .arg("grid 2")
+            .arg(src)
+            .arg(&out)
+            .output()
+            .expect("the CLI runs");
+        assert!(
+            run.status.success(),
+            "AIFF must render: {:?}\n{}\n{}",
+            run.status,
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        rendered.push(std::fs::read(&out).expect("read rendered WAV"));
+    }
+    assert_eq!(
+        rendered[0], rendered[1],
+        "AIFF and WAV render identical bytes"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_low_sample_rate_wav_renders_to_wav_and_mp3() {
     // A 4 kHz WAV is below the MP3's 8 kHz minimum: LAME resamples it up, so the MP3 output

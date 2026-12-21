@@ -443,6 +443,203 @@ fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<V
     Some(out)
 }
 
+/// 80-bit IEEE 754 extended sample rate from an AIFF `COMM` chunk, rounded to the nearest Hz
+/// (ffmpeg reads it the same way). `None` for zero, negative, NaN or out-of-range values.
+fn extended80_to_u32(bytes: &[u8]) -> Option<u32> {
+    let sign = bytes[0] & 0x80 != 0;
+    let exp = (u16::from_be_bytes([bytes[0], bytes[1]]) & 0x7fff) as i32;
+    let mant = u64::from_be_bytes(bytes[2..10].try_into().ok()?);
+    if sign || exp == 0 || exp == 0x7fff || mant == 0 {
+        return None;
+    }
+    let value = (mant as f64) * 2f64.powi(exp - 16383 - 63);
+    let rounded = value.round();
+    if !(1.0..=u32::MAX as f64).contains(&rounded) {
+        return None;
+    }
+    Some(rounded as u32)
+}
+
+/// Signed integer PCM bytes to f32, interleaved, scaled by 2^(bits-1) (soundfile and the WAV path).
+fn aiff_pcm_to_f32(
+    bytes: &[u8],
+    count: usize,
+    bits: u16,
+    big_endian: bool,
+) -> Result<Vec<f32>, AudioError> {
+    if !(8..=32).contains(&bits) || !bits.is_multiple_of(8) {
+        return Err(AudioError::Unsupported(format!(
+            "unsupported AIFF sample width: {bits} bits"
+        )));
+    }
+    let width = (bits / 8) as usize;
+    let scale = 2f32.powi(bits as i32 - 1);
+    let mut out = Vec::with_capacity(count);
+    for chunk in bytes.chunks_exact(width).take(count) {
+        let raw = if big_endian {
+            chunk.iter().fold(0u32, |acc, &b| (acc << 8) | u32::from(b))
+        } else {
+            chunk
+                .iter()
+                .rev()
+                .fold(0u32, |acc, &b| (acc << 8) | u32::from(b))
+        };
+        let signed = ((raw << (32 - bits)) as i32) >> (32 - bits);
+        out.push(signed as f32 / scale);
+    }
+    Ok(out)
+}
+
+/// Decode an AIFF or AIFC file (big-endian IFF chunks): `COMM` (channels, frames, bits, 80-bit
+/// sample rate, and for AIFC the compression type) plus `SSND` (offset, block size, samples).
+/// Uncompressed PCM (`NONE`, `twos`, `sowt`, `in24`, `in32`), `fl32`/`fl64` floats and G.711
+/// μ-law/A-law are accepted; other compression types are `Unsupported`.
+pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
+    let not_aiff = || {
+        AudioError::Decode(
+            "not a readable AIFF file: its content is not AIFF audio, or it is truncated or damaged"
+                .to_string(),
+        )
+    };
+    if bytes.len() < 12 || &bytes[0..4] != b"FORM" {
+        return Err(not_aiff());
+    }
+    let aifc = match &bytes[8..12] {
+        b"AIFF" => false,
+        b"AIFC" => true,
+        _ => return Err(not_aiff()),
+    };
+    let be_u16 = |at: usize| u16::from_be_bytes([bytes[at], bytes[at + 1]]);
+    let be_u32 = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+    let (mut channels, mut num_frames, mut bits, mut rate, mut compression) =
+        (0u16, 0u32, 0u16, 0u32, *b"NONE");
+    let (mut ssnd_start, mut ssnd_end) = (None, None);
+    let mut at = 12usize;
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = be_u32(at + 4) as usize;
+        let body = at + 8;
+        if id == b"COMM" {
+            if body + 18 > bytes.len() || (aifc && body + 22 > bytes.len()) {
+                return Err(not_aiff());
+            }
+            channels = be_u16(body);
+            num_frames = be_u32(body + 2);
+            bits = be_u16(body + 6);
+            rate = extended80_to_u32(&bytes[body + 8..body + 18]).ok_or_else(|| {
+                AudioError::Decode(
+                    "not a readable AIFF file: the sample rate is invalid".to_string(),
+                )
+            })?;
+            if aifc {
+                compression = bytes[body + 18..body + 22].try_into().unwrap();
+            }
+        } else if id == b"SSND" && body + 8 <= bytes.len() {
+            let offset = be_u32(body) as usize;
+            // A cut file still decodes the whole frames present, like the WAV path.
+            let end = body.saturating_add(size).min(bytes.len());
+            let start = body.saturating_add(8).saturating_add(offset);
+            if start <= end {
+                ssnd_start = Some(start);
+                ssnd_end = Some(end);
+            }
+        }
+        // Chunks are padded to an even length. Stop on a size that cannot fit.
+        let next = body.saturating_add(size).saturating_add(size & 1);
+        if next <= at {
+            break;
+        }
+        at = next;
+    }
+    if channels == 0 || rate == 0 {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: the header declares 0 Hz or 0 channels".to_string(),
+        ));
+    }
+    let (start, end) = match (ssnd_start, ssnd_end) {
+        (Some(s), Some(e)) => (s, e),
+        _ => {
+            return Err(AudioError::Decode(
+                "not a readable AIFF file: the SSND audio chunk is missing".to_string(),
+            ))
+        }
+    };
+    let audio = &bytes[start..end];
+    let channels_usize = channels as usize;
+    let is_float = matches!(&compression, b"fl32" | b"FL32" | b"fl64" | b"FL64");
+    let is_companded = matches!(&compression, b"ulaw" | b"ULAW" | b"alaw" | b"ALAW");
+    let width = if is_float {
+        match &compression {
+            b"fl32" | b"FL32" => 4,
+            _ => 8,
+        }
+    } else if is_companded {
+        1
+    } else {
+        if !(8..=32).contains(&bits) || !bits.is_multiple_of(8) {
+            return Err(AudioError::Unsupported(format!(
+                "unsupported AIFF sample width: {bits} bits"
+            )));
+        }
+        (bits / 8) as usize
+    };
+    let frame_bytes = channels_usize.saturating_mul(width);
+    if frame_bytes == 0 {
+        return Err(not_aiff());
+    }
+    let available_frames = audio.len() / frame_bytes;
+    let frames = if num_frames > 0 {
+        available_frames.min(num_frames as usize)
+    } else {
+        available_frames
+    };
+    let count = frames.saturating_mul(channels_usize);
+    let samples = if is_float {
+        let mut out = Vec::with_capacity(count);
+        if width == 4 {
+            for chunk in audio.chunks_exact(4).take(count) {
+                out.push(f32::from_be_bytes(chunk.try_into().unwrap()));
+            }
+        } else {
+            for chunk in audio.chunks_exact(8).take(count) {
+                out.push(f64::from_be_bytes(chunk.try_into().unwrap()) as f32);
+            }
+        }
+        out
+    } else if is_companded {
+        let expand = if matches!(&compression, b"ulaw" | b"ULAW") {
+            mulaw_to_i16
+        } else {
+            alaw_to_i16
+        };
+        audio
+            .iter()
+            .take(count)
+            .map(|&b| expand(b) as f32 / 32768.0)
+            .collect()
+    } else if &compression == b"sowt" {
+        aiff_pcm_to_f32(audio, count, bits, false)?
+    } else if matches!(&compression, b"NONE" | b"twos" | b"in24" | b"in32") {
+        aiff_pcm_to_f32(audio, count, bits, true)?
+    } else {
+        return Err(AudioError::Unsupported(format!(
+            "unsupported AIFF compression '{}'",
+            String::from_utf8_lossy(&compression)
+        )));
+    };
+    Ok(Audio {
+        samples,
+        channels,
+        sample_rate: rate,
+    })
+}
+
+/// Decode an AIFF/AIFC file from disk.
+pub fn read_aiff(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
+    let bytes = std::fs::read(path)?;
+    decode_aiff(&bytes)
+}
+
 /// Rebuild a WAV as `RIFF` + a canonical 16-byte `fmt ` + `data`, walking the chunk list by the
 /// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
 /// an RF64 header (64-bit sizes in its `ds64` chunk, as ffmpeg writes for large files), 32-bit PCM
@@ -782,9 +979,9 @@ fn decode_symphonia_with_edits(
     })
 }
 
-/// Decode a source file by its extension, as the Python program accepts them (pydub via ffmpeg): wav, mp3,
-/// ogg (`.ogg`, `.oga`, `.opus` — Ogg Vorbis or Ogg Opus), flac, m4a, aac (ADTS native AAC) and webm.
-/// Other extensions are `Unsupported`, not guessed from content.
+/// Decode a source file by its extension, as the Python program accepts them (pydub via ffmpeg): wav,
+/// aiff/aif/aifc, mp3, ogg (`.ogg`, `.oga`, `.opus` — Ogg Vorbis or Ogg Opus), flac, m4a, aac (ADTS
+/// native AAC) and webm. Other extensions are `Unsupported`, not guessed from content.
 pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let path = path.as_ref();
     let ext = path
@@ -806,6 +1003,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     }
     match ext.as_str() {
         "wav" => read_wav(path),
+        "aiff" | "aif" | "aifc" => read_aiff(path),
         "mp3" => read_mp3(path),
         "ogg" | "oga" | "opus" => read_ogg(path),
         "flac" => read_flac(path),
@@ -819,7 +1017,8 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// The error for a source extension gk does not decode, naming the accepted extensions (and, for a
 /// file with no extension, telling the user to add one: the decoder is chosen by extension, not sniffed).
 fn unsupported_extension(extension: &str) -> AudioError {
-    const ACCEPTED: &str = ".wav, .mp3, .ogg/.oga/.opus, .flac, .m4a, .aac or .webm";
+    const ACCEPTED: &str =
+        ".wav, .aiff/.aif/.aifc, .mp3, .ogg/.oga/.opus, .flac, .m4a, .aac or .webm";
     if extension.is_empty() {
         AudioError::Unsupported(format!(
             "the file has no extension; gk chooses the decoder from the extension, so rename it to end in {ACCEPTED}"
@@ -852,6 +1051,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             }
             other => other,
         },
+        "aiff" | "aif" | "aifc" => decode_aiff(&data),
         "mp3" | "flac" | "aac" => {
             decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext))
         }
@@ -3171,5 +3371,150 @@ mod m4a_edit_list_tests {
             );
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod aiff_tests {
+    use super::*;
+
+    fn ext80(rate: u32) -> [u8; 10] {
+        let v = rate as f64;
+        let exp = v.log2().floor() as i32;
+        let mant = (v / 2f64.powi(exp) * 2f64.powi(63)) as u64;
+        let mut out = [0u8; 10];
+        out[..2].copy_from_slice(&((16383 + exp) as u16).to_be_bytes());
+        out[2..].copy_from_slice(&mant.to_be_bytes());
+        out
+    }
+
+    fn chunk(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(id);
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(body);
+        if !body.len().is_multiple_of(2) {
+            out.push(0);
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn aiff(
+        aifc: bool,
+        channels: u16,
+        frames: u32,
+        bits: u16,
+        rate: u32,
+        compression: Option<&[u8; 4]>,
+        data: &[u8],
+        before_ssnd: &[u8],
+    ) -> Vec<u8> {
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&channels.to_be_bytes());
+        comm.extend_from_slice(&frames.to_be_bytes());
+        comm.extend_from_slice(&bits.to_be_bytes());
+        comm.extend_from_slice(&ext80(rate));
+        if aifc {
+            comm.extend_from_slice(compression.unwrap());
+            comm.extend_from_slice(&[0, 0]); // empty compression name + pad
+        }
+        let mut ssnd = Vec::new();
+        ssnd.extend_from_slice(&0u32.to_be_bytes()); // offset
+        ssnd.extend_from_slice(&0u32.to_be_bytes()); // block size
+        ssnd.extend_from_slice(data);
+        let mut body = Vec::new();
+        body.extend_from_slice(&chunk(b"COMM", &comm));
+        body.extend_from_slice(before_ssnd);
+        body.extend_from_slice(&chunk(b"SSND", &ssnd));
+        let mut out = Vec::new();
+        out.extend_from_slice(b"FORM");
+        out.extend_from_slice(&((4 + body.len()) as u32).to_be_bytes());
+        out.extend_from_slice(if aifc { b"AIFC" } else { b"AIFF" });
+        out.extend_from_slice(&body);
+        out
+    }
+
+    #[test]
+    fn extended80_reads_common_sample_rates() {
+        for rate in [8000u32, 22050, 44100, 48000, 96000] {
+            assert_eq!(extended80_to_u32(&ext80(rate)), Some(rate));
+        }
+        assert_eq!(extended80_to_u32(&[0u8; 10]), None);
+        let mut negative = ext80(44100);
+        negative[0] |= 0x80;
+        assert_eq!(extended80_to_u32(&negative), None);
+    }
+
+    #[test]
+    fn aiff_sixteen_bit_pcm_decodes_big_endian_signed() {
+        let pcm: [i16; 5] = [0, 16384, -16384, -32768, 32767];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+        let bytes = aiff(false, 1, 5, 16, 22050, None, &data, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate), (1, 22050));
+        assert_eq!(
+            a.samples,
+            pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn aifc_sowt_floats_and_ulaw_decode() {
+        let pcm: [i16; 4] = [1000, -1000, 32767, -32768];
+        let sowt: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let bytes = aiff(true, 1, 4, 16, 44100, Some(b"sowt"), &sowt, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.sample_rate, 44100);
+        assert_eq!(
+            a.samples,
+            pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
+        );
+
+        let floats: [f32; 3] = [0.0, 0.5, -0.25];
+        let fdata: Vec<u8> = floats.iter().flat_map(|f| f.to_be_bytes()).collect();
+        let bytes = aiff(true, 1, 3, 32, 44100, Some(b"fl32"), &fdata, &[]);
+        assert_eq!(decode_aiff(&bytes).unwrap().samples, floats);
+
+        let bytes = aiff(true, 1, 2, 8, 8000, Some(b"ulaw"), &[0xff, 0x00], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(
+            a.samples,
+            vec![
+                mulaw_to_i16(0xff) as f32 / 32768.0,
+                mulaw_to_i16(0) as f32 / 32768.0
+            ]
+        );
+    }
+
+    #[test]
+    fn aiff_skips_odd_chunks_and_decodes_whole_stereo_frames_only() {
+        // A 3-byte odd chunk before SSND forces a pad byte; stereo 16-bit with 7 bytes = 1 frame + 3.
+        let odd = chunk(b"ANNO", b"abc");
+        let pcm: [i16; 2] = [256, -256];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+        let bytes = aiff(false, 2, 10, 16, 22050, None, &data, &odd);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.channels, 2);
+        assert_eq!(a.frames(), 1);
+        assert_eq!(a.samples, vec![256.0 / 32768.0, -256.0 / 32768.0]);
+    }
+
+    #[test]
+    fn aiff_refuses_damaged_or_unreadable_files() {
+        assert!(decode_aiff(b"not an aiff file").is_err());
+        let pcm = [0u8; 4];
+        let mut bytes = aiff(false, 1, 2, 16, 22050, None, &pcm, &[]);
+        // Zero channels and zero rate are refused like the WAV path.
+        let zero_rate = aiff(false, 1, 2, 16, 0, None, &pcm, &[]);
+        assert!(decode_aiff(&zero_rate).is_err());
+        let unknown = aiff(true, 1, 2, 16, 22050, Some(b"alot"), &pcm, &[]);
+        assert!(matches!(
+            decode_aiff(&unknown),
+            Err(AudioError::Unsupported(_))
+        ));
+        // Missing SSND chunk.
+        bytes.truncate(12 + 8 + 18);
+        assert!(decode_aiff(&bytes).is_err());
     }
 }
