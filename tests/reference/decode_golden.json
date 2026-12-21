@@ -1,6 +1,6 @@
 {
- "generator": "tests/reference/make_decode_reference.py",
- "command": ".venv/bin/python tests/reference/make_decode_reference.py",
+ "generator": "tests/reference/rust-oracle/src/bin/decode_golden.rs",
+ "command": "cargo run -q --manifest-path tests/reference/rust-oracle/Cargo.toml --bin oracle-decode-golden",
  "tolerance": "tests/reference/TOLERANCES.md section 'Decode mp3, ogg, flac, m4a, webm'",
  "head_samples": 4096,
  "files": {

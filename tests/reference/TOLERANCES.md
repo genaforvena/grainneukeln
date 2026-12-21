@@ -497,7 +497,7 @@ Written 2026-12-07 BEFORE any Rust decode is compared. Not loosened after a fail
   decoded by the seam-1 reference reader soundfile 0.14.0 (`read(dtype="float32")`, scaled to int16 by
   `round(x * 32768)` clipped) because pydub cannot read those layouts; the compressed files use pydub/ffmpeg as
   above. All four come from one deterministic 0.5 s synthetic clip (200 Hz tone plus 8 Hz pulse envelope, 22050 Hz
-  mono, no third-party audio). Generator `tests/reference/make_decode_reference.py` regenerates the golden
+  mono, no third-party audio). Generator `oracle-decode-golden` (`tests/reference/rust-oracle/src/bin/decode_golden.rs`) regenerates the golden
   byte-for-byte; the golden is never regenerated to match a Rust result.
 
 ## Band list on q, poly, lib (`c 0,0;1000,15000`, mono)

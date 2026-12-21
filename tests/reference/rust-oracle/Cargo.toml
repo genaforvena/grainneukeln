@@ -55,3 +55,7 @@ path = "src/bin/lang_goldens.rs"
 [[bin]]
 name = "oracle-lib-cli-view"
 path = "src/bin/lib_cli_view.rs"
+
+[[bin]]
+name = "oracle-decode-golden"
+path = "src/bin/decode_golden.rs"
