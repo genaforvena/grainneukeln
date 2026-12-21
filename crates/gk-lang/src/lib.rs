@@ -913,6 +913,10 @@ fn run(
             "mix" => {
                 if let Some(sub) = mix_script(&s.args) {
                     let mut inner_notes = Vec::new();
+                    // The inner script runs on a copy: a mix refused by the merged-grain cap must
+                    // not leak its whole-mix `stretch` or `band` into the outer render, nor count
+                    // as using the enclosing seed, because its list is unchanged.
+                    let mut inner_mix = *mix;
                     let (inner, inner_fate) = run(
                         &sub,
                         beat_ms,
@@ -923,10 +927,9 @@ fn run(
                             grain,
                             length_ms,
                         },
-                        mix,
+                        &mut inner_mix,
                         &mut inner_notes,
                     );
-                    mix_fates[i] = Some(inner_fate);
                     // A union shares the placed-grain cap: without it, many mix statements pile
                     // up past 65536 edits (each placement alone is capped) and render without bound.
                     if list.len() + inner.len() > PAT_MAX_SLOTS {
@@ -936,6 +939,8 @@ fn run(
                         ));
                         continue;
                     }
+                    *mix = inner_mix;
+                    mix_fates[i] = Some(inner_fate);
                     // The inner script's own notes (a dropped statement) say `(statement N)` with the
                     // inner numbering; prefix the outer mix's position or the note points at the
                     // wrong outer statement (novice PROGRAM #2630: inner 'bogus 3' statement 2, outer
@@ -4691,6 +4696,26 @@ mod tests {
         let (one, notes) = evaluate_with_notes(&parse("mix \"grid 2\""), beat_ms, total_ms, &[]);
         assert_eq!(one.len(), 40_000);
         assert!(notes.is_empty(), "{notes:?}");
+        // A refused layer's whole-mix `stretch` and `band` are not applied either: the note says
+        // the list is unchanged, so its times and band must stay those of the accepted layer.
+        let ((kept, notes), band) = evaluate_with_band(
+            &parse("mix \"grid 2\" | mix \"grid 2 | stretch 0.5 | band 200 3000\""),
+            beat_ms,
+            total_ms,
+            &[],
+        );
+        assert_eq!(kept.len(), 40_000);
+        assert_eq!(
+            kept[1].place_ms, 1_000,
+            "stretch from the refused mix leaked"
+        );
+        assert_eq!(band, None, "band from the refused mix leaked");
+        assert!(
+            notes.iter().any(
+                |n| n.contains("'mix' (statement 2)") && n.contains(&PAT_MAX_SLOTS.to_string())
+            ),
+            "{notes:?}"
+        );
     }
 
     #[test]

@@ -4,6 +4,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A `mix` refused at the 65536-grain cap no longer leaks its inner `stretch` or `band`:** `gk -e 'grid 1 | mix "pat xxxxxxxx cyc 0.0028728 | stretch 0.5"'` printed `'mix' (statement 2): more than 65536 grains in the merged list; the list is unchanged` and still doubled 24 grain times (269891 frames became 540400) because the inner `stretch 0.5` had already changed the whole render; a `band` in the refused layer applied the same way, and an inner seed draw counted as using the enclosing seed. The inner script now runs on a copy of the whole-mix settings and the copy is kept only when the merge is accepted. Test `mix_past_the_merged_grain_cap_is_refused_with_a_note` (`crates/gk-lang/src/lib.rs`); `docs/language.md` says so.
+
 - **A missing output folder under an unwritable parent names the folder and parent:** `gk -e 'grid 2' sample.wav /nonexistent-dir/out.wav` said `cannot write /nonexistent-dir/out.wav: permission denied; choose a writable folder`, hiding that gk had tried to create the missing folder and `/` refused it (novice PROGRAM #2876). The output, grain-log, REPL and `recordings/` preflights now say `folder /nonexistent-dir does not exist and cannot be created because / is not writable; create the folder first or choose a writable folder` when the target folder is missing; a read-only existing folder still says `permission denied; choose a writable folder`. Test `a_missing_output_folder_under_an_unwritable_parent_names_both` (`crates/gk-cli/tests/missing_out_dir_script.rs`); `docs/language.md` says so.
 
 - **Docs: slot-string separators match the program:** `docs/language.md` said every character in
