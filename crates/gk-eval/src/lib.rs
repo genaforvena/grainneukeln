@@ -1404,10 +1404,13 @@ mod tests {
             ),
             "{empty_mix}"
         );
-        // A mix whose inner script can place (a placement or `slice`) is accepted; a dropped inner
-        // statement is not.
+        // A mix whose inner script has a placement is accepted; a slice-only inner script adds
+        // nothing (a slice is not a placement), and a dropped inner statement is not.
         assert!(placement_error(r#"mix "grid 1""#).is_none());
-        assert!(placement_error(r#"mix "slice 200""#).is_none());
+        assert!(placement_error(r#"mix "slice 300 | pat tresillo""#).is_none());
+        assert!(placement_error(r#"mix "slice 200""#)
+            .expect("a slice-only mix places nothing")
+            .contains("'mix \"slice 200\"' added no grains"));
         let dropped_mix =
             placement_error(r#"mix "bogus 1""#).expect("a dropped inner statement places nothing");
         assert!(
@@ -1424,7 +1427,7 @@ mod tests {
         assert!(placement_error(r#"mix "euclid 0 8 | slice 200""#).is_some());
         // A placement that can place keeps a later slice a no-op rather than blocking the run.
         assert!(placement_error("grid 1 | slice 200").is_none());
-        assert!(placement_error(r#"mix "euclid 0 8" | mix "slice 200""#).is_none());
+        assert!(placement_error(r#"mix "euclid 0 8" | mix "slice 200""#).is_some());
         // A mute that removes every grain is refused here too, with the evaluator's line.
         let muted = placement_error("pat x... | mute 1").expect("mute removes the only hit");
         assert!(

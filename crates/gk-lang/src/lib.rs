@@ -718,6 +718,7 @@ pub fn evaluate_with_band(
             seed: 0,
             grain: Grain::default_for(beat_ms),
             length_ms: beat_ms,
+            in_mix: false,
         },
         &mut mix,
         &mut notes,
@@ -778,6 +779,10 @@ struct RunStart {
     seed: u64,
     grain: Grain,
     length_ms: f64,
+    /// True inside a `mix` quote: a slice-only inner script adds nothing instead of filling the
+    /// implicit two-beat grid (the oracle's (b) answer, 2026-12-22: a mix adds the quoted script's
+    /// placements; slice is not a placement).
+    in_mix: bool,
 }
 
 /// A grain transform (`pick`, `backwards`, `speed`, `gain`, `mirror`, `snap`) changes only the
@@ -836,12 +841,13 @@ fn run(
     let mut grain = start.grain;
     let mut length_ms = start.length_ms;
     let seed0 = start.seed;
-    let implicit_fill = !script.statements.iter().any(|statement| {
-        matches!(
-            statement.op.as_str(),
-            "grid" | "euclid" | "pat" | "poly" | "mix"
-        )
-    });
+    let implicit_fill = !start.in_mix
+        && !script.statements.iter().any(|statement| {
+            matches!(
+                statement.op.as_str(),
+                "grid" | "euclid" | "pat" | "poly" | "mix"
+            )
+        });
     let mut seed_value = seed0;
     let mut rng: u64 = seed0;
     let mut cycle: Option<Cycle> = None;
@@ -926,6 +932,7 @@ fn run(
                             seed: seed_value,
                             grain,
                             length_ms,
+                            in_mix: true,
                         },
                         &mut inner_mix,
                         &mut inner_notes,
@@ -1822,12 +1829,19 @@ pub fn max_pat_cycle_beats(script: &Script) -> f64 {
 /// may still place nothing at a particular source (`pat` hits past the end, `grid` with no beat)
 /// is accepted here and reported after the take.
 pub fn can_place(script: &Script) -> bool {
+    can_place_with(script, true)
+}
+
+/// `can_place` with whether a slice-only script fills the implicit two-beat grid. Inside a `mix`
+/// quote it does not: a mix adds the quoted script's placements, and slice is not a placement, so
+/// `mix "slice 200"` places nothing (oracle answer (b), 2026-12-22).
+fn can_place_with(script: &Script, allow_slice_fill: bool) -> bool {
     let has_placement = script
         .statements
         .iter()
         .any(|s| matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix"));
     if !has_placement {
-        return script.statements.iter().any(|s| s.op == "slice");
+        return allow_slice_fill && script.statements.iter().any(|s| s.op == "slice");
     }
     script.statements.iter().any(|s| match s.op.as_str() {
         "grid" | "pat" | "poly" => true,
@@ -1836,7 +1850,7 @@ pub fn can_place(script: &Script) -> bool {
             .first()
             .and_then(|w| w.parse::<i64>().ok())
             .is_some_and(|k| k > 0),
-        "mix" => mix_script(&s.args).is_some_and(|sub| can_place(&sub)),
+        "mix" => mix_script(&s.args).is_some_and(|sub| can_place_with(&sub, false)),
         _ => false,
     })
 }
@@ -6531,6 +6545,50 @@ mod tests {
     }
 
     #[test]
+    fn a_slice_only_mix_quote_adds_nothing_and_keeps_top_level_slice_fill() {
+        // Oracle answer (b), 2026-12-22: a mix adds the quoted script's placements; slice is not
+        // a placement, so a slice-only inner script fills no implicit grid.
+        let (grid, grid_notes) = evaluate_with_notes(&parse("grid 2"), 500.0, 2000.0, &[]);
+        let (with_mix, notes) =
+            evaluate_with_notes(&parse("grid 2 | mix \"slice 100\""), 500.0, 2000.0, &[]);
+        assert_eq!(with_mix, grid, "the slice-only mix must add no edits");
+        assert!(grid_notes.is_empty(), "{grid_notes:?}");
+        assert_eq!(
+            notes,
+            ["'mix \"slice 100\"' (statement 2): the quoted script placed no grains, so the mix adds no grains and changes nothing; put a placement inside the quotes (e.g. mix \"pat tresillo\")"],
+            "{notes:?}"
+        );
+        let (alone, alone_notes) =
+            evaluate_with_notes(&parse("mix \"slice 100\""), 500.0, 2000.0, &[]);
+        assert!(alone.is_empty(), "{alone:?}");
+        assert_eq!(alone_notes.len(), 1, "{alone_notes:?}");
+        assert!(
+            alone_notes[0].contains("the quoted script placed no grains"),
+            "{alone_notes:?}"
+        );
+        // Top-level `slice` still fills the implicit two-beat grid.
+        let filled = evaluate(&parse("slice 100"), 500.0, 2000.0);
+        assert_eq!(filled.len(), 20);
+        assert!(filled.iter().all(|e| e.len_ms == 100), "{filled:?}");
+        // A slice inside a quoted placement still sets that placement's grain length.
+        let layered = evaluate(
+            &parse("slice 200 | grid 1 | mix \"slice 300 | pat tresillo\""),
+            500.0,
+            2000.0,
+        );
+        assert!(
+            layered.iter().any(|e| e.len_ms == 300),
+            "slice inside the quote sets length: {layered:?}"
+        );
+        assert!(gk_can_place(&parse("mix \"slice 300 | pat tresillo\"")));
+        assert!(!gk_can_place(&parse("mix \"slice 200\"")));
+    }
+
+    fn gk_can_place(script: &Script) -> bool {
+        can_place(script)
+    }
+
+    #[test]
     fn a_degenerate_euclid_grid_or_seed_says_so() {
         // Found by probing odd scripts (porter 2026-12-10): these emptied the list or kept the seed silently.
         let s = parse("grid 1 | euclid 3 0 | euclid 9 8 | seed x | seed");
@@ -7611,6 +7669,7 @@ mod tests {
                     seed: 0,
                     grain: Grain::default_for(500.0),
                     length_ms: 500.0,
+                    in_mix: false,
                 },
                 &mut mix,
                 &mut notes,
@@ -7675,6 +7734,7 @@ mod tests {
                     seed: 0,
                     grain: Grain::default_for(500.0),
                     length_ms: 500.0,
+                    in_mix: false,
                 },
                 &mut mix,
                 &mut notes,
