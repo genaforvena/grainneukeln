@@ -319,13 +319,16 @@ tolerances and version pins in them still hold.
   rules, walks chunks with ffmpeg's exact advances (a `data` chunk skips its body unaligned; a 15/17-byte `fmt `
   body reads 16 bytes, so the next chunk is misaligned and rejected), and after a `data` chunk ends resumes at a
   later `data` GUID as ffmpeg's `find_guid` does (a chunk of size <=24 leaves the position after its header,
-  retried once after the probe pass within ffmpeg's 5 s / 5 MB limits) (porter 2026-12-22; tests
+  retried once after the probe pass within ffmpeg's 5 s / 5 MB limits), and a Wave64 cut inside its
+  `fmt ` chunk header or body is refused without panicking (ffmpeg 6.1.1 exits 183/187 on those
+  prefixes too) (porter 2026-12-22; tests
   `duplicate_fmt_and_data_chunks_follow_ffmpeg`,
   `zero_size_data_takes_the_rest_of_the_file_and_stops_scanning`, `fmt14_defaults_to_8_bit_like_ffmpeg`,
   `w64_rejects_a_top_level_size_below_72_like_ffmpeg`,
   `rf64_uses_ds64_data_size_regardless_of_chunk_raw_size`,
   `w64_small_chunk_after_data_resumes_at_later_data_like_ffmpeg`,
-  `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg`), G.711 A-law/μ-law WAV
+  `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg`,
+  `w64_cut_inside_the_fmt_chunk_is_refused_not_panicked`), G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
   codes checked; ffmpeg selects the codec from the tag alone and decodes one byte per sample
   whatever wBitsPerSample/wBlockAlign declare, porter 2026-12-22, tests

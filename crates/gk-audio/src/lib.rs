@@ -1020,7 +1020,9 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
             };
             let mut f = Vec::with_capacity(want);
             let avail = bytes.len().saturating_sub(bs).min(want);
-            f.extend_from_slice(&bytes[bs..bs + avail]);
+            if avail > 0 {
+                f.extend_from_slice(&bytes[bs..bs + avail]);
+            }
             f.resize(want, 0);
             fmt = Some(f);
             let aligned = (size + 7) & !7;
@@ -7497,6 +7499,27 @@ mod w64_tests {
             let a = decode_w64(&bytes).expect("riff size at or above 72 is accepted");
             assert_eq!(a.frames(), 4, "riff size {size}");
         }
+    }
+
+    #[test]
+    fn w64_cut_inside_the_fmt_chunk_is_refused_not_panicked() {
+        // A Wave64 cut after the fmt guid but before its body used to slice past EOF and
+        // panic (`range start index 64 out of range for slice of length 60`). ffmpeg 6.1.1
+        // refuses these prefixes too (exit 183/187, sample rate 0 / EOF).
+        let pcm: [i16; 4] = [0, 16384, -16384, -32768];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let full = w64_file(&w64_fmt(1, 22050, 16), &data);
+        // The fmt chunk starts at 40: guid 40..56, size 56..64, body 64..80.
+        for cut in 40..=80 {
+            assert!(
+                decode_w64(&full[..cut]).is_err(),
+                "cut at {cut} must be refused"
+            );
+        }
+        for cut in 0..full.len() {
+            let _ = decode_w64(&full[..cut]);
+        }
+        assert_eq!(decode_w64(&full).unwrap().frames(), 4);
     }
 
     #[test]

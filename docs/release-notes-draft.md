@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A Wave64 cut inside its `fmt ` chunk is refused instead of panicking:** a `.w64` cut after the
+  `fmt ` GUID and part of its size (e.g. the first 60 bytes of a 4104-byte PCM file) made
+  `rebuild_w64` slice past EOF (`range start index 64 out of range for slice of length 60`).
+  ffmpeg 6.1.1 refuses those prefixes too (exit 183/187); gk now reports `not a readable Wave64`
+  and decodes complete files unchanged. Test `w64_cut_inside_the_fmt_chunk_is_refused_not_panicked`
+  (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so. Truncation fuzzing of every committed
+  decode fixture at 0..400 bytes and spaced cuts found no other panic.
+
 - **IMA ADPCM with an invalid step index keeps earlier blocks like ffmpeg:** ffmpeg's
   `adpcm_ima_wav` reads the block's step index as a 16-bit LE word (the step byte plus the pad
   byte) and errors above 88; it stops at that block and keeps the complete blocks decoded before
