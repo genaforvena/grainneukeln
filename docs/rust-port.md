@@ -318,7 +318,8 @@ tolerances and version pins in them still hold.
   `adpcm_header_fields_follow_ffmpeg_rules`): a fmt chunk of at least 14 bytes is accepted
   whether even or odd (ffmpeg reads fields past an odd body into the following RIFF pad byte;
   a 14-byte fmt defaults wBitsPerSample to 8) and a shorter one refused; MS ADPCM ignores
-  wBitsPerSample, and gk's IMA ADPCM path accepts wBitsPerSample 0 or 4 and ignores the fmt
+  wBitsPerSample, and gk's IMA ADPCM path accepts effective bits (WAVE_FORMAT_EXTENSIBLE's
+  non-zero wValidBitsPerSample overrides wBitsPerSample) 0 or 4 and ignores the fmt
   extension's samples-per-block field, deriving samples per block from block align and
   channels (ffmpeg's `adpcm_ima_wav` also decodes 2/3/5-bit layouts and routes 8 bits to
   ADPCM_ZORK, which gk refuses); a zero block

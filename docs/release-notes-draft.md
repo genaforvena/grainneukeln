@@ -9,8 +9,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   samples-per-block extension), whose wBitsPerSample is 8/defaulted, whose samples-per-block
   field disagrees with the block align, or whose block align is 0 used to be refused or decoded
   to a different length; gk now accepts the same headers and treats a zero block align as one
-  block. gk's IMA path handles the 4-bit layout (and 0); ffmpeg's 2/3/5-bit IMA layouts and
-  8-bit ADPCM_ZORK remain unsupported
+  block. WAVE_FORMAT_EXTENSIBLE IMA picks the layout from effective bits (valid bits when
+  non-zero, as ffmpeg does), so 8 container bits with 4 valid bits decodes and 4 container
+  bits with 8/16 valid bits is refused. gk's IMA path handles the 4-bit layout (and 0);
+  ffmpeg's 2/3/5-bit IMA layouts and 8-bit ADPCM_ZORK remain unsupported
   (`adpcm_header_fields_follow_ffmpeg_rules`, `crates/gk-audio`).
 - **WebM DiscardPadding follows ffmpeg 6.1.1's block rules:** a positive padding larger than
   the last Opus block's decoded samples is ignored (gk used to trim it), a negative padding

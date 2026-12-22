@@ -1418,10 +1418,12 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         // including a trailing partial block of at least the header. ffmpeg computes the
         // samples per block from block align and channel count (ignoring the fmt extension's
         // samples-per-block field); a zero block align makes the data chunk one block.
-        // gk handles the common 4-bit layout (and 0, which ffmpeg also decodes as 4-bit).
-        // ffmpeg's adpcm_ima_wav additionally decodes 2/3/5-bit layouts and routes 8 bits to
-        // ADPCM_ZORK; gk refuses those.
-        if !matches!(bits, 0 | 4) {
+        // ffmpeg selects the codec/layout from the effective bits (WAVE_FORMAT_EXTENSIBLE's
+        // non-zero wValidBitsPerSample overrides wBitsPerSample). gk handles the common 4-bit
+        // layout (and 0, which ffmpeg also decodes as 4-bit). ffmpeg's adpcm_ima_wav
+        // additionally decodes 2/3/5-bit layouts and routes 8 bits to ADPCM_ZORK; gk refuses
+        // those.
+        if !matches!(effective_bits, 0 | 4) {
             return None;
         }
         if block_align == 0 {
@@ -4300,6 +4302,34 @@ mod odd_chunk_tests {
             assert!(
                 decode(&wav(&fmt(0x11, 1, 8, bits), &ima_block)).is_err(),
                 "IMA bits {bits} must be refused"
+            );
+        }
+        // WAVE_FORMAT_EXTENSIBLE IMA selects the layout from effective bits exactly like
+        // ffmpeg's parse_waveformatex: a non-zero wValidBitsPerSample overrides
+        // wBitsPerSample. 8 container bits with 4 valid bits decodes as the 4-bit IMA layout;
+        // 4 container bits with 8/16 valid bits selects an unsupported layout (ZORK/invalid)
+        // and is refused instead of silently decoding as 4-bit IMA.
+        let ext_ima = |bits: u16, valid: u16| -> Vec<u8> {
+            let mut f = fmt(0xFFFE, 1, 8, bits);
+            f.extend_from_slice(&22u16.to_le_bytes()); // cbSize
+            f.extend_from_slice(&valid.to_le_bytes());
+            f.extend_from_slice(&0u32.to_le_bytes()); // channel mask
+            f.extend_from_slice(&[
+                0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38,
+                0x9b, 0x71,
+            ]);
+            f
+        };
+        let a = decode(&wav(&ext_ima(8, 4), &ima_block))
+            .expect("extensible IMA with 8 bits / 4 valid bits decodes as 4-bit");
+        assert_eq!(a.samples, want_ima);
+        let a = decode(&wav(&ext_ima(4, 0), &ima_block))
+            .expect("extensible IMA with 0 valid bits uses wBitsPerSample");
+        assert_eq!(a.samples, want_ima);
+        for (bits, valid) in [(4u16, 8u16), (4, 16), (8, 8), (8, 16)] {
+            assert!(
+                decode(&wav(&ext_ima(bits, valid), &ima_block)).is_err(),
+                "extensible IMA bits {bits} valid {valid} must be refused"
             );
         }
     }
