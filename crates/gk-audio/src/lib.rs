@@ -639,9 +639,11 @@ fn aiff_pcm_to_f32(
 /// sample rate, and for AIFC the compression type) plus `SSND` (offset, block size, samples).
 /// Follows ffmpeg 6.1.1's `aiff_read_header`: the FORM size bounds the chunk walk (at least 4),
 /// reads past the physical end are zero-filled, a COMM declaring fewer than 18 bytes is invalid,
-/// an AIFC COMM with no 4CC (or a non-AIFF-C FVER version) is bits-based PCM, the SSND length and
-/// offset decide the frame count (COMM's frame field is ignored), and a file with a valid COMM but
-/// no usable SSND data decodes as zero frames. Integer PCM widths 0..=32 bits use the
+/// an AIFC COMM with no 4CC (or a non-AIFF-C FVER version) is bits-based PCM, an FVER consumes
+/// only its four version bytes, a zero tag after COMM and SSND ends the walk, a `wave` chunk over
+/// 1 GiB and a CHAN under 12 bytes are invalid, the SSND length and offset decide the frame count
+/// (COMM's frame field is ignored), and a file with a valid COMM but no usable SSND data decodes
+/// as zero frames. Integer PCM widths 0..=32 bits use the
 /// ceil(bits/8)-byte MSB-justified container, except the fixed-width AIFC tags `sowt` (16-bit LE),
 /// `in24` (24-bit BE), `in32` (32-bit BE), `raw ` (8-bit unsigned), `fl32`/`fl64` and G.711
 /// μ-law/A-law. Other compression types are `Unsupported`.
@@ -690,6 +692,13 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         let size = be_u32(at + 4);
         let body = at + 8;
         remaining -= 8 + size as i64;
+        if size & 1 != 0 {
+            remaining -= 1;
+        }
+        // Chunks are padded to an even length. Stop on a size that cannot advance.
+        let mut next = body
+            .saturating_add(size as usize)
+            .saturating_add((size as usize) & 1);
         match id {
             b"COMM" => {
                 // ffmpeg rounds an odd COMM size up before its minimum-size check.
@@ -728,6 +737,40 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 let avail = bytes.len().saturating_sub(body).min(4);
                 buf[..avail].copy_from_slice(&bytes[body..body + avail]);
                 version = u32::from_be_bytes(buf);
+                // ffmpeg reads the version dword and leaves the rest of the declared chunk
+                // unread (only the generic odd-size pad byte is skipped).
+                next = body.saturating_add(4).saturating_add((size as usize) & 1);
+            }
+            b"wave" => {
+                // ffmpeg rejects a wave chunk larger than 1 GiB before reading it.
+                if size as u64 > (1u64 << 30) {
+                    return Err(not_aiff());
+                }
+            }
+            b"CHAN" => {
+                // ffmpeg validates the 12-byte channel-layout header; smaller chunks are
+                // invalid. A description list that does not fit is left unread (the walk
+                // resumes right after the header) and a descriptor running past EOF errors.
+                if size < 12 {
+                    return Err(not_aiff());
+                }
+                let mut buf = [0u8; 12];
+                let avail = bytes.len().saturating_sub(body).min(12);
+                buf[..avail].copy_from_slice(&bytes[body..body + avail]);
+                let num_descr = u32::from_be_bytes(buf[8..12].try_into().unwrap());
+                if (size as u64) < 12 + num_descr as u64 * 20 {
+                    next = body.saturating_add(12).saturating_add((size as usize) & 1);
+                } else {
+                    let mut eof = false;
+                    for i in 0..num_descr as u64 {
+                        if eof {
+                            return Err(not_aiff());
+                        }
+                        if (body as u64 + 12 + (i + 1) * 20) > bytes.len() as u64 {
+                            eof = true;
+                        }
+                    }
+                }
             }
             b"SSND" => {
                 // ffmpeg rejects an SSND chunk smaller than its 8-byte offset/blocksize header.
@@ -742,14 +785,10 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 let start = body as i64 + 8 + offset;
                 ssnd = Some((start, end));
             }
+            // ffmpeg stops its chunk walk at a zero tag once SSND and COMM have both supplied
+            // a sound offset and a block align; otherwise the default skip applies.
+            b"\x00\x00\x00\x00" if ssnd.is_some() && comm_ok && channels != 0 => break,
             _ => {}
-        }
-        // Chunks are padded to an even length. Stop on a size that cannot advance.
-        let next = body
-            .saturating_add(size as usize)
-            .saturating_add((size as usize) & 1);
-        if size & 1 != 0 {
-            remaining -= 1;
         }
         if next <= at {
             break;
@@ -5348,6 +5387,94 @@ mod aiff_tests {
         assert_eq!(
             decode_aiff(&aifc).unwrap().samples,
             vec![1000.0 / 32768.0, -2000.0 / 32768.0]
+        );
+    }
+
+    #[test]
+    fn aiff_fver_wave_chan_and_zero_tag_follow_ffmpeg_walk() {
+        let comm = chunk(b"COMM", &{
+            let mut c = Vec::new();
+            c.extend_from_slice(&1u16.to_be_bytes());
+            c.extend_from_slice(&4u32.to_be_bytes());
+            c.extend_from_slice(&16u16.to_be_bytes());
+            c.extend_from_slice(&ext80(8000));
+            c
+        });
+        let pcm: [i16; 4] = [1000, -2000, 3000, -4000];
+        let d16: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+        let mk_ssnd = |data: &[u8]| -> Vec<u8> {
+            let mut body = Vec::new();
+            body.extend_from_slice(&0u32.to_be_bytes());
+            body.extend_from_slice(&0u32.to_be_bytes());
+            body.extend_from_slice(data);
+            chunk(b"SSND", &body)
+        };
+        let ssnd = mk_ssnd(&d16);
+        let mk = |chunks: &[Vec<u8>]| -> Vec<u8> {
+            let mut body = b"AIFF".to_vec();
+            for c in chunks {
+                body.extend_from_slice(c);
+            }
+            let mut out = b"FORM".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        let version = 0xA2805140u32;
+        // FVER consumes only its version dword; the declared remainder is not skipped, so a
+        // junk body after the version breaks the walk (unless it resyncs to a valid chunk).
+        let bad_fver = mk(&[
+            chunk(b"FVER", &[version.to_be_bytes(), [0; 4]].concat()),
+            comm.clone(),
+            ssnd.clone(),
+        ]);
+        assert!(decode_aiff(&bad_fver).is_err());
+        let resync_fver = mk(&[
+            chunk(
+                b"FVER",
+                &[version.to_be_bytes(), *b"JUNK", 0u32.to_be_bytes()].concat(),
+            ),
+            comm.clone(),
+            ssnd.clone(),
+        ]);
+        assert_eq!(decode_aiff(&resync_fver).unwrap().frames(), 4);
+        // A zero tag between two SSND chunks stops the walk at the first sound chunk.
+        let tag0 = mk(&[
+            comm.clone(),
+            mk_ssnd(&d16[..4]),
+            chunk(&[0, 0, 0, 0], b"xy"),
+            mk_ssnd(&d16[4..]),
+        ]);
+        let a = decode_aiff(&tag0).unwrap();
+        assert_eq!(a.frames(), 2);
+        assert_eq!(a.samples, vec![1000.0 / 32768.0, -2000.0 / 32768.0]);
+        // A wave chunk larger than 1 GiB is refused before it is read.
+        let wave = mk(&[
+            comm.clone(),
+            b"wave"
+                .iter()
+                .chain(&0x4000_0001u32.to_be_bytes())
+                .copied()
+                .collect::<Vec<_>>(),
+            ssnd.clone(),
+        ]);
+        assert!(decode_aiff(&wave).is_err());
+        // CHAN needs the 12-byte layout header; malformed ones are rejected, a valid empty
+        // descriptor header is accepted.
+        for body in [&b"\x00\x00"[..], &b"\x01\x02\x03"[..], &[0u8; 8][..]] {
+            let mut c = body.to_vec();
+            let mut raw = b"CHAN".to_vec();
+            raw.extend_from_slice(&(c.len() as u32).to_be_bytes());
+            raw.append(&mut c);
+            if !body.len().is_multiple_of(2) {
+                raw.push(0);
+            }
+            assert!(decode_aiff(&mk(&[comm.clone(), raw, ssnd.clone()])).is_err());
+        }
+        let chan_ok = chunk(b"CHAN", &[0u8; 12]);
+        assert_eq!(
+            decode_aiff(&mk(&[comm, chan_ok, ssnd])).unwrap().frames(),
+            4
         );
     }
 

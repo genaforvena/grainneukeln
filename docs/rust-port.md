@@ -310,11 +310,17 @@ tolerances and version pins in them still hold.
   bits-based PCM, `sowt` is fixed 16-bit LE, `in24`/`in32` fixed 24/32-bit BE, `raw ` fixed
   8-bit unsigned, `fl32`/`fl64` float and `ulaw`/`alaw` G.711 regardless of the declared COMM
   width; AIFC COMM under 22 bytes or a non-AIFF-C FVER version falls back to bits-based BE PCM.
+  The walk also matches ffmpeg's per-chunk cursor rules: FVER consumes only its 4-byte version
+  dword (plus the generic odd-size pad) and leaves any declared remainder unread; a zero tag
+  after SSND and COMM stops the walk at the first sound chunk; a `wave` chunk declaring more
+  than 1 GiB and a CHAN chunk under 12 bytes are refused; a CHAN descriptor list that runs past
+  EOF is invalid, while a short one is left unread after its 12-byte header.
   `ima4` and other codecs (e.g. `ADP4` ADPCM) are unsupported. Checked on patched variants
   against ffmpeg 6.1.1 and local libsndfile 1.0.37 (porter 2026-12-22, tests
   `aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation`,
   `aiff_fixed_width_tags_and_zero_bits_match_ffmpeg`,
-  `aiff_form_size_missing_data_and_short_frames_match_ffmpeg`).
+  `aiff_form_size_missing_data_and_short_frames_match_ffmpeg`,
+  `aiff_fver_wave_chan_and_zero_tag_follow_ffmpeg_walk`).
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and
