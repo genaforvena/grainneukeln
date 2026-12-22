@@ -2629,7 +2629,8 @@ pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// Decode WebM/Matroska bytes with the two trims symphonia leaves to the caller: the OpusHead
 /// pre-skip (only when the first audio track is Opus) and the last block's Matroska
 /// DiscardPadding (nanoseconds converted at the decoded sample rate).
-fn decode_webm_data(data: Vec<u8>) -> Result<Audio, AudioError> {
+fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
+    webm_normalize_segment(&mut data);
     let pre_skip = webm_opus_head_pre_skip(&data).unwrap_or(0) as usize;
     let tail_ns = ebml_last_discard_padding(&data).unwrap_or(0);
     let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("webm"))?;
@@ -2641,6 +2642,154 @@ fn decode_webm_data(data: Vec<u8>) -> Result<Audio, AudioError> {
     let keep_to = total.saturating_sub(tail).max(keep_from);
     audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
     Ok(audio)
+}
+
+/// Encode an EBML element size in exactly `len` bytes (marker bit set, value below 2^(7 len)).
+fn ebml_size_bytes(mut value: u64, len: usize) -> Option<Vec<u8>> {
+    if len == 0 || len > 8 || value >= (1u64 << (7 * len)) {
+        return None;
+    }
+    value |= 1u64 << (7 * len);
+    let mut out = vec![0u8; len];
+    for i in (0..len).rev() {
+        out[i] = (value & 0xff) as u8;
+        value >>= 8;
+    }
+    Some(out)
+}
+
+/// FFmpeg ignores trailing bytes after the Segment and decodes complete blocks of a cut
+/// Segment; symphonia's EBML iterator rejects a Segment whose declared end is past EOF
+/// ("missing segment element"), follows SeekHead offsets into a cut tail, and trips on
+/// trailing bytes after a known-size Segment. Trim trailing bytes, drop the SeekHead (it is
+/// only an index), and rewrite a truncated trailing Cluster to its complete children so
+/// symphonia sees a well-formed file and decodes exactly the complete blocks.
+fn webm_normalize_segment(data: &mut Vec<u8>) {
+    const SEGMENT: u64 = 0x1853_8067;
+    const CLUSTER: u64 = 0x1F43_B675;
+    const SEEK_HEAD: u64 = 0x114D_9B74;
+    let mut pos = skip_id3v2(data);
+    let (seg_pos, seg_id_len, seg_size_len, seg_data_pos, seg_size) = loop {
+        if pos + 2 > data.len() {
+            return;
+        }
+        let Some((id, _, id_len)) = ebml_vint(&data[pos..], true) else {
+            return;
+        };
+        if pos + id_len + 1 > data.len() {
+            return;
+        }
+        let Some((size, unknown, size_len)) = ebml_vint(&data[pos + id_len..], false) else {
+            return;
+        };
+        let body = pos + id_len + size_len;
+        if id == SEGMENT {
+            if unknown {
+                return;
+            }
+            break (pos, id_len, size_len, body, size);
+        }
+        if unknown || (body as u64).saturating_add(size) > data.len() as u64 {
+            return;
+        }
+        pos = body + size as usize;
+    };
+    let seg_end = seg_data_pos as u64 + seg_size;
+    if seg_end == data.len() as u64 {
+        return;
+    }
+    if seg_end < data.len() as u64 {
+        data.truncate(seg_end as usize);
+        return;
+    }
+
+    fn append_cluster(
+        data: &[u8],
+        elem: usize,
+        id_len: usize,
+        size_len: usize,
+        body: usize,
+        out: &mut Vec<u8>,
+    ) {
+        let mut payload = Vec::new();
+        let mut q = body;
+        while q + 2 <= data.len() {
+            let Some((_, _, cid_len)) = ebml_vint(&data[q..], true) else {
+                break;
+            };
+            if q + cid_len + 1 > data.len() {
+                break;
+            }
+            let Some((csize, cunknown, csize_len)) = ebml_vint(&data[q + cid_len..], false) else {
+                break;
+            };
+            let cbody = q + cid_len + csize_len;
+            if cbody > data.len() || cunknown {
+                break;
+            }
+            let cend = cbody as u64 + csize;
+            if cend > data.len() as u64 {
+                break;
+            }
+            let cend = cend as usize;
+            payload.extend_from_slice(&data[q..cend]);
+            q = cend;
+        }
+        if payload.is_empty() {
+            return;
+        }
+        let Some(encoded) = ebml_size_bytes(payload.len() as u64, size_len) else {
+            return;
+        };
+        out.extend_from_slice(&data[elem..elem + id_len]);
+        out.extend_from_slice(&encoded);
+        out.extend_from_slice(&payload);
+    }
+
+    let mut out = Vec::with_capacity(data.len() - seg_data_pos);
+    let mut p = seg_data_pos;
+    while p + 2 <= data.len() {
+        let Some((id, _, id_len)) = ebml_vint(&data[p..], true) else {
+            break;
+        };
+        if p + id_len + 1 > data.len() {
+            break;
+        }
+        let Some((size, unknown, size_len)) = ebml_vint(&data[p + id_len..], false) else {
+            break;
+        };
+        let body = p + id_len + size_len;
+        if body > data.len() {
+            break;
+        }
+        if unknown {
+            if id == CLUSTER {
+                append_cluster(data, p, id_len, size_len, body, &mut out);
+            }
+            break;
+        }
+        let end = body as u64 + size;
+        if end <= data.len() as u64 {
+            let end = end as usize;
+            if id != SEEK_HEAD {
+                out.extend_from_slice(&data[p..end]);
+            }
+            p = end;
+            continue;
+        }
+        if id == CLUSTER {
+            append_cluster(data, p, id_len, size_len, body, &mut out);
+        }
+        break;
+    }
+    let Some(encoded_size) = ebml_size_bytes(out.len() as u64, seg_size_len) else {
+        return;
+    };
+    let mut rewritten = Vec::with_capacity(seg_pos + seg_id_len + seg_size_len + out.len());
+    rewritten.extend_from_slice(&data[..seg_pos + seg_id_len]);
+    rewritten.extend_from_slice(&encoded_size);
+    rewritten.extend_from_slice(&out);
+    *data = rewritten;
 }
 
 /// Bytes in leading ID3v2 tag(s) before a stream (Ogg, WebM, AIFF). Some taggers prepend one and
@@ -6308,6 +6457,42 @@ mod trailing_tag_tests {
         let with_junk = read_audio_bytes(junk, "mp3").expect("junk mp3");
         assert_eq!(with_junk.frames(), full.frames());
         assert_eq!(with_junk.samples, full.samples);
+    }
+
+    #[test]
+    fn webm_truncated_segment_decodes_complete_blocks_like_ffmpeg() {
+        let base = fixture("F1.webm");
+        let full = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        assert_eq!(full.frames(), 153600);
+        let channels = full.channels as usize;
+        // ffmpeg decodes the complete blocks up to the cut: 960 samples per Opus block.
+        for (cut, frames) in [
+            (base.len() - 1, 153600usize),
+            (base.len() - 16, 153600),
+            (base.len() / 2, 76488),
+            (4096, 11208),
+        ] {
+            let got = read_audio_bytes(base[..cut].to_vec(), "webm")
+                .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            assert_eq!(got.frames(), frames, "cut {cut}");
+            assert_eq!(
+                (got.channels, got.sample_rate),
+                (full.channels, full.sample_rate)
+            );
+            assert_eq!(
+                got.samples,
+                full.samples[..frames * channels],
+                "cut {cut} samples"
+            );
+        }
+        // Bytes after the Segment (zero padding or junk) are ignored, as ffmpeg does.
+        for extra in [vec![0u8; 256], b"GARBAGE_TRAILING".to_vec()] {
+            let mut data = base.clone();
+            data.extend_from_slice(&extra);
+            let got = read_audio_bytes(data, "webm").expect("trailing bytes");
+            assert_eq!(got.frames(), full.frames());
+            assert_eq!(got.samples, full.samples);
+        }
     }
 
     #[test]
