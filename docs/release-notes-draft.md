@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFC `CBD2` and `SDX2` DPCM decode like ffmpeg:** AIFF-C files with the `CBD2`
+  (Cuberoot-Delta-Exact) or `SDX2` (Squareroot-Delta-Exact) compression tag used to be
+  refused as unsupported; gk now decodes them like ffmpeg 6.1.1's `dpcm` decoder (even
+  bytes reset the channel predictor, signed square/cube deltas with int16 clipping, at
+  most 2 channels, odd stereo tail dropped, one-byte stereo payload refused). Test
+  `aiff_cbd2_and_sdx2_decode_like_ffmpeg`
+  (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so.
+
 - **AIFC `ADP4` (Westwood IMA ADPCM) decodes like ffmpeg:** AIFF-C files with the `ADP4`
   compression tag used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's
   `adpcm_ima_ws` (low-nibble then high-nibble frames per channel byte, persistent state,

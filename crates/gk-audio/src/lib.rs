@@ -504,6 +504,60 @@ fn aiff_adp4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
     Ok(out)
 }
 
+/// Decode AIFF-C `CBD2` (Cuberoot-Delta-Exact) and `SDX2` (Squareroot-Delta-Exact)
+/// into interleaved f32, following ffmpeg 6.1.1's `dpcm` decoder: one byte per sample
+/// alternating channels, an even byte resets that channel's predictor to 0, then the
+/// byte's signed delta (cube/64 for CBD2, sign(i)*2*i*i for SDX2) is added with int16
+/// clipping. Up to 2 channels; a trailing odd stereo byte is dropped.
+fn aiff_dpcm_to_f32(
+    audio: &[u8],
+    channels: usize,
+    compression: &[u8; 4],
+) -> Result<Vec<f32>, AudioError> {
+    if channels > 2 {
+        return Err(AudioError::Decode(format!(
+            "not a readable AIFF file: {} supports at most 2 channels",
+            String::from_utf8_lossy(compression)
+        )));
+    }
+    let mut delta = [0i16; 256];
+    for i in -128i32..128 {
+        let v = if compression == b"cbd2" {
+            i * i * i / 64
+        } else {
+            let square = i * i * 2;
+            if i < 0 {
+                -square
+            } else {
+                square
+            }
+        };
+        delta[(i + 128) as usize] = v as i16;
+    }
+    let n = audio.len() / channels * channels;
+    if !audio.is_empty() && n == 0 {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: the DPCM packet is too small".to_string(),
+        ));
+    }
+    let mut out = Vec::with_capacity(n);
+    let mut sample = [0i32; 2];
+    let mut ch = 0usize;
+    for &byte in &audio[..n] {
+        if byte & 1 == 0 {
+            sample[ch] = 0;
+        }
+        let s =
+            (sample[ch] + delta[(byte as i8 as i32 + 128) as usize] as i32).clamp(-32768, 32767);
+        sample[ch] = s;
+        out.push(s as f32 / 32768.0);
+        if channels == 2 {
+            ch ^= 1;
+        }
+    }
+    Ok(out)
+}
+
 /// Decode IMA ADPCM blocks to interleaved 16-bit PCM, the way ffmpeg's `adpcm_ima_wav`
 /// decodes them (verified against ffmpeg on mono and stereo files). `data` holds whole
 /// `block_align`-byte blocks plus an optional trailing partial block; `samples_per_block` is
@@ -1006,6 +1060,14 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     }
     if &compression == b"adp4" {
         let samples = aiff_adp4_to_f32(audio, channels_usize)?;
+        return Ok(Audio {
+            samples,
+            channels,
+            sample_rate: rate,
+        });
+    }
+    if matches!(&compression, b"cbd2" | b"sdx2") {
+        let samples = aiff_dpcm_to_f32(audio, channels_usize, &compression)?;
         return Ok(Audio {
             samples,
             channels,
@@ -7794,6 +7856,58 @@ mod aiff_tests {
         let bytes = aiff(true, 1, 0, 4, 8000, Some(b"ADP4"), &[], &[]);
         assert_eq!(decode_aiff(&bytes).unwrap().frames(), 0);
         let bytes = aiff(true, 3, 1, 4, 8000, Some(b"ADP4"), &[0x11, 0x22, 0x33], &[]);
+        assert!(decode_aiff(&bytes).is_err());
+    }
+
+    #[test]
+    fn aiff_cbd2_and_sdx2_decode_like_ffmpeg() {
+        // Expected samples are ffmpeg 6.1.1's `dpcm` decode of AIFC CBD2/SDX2 files:
+        // an even byte resets the channel's predictor, then the signed delta is added.
+        let exp = |v: i16| v as f32 / 32768.0;
+        let raw = [0x80, 0x81, 0x00, 0x01, 0x7f, 0xff];
+        let bytes = aiff(true, 1, 6, 8, 8000, Some(b"SDX2"), &raw, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.frames()), (1, 6));
+        assert_eq!(a.samples, [-32768, -32768, 0, 2, 32260, 32258].map(exp));
+        let bytes = aiff(true, 1, 6, 8, 8000, Some(b"cbd2"), &raw, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.samples, [-32768, -32768, 0, 0, 32005, 32005].map(exp));
+        // Stereo bytes alternate channels; a trailing odd byte is dropped.
+        let bytes = aiff(
+            true,
+            2,
+            2,
+            8,
+            8000,
+            Some(b"SDX2"),
+            &[0x80, 0x81, 0x00, 0x01],
+            &[],
+        );
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.frames()), (2, 2));
+        assert_eq!(a.samples, [-32768, -32258, 0, -32256].map(exp));
+        let bytes = aiff(
+            true,
+            2,
+            2,
+            8,
+            8000,
+            Some(b"CBD2"),
+            &[0x80, 0x81, 0x00, 0x01],
+            &[],
+        );
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.samples, [-32768, -32005, 0, -32005].map(exp));
+        let bytes = aiff(true, 2, 1, 8, 8000, Some(b"SDX2"), &[0x80, 0x81, 0x00], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.frames(), a.samples), (1, vec![exp(-32768), exp(-32258)]));
+        // A stereo payload of one byte drops to an empty packet, which ffmpeg rejects.
+        let bytes = aiff(true, 2, 1, 8, 8000, Some(b"SDX2"), &[0x80], &[]);
+        assert!(decode_aiff(&bytes).is_err());
+        // Empty SSND is zero frames; ffmpeg refuses more than 2 channels.
+        let bytes = aiff(true, 1, 0, 8, 8000, Some(b"SDX2"), &[], &[]);
+        assert_eq!(decode_aiff(&bytes).unwrap().frames(), 0);
+        let bytes = aiff(true, 3, 1, 8, 8000, Some(b"CBD2"), &[0x80, 0x81, 0x00], &[]);
         assert!(decode_aiff(&bytes).is_err());
     }
 

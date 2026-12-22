@@ -396,8 +396,15 @@ tolerances and version pins in them still hold.
   predictor 0 and index 0; more than 2 channels is refused (`aiff_adp4_decodes_like_ffmpeg`,
   checked against ffmpeg 6.1.1 on mono/stereo vectors up to 5000/9000 bytes). An odd-length
   stereo payload leaves ffmpeg's last frame unwritten (allocator-dependent, changes with
-  `MALLOC_PERTURB_`); gk emits that frame as silence to keep ffmpeg's frame count. Other
-  codec tags (MACE3/MACE6, GSM, G722/G726, QDMC/QDM2, QCELP, CBD2, SDX2) are unsupported.
+  `MALLOC_PERTURB_`); gk emits that frame as silence to keep ffmpeg's frame count. AIFC
+  `CBD2` (Cuberoot-Delta-Exact) and `SDX2` (Squareroot-Delta-Exact) decode like ffmpeg
+  6.1.1's `dpcm` decoder: one byte per sample alternating channels, an even byte resets
+  that channel's predictor to 0, then the signed delta (cube/64, or sign(i)*2*i*i) is
+  added with int16 clipping; at most 2 channels, a trailing odd stereo byte is dropped,
+  and a non-empty one-byte stereo payload is refused like ffmpeg's empty packet
+  (`aiff_cbd2_and_sdx2_decode_like_ffmpeg`, checked against ffmpeg 6.1.1 on mono/stereo
+  vectors). Other codec tags (MACE3/MACE6, GSM, G722/G726, QDMC/QDM2, QCELP) are
+  unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and
