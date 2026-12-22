@@ -143,7 +143,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                                     "--clusters must be >= 1, not '{v}' (e.g. --clusters 6)"
                                 ));
                             }
-                            if f.fract() != 0.0 {
+                            if f.fract() != 0.0 || f < 9223372036854775808.0 {
                                 return Err(format!(
                                     "--clusters must be a whole number >= 1, got '{v}' (e.g. --clusters 6)"
                                 ));

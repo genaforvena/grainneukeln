@@ -885,8 +885,9 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   `--env`, `--speed`, `--tempo`, `--backwards`, `--seed`, `--clusters` and `--policy` name a
   malformed, non-finite or out-of-range word with the script's own reason (`got 'abc'`,
   `must be a finite value > 0`, `must be above 0`, `is too large`); `--clusters` rejects
-  `1.5`, `NaN` and `1e400` as such (`must be a whole number >= 1`, `must be a finite whole
-  number >= 1`), and `--policy` names an unknown word (`got 'SIM'`) or an empty value.
+  `1.5`, `1e2`/`100.0` (whole but not decimal), `NaN` and `1e400` as such (`must be a whole
+  number >= 1`, `must be a finite whole number >= 1`), keeps `is too large` for values above
+  i64 (`1e30`), and `--policy` names an unknown word (`got 'SIM'`) or an empty value.
 - `--clusters K` is an integer >= 1 (legacy `lk` was 1..64; 0 is rejected, not clamped); K is then
   clamped to 1..n against the grain count.
 - `--policy` accepts `sim` / `con` and the legacy aliases `similarity` / `contrast`.

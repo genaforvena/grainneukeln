@@ -349,6 +349,21 @@ fn malformed_lib_operator_flags_name_the_reason_like_the_script() {
             "--clusters is too large, not '99999999999999999999999999' (e.g. --clusters 6)",
         ),
         (
+            "exponent clusters",
+            &["--clusters", "1e2"][..],
+            "--clusters must be a whole number >= 1, got '1e2' (e.g. --clusters 6)",
+        ),
+        (
+            "decimal-point clusters",
+            &["--clusters", "100.0"][..],
+            "--clusters must be a whole number >= 1, got '100.0' (e.g. --clusters 6)",
+        ),
+        (
+            "exponent clusters above i64",
+            &["--clusters", "1e30"][..],
+            "--clusters is too large, not '1e30' (e.g. --clusters 6)",
+        ),
+        (
             "negative clusters",
             &["--clusters", "-1"][..],
             "--clusters must be >= 1, not '-1' (e.g. --clusters 6)",

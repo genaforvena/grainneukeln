@@ -16,6 +16,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (`crates/gk-cli/tests/lang_flag_position.rs`) and
   `lib_pick_rejects_fractional_non_finite_and_empty_words_with_the_reason`
   (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` says so.
+- **`gk lib --clusters` names whole-but-non-decimal words instead of "too large":** `--clusters 1e2`
+  and `--clusters 100.0` said `--clusters is too large, not '1e2'` though 100 is in range; they now
+  say `--clusters must be a whole number >= 1, got '1e2'`, while values above i64 (`1e30`) and
+  all-digit overflows keep `--clusters is too large`; `NaN`/`1e400` keep the finite-whole note.
+  Cases added to `malformed_lib_operator_flags_name_the_reason_like_the_script`
+  (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` says so.
 - **`gk lib --clusters` and `--policy` name the bad word like the script:** `--clusters 1.5`
   said `--clusters takes an integer >= 1, not "1.5"` and `--clusters 1e400`/`NaN` fell into the
   same generic note; they now say `--clusters must be a whole number >= 1, got '1.5'` and
