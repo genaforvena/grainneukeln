@@ -542,6 +542,20 @@ fn unquote_word(word: &str) -> &str {
         .unwrap_or(word)
 }
 
+/// Whether a `"`-opened word ends in a real closing quote: an odd run of backslashes before the
+/// final `"` escapes it (`"grid 1\"` has no closing quote), an even run does not (`"grid 1\\"`).
+fn quoted_closed(word: &str) -> bool {
+    if word.len() < 2 || !word.starts_with('"') || !word.ends_with('"') {
+        return false;
+    }
+    let trailing = word[..word.len() - 1]
+        .chars()
+        .rev()
+        .take_while(|c| *c == '\\')
+        .count();
+    trailing % 2 == 0
+}
+
 /// Whether a `pat` statement names a pattern that resolves (the same test `pat_grid` applies).
 fn pat_resolves(args: &[String]) -> bool {
     pat_args(args).is_some_and(|(spec, cyc, rot, acc)| {
@@ -1783,6 +1797,9 @@ pub fn needs_onsets(script: &Script) -> bool {
 /// (no nesting), as does anything not quoted: the statement is dropped.
 fn mix_script(args: &[String]) -> Option<Script> {
     let [word] = args else { return None };
+    if !quoted_closed(word) {
+        return None;
+    }
     let inner = word.strip_prefix('"')?.strip_suffix('"')?;
     let sub = parse(&display_text(inner));
     if sub.statements.iter().any(|s| s.op == "mix") {
@@ -2391,6 +2408,9 @@ fn display_text(s: &str) -> String {
 /// (novice PROGRAM #2630). `None` when the argument is not one quoted script or holds no mix.
 fn nested_inner_mix(args: &[String]) -> Option<(usize, String)> {
     let [word] = args else { return None };
+    if !quoted_closed(word) {
+        return None;
+    }
     let inner = display_text(word.strip_prefix('"')?.strip_suffix('"')?);
     split_statements(&inner)
         .iter()
@@ -2516,7 +2536,7 @@ pub fn parse(src: &str) -> Script {
                         format!("; pat takes one pattern: did you mean 'pat {spec} | euclid {count}{rest}'?")
                     }
                     _ => match parts.first() {
-                        Some(w) if w.starts_with('"') && !(w.len() > 1 && w.ends_with('"')) => {
+                        Some(w) if w.starts_with('"') && !quoted_closed(w) => {
                             "; the pattern string has no closing quote".to_string()
                         }
                         Some(w) => match nearest_pattern(pat_spec(w)) {
@@ -3276,15 +3296,13 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
             // statement (see the call site), or it reads as if the outer mix were malformed.
             Some(_) => "the script inside mix contains another mix; a mix cannot be nested (write the inner part without mix, e.g. grid 1 | pat bembe); the list is unchanged".to_string(),
             None => match args {
-                [first, extra, ..]
-                    if first.len() >= 2 && first.starts_with('"') && first.ends_with('"') =>
-                {
+                [first, extra, ..] if quoted_closed(first) => {
                     let hint = operator_pipe_hint(&format!("mix {first}"), &args[1..]);
                     format!(
                         "mix takes one quoted script, got extra word '{extra}' (mix \"grid 2 | pat bembe\"){hint}; the list is unchanged"
                     )
                 }
-                [first, ..] if first.starts_with('"') && !first.ends_with('"') => {
+                [first, ..] if first.starts_with('"') && !quoted_closed(first) => {
                     "mix takes one quoted script, the script has no closing quote (mix \"grid 2 | pat bembe\"); the list is unchanged".to_string()
                 }
                 [first, ..] => format!(
@@ -4526,6 +4544,20 @@ mod tests {
             "{:?}",
             unclosed.notes
         );
+        // An escaped trailing quote does not close the string: `\"` is a literal quote.
+        let escaped = parse("grid 1 | pat \"x..x\\\"");
+        assert!(
+            escaped.notes[0].contains("no closing quote"),
+            "{:?}",
+            escaped.notes
+        );
+        // An escaped backslash before the closing quote keeps the string closed.
+        let backslash = parse("grid 1 | pat \"x..x\\\\\"");
+        assert!(
+            !backslash.notes[0].contains("no closing quote"),
+            "{:?}",
+            backslash.notes
+        );
     }
 
     #[test]
@@ -4713,6 +4745,28 @@ mod tests {
         assert_eq!(
             evaluate(&parse("grid 1 | mix \"nosuch\""), 500.0, 2000.0),
             grid
+        );
+        // A trailing escaped quote does not close the mix script, so it is an unclosed quote,
+        // not an error inside the inner statement.
+        let unclosed = parse("grid 1 | mix \"grid 1\\\"");
+        assert_eq!(unclosed.notes.len(), 1, "{:?}", unclosed.notes);
+        assert!(
+            unclosed.notes[0].contains("the script has no closing quote"),
+            "{:?}",
+            unclosed.notes
+        );
+        assert_eq!(evaluate(&unclosed, 500.0, 2000.0), grid);
+        // An escaped backslash before the closing quote keeps the mix closed; the inner grid
+        // then names the stray backslash instead of claiming there is no closing quote.
+        let backslash = parse("grid 1 | mix \"grid 1\\\\\"");
+        assert!(backslash.notes.is_empty(), "{:?}", backslash.notes);
+        let (_, inner_notes) = evaluate_with_notes(&backslash, 500.0, 2000.0, &[]);
+        assert!(
+            inner_notes
+                .iter()
+                .any(|n| n.contains("grid 1\\") && n.contains("grid needs a whole number")),
+            "{:?}",
+            inner_notes
         );
     }
 

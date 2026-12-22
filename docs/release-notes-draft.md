@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An escaped trailing quote no longer looks like a closing quote:** `pat "x..x\"` and
+  `mix "grid 1\"` end in an escaped quote, so the string is unclosed; they now say `has no closing
+  quote` instead of blaming the backslash or reporting a bogus inner-grid error. `mix "grid 1\\"`
+  stays closed (inner `grid 1\`). `quoted_closed` in `crates/gk-lang/src/lib.rs`; tests in
+  `quoted_pat_slot_string_is_the_same_pattern_and_a_bad_one_gives_a_note` and
+  `mix_uses_the_enclosing_seed_and_refuses_nesting_and_bad_quotes`; docs/language.md says so.
+
 - **`gk lib --band 200 3000 foo` names the extra word as the band's:** with SOURCE and OUT already
   given, a stray word after a valid `--band` pair exits 2 with `--band takes two frequencies in Hz
   with low < high, got extra word 'foo' (e.g. --band 200 3000)` (the script's `band` note) instead
