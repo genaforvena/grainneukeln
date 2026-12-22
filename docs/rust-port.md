@@ -75,8 +75,8 @@ Python was the reference the port was measured against. The rw plan drew CPython
 `default_mixer` order (`gk-grains::pyrandom`), so rw grain starts and cuts matched the reference
 sample for sample; the other mixers were judged by distributions until their draw order was
 ported. The Python implementation was deleted in `ba13e5e` (tag `python-final` on `67af1f9`,
-2026-12-08); the committed goldens in `tests/reference/` are the reference now. The few Python
-files that remain are listed under "Python still in gate" below.
+2026-12-08); the committed goldens in `tests/reference/` are the reference now. No tracked
+`.py` files remain (see "Python removed from gate, CI, workflows and release" below).
 
 One Python side effect is part of the draw order. The first `change_audioseg_tempo` in a process loads
 `librosa.effects` lazily, and that import draws exactly one `getrandbits(32)` from Python's global `random`
@@ -396,12 +396,12 @@ one deletion group per commit, gate after each, history kept (no force-push):
    status. Python is mentioned only as the `python-final` tag.
 5. `docs/` keeps architecture, the parity matrix as a record and this file condensed to what is true.
 
-### Python still in gate, CI, workflows and release (updated 2026-12-21)
+### Python removed from gate, CI, workflows and release (updated 2026-12-22)
 
 The Python implementation was deleted in `ba13e5e` (tag `python-final` on `67af1f9`,
 2026-12-08); `.github/workflows/ci.yml`, the Python packages and the PyInstaller build went with
 it. `a67210f` (2026-12-16) removed the legacy `amc` command line, TUI, cutter, pult and Uxn crates.
-0 tracked `.py` files remain as of 2026-12-21, none in the shipped program or in `checks/` (all ten check duties are shell: `checks/parity.sh`, `checks/disk-floor.sh`, `checks/push-lag.sh`, `checks/repo-tidy.sh`, `checks/bot-first-use.sh`, `checks/release.sh`, `checks/cross-target.sh`, `checks/rust-ci.sh`, `checks/build-only-release.sh` and `checks/signal-coverage.sh`):
+0 tracked `.py` files remain as of 2026-12-22, none in the shipped program or in `checks/` (all ten check duties are shell: `checks/parity.sh`, `checks/disk-floor.sh`, `checks/push-lag.sh`, `checks/repo-tidy.sh`, `checks/bot-first-use.sh`, `checks/release.sh`, `checks/cross-target.sh`, `checks/rust-ci.sh`, `checks/build-only-release.sh` and `checks/signal-coverage.sh`):
 
 | Where | What runs Python | Python files | Remaining replacement work |
 |---|---|---|---|
