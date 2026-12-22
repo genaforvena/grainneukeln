@@ -1342,7 +1342,7 @@ fn run(
                     // backwards": the sound reverses but the hits keep their order (novice
                     // LANGUAGE #2730). Say which operator moves the hits, without changing bytes.
                     if s.args.is_empty() && list.len() > 1 {
-                        notes.push("'backwards' reverses each grain's sound, not the order of hits; write 'mirror' to reverse the order of hits".to_string());
+                        notes.push("'backwards' reverses each grain's sound, not the order of hits; add 'mirror' to the script to reverse the order of hits".to_string());
                     }
                 }
             }
@@ -5242,7 +5242,7 @@ mod tests {
             notes
                 .iter()
                 .any(|n| n.contains("reverses each grain's sound")
-                    && n.contains("write 'mirror' to reverse the order of hits")),
+                    && n.contains("add 'mirror' to the script to reverse the order of hits")),
             "{notes:?}"
         );
         // `backwards P` names its probability and a one-grain list has no order to mirror.
