@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A silent failing capture backend reports its exit status:** when `--record` used a backend
+  (`pw-record`, `parecord`, `ffmpeg`, `arecord`) that exited non-zero without printing anything and
+  wrote no audio, gk said only `wrote no audio to … (and said nothing)`. `Take::stop` in
+  `gk-capture` now records the child's exit status and reports `(exited with status N, and said
+  nothing)`; a backend that prints stderr or is stopped by gk's SIGINT keeps the old wording. Test
+  `record_take_reports_a_silent_nonzero_exit_status` (`crates/gk-capture`).
+
 - **WAV and Wave64 files with a leading ID3v2 tag decode:** a tagger that prepended an ID3v2 tag
   to a `.wav` or `.w64` made gk stop with `cannot read source …: not a readable WAV/Wave64…`
   although ffmpeg (and so the Python tool) skips the tag. `read_wav`, `read_audio_bytes` and

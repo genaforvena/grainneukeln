@@ -946,13 +946,18 @@ pub fn restore_abort_handlers() {
 impl Take {
     /// Finish the take: SIGINT (every rung finalises and exits on it), escalate to a kill after `timeout`,
     /// then repair the header on disk and measure what is there. A file with no audio is an error that
-    /// names the backend's last stderr line, never a measurement of nothing.
+    /// names the backend's last stderr line, or its non-zero exit status when it said nothing, never a
+    /// measurement of nothing.
     pub fn stop(mut self, timeout: std::time::Duration) -> Result<Measurement, CaptureError> {
         let deadline = std::time::Instant::now() + timeout;
         let mut interrupted = false;
+        let mut exit_status = None;
         loop {
             match self.child.try_wait() {
-                Ok(Some(_)) => break,
+                Ok(Some(status)) => {
+                    exit_status = Some(status);
+                    break;
+                }
                 Ok(None) => {
                     if !interrupted {
                         // SIGINT (the std API only sends SIGKILL): every rung finalises and exits on it.
@@ -981,10 +986,12 @@ impl Take {
                 .last()
                 .map(|l| l.chars().take(200).collect::<String>())
                 .unwrap_or_default();
-            let tail = if last.is_empty() {
-                " (and said nothing)".to_string()
-            } else {
+            let tail = if !last.is_empty() {
                 format!(" — {last}")
+            } else if let Some(code) = exit_status.and_then(|s| s.code()).filter(|c| *c != 0) {
+                format!(" (exited with status {code}, and said nothing)")
+            } else {
+                " (and said nothing)".to_string()
             };
             return Err(CaptureError(format!(
                 "{} wrote no audio to {}{}",
@@ -1664,5 +1671,19 @@ mod stub_take_tests {
         let err = record_take("stub", &argv, out, 0.1, 16000, 1, &NEVER).unwrap_err();
         assert!(err.0.starts_with("stub wrote no audio to "), "{}", err.0);
         assert!(err.0.ends_with("no device"), "{}", err.0);
+    }
+
+    #[test]
+    fn record_take_reports_a_silent_nonzero_exit_status() {
+        let dir = stub_dir("silent-exit");
+        let out = dir.join("none.wav");
+        let argv = sh("exit 7", &[]);
+        let err = record_take("stub", &argv, out, 0.1, 16000, 1, &NEVER).unwrap_err();
+        assert!(err.0.starts_with("stub wrote no audio to "), "{}", err.0);
+        assert!(
+            err.0.ends_with("(exited with status 7, and said nothing)"),
+            "{}",
+            err.0
+        );
     }
 }
