@@ -2119,7 +2119,10 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         }
         at = next;
     }
-    if channels == 0 || rate == 0 {
+    // ffmpeg's aiffdec takes no channels from COMM for QDMC/QDM2 (the wave extradata
+    // supplies them); a COMM channels=0 with valid extradata still decodes.
+    let qdm_channels_from_extradata = matches!(&compression, b"qdmc" | b"qdm2");
+    if rate == 0 || (channels == 0 && !qdm_channels_from_extradata) {
         return Err(AudioError::Decode(
             "not a readable AIFF file: the header declares 0 Hz or 0 channels".to_string(),
         ));

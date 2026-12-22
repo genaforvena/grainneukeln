@@ -364,6 +364,7 @@ struct Qdmc {
     fft_len: usize,
     band_index: usize,
     nb_channels: usize,
+    sample_rate: u32,
     checksum_size: usize,
     noise: [[[u8; 17]; 19]; 2],
     tones: [Vec<Tone>; 5],
@@ -516,6 +517,7 @@ impl Qdmc {
             fft_len,
             band_index,
             nb_channels,
+            sample_rate,
             checksum_size,
             noise: [[[0u8; 17]; 19]; 2],
             tones: Default::default(),
@@ -1002,7 +1004,7 @@ pub(crate) fn decode_qdmc(
 ) -> Result<QdmcOutput, &'static str> {
     let qdmc = Qdmc::init(extradata)?;
     let channels = qdmc.nb_channels;
-    let sample_rate = u32::from_be_bytes(extradata[24..28].try_into().unwrap());
+    let sample_rate = qdmc.sample_rate;
     let checksum_size = qdmc.checksum_size;
     let tables: [VlcTable; 6] = [
         VlcTable::build(HUFF_BITS[0], HUFFTAB[0]),
