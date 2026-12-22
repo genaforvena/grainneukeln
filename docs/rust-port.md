@@ -264,7 +264,14 @@ tolerances and version pins in them still hold.
   (porter 2026-12-22; `wav_reader_needs_rebuild` bypasses hound for these layouts, checked against ffmpeg 6.1.1 on
   mono fixtures; tests `non_byte_and_64_bit_pcm_wavs_decode_like_ffmpeg`,
   `audition_24_0_float_wavs_decode_like_ffmpeg_pcm_f24le`,
-  `extensible_valid_bits_select_the_codec_like_ffmpeg`), 8-bit G.711 A-law/μ-law WAV
+  `extensible_valid_bits_select_the_codec_like_ffmpeg`). The WAV chunk walk also follows ffmpeg 6.1.1's
+  duplicate/missing chunk rules: the first `fmt ` wins, the last nonzero `data` chunk wins, a zero-size `data`
+  chunk means the rest of the file from its body and stops the scan (overriding an earlier `data`), a 14-byte
+  WAVEFORMAT `fmt ` defaults its missing bits to 8-bit unsigned PCM, and `data` before `fmt ` is accepted;
+  Wave64 rejects a top-level riff size below 72 bytes (larger ones, even past EOF, are ignored) and keeps its
+  last-`fmt ` behaviour (porter 2026-12-22; tests `duplicate_fmt_and_data_chunks_follow_ffmpeg`,
+  `zero_size_data_takes_the_rest_of_the_file_and_stops_scanning`, `fmt14_defaults_to_8_bit_like_ffmpeg`,
+  `w64_rejects_a_top_level_size_below_72_like_ffmpeg`), 8-bit G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
   codes checked; porter 2026-12-18), IMA ADPCM WAV (tag 0x0011, expanded to 16-bit linear PCM
   with ffmpeg's block/nibble decode; mono and stereo at 8-48 kHz match ffmpeg sample for sample;

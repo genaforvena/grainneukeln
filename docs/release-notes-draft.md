@@ -4,6 +4,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Duplicate/missing WAV chunks and W64 header sizes decode like ffmpeg 6.1.1:** a WAV with two `fmt ` chunks
+  used the last one, two `data` chunks used the first, and a zero-size `data` chunk produced no audio; ffmpeg
+  parses the first `fmt `, uses the last nonzero `data`, and treats a zero-size `data` as the rest of the file
+  from its body while stopping the chunk scan (a later zero-size `data` therefore yields an empty stream). A
+  14-byte WAVEFORMAT `fmt ` (missing bits) was refused, though ffmpeg defaults it to 8-bit unsigned PCM, and a
+  `data` chunk before `fmt ` is now accepted. Wave64 now refuses a top-level riff size below 72 bytes as ffmpeg
+  does (larger values, even past EOF, are ignored). Checked against ffmpeg 6.1.1 sample-for-sample; tests
+  `duplicate_fmt_and_data_chunks_follow_ffmpeg`,
+  `zero_size_data_takes_the_rest_of_the_file_and_stops_scanning`,
+  `fmt14_defaults_to_8_bit_like_ffmpeg` and
+  `w64_rejects_a_top_level_size_below_72_like_ffmpeg` (`crates/gk-audio`).
+
 - **WAV PCM widths, extensible valid bits and Audition "24.0 float" decode like ffmpeg:** a WAV with
   PCM bits that are not a multiple of 8 (12-bit, 20-bit) or 64-bit PCM was refused, though ffmpeg 6.1.1 reads
   them as whole-byte containers (12-bit as signed 16-bit, 20-bit as signed 24-bit, 64-bit by 2^63). A

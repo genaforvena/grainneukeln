@@ -150,12 +150,16 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
 
 /// True when hound's streaming WAV decode would not match ffmpeg's for the first
 /// `fmt ` chunk: WAVE_FORMATEXTENSIBLE valid bits (ffmpeg 6.1.1 selects the codec
-/// from them), non-byte or 64-bit PCM/float widths, or a block alignment that
+/// from them), non-byte or 64-bit PCM/float widths, a block alignment that
 /// disagrees with the codec's sample width (including Audition "24.0 float": PCM
-/// bits 24 in a 4-byte frame, which ffmpeg decodes as scaled float32).
+/// bits 24 in a 4-byte frame, which ffmpeg decodes as scaled float32), or a short
+/// WAVEFORMAT `fmt ` whose missing bits ffmpeg defaults to 8.
 fn wav_fmt_needs_rebuild(fmt: &[u8]) -> bool {
-    if fmt.len() < 16 {
+    if fmt.len() < 14 {
         return false;
+    }
+    if fmt.len() < 16 {
+        return true;
     }
     let rd16 = |o: usize| u16::from_le_bytes([fmt[o], fmt[o + 1]]) as usize;
     let format_tag = rd16(0);
@@ -163,7 +167,8 @@ fn wav_fmt_needs_rebuild(fmt: &[u8]) -> bool {
     let block_align = rd16(12);
     let bits = rd16(14);
     let (tag, effective) = if format_tag == 0xFFFE {
-        if fmt.len() < 40 {
+        // ffmpeg parses WAVEFORMATEXTENSIBLE only when cbSize covers its 22 extra bytes.
+        if fmt.len() < 40 || rd16(16) < 22 {
             return true;
         }
         let subformat = rd16(24);
@@ -179,9 +184,11 @@ fn wav_fmt_needs_rebuild(fmt: &[u8]) -> bool {
     effective != bits || effective == 0 || effective > 32 || block_align != channels * width
 }
 
-/// Scan a WAV stream's chunk headers for its first `fmt ` chunk and decide whether
-/// [`rebuild_wav`] is needed instead of hound's decode (see [`wav_fmt_needs_rebuild`]).
-/// Seeks; returns false on any unreadable structure so the normal path reports it.
+/// Scan a WAV stream's chunk headers and decide whether [`rebuild_wav`] is needed
+/// instead of hound's decode: the first `fmt ` rules above, or ffmpeg's chunk
+/// selection (first `fmt `, last nonzero `data` with a zero-size `data` taking the
+/// rest of the file, and a `data` chunk before `fmt `). Seeks; returns false on any
+/// unreadable structure so the normal path reports it.
 fn wav_reader_needs_rebuild<R: Read + Seek>(reader: &mut R) -> bool {
     use std::io::SeekFrom;
     let len = match reader.seek(SeekFrom::End(0)) {
@@ -199,6 +206,8 @@ fn wav_reader_needs_rebuild<R: Read + Seek>(reader: &mut R) -> bool {
     if (!rf64 && &head[0..4] != b"RIFF") || &head[8..12] != b"WAVE" {
         return false;
     }
+    let mut saw_fmt = false;
+    let mut saw_data = false;
     let mut at = 12u64;
     while at.saturating_add(8) <= len {
         if reader.seek(SeekFrom::Start(at)).is_err() {
@@ -211,19 +220,31 @@ fn wav_reader_needs_rebuild<R: Read + Seek>(reader: &mut R) -> bool {
         let raw = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]);
         let body = at + 8;
         if &ch[0..4] == b"fmt " {
+            if saw_fmt {
+                return true;
+            }
+            saw_fmt = true;
             let take = u64::from(raw).min(len.saturating_sub(body)).min(64) as usize;
             let mut fmt = vec![0u8; take];
             if take > 0 && reader.read_exact(&mut fmt).is_err() {
                 return false;
             }
-            return wav_fmt_needs_rebuild(&fmt);
+            if wav_fmt_needs_rebuild(&fmt) {
+                return true;
+            }
+        } else if &ch[0..4] == b"data" {
+            if saw_data || !saw_fmt || raw == 0 || raw == u32::MAX {
+                return true;
+            }
+            saw_data = true;
         }
-        if raw == u32::MAX {
-            return false;
-        }
-        at = body
+        let next = body
             .saturating_add(u64::from(raw))
             .saturating_add(u64::from(raw & 1));
+        if next >= len {
+            break;
+        }
+        at = next;
     }
     false
 }
@@ -782,11 +803,23 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 40 || bytes[0..16] != W64_RIFF || bytes[24..40] != W64_WAVE {
         return None;
     }
+    // ffmpeg 6.1.1 rejects a Wave64 whose top-level riff size is below the 72-byte
+    // header-plus-first-chunk-header minimum; larger values (even past EOF) are ignored.
+    if u64::from_le_bytes(bytes[16..24].try_into().ok()?) < 16 + 8 + 16 + 8 + 16 + 8 {
+        return None;
+    }
     let (mut fmt, mut data): (Option<&[u8]>, Option<&[u8]>) = (None, None);
     let mut at = 40usize;
     while at + 24 <= bytes.len() {
         let id = &bytes[at..at + 16];
         let size = u64::from_le_bytes(bytes[at + 16..at + 24].try_into().ok()?);
+        if size <= 24 {
+            // ffmpeg stops scanning at an empty/invalid trailing chunk once data was seen.
+            if data.is_some() {
+                break;
+            }
+            return None;
+        }
         let body_len = usize::try_from(size.checked_sub(24)?).ok()?;
         let body_start = at + 24;
         let body_end = body_start.checked_add(body_len)?;
@@ -913,7 +946,16 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
                 ds64 = Some(Ds64 { data_size, table });
             }
             b"fmt " if fmt.is_none() => fmt = Some(&bytes[body..end]),
-            b"data" if data.is_none() => data = Some(&bytes[body..end]),
+            b"data" => {
+                if raw == 0 {
+                    // ffmpeg treats a zero-size `data` as the rest of the file from its body and
+                    // stops scanning (it overrides an earlier data chunk).
+                    data = Some(&bytes[body..]);
+                    break;
+                }
+                // A later nonzero `data` chunk replaces an earlier one (ffmpeg's last wins).
+                data = Some(&bytes[body..end]);
+            }
             _ => {}
         }
         at = body
@@ -921,20 +963,25 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
             .saturating_add((size & 1) as usize);
     }
     let (fmt, data) = (fmt?, data?);
-    if fmt.len() < 16 {
+    if fmt.len() < 14 {
         return None;
     }
     let mut tag = u16::from_le_bytes(fmt[0..2].try_into().ok()?);
     let channels = u16::from_le_bytes(fmt[2..4].try_into().ok()?) as usize;
     let rate = u32::from_le_bytes(fmt[4..8].try_into().ok()?);
     let block_align = u16::from_le_bytes(fmt[12..14].try_into().ok()?) as usize;
-    let bits = u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize;
+    let bits = match fmt.len() {
+        14 => 8, // plain WAVEFORMAT: ffmpeg defaults the missing bits to 8
+        15 => fmt[14] as usize,
+        _ => u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize,
+    };
     // ffmpeg 6.1.1 selects a WAVE_FORMATEXTENSIBLE codec from wValidBitsPerSample when it
     // is non-zero (ignoring wBitsPerSample); plain formats use wBitsPerSample.
     let mut effective_bits = bits;
     if tag == 0xFFFE {
-        // WAVEFORMATEXTENSIBLE: the real format tag is the first two bytes of SubFormat at 24.
-        if fmt.len() < 40 {
+        // WAVEFORMATEXTENSIBLE: cbSize must cover the 22 Pcm/extensible bytes and the real
+        // format tag is the first two bytes of SubFormat at 24.
+        if fmt.len() < 40 || u16::from_le_bytes(fmt[16..18].try_into().ok()?) < 22 {
             return None;
         }
         tag = u16::from_le_bytes(fmt[24..26].try_into().ok()?);
@@ -946,6 +993,9 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if channels == 0 || rate == 0 {
         return None;
     }
+    // An empty `data` chunk is a valid zero-frame stream in ffmpeg; a non-empty chunk
+    // shorter than one whole frame still yields no frames and is refused below.
+    let raw_data_empty = data.is_empty();
     let (out_tag, out_bits, data): (u16, usize, Vec<u8>) = if tag == 0x0002 {
         // MS ADPCM (WAVE_FORMAT_ADPCM): 4-bit samples in fixed-size blocks, 7 header bytes per
         // channel (predictor, delta, sample1, sample2), then nibbles. Expanded to 16-bit PCM as
@@ -989,7 +1039,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
             // Adobe Audition "24.0 float" (ffmpeg's pcm_f24le): 32-bit floats scaled by 2^23.
             let frame = 4usize.checked_mul(channels)?;
             let data = &data[..data.len() - data.len() % frame];
-            if data.is_empty() {
+            if data.is_empty() && !raw_data_empty {
                 return None;
             }
             let mut out = Vec::with_capacity(data.len());
@@ -1010,7 +1060,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
             if container == 64 {
                 let frame = 8usize.checked_mul(channels)?;
                 let data = &data[..data.len() - data.len() % frame];
-                if data.is_empty() {
+                if data.is_empty() && !raw_data_empty {
                     return None;
                 }
                 let scale = 1.0 / 9_223_372_036_854_775_808.0;
@@ -1024,7 +1074,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
                 let block = channels.checked_mul(container / 8)?;
                 // A cut data chunk decodes the whole frames present, as Python's readers do.
                 let data = &data[..data.len() - data.len() % block];
-                if data.is_empty() {
+                if data.is_empty() && !raw_data_empty {
                     return None;
                 }
                 (1u16, container, data.to_vec())
@@ -1038,7 +1088,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         };
         let block = channels.checked_mul(effective_bits / 8)?;
         let data = &data[..data.len() - data.len() % block];
-        if data.is_empty() {
+        if data.is_empty() && !raw_data_empty {
             return None;
         }
         let data: Vec<u8> = if effective_bits == 32 {
@@ -1062,7 +1112,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         };
         let block = channels;
         let data = &data[..data.len() - data.len() % block];
-        if data.is_empty() {
+        if data.is_empty() && !raw_data_empty {
             return None;
         }
         let mut out = Vec::with_capacity(data.len() * 2);
@@ -3371,6 +3421,154 @@ mod odd_chunk_tests {
             ]
         );
     }
+
+    fn riff_of(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut body = b"WAVE".to_vec();
+        for chunk in chunks {
+            body.extend_from_slice(chunk);
+        }
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    fn riff_chunk(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(body);
+        if body.len() & 1 == 1 {
+            out.push(0);
+        }
+        out
+    }
+
+    #[test]
+    fn duplicate_fmt_and_data_chunks_follow_ffmpeg() {
+        // ffmpeg parses only the first `fmt ` and uses the last nonzero `data`.
+        let fmt16 = fmt_body(1, 1, 8000, 2, 16, &[]);
+        let fmt8 = fmt_body(1, 1, 16000, 1, 8, &[]);
+        let data_a: Vec<u8> = [1000i16, -1000, 2000, -2000]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let data_b: Vec<u8> = [3000i16, -3000, 4000, -4000]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let first16 = riff_of(&[
+            riff_chunk(b"fmt ", &fmt16),
+            riff_chunk(b"fmt ", &fmt8),
+            riff_chunk(b"data", &data_a),
+        ]);
+        let a = read_audio_bytes(first16.clone(), "wav").expect("duplicate fmt decodes");
+        assert_eq!((a.sample_rate, a.channels, a.frames()), (8000, 1, 4));
+        assert_eq!(
+            a.samples,
+            [1000i16, -1000, 2000, -2000]
+                .iter()
+                .map(|&s| s as f32 / 32768.0)
+                .collect::<Vec<_>>()
+        );
+        // The disk path uses the same header scan.
+        let path = std::env::temp_dir().join(format!("gk-audio-dupfmt-{}.wav", std::process::id()));
+        std::fs::write(&path, &first16).unwrap();
+        let from_file = read_wav(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(from_file.unwrap().samples, a.samples);
+        // Reversed: first fmt is 8-bit 16 kHz, so the same data bytes are 8 u8 samples.
+        let first8 = riff_of(&[
+            riff_chunk(b"fmt ", &fmt8),
+            riff_chunk(b"fmt ", &fmt16),
+            riff_chunk(b"data", &data_a),
+        ]);
+        let a = read_audio_bytes(first8, "wav").expect("duplicate fmt reversed decodes");
+        assert_eq!((a.sample_rate, a.frames()), (16000, 8));
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(
+            got,
+            vec![
+                0x3f500000, 0xbf7a0000, 0xbf500000, 0x3f780000, 0x3f200000, 0xbf720000, 0xbf200000,
+                0x3f700000
+            ]
+        );
+        // Duplicate data: the later chunk wins (values are ffmpeg 6.1.1's).
+        let dup_data = riff_of(&[
+            riff_chunk(b"fmt ", &fmt16),
+            riff_chunk(b"data", &data_a),
+            riff_chunk(b"data", &data_b),
+        ]);
+        let a = read_audio_bytes(dup_data, "wav").expect("duplicate data decodes");
+        assert_eq!(
+            a.samples,
+            [3000i16, -3000, 4000, -4000]
+                .iter()
+                .map(|&s| s as f32 / 32768.0)
+                .collect::<Vec<_>>()
+        );
+        // data before fmt is still accepted by ffmpeg's seekable WAV demuxer.
+        let data_first = riff_of(&[riff_chunk(b"data", &data_a), riff_chunk(b"fmt ", &fmt16)]);
+        let a = read_audio_bytes(data_first, "wav").expect("data before fmt decodes");
+        assert_eq!(a.frames(), 4);
+    }
+
+    #[test]
+    fn zero_size_data_takes_the_rest_of_the_file_and_stops_scanning() {
+        let fmt16 = fmt_body(1, 1, 8000, 2, 16, &[]);
+        let data_a: Vec<u8> = [1000i16, -1000, 2000, -2000]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let second = riff_chunk(b"data", &data_a);
+        // A zero-size `data` chunk means "rest of file from body": the second chunk's header
+        // and body are decoded as PCM samples (8 samples total), as ffmpeg 6.1.1 does.
+        let bytes = riff_of(&[
+            riff_chunk(b"fmt ", &fmt16),
+            riff_chunk(b"data", &[]),
+            second.clone(),
+        ]);
+        let a = read_audio_bytes(bytes, "wav").expect("zero-size data decodes the tail");
+        assert_eq!(a.frames(), 8);
+        let mut tail = second;
+        tail.truncate(16);
+        let want: Vec<f32> = tail
+            .chunks_exact(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
+            .collect();
+        assert_eq!(a.samples, want);
+        // A zero-size `data` after a nonzero one overrides it with the empty tail.
+        let zero_last = riff_of(&[
+            riff_chunk(b"fmt ", &fmt16),
+            riff_chunk(b"data", &data_a),
+            riff_chunk(b"data", &[]),
+        ]);
+        let a = read_audio_bytes(zero_last, "wav").expect("empty tail is a zero-frame stream");
+        assert_eq!(a.frames(), 0);
+        // A lone zero-size data chunk is the same empty stream.
+        let lone = riff_of(&[riff_chunk(b"fmt ", &fmt16), riff_chunk(b"data", &[])]);
+        assert_eq!(read_audio_bytes(lone, "wav").unwrap().frames(), 0);
+    }
+
+    #[test]
+    fn fmt14_defaults_to_8_bit_like_ffmpeg() {
+        let fmt16 = fmt_body(1, 1, 8000, 2, 16, &[]);
+        let fmt14 = &fmt16[..14];
+        let data_a: Vec<u8> = [1000i16, -1000, 2000, -2000]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let bytes = riff_of(&[riff_chunk(b"fmt ", fmt14), riff_chunk(b"data", &data_a)]);
+        let a = read_audio_bytes(bytes, "wav").expect("fmt14 decodes as u8 like ffmpeg");
+        assert_eq!((a.sample_rate, a.channels, a.frames()), (8000, 1, 8));
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(
+            got,
+            vec![
+                0x3f500000, 0xbf7a0000, 0xbf500000, 0x3f780000, 0x3f200000, 0xbf720000, 0xbf200000,
+                0x3f700000
+            ]
+        );
+    }
 }
 
 #[cfg(all(test, feature = "mp3-encode"))]
@@ -4669,6 +4867,29 @@ mod w64_tests {
             a.samples,
             pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn w64_rejects_a_top_level_size_below_72_like_ffmpeg() {
+        // ffmpeg 6.1.1 rejects a Wave64 whose header riff size is under 72 bytes
+        // (16+8+16+8+16+8); larger values, even past EOF, are accepted and ignored.
+        let pcm: [i16; 4] = [0, 16384, -16384, -32768];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let full = w64_file(&w64_fmt(1, 22050, 16), &data);
+        for size in [0u64, 40, 71] {
+            let mut bytes = full.clone();
+            bytes[16..24].copy_from_slice(&size.to_le_bytes());
+            assert!(
+                decode_w64(&bytes).is_err(),
+                "riff size {size} must be refused"
+            );
+        }
+        for size in [72u64, full.len() as u64, 1_000_000_000] {
+            let mut bytes = full.clone();
+            bytes[16..24].copy_from_slice(&size.to_le_bytes());
+            let a = decode_w64(&bytes).expect("riff size at or above 72 is accepted");
+            assert_eq!(a.frames(), 4, "riff size {size}");
+        }
     }
 
     #[test]
