@@ -358,7 +358,9 @@ tolerances and version pins in them still hold.
   Known open differences on malformed input: ffmpeg decodes raw
   FLAC frames without a `fLaC` magic/STREAMINFO (gk needs the metadata), and on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
-  differ (probe13, 2026-12-22).
+  differ (probe13, 2026-12-22). On an MP3 with about two frames or fewer (e.g. F1.mp3 cut to
+  500-879 bytes) ffmpeg's probe rejects the file where gk returns empty audio with exit 0;
+  from the third frame on, including a cut partial frame, counts match (probe15, 2026-12-22).
   Checked against ffmpeg 6.1.1 on
   patched F1.flac/F1.ogg/opus_trim.ogg/F1.aac/F1.m4a/alac.m4a/F1.mp3/F1.webm variants (porter 2026-12-22,
   tests `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg`,
