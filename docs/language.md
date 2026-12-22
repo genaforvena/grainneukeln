@@ -47,7 +47,8 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   (`grid 4 | pat x...` and `grid 2 | pat x...` produce the same grains).
   The absolute counts quoted in this section are for the committed 120 BPM click fixture
   (`tests/reference/seam2_click_120bpm_22050.wav`, ~12 s): there `euclid 3 8` -> `euclid 2 8` is 71 -> 48,
-  `grid 1` -> `grid 4` is 24 -> 6, `pat x... cyc 2` is 24 -> 12, and `pat x...` with a preceding grid is 24.
+  `grid 1` -> `grid 4` is 24 -> 6, `pat x... cyc 2` is 24 -> 12, and `grid 2 | pat x...` is also 24
+  (the grid before `pat` adds nothing: `pat` replaces its list).
   A longer source has more beats and therefore more grains, but the ratios stay the same; compare a script
   with itself on one source, not its counts with another's.
   There is no `sparse` operator; `sparse` is dropped with a note saying the same (see `euclid` and `pat` below).
