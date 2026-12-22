@@ -2097,10 +2097,17 @@ pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// ID3v2) and trailing junk. ffmpeg stops at the stream's last frame; symphonia extends the last
 /// frame's fragment into trailing bytes, fails its CRC, and reports an unexpected end of file.
 fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
+    match decode_flac_standard(&data) {
+        Ok(audio) => Ok(audio),
+        Err(err) => decode_flac_raw_frames(&data).map_err(|_| err),
+    }
+}
+
+fn decode_flac_standard(data: &[u8]) -> Result<Audio, AudioError> {
     use std::sync::Arc;
-    let tagged = flac_strip_trailing_tags(&data);
+    let tagged = flac_strip_trailing_tags(data);
     if tagged == data.len() {
-        let shared: Arc<[u8]> = data.into();
+        let shared: Arc<[u8]> = Arc::from(data);
         let err =
             match decode_symphonia(Box::new(std::io::Cursor::new(shared.clone())), Some("flac")) {
                 Ok(audio) => return Ok(audio),
@@ -2119,7 +2126,7 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
     match decode_symphonia(Box::new(std::io::Cursor::new(first)), Some("flac")) {
         Ok(audio) => Ok(audio),
         Err(err) => {
-            if let Some(end) = flac_last_frame_end(&data) {
+            if let Some(end) = flac_last_frame_end(data) {
                 if end < tagged {
                     if let Ok(audio) = decode_flac_prefix(&data[..end]) {
                         return Ok(audio);
@@ -2129,6 +2136,58 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
             Err(err)
         }
     }
+}
+
+/// ffmpeg decodes raw FLAC frames even when the `fLaC` magic (or its metadata) is missing: the
+/// frame header carries rate, channels and sample size. Wrap the bytes from the first valid frame
+/// header in a synthetic STREAMINFO (length unknown, MD5 absent) so symphonia's decoder can play
+/// them; later bytes are the raw frames unchanged.
+fn decode_flac_raw_frames(data: &[u8]) -> Result<Audio, AudioError> {
+    let mut pos = 0usize;
+    while pos + 6 <= data.len() {
+        if data[pos] == 0xFF && (data[pos + 1] & 0xFE) == 0xF8 {
+            if let Some(info) = flac_frame_info(data, pos) {
+                if let (Some(sample_rate), Some(bits), 1..=8) =
+                    (info.sample_rate, info.bits, info.channels)
+                {
+                    if sample_rate > 0 && bits > 0 {
+                        let mut wrapped = flac_synthetic_header(
+                            info.block_size,
+                            sample_rate,
+                            info.channels,
+                            bits,
+                        );
+                        wrapped.extend_from_slice(&data[pos..]);
+                        if let Ok(audio) =
+                            decode_symphonia(Box::new(std::io::Cursor::new(wrapped)), Some("flac"))
+                        {
+                            return Ok(audio);
+                        }
+                    }
+                }
+            }
+        }
+        pos += 1;
+    }
+    Err(AudioError::Decode("no FLAC frame header found".to_string()))
+}
+
+/// Minimal FLAC header: `fLaC`, a last STREAMINFO block with unknown frame sizes, total samples
+/// and MD5, carrying the rate/channels/bits read from the first raw frame header.
+fn flac_synthetic_header(block_size: u16, sample_rate: u32, channels: u8, bits: u8) -> Vec<u8> {
+    let mut out = Vec::with_capacity(42);
+    out.extend_from_slice(b"fLaC");
+    out.extend_from_slice(&[0x80, 0x00, 0x00, 0x22]);
+    let bs = block_size.clamp(16, 65535).to_be_bytes();
+    out.extend_from_slice(&bs);
+    out.extend_from_slice(&bs);
+    out.extend_from_slice(&[0u8; 6]);
+    let packed: u64 = ((sample_rate as u64 & 0xF_FFFF) << 44)
+        | (((channels as u64 - 1) & 7) << 41)
+        | (((bits as u64 - 1) & 0x1F) << 36);
+    out.extend_from_slice(&packed.to_be_bytes());
+    out.extend_from_slice(&[0u8; 16]);
+    out
 }
 
 /// Decode a FLAC stream cut at a complete-frame boundary. Symphonia's FLAC demuxer refuses a
@@ -2191,9 +2250,23 @@ fn flac_strip_trailing_tags(data: &[u8]) -> usize {
     len
 }
 
+struct FlacFrameInfo {
+    len: usize,
+    block_size: u16,
+    sample_rate: Option<u32>,
+    channels: u8,
+    bits: Option<u8>,
+}
+
 /// Header length of a FLAC frame starting at `p` when `p` holds a valid frame header (sync,
 /// reserved bits, block/sample-rate/channel/sample-size codes, UTF-8 number and CRC-8).
 fn flac_frame_header_len(data: &[u8], p: usize) -> Option<usize> {
+    flac_frame_info(data, p).map(|info| info.len)
+}
+
+/// Parse a FLAC frame header's fields (rate/sample size are `None` when the header defers to
+/// STREAMINFO, code 0).
+fn flac_frame_info(data: &[u8], p: usize) -> Option<FlacFrameInfo> {
     if p + 6 > data.len() || data[p] != 0xFF || (data[p + 1] & 0xFE) != 0xF8 {
         return None;
     }
@@ -2218,11 +2291,13 @@ fn flac_frame_header_len(data: &[u8], p: usize) -> Option<usize> {
         return None;
     }
     i += n;
+    let bs_pos = i;
     i += match bs {
         6 => 1,
         7 => 2,
         _ => 0,
     };
+    let sr_pos = i;
     i += match sr {
         12 => 1,
         13 | 14 => 2,
@@ -2242,7 +2317,54 @@ fn flac_frame_header_len(data: &[u8], p: usize) -> Option<usize> {
             };
         }
     }
-    (crc == 0).then_some(i + 1 - p)
+    if crc != 0 {
+        return None;
+    }
+    let block_size = match bs {
+        1 => 192,
+        2 => 576,
+        3 => 1152,
+        4 => 2304,
+        5 => 4608,
+        6 => data[bs_pos] as u16 + 1,
+        7 => u16::from_be_bytes([data[bs_pos], data[bs_pos + 1]]) + 1,
+        8..=15 => 256u16 << (bs - 8),
+        _ => 4096,
+    };
+    let sample_rate = match sr {
+        0 => None,
+        1 => Some(88200),
+        2 => Some(176400),
+        3 => Some(192000),
+        4 => Some(8000),
+        5 => Some(16000),
+        6 => Some(22050),
+        7 => Some(24000),
+        8 => Some(32000),
+        9 => Some(44100),
+        10 => Some(48000),
+        11 => Some(96000),
+        12 => Some(data[sr_pos] as u32 * 1000),
+        13 => Some(u16::from_be_bytes([data[sr_pos], data[sr_pos + 1]]) as u32),
+        14 => Some(u16::from_be_bytes([data[sr_pos], data[sr_pos + 1]]) as u32 * 10),
+        _ => None,
+    };
+    let channels = if ch <= 7 { ch + 1 } else { 2 };
+    let bits = match ss {
+        1 => Some(8),
+        2 => Some(12),
+        4 => Some(16),
+        5 => Some(20),
+        6 => Some(24),
+        _ => None,
+    };
+    Some(FlacFrameInfo {
+        len: i + 1 - p,
+        block_size,
+        sample_rate,
+        channels,
+        bits,
+    })
 }
 
 fn flac_crc16(mut crc: u16, byte: u8) -> u16 {
@@ -6341,6 +6463,30 @@ mod trailing_tag_tests {
                 full.samples[..frames * full.channels as usize],
                 "cut {cut} samples"
             );
+        }
+    }
+
+    #[test]
+    fn flac_raw_frames_without_a_magic_decode_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        let full = read_flac_bytes(&base).expect("base flac");
+        assert_eq!(full.frames(), 70560);
+        // ffmpeg ignores a wrong magic and decodes the frames after the metadata.
+        let mut bad_magic = base.clone();
+        bad_magic[..4].copy_from_slice(b"fLaX");
+        // A cut that drops the magic and metadata header still carries metadata bytes before
+        // the first frame; ffmpeg finds the first frame sync and decodes the same audio.
+        for (name, data) in [
+            ("bad magic", bad_magic),
+            ("metadata tail", base[45..].to_vec()),
+        ] {
+            let got = read_flac_bytes(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(got.frames(), full.frames(), "{name}");
+            assert_eq!(
+                (got.channels, got.sample_rate),
+                (full.channels, full.sample_rate)
+            );
+            assert_eq!(got.samples, full.samples, "{name}");
         }
     }
 

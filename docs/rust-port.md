@@ -354,9 +354,11 @@ tolerances and version pins in them still hold.
   which ffmpeg decodes as a full frame (one frame more than symphonia's demuxer would emit);
   `webm_normalize_segment` drops a SeekHead index and trims a cut trailing Cluster to its
   complete blocks (and ignores bytes after a known Segment) so symphonia's EBML iterator
-  accepts a truncated or zero-padded WebM.
-  Known open differences on malformed input: ffmpeg decodes raw
-  FLAC frames without a `fLaC` magic/STREAMINFO (gk needs the metadata), and on a corrupt byte
+  accepts a truncated or zero-padded WebM. When the `fLaC` magic or its metadata is missing,
+  `decode_flac_raw_frames` finds the first valid frame header and wraps the frames in a synthetic
+  STREAMINFO from the header's rate, channels and sample size, so raw FLAC frames decode like
+  ffmpeg (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`, porter 2026-12-22).
+  Known open differences on malformed input: on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). On an MP3 with about two frames or fewer (e.g. F1.mp3 cut to
   500-879 bytes) ffmpeg's probe rejects the file where gk returns empty audio with exit 0;
@@ -364,6 +366,7 @@ tolerances and version pins in them still hold.
   Checked against ffmpeg 6.1.1 on
   patched F1.flac/F1.ogg/opus_trim.ogg/F1.aac/F1.m4a/alac.m4a/F1.mp3/F1.webm variants (porter 2026-12-22,
   tests `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg`,
+  `flac_raw_frames_without_a_magic_decode_like_ffmpeg`,
   `ogg_truncated_page_decodes_complete_pages_and_rejects_junk_prefix_like_ffmpeg`,
   `aac_truncated_adts_decodes_complete_frames_like_ffmpeg`,
   `m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg`,
@@ -560,7 +563,8 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    12-21 14:41Z live re-test (release gk mtime 02:26Z from 6433e0b): same command exited 0 in 14 s with the same
    bytes (both sha256 equal); `9bZkp7q19f0` still exits 2 in 21 s (403, ANDROID stream refused).
    12-22 00:49Z live re-test (release gk from 07274fb): same command exited 0 in 13.5 s with the same bytes
-   (sha256 92262f15… wav, f13ad01e… mp3).
+   (sha256 92262f15… wav, f13ad01e… mp3). 12-22 10:38Z live re-test (release gk from 3fcf7cc): same
+   command exited 0 in 13.2 s with the same bytes (both sha256 equal).
    The earlier 12-17/12-19 commands wrote `pick 1`, which is not a valid pick form and is dropped with a note;
    `grid 1` alone gives the same bytes. A bare 11-character id is search text (as in the
    reference): `jNQXAC9IVRw` searched and downloaded hit #1, an unrelated 19 s video, so always pass the full URL.

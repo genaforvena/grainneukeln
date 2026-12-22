@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Raw FLAC frames without the `fLaC` magic or STREAMINFO decode like ffmpeg 6.1.1:**
+  a `.flac` whose magic bytes are wrong (`fLaX`) or whose metadata header was dropped used to be
+  refused; `decode_flac_raw_frames` now finds the first valid FLAC frame header and wraps the
+  bytes from there in a synthetic STREAMINFO built from that header's rate, channels and sample
+  size (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`, `crates/gk-audio`). Checked
+  against ffmpeg 6.1.1 on patched F1.flac (`fLaX..` and `F1.flac[45..]`); the decoded audio is
+  identical to the full decode.
+
 - **Truncated WebM and MP3 downloads decode the complete blocks/frames like ffmpeg 6.1.1:**
   a cut or zero-padded `.webm` used to fail symphonia's EBML segment probe; `webm_normalize_segment`
   now ignores bytes after the Segment, drops a SeekHead index, and trims a cut trailing Cluster to
@@ -38,9 +46,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   F1.flac/F1.ogg/opus_trim.ogg cuts; tests
   `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg` and
   `ogg_truncated_page_decodes_complete_pages_and_rejects_junk_prefix_like_ffmpeg`
-  (`crates/gk-audio`). Residual malformed differences recorded in `docs/rust-port.md` (probe13):
-  gk still needs a `fLaC` magic/STREAMINFO, and a corrupt byte inside a frame can make ffmpeg and
-  symphonia drop different frames by CRC/resync.
+  (`crates/gk-audio`). Residual malformed difference recorded in `docs/rust-port.md` (probe13):
+  a corrupt byte inside a frame can make ffmpeg and symphonia drop different frames by
+  CRC/resync.
 
 - **AIFF/AIFC chunk walks, fixed-width tags and rate math match ffmpeg:**
   `decode_aiff` follows ffmpeg 6.1.1's `aiff_read_header`: the FORM size bounds the chunk walk
