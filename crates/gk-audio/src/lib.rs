@@ -858,20 +858,20 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
                 15..=17 => 16,
                 _ => body_size,
             };
-            if fmt.is_none() {
-                // For a 15-byte body ffmpeg's avio_rl16 reads the pad byte as the high byte
-                // of wBitsPerSample; hand rebuild_wav the same 16 bytes.
-                let want = if body_size == 15 {
-                    16
-                } else {
-                    usize::try_from(body_size).ok()?
-                };
-                let mut f = Vec::with_capacity(want);
-                let avail = bytes.len().saturating_sub(bs).min(want);
-                f.extend_from_slice(&bytes[bs..bs + avail]);
-                f.resize(want, 0);
-                fmt = Some(f);
-            }
+            // ffmpeg's w64_read_header calls ff_get_wav_header for every `fmt ` chunk,
+            // overwriting the stream header, so the last fmt chunk wins.
+            // For a 15-byte body ffmpeg's avio_rl16 reads the pad byte as the high byte
+            // of wBitsPerSample; hand rebuild_wav the same 16 bytes.
+            let want = if body_size == 15 {
+                16
+            } else {
+                usize::try_from(body_size).ok()?
+            };
+            let mut f = Vec::with_capacity(want);
+            let avail = bytes.len().saturating_sub(bs).min(want);
+            f.extend_from_slice(&bytes[bs..bs + avail]);
+            f.resize(want, 0);
+            fmt = Some(f);
             let aligned = (size + 7) & !7;
             pos = body_start + consumed as i64 + (aligned - size) as i64;
         } else if guid == W64_FACT {
@@ -1007,14 +1007,43 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
 
     // ffmpeg's packet reader hands each packet to the PCM decoder separately; a partial
     // trailing frame in a packet is dropped rather than joined with the next packet.
-    let tag = fmt_ref
+    let raw_tag = fmt_ref
         .get(0..2)
         .and_then(|b| <[u8; 2]>::try_from(b).ok())
         .map(u16::from_le_bytes);
-    let trim_to = if matches!(tag, Some(1 | 3 | 6 | 7)) && block_align > 1 {
-        block_align
-    } else {
-        1
+    let mut canon_fmt = fmt_ref.to_vec();
+    let mut codec_tag = raw_tag;
+    let mut codec_bits = bits;
+    if raw_tag == Some(0xFFFE) && canon_fmt.len() >= 40 {
+        codec_tag = Some(u16::from_le_bytes([canon_fmt[24], canon_fmt[25]]));
+        let valid = u16::from_le_bytes([canon_fmt[18], canon_fmt[19]]) as usize;
+        if valid != 0 {
+            codec_bits = valid;
+        }
+    }
+    // ffmpeg's wav_read_header maps 24-bit PCM with block_align == 4*channels to
+    // PCM_F24LE ("Adobe Audition 24.0 float"); w64_read_header never does. Keep
+    // rebuild_wav from applying that WAV-only reinterpretation to a Wave64 stream.
+    if codec_tag == Some(1)
+        && codec_bits == 24
+        && channels > 0
+        && block_align == 4 * channels
+        && canon_fmt.len() >= 14
+    {
+        canon_fmt[12..14].copy_from_slice(&((3 * channels) as u16).to_le_bytes());
+    }
+    let container_bytes = match codec_bits {
+        1..=8 => 1usize,
+        9..=16 => 2,
+        17..=24 => 3,
+        25..=32 => 4,
+        64 => 8,
+        _ => 0,
+    };
+    let trim_to = match codec_tag {
+        Some(1 | 3) if container_bytes > 0 && channels > 0 => container_bytes * channels,
+        Some(6 | 7) if channels > 0 => channels,
+        _ => 1,
     };
     let mut data: Vec<u8> = Vec::new();
     for (a, b) in ranges {
@@ -1024,7 +1053,7 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
     if fmt_ref.is_empty() || fmt_ref.len() > u32::MAX as usize || data.len() > u32::MAX as usize {
         return None;
     }
-    let fmt = fmt_ref.to_vec();
+    let fmt = canon_fmt;
     let mut wav = Vec::with_capacity(44 + fmt.len() + data.len());
     wav.extend_from_slice(b"RIFF");
     wav.extend_from_slice(&0u32.to_le_bytes());
@@ -5282,6 +5311,41 @@ mod w64_tests {
             .map(|&s| (s * 32768.0).round() as i16)
             .collect();
         assert_eq!(got, [10, 20, 30, 40, 50, 60]);
+    }
+
+    #[test]
+    fn w64_24bit_with_block_align_4_is_pcm_not_audition_float_like_ffmpeg() {
+        let mut fmt = w64_fmt(1, 8000, 24);
+        fmt[12..14].copy_from_slice(&4u16.to_le_bytes());
+        let data = vec![0u8; 32];
+        let file = w64_file(&fmt, &data);
+        let a = decode_w64(&file).unwrap();
+        assert_eq!((a.channels, a.sample_rate), (1, 8000));
+        assert_eq!(
+            a.samples.len(),
+            10,
+            "24-bit PCM in 32 bytes is ten 3-byte samples"
+        );
+    }
+
+    #[test]
+    fn w64_duplicate_fmt_keeps_the_last_chunk_like_ffmpeg() {
+        let data: Vec<u8> = [0u8, 64, 0, 192].to_vec();
+        let build = |first: Vec<u8>, second: Vec<u8>| {
+            let chunks = [
+                w64_chunk(&W64_FMT, &first),
+                w64_chunk(&W64_FMT, &second),
+                w64_chunk(&W64_DATA, &data),
+            ];
+            let body_len: usize = chunks.iter().map(Vec::len).sum();
+            w64_join(40 + body_len as u64, &chunks)
+        };
+        // 16-bit first, 8-bit last: the 4-byte data yields four 8-bit samples.
+        let last8 = build(w64_fmt(1, 22050, 16), w64_fmt(1, 22050, 8));
+        assert_eq!(decode_w64(&last8).unwrap().samples.len(), 4);
+        // 8-bit first, 16-bit last: the 4-byte data yields two 16-bit samples.
+        let last16 = build(w64_fmt(1, 22050, 8), w64_fmt(1, 22050, 16));
+        assert_eq!(decode_w64(&last16).unwrap().samples.len(), 2);
     }
 
     #[test]
