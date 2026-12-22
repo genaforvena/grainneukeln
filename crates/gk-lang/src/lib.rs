@@ -947,6 +947,9 @@ fn run(
                         ));
                         continue;
                     }
+                    let added = !inner.is_empty();
+                    let settings_changed = inner_mix != *mix;
+                    let inner_quiet = sub.notes.is_empty() && inner_notes.is_empty();
                     *mix = inner_mix;
                     mix_fates[i] = Some(inner_fate);
                     // The inner script's own notes (a dropped statement) say `(statement N)` with the
@@ -961,10 +964,28 @@ fn run(
                     );
                     notes.extend(
                         inner_notes
-                            .into_iter()
+                            .iter()
                             .map(|n| format!("statement {}'s inner mix: {n}", s.number)),
                     );
-                    let added = !inner.is_empty();
+                    // A mix that adds no grains and changes no whole-mix setting is a silent
+                    // no-op like a transform before a placement. Say so, unless the inner script
+                    // already explained it (a dropped statement, a failed draw) or only set the
+                    // whole-mix `stretch`/`band`.
+                    if !added && inner_quiet && !settings_changed {
+                        let at = if script.is_file {
+                            format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
+                        } else {
+                            format!("'{}' (statement {})", s.written, s.number)
+                        };
+                        let why = if sub.statements.is_empty() {
+                            "the quoted script is empty"
+                        } else {
+                            "the quoted script placed no grains"
+                        };
+                        notes.push(format!(
+                            "{at}: {why}, so the mix adds no grains and changes nothing; put a placement inside the quotes (e.g. mix \"pat tresillo\")"
+                        ));
+                    }
                     list.extend(inner);
                     if added {
                         fruitful[i] = true;
@@ -4822,6 +4843,64 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_or_grainless_mix_says_it_changes_nothing() {
+        let grid = evaluate(&parse("grid 2"), 500.0, 4000.0);
+        let (edits, notes) = evaluate_with_notes(&parse("grid 2 | mix \"\""), 500.0, 4000.0, &[]);
+        assert_eq!(edits, grid);
+        assert_eq!(
+            notes,
+            [
+                "'mix \"\"' (statement 2): the quoted script is empty, so the mix adds no grains and changes nothing; put a placement inside the quotes (e.g. mix \"pat tresillo\")"
+            ]
+        );
+        // A quoted script that runs but lands no grain (a rest, a mute that empties its list, a
+        // pattern past the source) is named too, and the earlier list is unchanged.
+        for (src, note) in [
+            (
+                "grid 2 | mix \"euclid 0 8\"",
+                "'mix \"euclid 0 8\"' (statement 2): the quoted script placed no grains, so the mix adds no grains and changes nothing; put a placement inside the quotes (e.g. mix \"pat tresillo\")",
+            ),
+            (
+                "grid 2 | mix \"grid 1 | mute 1\"",
+                "'mix \"grid 1 | mute 1\"' (statement 2): the quoted script placed no grains, so the mix adds no grains and changes nothing; put a placement inside the quotes (e.g. mix \"pat tresillo\")",
+            ),
+            (
+                "grid 2 | mix \"pat .x cyc 100\"",
+                "'mix \"pat .x cyc 100\"' (statement 2): the quoted script placed no grains, so the mix adds no grains and changes nothing; put a placement inside the quotes (e.g. mix \"pat tresillo\")",
+            ),
+        ] {
+            let (edits, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert_eq!(edits, grid, "{src}");
+            assert_eq!(notes, [note], "{src}");
+        }
+        // The inner note already explains a dropped statement or failed draw: no second note.
+        let (_, dropped) =
+            evaluate_with_notes(&parse("grid 2 | mix \"bogus 3\""), 500.0, 4000.0, &[]);
+        assert_eq!(dropped.len(), 1, "{dropped:?}");
+        assert!(
+            dropped[0].contains("unknown operator 'bogus'"),
+            "{dropped:?}"
+        );
+        // A mix that only sets the whole-mix stretch or band changes the take even though it
+        // adds no grain, so it is not called a no-op.
+        for src in [
+            "grid 2 | mix \"stretch 4\"",
+            "grid 2 | mix \"band 200 3000\"",
+        ] {
+            let (_, notes) = evaluate_with_notes(&parse(src), 500.0, 4000.0, &[]);
+            assert!(notes.is_empty(), "{src}: {notes:?}");
+        }
+        // A multi-line script locates the note at its line.
+        let file = parse("grid 2\nmix \"\"\n");
+        let (_, notes) = evaluate_with_notes(&file, 500.0, 4000.0, &[]);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].starts_with("'mix \"\"' (statement 2, line 2):"),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
     fn evaluate_euclid_statements_give_sorted_edits_and_skip_bad_ones() {
         let s = parse("euclid 3 8 | euclid x 8 | euclid 3");
         let places: Vec<i64> = evaluate(&s, 800.0, 800.0)
@@ -6225,17 +6304,21 @@ mod tests {
             "{notes:?}"
         );
         // A clamped slice before a later placement that places nothing prints only the position
-        // note, as when no placement follows (no contradictory "plays to the source's end").
+        // note and the empty mix's no-op note (no contradictory "plays to the source's end").
         let (_, clamped) = evaluate_with_notes(
             &parse("grid 2 | slice 999999 | mix \"\""),
             500.0,
             4000.0,
             &[],
         );
-        assert_eq!(clamped.len(), 1, "{clamped:?}");
-        assert!(clamped[0].contains("comes after grid"), "{clamped:?}");
+        assert_eq!(clamped.len(), 2, "{clamped:?}");
         assert!(
-            !clamped[0].contains("longer than the source"),
+            clamped[0].contains("the quoted script is empty"),
+            "{clamped:?}"
+        );
+        assert!(clamped[1].contains("comes after grid"), "{clamped:?}");
+        assert!(
+            !clamped[1].contains("longer than the source"),
             "{clamped:?}"
         );
     }
@@ -7666,9 +7749,28 @@ mod tests {
             !pat_replaced[0].contains("plays to the source's end"),
             "{pat_replaced:?}"
         );
-        assert!(run_notes("slice 999999999999 | mix \"euclid 0 8\"").is_empty());
+        let mixed_euclid = run_notes("slice 999999999999 | mix \"euclid 0 8\"");
+        assert_eq!(mixed_euclid.len(), 1, "{mixed_euclid:?}");
+        assert!(
+            mixed_euclid[0].contains("the quoted script placed no grains"),
+            "{mixed_euclid:?}"
+        );
+        assert!(
+            !mixed_euclid[0].contains("longer than the source")
+                && !mixed_euclid[0].contains("plays to the source's end"),
+            "{mixed_euclid:?}"
+        );
         let mixed = run_notes("grid 1 | mix \"slice 999999999999 | euclid 0 8\"");
-        assert!(mixed.is_empty(), "{mixed:?}");
+        assert_eq!(mixed.len(), 1, "{mixed:?}");
+        assert!(
+            mixed[0].contains("the quoted script placed no grains"),
+            "{mixed:?}"
+        );
+        assert!(
+            !mixed[0].contains("longer than the source")
+                && !mixed[0].contains("plays to the source's end"),
+            "{mixed:?}"
+        );
         // A slice that fits, or exactly the source, says nothing.
         assert!(run_notes("slice 2000 | grid 2").is_empty());
         assert!(run_notes("slice 250 | grid 2").is_empty());
