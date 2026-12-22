@@ -11,6 +11,7 @@
 //! browser build are the whole program.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
@@ -438,26 +439,25 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         // the evaluator does not wait for a second EOF, and an empty or placement-free script is
         // refused before the take.
         let (run_mode, script_arg, check_text) = if script == "-" {
-            match std::io::read_to_string(std::io::stdin()) {
+            let mut bytes = Vec::new();
+            let read = std::io::stdin().read_to_end(&mut bytes).map(|_| bytes);
+            match gk_cli::lang::read_script_text("the script from stdin", read) {
                 Ok(text) => {
                     let arg = text.clone();
                     ("-e".to_string(), arg, text)
                 }
-                Err(e) => {
-                    eprintln!(
-                        "cannot read the script from stdin: {}",
-                        gk_audio::plain_io(&e)
-                    );
+                Err(msg) => {
+                    eprintln!("{msg}");
                     return ExitCode::from(2);
                 }
             }
         } else if mode == "-e" {
             ("-e".to_string(), script.to_string(), script.to_string())
         } else {
-            match fs::read_to_string(&script) {
+            match gk_cli::lang::read_script_text(&format!("script {script}"), fs::read(&script)) {
                 Ok(text) => ("run".to_string(), script.to_string(), text),
-                Err(e) => {
-                    eprintln!("cannot read script {script}: {}", gk_audio::plain_io(&e));
+                Err(msg) => {
+                    eprintln!("{msg}");
                     return ExitCode::from(2);
                 }
             }

@@ -9,7 +9,7 @@
 pub mod player;
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufWriter, IsTerminal, Write};
+use std::io::{BufRead, BufWriter, IsTerminal, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
@@ -24,6 +24,20 @@ pub const USAGE_PATTERNS: &str =
     "usage: gk patterns   (prints the built-in pat names, slot characters and options; takes no arguments or options)";
 const REPL_HELP: &str =
     "REPL commands: :help (this list), :patterns (list built-in pattern names and slot characters), :q or :quit (quit), :stop (silence the preview)";
+
+/// Read a script's bytes (from a file or stdin) as UTF-8 text. A missing file or permission
+/// problem keeps the plain-io text; a binary source passed where the script belongs (e.g.
+/// `gk run take.wav SOURCE OUT`) says it is not text instead of Rust's "stream did not
+/// contain valid UTF-8".
+pub fn read_script_text(label: &str, read: std::io::Result<Vec<u8>>) -> Result<String, String> {
+    let bytes = read.map_err(|e| format!("cannot read {label}: {}", gk_audio::plain_io(&e)))?;
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(_) => Err(format!(
+            "cannot read {label}: it is not UTF-8 text (a script is text; pass audio as SOURCE, not as the script)"
+        )),
+    }
+}
 
 /// The built-in pattern table, slot alphabet and options (`gk patterns` and REPL `:patterns`).
 pub fn patterns_text() -> String {
@@ -383,23 +397,22 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         }
     }
     let text = if text_arg == "-" {
-        match std::io::read_to_string(std::io::stdin()) {
+        let mut bytes = Vec::new();
+        let read = std::io::stdin().read_to_end(&mut bytes).map(|_| bytes);
+        match read_script_text("the script from stdin", read) {
             Ok(t) => t,
-            Err(e) => {
-                eprintln!(
-                    "cannot read the script from stdin: {}",
-                    gk_audio::plain_io(&e)
-                );
+            Err(msg) => {
+                eprintln!("{msg}");
                 return ExitCode::from(2);
             }
         }
     } else if mode == "-e" {
         text_arg.clone()
     } else {
-        match fs::read_to_string(&text_arg) {
+        match read_script_text(&format!("script {text_arg}"), fs::read(&text_arg)) {
             Ok(t) => t,
-            Err(e) => {
-                eprintln!("cannot read script {text_arg}: {}", gk_audio::plain_io(&e));
+            Err(msg) => {
+                eprintln!("{msg}");
                 return ExitCode::from(2);
             }
         }
