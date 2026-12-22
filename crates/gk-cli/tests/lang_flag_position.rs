@@ -1603,7 +1603,6 @@ fn lib_reports_out_of_range_integer_flags_as_too_large() {
     let cases: &[(&str, &[&str], &str)] = &[
         ("clusters", &["--clusters", huge], "--clusters is too large"),
         ("seed", &["--seed", huge], "--seed is too large"),
-        ("slice", &["--slice", huge], "--slice is too large"),
         (
             "slice-negative-overflow",
             &["--slice", "-99999999999999999999999999999999999999999"],

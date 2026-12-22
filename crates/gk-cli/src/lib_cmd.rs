@@ -189,7 +189,9 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                             Some(true) => {
                                 return Err(format!("--slice length must be positive, not {v}"))
                             }
-                            Some(false) => return Err(format!("--slice is too large, not {v:?}")),
+                            // Like the script's `slice`: a positive all-digit length too large
+                            // for i64 is a huge slice that clamps to the source, not a bad form.
+                            Some(false) => i64::MAX,
                             None => {
                                 return Err(format!("--slice takes LEN ms, /N or *N, not {v:?}"))
                             }

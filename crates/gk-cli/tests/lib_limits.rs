@@ -65,6 +65,29 @@ fn a_slice_longer_than_the_source_clamps_with_a_note() {
 }
 
 #[test]
+fn an_overflowing_all_digit_slice_clamps_like_the_script() {
+    for written in ["999999999999999999999999", "999999999999999999999999ms"] {
+        let base = temp_base("slice-overflow");
+        let run = run_lib(&base, &["--slice", written]);
+        assert!(run.status.success(), "{written}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            stderr.contains(&format!(
+                "note: --slice {written} is longer than the source (1000 ms)"
+            )) && !stderr.contains("too large"),
+            "{written}: {stderr:?}"
+        );
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            stdout.contains("22050 frames"),
+            "{written}: one source-length grain: {stdout:?}"
+        );
+        assert!(base.join("out.wav").exists(), "{written}: output written");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[test]
 fn a_degraded_lib_run_prints_its_note_on_stderr() {
     let base = temp_base("degraded-note");
     let run = run_lib(&base, &["--clusters", "100"]);
