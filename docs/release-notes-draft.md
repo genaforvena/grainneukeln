@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **WAV and Wave64 files with a leading ID3v2 tag decode:** a tagger that prepended an ID3v2 tag
+  to a `.wav` or `.w64` made gk stop with `cannot read source …: not a readable WAV/Wave64…`
+  although ffmpeg (and so the Python tool) skips the tag. `read_wav`, `read_audio_bytes` and
+  `decode_w64` now strip the tag before decoding. Tests
+  `id3_prefixed_wav_decodes_from_bytes_and_disk_like_untagged` and
+  `id3_prefixed_w64_decodes_from_bytes_and_disk_like_untagged` (`crates/gk-audio`); checked that
+  end-to-end renders of tagged and untagged files give identical WAV/MP3 bytes.
+
 - **YouTube Shorts, embed and live URLs download like watch links:** `gk <youtube url>` accepted
   `watch?v=…` and `youtu.be/…` only, so a `youtube.com/shorts/…`, `/embed/…` or `/live/…` link stopped
   with `not a YouTube video URL`, and a trailing slash on a `youtu.be` link produced an id ending in `/`

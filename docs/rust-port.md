@@ -220,7 +220,9 @@ tolerances and version pins in them still hold.
   pre-skip (only when the stream's first page starts with `OpusHead`) and the last Ogg granule
   position of the first logical stream (gk-audio, since symphonia's Ogg reader leaves both to the
   caller; page walkers skip a leading ID3v2 tag, and a Vorbis comment containing "OpusHead" does
-  not trigger a trim; Ogg Vorbis untouched).
+  not trigger a trim; Ogg Vorbis untouched). WAV and Wave64 also skip a leading ID3v2 tag (like
+  AIFF, Ogg and WebM; ffmpeg's WAV/Wave64 demuxers accept one): the WAV chunk walk and the Wave64
+  rebuild start after the tag (`read_wav`, `read_audio_bytes`, `decode_w64`; porter 2026-12-22).
   Chained Ogg files (several physical/logical links concatenated, usually with different serials) decode
   every link and join them in order, trimming Opus per link; an ID3v2 tag before any link (including
   between concatenated tagged links) belongs to that link and does not end the walk (`ogg_chain_links`/`decode_ogg_data`;

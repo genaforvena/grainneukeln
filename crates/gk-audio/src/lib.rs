@@ -159,6 +159,22 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         // ourselves and decode a normalized copy; the file is read again only in this case.
         Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
             let bytes = std::fs::read(path)?;
+            // Some taggers prepend an ID3v2 tag to a WAV; ffmpeg skips it (the WAV demuxer reads
+            // ID3 like its other demuxers), so strip the tag before the chunk walk.
+            let tag = skip_id3v2(&bytes);
+            if tag > 0 {
+                let body = &bytes[tag..];
+                return match decode_wav(std::io::Cursor::new(body)) {
+                    Ok(audio) => Ok(audio),
+                    Err(e2 @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
+                        match rebuild_wav(body) {
+                            Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
+                            None => Err(e2),
+                        }
+                    }
+                    Err(other) => Err(other),
+                };
+            }
             match rebuild_wav(&bytes) {
                 Some(fixed) => match decode_wav(std::io::Cursor::new(fixed)) {
                     Ok(audio) => Ok(audio),
@@ -724,6 +740,8 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// Decode a Wave64 (`.w64`) file into f32 samples.
 pub fn decode_w64(bytes: &[u8]) -> Result<Audio, AudioError> {
+    // Some taggers prepend an ID3v2 tag to a Wave64; ffmpeg skips it.
+    let bytes = &bytes[skip_id3v2(bytes)..];
     let fixed = rebuild_w64(bytes).ok_or_else(|| {
         AudioError::Decode(
             "not a readable Wave64 (.w64) file: its content is not Wave64 audio, or it is truncated or damaged"
@@ -1142,15 +1160,18 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
     }
     let ext = extension.to_ascii_lowercase();
     match ext.as_str() {
-        "wav" => match decode_wav(std::io::Cursor::new(data.clone())) {
-            Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
-                match rebuild_wav(&data) {
-                    Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
-                    None => Err(e),
+        "wav" => {
+            let data = data[skip_id3v2(&data)..].to_vec();
+            match decode_wav(std::io::Cursor::new(data.clone())) {
+                Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
+                    match rebuild_wav(&data) {
+                        Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
+                        None => Err(e),
+                    }
                 }
+                other => other,
             }
-            other => other,
-        },
+        }
         "w64" => decode_w64(&data),
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
         "flac" => decode_flac_data(data),
@@ -3894,6 +3915,19 @@ mod aiff_tests {
 mod w64_tests {
     use super::*;
 
+    fn id3_tag(size: usize) -> Vec<u8> {
+        let mut t = b"ID3".to_vec();
+        t.extend_from_slice(&[3, 0, 0]);
+        t.extend_from_slice(&[
+            ((size >> 21) & 0x7f) as u8,
+            ((size >> 14) & 0x7f) as u8,
+            ((size >> 7) & 0x7f) as u8,
+            (size & 0x7f) as u8,
+        ]);
+        t.extend(vec![0u8; size]);
+        t
+    }
+
     fn w64_chunk(id: &[u8; 16], body: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(id);
@@ -3939,6 +3973,50 @@ mod w64_tests {
             a.samples,
             pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn id3_prefixed_wav_decodes_from_bytes_and_disk_like_untagged() {
+        let pcm: [i16; 8] = [0, 1024, 2048, 3072, -1024, -2048, -3072, -4096];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut plain = Vec::new();
+        plain.extend_from_slice(b"RIFF");
+        plain.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        plain.extend_from_slice(b"WAVEfmt ");
+        plain.extend_from_slice(&16u32.to_le_bytes());
+        plain.extend_from_slice(&w64_fmt(1, 22050, 16));
+        plain.extend_from_slice(b"data");
+        plain.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        plain.extend_from_slice(&data);
+        let expected = decode_wav(std::io::Cursor::new(plain.clone())).unwrap();
+        let mut tagged = id3_tag(64);
+        tagged.extend_from_slice(&plain);
+        let from_bytes = read_audio_bytes(tagged.clone(), "wav").expect("tagged WAV bytes");
+        assert_eq!(from_bytes.samples, expected.samples);
+        let path =
+            std::env::temp_dir().join(format!("gk-audio-id3-wav-{}.wav", std::process::id()));
+        std::fs::write(&path, &tagged).unwrap();
+        let from_disk = read_wav(&path).expect("tagged WAV from disk");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(from_disk.samples, expected.samples);
+    }
+
+    #[test]
+    fn id3_prefixed_w64_decodes_from_bytes_and_disk_like_untagged() {
+        let pcm: [i16; 4] = [0, 16384, -16384, -32768];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let plain = w64_file(&w64_fmt(1, 22050, 16), &data);
+        let expected = decode_w64(&plain).unwrap();
+        let mut tagged = id3_tag(64);
+        tagged.extend_from_slice(&plain);
+        let from_bytes = decode_w64(&tagged).expect("tagged W64 bytes");
+        assert_eq!(from_bytes.samples, expected.samples);
+        let path =
+            std::env::temp_dir().join(format!("gk-audio-id3-w64-{}.w64", std::process::id()));
+        std::fs::write(&path, &tagged).unwrap();
+        let from_disk = read_w64(&path).expect("tagged W64 from disk");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(from_disk.samples, expected.samples);
     }
 
     #[test]
