@@ -874,7 +874,11 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   buffer; a speed so large that every grain rounds to 0 frames or a tempo so large that the finished
   mix rounds to 0 frames is also refused (`speed is too large ...` / `tempo is too large ...`)
   instead of writing a silent 0-frame WAV/MP3.
-- `--env PCT` is 0..50, as `slice`; out of range is rejected (exit 2), not clamped.
+- `--env PCT` is a whole number 0..50, as `slice`, with an optional `%` suffix; a fractional,
+  non-finite or out-of-range value is rejected (exit 2) instead of accepted or clamped.
+  `--env`, `--speed`, `--tempo`, `--backwards` and `--seed` name a malformed, non-finite or
+  out-of-range word with the script's own reason (`got 'abc'`, `must be a finite value > 0`,
+  `must be above 0`, `is too large`).
 - `--clusters K` is an integer >= 1 (legacy `lk` was 1..64; 0 is rejected, not clamped); K is then
   clamped to 1..n against the grain count.
 - `--policy` accepts `sim` / `con` and the legacy aliases `similarity` / `contrast`.

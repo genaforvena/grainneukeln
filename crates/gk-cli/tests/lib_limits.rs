@@ -255,6 +255,90 @@ fn a_malformed_slice_length_names_the_reason_like_the_script() {
 }
 
 #[test]
+fn malformed_lib_operator_flags_name_the_reason_like_the_script() {
+    let base = temp_base("operator-words");
+    for (tag, extra, want) in [
+        (
+            "fractional env",
+            &["--env", "8.5"][..],
+            "--env takes a whole number 0-50, got '8.5' (try --env 8)",
+        ),
+        (
+            "nan env",
+            &["--env", "NaN"][..],
+            "--env must be a finite whole number 0-50, got 'NaN' (try --env 8)",
+        ),
+        (
+            "large env",
+            &["--env", "80"][..],
+            "--env is 0-50; you wrote 80 (try --env 8)",
+        ),
+        (
+            "non-numeric env",
+            &["--env", "abc"][..],
+            "--env takes a whole number 0-50, got 'abc' (try --env 8)",
+        ),
+        (
+            "nan speed",
+            &["--speed", "NaN"][..],
+            "--speed must be a finite value > 0, got 'NaN' (e.g. --speed 0.9)",
+        ),
+        (
+            "zero speed",
+            &["--speed", "0"][..],
+            "--speed must be above 0, got 0 (e.g. --speed 0.9)",
+        ),
+        (
+            "non-numeric speed",
+            &["--speed", "abc"][..],
+            "--speed takes one positive ratio, got 'abc' (e.g. --speed 0.9)",
+        ),
+        (
+            "infinite tempo",
+            &["--tempo", "1e400"][..],
+            "--tempo must be a finite value > 0, got '1e400' (e.g. --tempo 1.2)",
+        ),
+        (
+            "nan backwards",
+            &["--backwards", "NaN"][..],
+            "--backwards must be a finite probability 0..1, got 'NaN' (e.g. --backwards 0.5)",
+        ),
+        (
+            "out-of-range backwards",
+            &["--backwards", "1.5"][..],
+            "--backwards must be a probability 0..1, got 1.5 (e.g. --backwards 0.5)",
+        ),
+        (
+            "non-numeric seed",
+            &["--seed", "abc"][..],
+            "--seed must be a non-negative whole number, got 'abc' (e.g. --seed 7)",
+        ),
+        (
+            "negative seed",
+            &["--seed", "-1"][..],
+            "--seed must be a non-negative whole number, not '-1' (e.g. --seed 7)",
+        ),
+        (
+            "infinite seed",
+            &["--seed", "1e400"][..],
+            "--seed must be a finite non-negative whole number, got '1e400' (e.g. --seed 7)",
+        ),
+        (
+            "huge seed",
+            &["--seed", "18446744073709551616"][..],
+            "--seed is too large, not '18446744073709551616' (e.g. --seed 7)",
+        ),
+    ] {
+        let run = run_lib(&base, extra);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
+        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn an_empty_source_is_refused_instead_of_writing_a_padded_silent_grain() {
     let base = temp_base("empty");
     let src = base.join("empty.wav");

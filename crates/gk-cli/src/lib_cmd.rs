@@ -143,10 +143,29 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 let v = value(&mut i, name, inline)?;
                 let n: u64 = match v.parse() {
                     Ok(n) => n,
-                    Err(_) => match crate::integer_word_negative(&v) {
-                        Some(false) => return Err(format!("--seed is too large, not {v:?}")),
-                        _ => return Err(format!("--seed takes a non-negative integer, not {v:?}")),
-                    },
+                    Err(_) => {
+                        if non_finite_number(&v).is_some() {
+                            return Err(format!(
+                                "--seed must be a finite non-negative whole number, got '{v}' (e.g. --seed 7)"
+                            ));
+                        }
+                        return Err(match crate::integer_word_negative(&v) {
+                            Some(true) => format!(
+                                "--seed must be a non-negative whole number, not '{v}' (e.g. --seed 7)"
+                            ),
+                            Some(false) => {
+                                format!("--seed is too large, not '{v}' (e.g. --seed 7)")
+                            }
+                            None if v.parse::<f64>().ok().is_some_and(|f| f < 0.0) => {
+                                format!(
+                                    "--seed must be a non-negative whole number, not '{v}' (e.g. --seed 7)"
+                                )
+                            }
+                            None => format!(
+                                "--seed must be a non-negative whole number, got '{v}' (e.g. --seed 7)"
+                            ),
+                        });
+                    }
                 };
                 seed = Some((n, v));
             }
@@ -231,14 +250,32 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     return Err("--env given twice".to_string());
                 }
                 let v = value(&mut i, name, inline)?;
-                let p: f64 = v
-                    .strip_suffix('%')
-                    .unwrap_or(&v)
-                    .parse()
-                    .map_err(|_| format!("--env takes a percent 0..50, not {v:?}"))?;
-                if !(0.0..=50.0).contains(&p) {
-                    return Err(format!("--env must be 0..50, not {v:?}"));
+                let word = v.strip_suffix('%').unwrap_or(&v);
+                if word.is_empty() {
+                    return Err("--env needs a percentage 0-50 (try --env 8)".to_string());
                 }
+                let p = if let Ok(n) = word.parse::<i64>() {
+                    if !(0..=50).contains(&n) {
+                        return Err(format!("--env is 0-50; you wrote {n} (try --env 8)"));
+                    }
+                    n as f64
+                } else if let Ok(number) = word.parse::<f64>() {
+                    if !number.is_finite() {
+                        return Err(format!(
+                            "--env must be a finite whole number 0-50, got '{word}' (try --env 8)"
+                        ));
+                    }
+                    if (0.0..=50.0).contains(&number) {
+                        return Err(format!(
+                            "--env takes a whole number 0-50, got '{word}' (try --env 8)"
+                        ));
+                    }
+                    return Err(format!("--env is 0-50; you wrote {word} (try --env 8)"));
+                } else {
+                    return Err(format!(
+                        "--env takes a whole number 0-50, got '{word}' (try --env 8)"
+                    ));
+                };
                 env = Some((p, v));
             }
             "--speed" => {
@@ -246,11 +283,23 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     return Err("--speed given twice".to_string());
                 }
                 let v = value(&mut i, name, inline)?;
-                let r: f64 = v
-                    .parse()
-                    .map_err(|_| format!("--speed takes a number, not {v:?}"))?;
-                if !r.is_finite() || r <= 0.0 {
-                    return Err(format!("--speed must be positive, not {v:?}"));
+                let r: f64 = match v.parse() {
+                    Ok(r) => r,
+                    Err(_) => {
+                        return Err(format!(
+                            "--speed takes one positive ratio, got '{v}' (e.g. --speed 0.9)"
+                        ))
+                    }
+                };
+                if !r.is_finite() {
+                    return Err(format!(
+                        "--speed must be a finite value > 0, got '{v}' (e.g. --speed 0.9)"
+                    ));
+                }
+                if r <= 0.0 {
+                    return Err(format!(
+                        "--speed must be above 0, got {v} (e.g. --speed 0.9)"
+                    ));
                 }
                 speed = Some((r, v));
             }
@@ -259,11 +308,23 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     return Err("--tempo given twice".to_string());
                 }
                 let v = value(&mut i, name, inline)?;
-                let r: f64 = v
-                    .parse()
-                    .map_err(|_| format!("--tempo takes a number, not {v:?}"))?;
-                if !r.is_finite() || r <= 0.0 {
-                    return Err(format!("--tempo must be positive, not {v:?}"));
+                let r: f64 = match v.parse() {
+                    Ok(r) => r,
+                    Err(_) => {
+                        return Err(format!(
+                            "--tempo takes one positive ratio, got '{v}' (e.g. --tempo 1.2)"
+                        ))
+                    }
+                };
+                if !r.is_finite() {
+                    return Err(format!(
+                        "--tempo must be a finite value > 0, got '{v}' (e.g. --tempo 1.2)"
+                    ));
+                }
+                if r <= 0.0 {
+                    return Err(format!(
+                        "--tempo must be above 0, got {v} (e.g. --tempo 1.2)"
+                    ));
                 }
                 tempo = Some((r, v));
             }
@@ -272,11 +333,23 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     return Err("--backwards given twice".to_string());
                 }
                 let v = value(&mut i, name, inline)?;
-                let p: f64 = v
-                    .parse()
-                    .map_err(|_| format!("--backwards takes a probability 0..1, not {v:?}"))?;
+                let p: f64 = match v.parse() {
+                    Ok(p) => p,
+                    Err(_) => {
+                        return Err(format!(
+                            "--backwards takes a probability 0..1, got '{v}' (e.g. --backwards 0.5)"
+                        ))
+                    }
+                };
+                if !p.is_finite() {
+                    return Err(format!(
+                        "--backwards must be a finite probability 0..1, got '{v}' (e.g. --backwards 0.5)"
+                    ));
+                }
                 if !(0.0..=1.0).contains(&p) {
-                    return Err(format!("--backwards must be 0..1, not {v:?}"));
+                    return Err(format!(
+                        "--backwards must be a probability 0..1, got {v} (e.g. --backwards 0.5)"
+                    ));
                 }
                 backwards = Some((p, v));
             }
@@ -395,6 +468,15 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         pick: pick.map(|p| p.0),
         list_inputs,
     })
+}
+
+/// A word that parses as a floating-point number but is not finite (`1e400`, `nan`, `inf`):
+/// a range or overflow mistake, not a malformed word; same check as the script's notes.
+fn non_finite_number(word: &str) -> Option<&str> {
+    word.parse::<f64>()
+        .ok()
+        .filter(|v| !v.is_finite())
+        .map(|_| word)
 }
 
 /// Check `--band LOW HIGH` the way the script's `band` operator does, naming the offending word
