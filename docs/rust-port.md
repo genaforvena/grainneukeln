@@ -421,8 +421,14 @@ tolerances and version pins in them still hold.
   leftover bits below one 5-bit code are dropped at each packet end), and ffmpeg's G.726
   predictor/quantizer-adaptation state persisting across packets
   (`aiff_g726_decodes_like_ffmpeg`, checked against ffmpeg 6.1.1 on 60 random payloads up to
-  20000 bytes, including packet boundaries). Other codec tags (GSM, QDMC/QDM2, QCELP) are
-  unsupported.
+  20000 bytes, including packet boundaries). AIFC `GSM ` (trailing space) decodes like
+  ffmpeg 6.1.1's 13 kbit/s `gsm` decoder: 33-byte packets of 160 samples, MSB-first with the
+  4-bit magic nibble consumed (only warned about when it is not 0xd) and persistent decoder
+  state across packets; the decoder forces mono regardless of the COMM channel count (rate
+  kept), a trailing partial packet is dropped, and non-empty data with no complete packet is
+  refused like ffmpeg's "Packet is too small" (`aiff_gsm_decodes_like_ffmpeg`, checked
+  against ffmpeg 6.1.1 on 80 random payloads up to 20000 bytes across 1-4 COMM channels and
+  tag case variants). Other codec tags (QDMC/QDM2, QCELP) are unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and

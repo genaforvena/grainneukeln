@@ -4,6 +4,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFC `GSM ` decodes like ffmpeg:** AIFF-C files with the `GSM ` compression tag used to
+  be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's 13 kbit/s `gsm` decoder
+  (33-byte packets of 160 samples, mono regardless of COMM channels, persistent state). Test
+  `aiff_gsm_decodes_like_ffmpeg` (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so.
+
 - **AIFC `G726` decodes like ffmpeg:** AIFF-C files with the `G726` compression tag used to
   be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's `g726le` decoder (mono
   only, 5-bit 40 kbit/s little-endian bitstream, 4096-byte packet boundaries, persistent

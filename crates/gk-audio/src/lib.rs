@@ -1357,6 +1357,267 @@ fn aiff_g726_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
     Ok(out)
 }
 
+// GSM 06.10 tables and decoder from ffmpeg 6.1.1 libavcodec/gsmdec_template.c and
+// gsmdec_data.c; AIFF-C `GSM ` maps to the 13 kbit/s decoder in aiff.c.
+const GSM_LONG_TERM_GAIN: [u16; 4] = [3277, 11469, 21299, 32767];
+const GSM_DEQUANT_TAB: [[i16; 8]; 64] = [
+    [-28, -20, -12, -4, 4, 12, 20, 28],
+    [-56, -40, -24, -8, 8, 24, 40, 56],
+    [-84, -60, -36, -12, 12, 36, 60, 84],
+    [-112, -80, -48, -16, 16, 48, 80, 112],
+    [-140, -100, -60, -20, 20, 60, 100, 140],
+    [-168, -120, -72, -24, 24, 72, 120, 168],
+    [-196, -140, -84, -28, 28, 84, 140, 196],
+    [-224, -160, -96, -32, 32, 96, 160, 224],
+    [-252, -180, -108, -36, 36, 108, 180, 252],
+    [-280, -200, -120, -40, 40, 120, 200, 280],
+    [-308, -220, -132, -44, 44, 132, 220, 308],
+    [-336, -240, -144, -48, 48, 144, 240, 336],
+    [-364, -260, -156, -52, 52, 156, 260, 364],
+    [-392, -280, -168, -56, 56, 168, 280, 392],
+    [-420, -300, -180, -60, 60, 180, 300, 420],
+    [-448, -320, -192, -64, 64, 192, 320, 448],
+    [-504, -360, -216, -72, 72, 216, 360, 504],
+    [-560, -400, -240, -80, 80, 240, 400, 560],
+    [-616, -440, -264, -88, 88, 264, 440, 616],
+    [-672, -480, -288, -96, 96, 288, 480, 672],
+    [-728, -520, -312, -104, 104, 312, 520, 728],
+    [-784, -560, -336, -112, 112, 336, 560, 784],
+    [-840, -600, -360, -120, 120, 360, 600, 840],
+    [-896, -640, -384, -128, 128, 384, 640, 896],
+    [-1008, -720, -432, -144, 144, 432, 720, 1008],
+    [-1120, -800, -480, -160, 160, 480, 800, 1120],
+    [-1232, -880, -528, -176, 176, 528, 880, 1232],
+    [-1344, -960, -576, -192, 192, 576, 960, 1344],
+    [-1456, -1040, -624, -208, 208, 624, 1040, 1456],
+    [-1568, -1120, -672, -224, 224, 672, 1120, 1568],
+    [-1680, -1200, -720, -240, 240, 720, 1200, 1680],
+    [-1792, -1280, -768, -256, 256, 768, 1280, 1792],
+    [-2016, -1440, -864, -288, 288, 864, 1440, 2016],
+    [-2240, -1600, -960, -320, 320, 960, 1600, 2240],
+    [-2464, -1760, -1056, -352, 352, 1056, 1760, 2464],
+    [-2688, -1920, -1152, -384, 384, 1152, 1920, 2688],
+    [-2912, -2080, -1248, -416, 416, 1248, 2080, 2912],
+    [-3136, -2240, -1344, -448, 448, 1344, 2240, 3136],
+    [-3360, -2400, -1440, -480, 480, 1440, 2400, 3360],
+    [-3584, -2560, -1536, -512, 512, 1536, 2560, 3584],
+    [-4032, -2880, -1728, -576, 576, 1728, 2880, 4032],
+    [-4480, -3200, -1920, -640, 640, 1920, 3200, 4480],
+    [-4928, -3520, -2112, -704, 704, 2112, 3520, 4928],
+    [-5376, -3840, -2304, -768, 768, 2304, 3840, 5376],
+    [-5824, -4160, -2496, -832, 832, 2496, 4160, 5824],
+    [-6272, -4480, -2688, -896, 896, 2688, 4480, 6272],
+    [-6720, -4800, -2880, -960, 960, 2880, 4800, 6720],
+    [-7168, -5120, -3072, -1024, 1024, 3072, 5120, 7168],
+    [-8063, -5759, -3456, -1152, 1152, 3456, 5760, 8064],
+    [-8959, -6399, -3840, -1280, 1280, 3840, 6400, 8960],
+    [-9855, -7039, -4224, -1408, 1408, 4224, 7040, 9856],
+    [-10751, -7679, -4608, -1536, 1536, 4608, 7680, 10752],
+    [-11647, -8319, -4992, -1664, 1664, 4992, 8320, 11648],
+    [-12543, -8959, -5376, -1792, 1792, 5376, 8960, 12544],
+    [-13439, -9599, -5760, -1920, 1920, 5760, 9600, 13440],
+    [-14335, -10239, -6144, -2048, 2048, 6144, 10240, 14336],
+    [-16127, -11519, -6912, -2304, 2304, 6912, 11519, 16127],
+    [-17919, -12799, -7680, -2560, 2560, 7680, 12799, 17919],
+    [-19711, -14079, -8448, -2816, 2816, 8448, 14079, 19711],
+    [-21503, -15359, -9216, -3072, 3072, 9216, 15359, 21503],
+    [-23295, -16639, -9984, -3328, 3328, 9984, 16639, 23295],
+    [-25087, -17919, -10752, -3584, 3584, 10752, 17919, 25087],
+    [-26879, -19199, -11520, -3840, 3840, 11520, 19199, 26879],
+    [-28671, -20479, -12288, -4096, 4096, 12288, 20479, 28671],
+];
+
+/// Persistent GSM decoder state (ffmpeg `GSMContext`).
+struct GsmContext {
+    ref_buf: [i16; 280],
+    v: [i32; 9],
+    lar: [[i32; 8]; 2],
+    lar_idx: usize,
+    msr: i32,
+}
+
+impl Default for GsmContext {
+    fn default() -> Self {
+        GsmContext {
+            ref_buf: [0; 280],
+            v: [0; 9],
+            lar: [[0; 8]; 2],
+            lar_idx: 0,
+            msr: 0,
+        }
+    }
+}
+
+/// MSB-first bit reader matching ffmpeg's `get_bits` over a complete 33-byte GSM block.
+struct GsmBits<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl GsmBits<'_> {
+    fn get(&mut self, n: usize) -> u32 {
+        let mut v = 0u32;
+        for _ in 0..n {
+            let byte = if self.pos / 8 < self.data.len() {
+                self.data[self.pos / 8]
+            } else {
+                0
+            };
+            let bit = ((byte >> (7 - self.pos % 8)) & 1) as u32;
+            v = (v << 1) | bit;
+            self.pos += 1;
+        }
+        v
+    }
+}
+
+/// ffmpeg `gsm_mult`: the product is taken unsigned (wrapping) and cast back before the
+/// arithmetic shift, so negative inputs wrap exactly as the C decoder does.
+fn gsm_mult(a: i32, b: i32) -> i32 {
+    let v = (a as u32).wrapping_mul(b as u32).wrapping_add(1 << 14);
+    (v as i32) >> 15
+}
+
+fn gsm_decode_log_area(coded: i32, factor: i32, offset: i32) -> i32 {
+    gsm_mult((coded << 10) - offset, factor) * 2
+}
+
+fn gsm_get_rrp(filtered: i32) -> i32 {
+    let abs = filtered.abs();
+    let abs = if abs < 11059 {
+        abs << 1
+    } else if abs < 20070 {
+        abs + 11059
+    } else {
+        (abs >> 2) + 26112
+    };
+    if filtered < 0 {
+        -abs
+    } else {
+        abs
+    }
+}
+
+fn gsm_filter_value(mut input: i32, rrp: &[i32; 8], v: &mut [i32; 9]) -> i32 {
+    for i in (0..8).rev() {
+        input -= gsm_mult(rrp[i], v[i]);
+        v[i + 1] = v[i] + gsm_mult(rrp[i], input);
+    }
+    v[0] = input;
+    input
+}
+
+fn gsm_short_term_synth(ctx: &mut GsmContext, dst: &mut [i16; 160], src: &[i16; 160]) {
+    let idx = ctx.lar_idx;
+    let lar = ctx.lar[idx];
+    let lar_prev = ctx.lar[idx ^ 1];
+    let mut rrp = [0i32; 8];
+    for i in 0..8 {
+        rrp[i] = gsm_get_rrp((lar_prev[i] >> 2) + (lar_prev[i] >> 1) + (lar[i] >> 2));
+    }
+    for i in 0..13 {
+        dst[i] = gsm_filter_value(src[i] as i32, &rrp, &mut ctx.v) as i16;
+    }
+    for i in 0..8 {
+        rrp[i] = gsm_get_rrp((lar_prev[i] >> 1) + (lar[i] >> 1));
+    }
+    for i in 13..27 {
+        dst[i] = gsm_filter_value(src[i] as i32, &rrp, &mut ctx.v) as i16;
+    }
+    for i in 0..8 {
+        rrp[i] = gsm_get_rrp((lar_prev[i] >> 2) + (lar[i] >> 1) + (lar[i] >> 2));
+    }
+    for i in 27..40 {
+        dst[i] = gsm_filter_value(src[i] as i32, &rrp, &mut ctx.v) as i16;
+    }
+    for i in 0..8 {
+        rrp[i] = gsm_get_rrp(lar[i]);
+    }
+    for i in 40..160 {
+        dst[i] = gsm_filter_value(src[i] as i32, &rrp, &mut ctx.v) as i16;
+    }
+    ctx.lar_idx ^= 1;
+}
+
+fn gsm_clip_int16(a: i32) -> i32 {
+    a.clamp(-32768, 32767)
+}
+
+fn gsm_postprocess(data: &mut [i16; 160], msr_in: i32) -> i32 {
+    let mut msr = msr_in;
+    for x in data.iter_mut() {
+        msr = gsm_clip_int16(*x as i32 + gsm_mult(msr, 28180));
+        *x = (gsm_clip_int16(msr * 2) & !7) as i16;
+    }
+    msr
+}
+
+fn gsm_decode_block(ctx: &mut GsmContext, block: &[u8], out: &mut [i16; 160]) {
+    let mut bits = GsmBits {
+        data: block,
+        pos: 0,
+    };
+    // gsmdec.c reads (and only warns about) the 4-bit magic nibble before each block.
+    let _magic = bits.get(4);
+    let li = ctx.lar_idx;
+    ctx.lar[li][0] = gsm_decode_log_area(bits.get(6) as i32, 13107, 1 << 15);
+    ctx.lar[li][1] = gsm_decode_log_area(bits.get(6) as i32, 13107, 1 << 15);
+    ctx.lar[li][2] = gsm_decode_log_area(bits.get(5) as i32, 13107, (1 << 14) + 2048 * 2);
+    ctx.lar[li][3] = gsm_decode_log_area(bits.get(5) as i32, 13107, (1 << 14) - 2560 * 2);
+    ctx.lar[li][4] = gsm_decode_log_area(bits.get(4) as i32, 19223, (1 << 13) + 94 * 2);
+    ctx.lar[li][5] = gsm_decode_log_area(bits.get(4) as i32, 17476, (1 << 13) - 1792 * 2);
+    ctx.lar[li][6] = gsm_decode_log_area(bits.get(3) as i32, 31454, (1 << 12) - 341 * 2);
+    ctx.lar[li][7] = gsm_decode_log_area(bits.get(3) as i32, 29708, (1 << 12) - 1144 * 2);
+
+    for i in 0..4 {
+        let lag = (bits.get(7) as usize).clamp(40, 120);
+        let gain_idx = bits.get(2) as usize;
+        let offset = bits.get(2) as usize;
+        let base = 120 + i * 40;
+        let gain = GSM_LONG_TERM_GAIN[gain_idx] as i32;
+        for k in 0..40 {
+            let s = ctx.ref_buf[base - lag + k] as i32;
+            ctx.ref_buf[base + k] = gsm_mult(gain, s) as i16;
+        }
+        // 13 kbit/s APCM: six-bit LAR index, then 13 three-bit codes whose requant mapping
+        // (ff_gsm_requant_tab[3]) is the identity.
+        let maxidx = bits.get(6) as usize;
+        for j in 0..13 {
+            let val = bits.get(3) as usize;
+            let delta = GSM_DEQUANT_TAB[maxidx][val];
+            let pos = base + offset + 3 * j;
+            ctx.ref_buf[pos] = ctx.ref_buf[pos].wrapping_add(delta);
+        }
+    }
+    ctx.ref_buf.copy_within(160..280, 0);
+    let mut src = [0i16; 160];
+    src.copy_from_slice(&ctx.ref_buf[120..280]);
+    gsm_short_term_synth(ctx, out, &src);
+    ctx.msr = gsm_postprocess(out, ctx.msr);
+}
+
+/// Decode AIFF-C `GSM ` (ffmpeg maps the tag to its 13 kbit/s `gsm` decoder in aiff.c):
+/// 33-byte packets of 160 mono samples, MSB-first, persistent state across packets, and the
+/// decoder forces mono regardless of the COMM channel count. A trailing partial packet is
+/// dropped; non-empty data with no complete packet is unreadable like ffmpeg's "Packet is
+/// too small".
+fn aiff_gsm_to_f32(audio: &[u8]) -> Result<Vec<f32>, AudioError> {
+    let blocks = audio.len() / 33;
+    if blocks == 0 && !audio.is_empty() {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: the GSM packet is too small".to_string(),
+        ));
+    }
+    let mut ctx = GsmContext::default();
+    let mut out = Vec::with_capacity(blocks * 160);
+    let mut frame = [0i16; 160];
+    for block in audio.chunks_exact(33) {
+        gsm_decode_block(&mut ctx, block, &mut frame);
+        out.extend(frame.iter().map(|&s| s as f32 / 32768.0));
+    }
+    Ok(out)
+}
+
 /// Decode IMA ADPCM blocks to interleaved 16-bit PCM, the way ffmpeg's `adpcm_ima_wav`
 /// decodes them (verified against ffmpeg on mono and stereo files). `data` holds whole
 /// `block_align`-byte blocks plus an optional trailing partial block; `samples_per_block` is
@@ -1893,6 +2154,13 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         return Ok(Audio {
             samples,
             channels,
+            sample_rate: rate,
+        });
+    }
+    if &compression == b"gsm " {
+        return Ok(Audio {
+            samples: aiff_gsm_to_f32(audio)?,
+            channels: 1,
             sample_rate: rate,
         });
     }
@@ -8803,6 +9071,81 @@ mod aiff_tests {
         assert!(decode_aiff(&bytes).is_err());
         // Empty SSND is zero frames, mono.
         let bytes = aiff(true, 1, 0, 16, 8000, Some(b"G726"), &[], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 0));
+    }
+
+    #[test]
+    fn aiff_gsm_decodes_like_ffmpeg() {
+        // Expected samples are ffmpeg 6.1.1's 13 kbit/s `gsm` decode of AIFC `GSM `
+        // (33-byte blocks of 160 samples, MSB-first, decoder forces mono regardless of COMM).
+        let exp = |v: i16| v as f32 / 32768.0;
+        let raw33: Vec<u8> = (0..33usize)
+            .map(|i| (i.wrapping_mul(37).wrapping_add(11) & 0xff) as u8)
+            .collect();
+        let expected: [i16; 160] = [
+            0, 0, 0, -1232, -872, -520, 616, 552, 352, -744, -672, -320, 344, 288, -16, 144, -16,
+            64, -448, -368, -176, 624, 536, 176, -848, -656, -240, 592, 512, 0, 1248, 80, -144,
+            1256, -632, -248, 784, -552, 208, 176, -648, 208, 256, -1632, 16, 272, -2832, 1360,
+            -248, -976, 2984, -1872, 1240, 1296, -2768, 2936, -1000, -1000, 1592, -2224, 952, 2256,
+            -656, 904, 2240, -1584, 472, -1304, -3360, 2168, -2056, 168, 3016, -3056, 1904, -72,
+            -2872, 2088, -1680, 360, 2240, -1112, 776, -2360, -1544, 40, -2024, 1416, 80, -2968,
+            1184, -1312, 2336, 2328, -2048, -1296, -2064, -920, -952, 608, 488, 3632, 2744, -1584,
+            1352, -3368, -2024, -840, -2656, 2952, -1368, 1192, 1840, -248, 1840, -2528, 408, -624,
+            -880, -976, -2376, 1776, -328, -1840, 760, -2416, -1680, 1048, -1800, 2608, 1808,
+            -1568, 8184, -1312, -1880, 4520, -7408, 2464, 2120, -4744, 6680, -6944, -2088, 4240,
+            -6760, 3320, 48, -9168, 1872, -1512, -3920, 6152, -1600, -4840, 6184, -4904, 16, 7408,
+            -7768, 2624,
+        ];
+        for tag in [b"GSM ", b"gsm "] {
+            let bytes = aiff(true, 1, 0, 16, 8000, Some(tag), &raw33, &[]);
+            let a = decode_aiff(&bytes).unwrap();
+            assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 160));
+            assert_eq!(a.samples, expected.map(exp));
+        }
+        // The decoder forces mono regardless of the COMM channel count (rate kept).
+        for channels in [2u16, 3] {
+            let bytes = aiff(true, channels, 0, 16, 16000, Some(b"GsM "), &raw33, &[]);
+            let a = decode_aiff(&bytes).unwrap();
+            assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 16000, 160));
+            assert_eq!(a.samples, expected.map(exp));
+        }
+        // Two complete blocks carry state across the block boundary; a trailing 1-byte partial
+        // packet is dropped like ffmpeg's short-packet error.
+        let raw67: Vec<u8> = (0..67usize)
+            .map(|i| (i.wrapping_mul(37).wrapping_add(11) & 0xff) as u8)
+            .collect();
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"GSM "), &raw67, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 320);
+        let got: Vec<i16> = a.samples.iter().map(|&s| (s * 32768.0) as i16).collect();
+        assert_eq!(&got[..160], &expected);
+        let second: [(usize, i16); 14] = [
+            (160, 11096),
+            (161, 600),
+            (162, -2784),
+            (176, -27528),
+            (192, -32768),
+            (208, 32760),
+            (224, 32760),
+            (240, -32768),
+            (256, 32760),
+            (272, -20248),
+            (288, 6656),
+            (304, -5864),
+            (317, -10808),
+            (319, -960),
+        ];
+        for (i, v) in second {
+            assert_eq!(got[i], v, "sample {i}");
+        }
+        // A payload shorter than one 33-byte packet is unreadable like ffmpeg's "Packet is too
+        // small"; empty SSND is zero frames, still mono.
+        for len in [1usize, 10, 32] {
+            let bytes = aiff(true, 1, 0, 16, 8000, Some(b"GSM "), &raw33[..len], &[]);
+            assert!(decode_aiff(&bytes).is_err());
+        }
+        let bytes = aiff(true, 2, 0, 16, 8000, Some(b"GSM "), &[], &[]);
         let a = decode_aiff(&bytes).unwrap();
         assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 0));
     }
