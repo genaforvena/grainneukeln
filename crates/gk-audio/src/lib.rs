@@ -3157,15 +3157,17 @@ fn mp4_timescale(body: &[u8]) -> Option<u32> {
 }
 
 /// Decode a WebM (Matroska, Opus) file from disk. Opus decodes at 48 kHz, as ffmpeg and pydub do. Two trims
-/// that symphonia's Opus decoder and mkv reader leave to the caller are applied here: the OpusHead pre-skip
-/// (samples at 48 kHz from the start) and the last block's Matroska DiscardPadding (nanoseconds from the end).
+/// that symphonia's Opus decoder and mkv reader leave to the caller are applied here: the selected
+/// track's OpusHead pre-skip (samples at 48 kHz from the start) and its Matroska DiscardPadding
+/// (nanoseconds from the end).
 pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     decode_webm_data(std::fs::read(path)?)
 }
 
 /// Decode WebM/Matroska bytes with the two trims symphonia leaves to the caller: the OpusHead
-/// pre-skip (only when the first audio track is Opus) and the last block's Matroska
-/// DiscardPadding (nanoseconds converted at the decoded sample rate).
+/// pre-skip and the Matroska DiscardPadding of the ffmpeg-selected audio track (the first audio
+/// track when none is selected; a DiscardPadding on another track is not applied), with
+/// DiscardPadding converted at the decoded sample rate.
 fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
     webm_normalize_segment(&mut data);
     let selected = webm_default_audio_track(&data);
@@ -3451,8 +3453,9 @@ fn ogg_last_granule(data: &[u8]) -> Option<u64> {
 }
 
 /// symphonia's Ogg reader returns every Opus packet's full 20 ms frame: it neither drops the
-/// OpusHead pre-skip nor trims the final page to its granule position. Apply both here so an
-/// `.ogg` Opus source has the same frame count as ffmpeg/pydub (the Python reference), as
+/// OpusHead pre-skip nor trims the final page to its granule position. Apply both here to the
+/// selected logical stream's pages (`ogg_select_audio_stream` filters them in `decode_ogg_link`)
+/// so an `.ogg` Opus source has the same frame count as ffmpeg/pydub (the Python reference), as
 /// `read_webm` already does for WebM Opus.
 fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
     let Some(head) = ogg_opus_head(data) else {

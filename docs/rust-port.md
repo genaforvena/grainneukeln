@@ -243,7 +243,7 @@ tolerances and version pins in them still hold.
   pre-skip of the ffmpeg-selected audio track's CodecPrivate (only when that track's CodecID is
   `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
   rounded to the nearest sample like ffmpeg's av_rescale_q, both read in gk-audio since the decoder and mkv reader do not apply them; applied to the last
-  BlockGroup's block of the selected track as ffmpeg 6.1.1 does: a positive value trims from the block's end only when
+  BlockGroup carrying DiscardPadding of the selected track, never another track's, as ffmpeg 6.1.1 does: a positive value trims from the block's end only when
   it fits in the block's decoded Opus samples, a larger value is ignored, and a negative value
   trims |value| from the block's start clamped to the block; the block duration comes from the
   Opus TOC; porter 2026-12-22, test `webm_discard_padding_follows_ffmpeg_block_rules`),
@@ -258,8 +258,9 @@ tolerances and version pins in them still hold.
   and Opus Ogg (ffmpeg's own single-link Vorbis 128-sample-per-channel delta is unchanged;
   porter 2026-12-22; test `multiplexed_ogg_selects_most_channel_audio_stream_like_ffmpeg`),
   ogg Opus by the OpusHead
-  pre-skip (only when the stream's first page starts with `OpusHead`) and the last Ogg granule
-  position of the first logical stream (gk-audio, since symphonia's Ogg reader leaves both to the
+  pre-skip (only when the selected logical stream's first page starts with `OpusHead`) and the last Ogg granule
+  position of the selected logical stream (the serial `ogg_select_audio_stream` picks above; the
+  only audio stream when a link has one; gk-audio, since symphonia's Ogg reader leaves both to the
   caller; page walkers skip a leading ID3v2 tag, and a Vorbis comment containing "OpusHead" does
   not trigger a trim; Ogg Vorbis untouched). WAV and Wave64 also skip a leading ID3v2 tag (like
   AIFF, Ogg and WebM; ffmpeg's WAV/Wave64 demuxers accept one): the WAV chunk walk and the Wave64
