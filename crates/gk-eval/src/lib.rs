@@ -511,6 +511,7 @@ pub fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
     } else {
         source.frames()
     };
+    let all_filled = !edits.is_empty() && edits.iter().all(|edit| edit.fill_ms.is_some());
     let frames = source.frames();
     let end = edits
         .iter()
@@ -535,6 +536,11 @@ pub fn planned_frames(source: &Audio, edits: &[Edit]) -> Result<usize, String> {
                 .saturating_add(gk_lang::ms_to_frames(len_ms.max(1), rate).max(1))
         })
         .fold(minimum, usize::max);
+    if all_filled && end == 0 {
+        return Err(format!(
+            "stretch is too large: the filled timeline rounds to 0 frames at {rate} Hz (every filled slot is shorter than one frame); use a smaller factor"
+        ));
+    }
     if end > MAX_RENDER_FRAMES {
         return Err(format!(
             "stretch is too small: the last grain ends at {end} frames ({} s at {rate} Hz), past the {MAX_RENDER_FRAMES}-frame limit; use a larger factor",
@@ -915,6 +921,30 @@ mod tests {
         assert_eq!(out.samples[10..15], [20.0, 21.0, 22.0, 23.0, 24.0]);
         assert_eq!(out.samples[..10], [0.0; 10]);
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn a_filled_timeline_stretched_below_one_frame_is_refused_not_written_empty() {
+        // `grid 1 fill | stretch 1e9` divides every 500 ms slot to 0 ms: 24 grains would render
+        // into a zero-frame WAV/MP3 (44-byte WAV) with exit 0. Refuse it like a speed that
+        // rounds every grain to 0 frames, naming the factor and the 0-frame timeline.
+        let mut src = ramp(1000);
+        src.samples.fill(0.5);
+        let script = gk_lang::parse("grid 1 fill | stretch 1e9");
+        let edits = gk_lang::evaluate(&script, 500.0, 1000.0);
+        assert!(!edits.is_empty());
+        assert!(edits.iter().all(|e| e.fill_ms.is_some()));
+        let mut notes = Vec::new();
+        let err = render(&src, &edits, None, &mut notes)
+            .expect_err("a zero-frame filled timeline must not render");
+        assert!(err.contains("stretch is too large"), "{err}");
+        assert!(err.contains("0 frames"), "{err}");
+        assert!(err.contains("1000 Hz"), "{err}");
+        // The last filled timeline that still holds a frame is rendered.
+        let script = gk_lang::parse("grid 1 fill | stretch 100");
+        let edits = gk_lang::evaluate(&script, 500.0, 1000.0);
+        let out = render(&src, &edits, None, &mut notes).expect("10 frames is not empty");
+        assert_eq!(out.frames(), 10);
     }
 
     #[test]
