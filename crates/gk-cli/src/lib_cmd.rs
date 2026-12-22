@@ -187,18 +187,39 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                         Ok(n) => n,
                         Err(_) => match crate::integer_word_negative(core) {
                             Some(true) => {
-                                return Err(format!("--slice length must be positive, not {v}"))
+                                return Err(format!(
+                                    "--slice length must be above 0, not {core} (e.g. --slice 250)"
+                                ))
                             }
                             // Like the script's `slice`: a positive all-digit length too large
                             // for i64 is a huge slice that clamps to the source, not a bad form.
                             Some(false) => i64::MAX,
                             None => {
-                                return Err(format!("--slice takes LEN ms, /N or *N, not {v:?}"))
+                                // Same reason wording as the script's `slice`
+                                // (docs/language.md): a non-finite or fractional/non-numeric
+                                // length is named as such, not with the generic form note.
+                                if let Ok(f) = core.parse::<f64>() {
+                                    if !f.is_finite() {
+                                        return Err(format!(
+                                            "--slice length must be a finite whole number of ms, got '{core}' (e.g. --slice 250)"
+                                        ));
+                                    }
+                                    if f <= 0.0 {
+                                        return Err(format!(
+                                            "--slice length must be above 0, not {core} (e.g. --slice 250)"
+                                        ));
+                                    }
+                                }
+                                return Err(format!(
+                                    "--slice length must be a whole number of ms, got '{core}' (e.g. --slice 250)"
+                                ));
                             }
                         },
                     };
                     if n <= 0 {
-                        return Err(format!("--slice length must be positive, not {n}"));
+                        return Err(format!(
+                            "--slice length must be above 0, not {core} (e.g. --slice 250)"
+                        ));
                     }
                     Slice::Ms(n)
                 };

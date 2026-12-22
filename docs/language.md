@@ -865,7 +865,10 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   abort); a positive all-digit length too large for i64 (`--slice 999999999999999999999999`, with or
   without `ms`) is such a huge slice and clamps the same way. A `--slice` form that rounds to 0 ms (`--slice /1000000`, `--slice *1e-300`) exits 2 with
   `rounds to 0 ms (one beat is N ms); use a larger slice` and writes nothing, matching the script's
-  refusal of a zero-length `slice`. `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
+  refusal of a zero-length `slice`. A malformed bare length is named with the script's reason
+  (`--slice 1e400` and `--slice nan` say the length must be a finite whole number of ms,
+  `--slice 2.5` and `--slice abc` a whole number of ms, `--slice 0` must be above 0), then
+  exits 2. `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
   grains would pass the script's stretch-work limit or the finished mix would pass its render-frame
   limit (`speed is too small ...` / `tempo is too small ...`), instead of allocating an impossible
   buffer; a speed so large that every grain rounds to 0 frames or a tempo so large that the finished

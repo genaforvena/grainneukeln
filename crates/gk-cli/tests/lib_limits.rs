@@ -186,6 +186,60 @@ fn a_non_finite_slice_form_names_finiteness_and_huge_forms_keep_the_written_text
 }
 
 #[test]
+fn a_malformed_slice_length_names_the_reason_like_the_script() {
+    let base = temp_base("slice-words");
+    for (tag, flag, want) in [
+        (
+            "non-finite exponent",
+            "1e400",
+            "--slice length must be a finite whole number of ms, got '1e400' (e.g. --slice 250)",
+        ),
+        (
+            "nan",
+            "nan",
+            "--slice length must be a finite whole number of ms, got 'nan' (e.g. --slice 250)",
+        ),
+        (
+            "inf",
+            "inf",
+            "--slice length must be a finite whole number of ms, got 'inf' (e.g. --slice 250)",
+        ),
+        (
+            "fractional",
+            "2.5",
+            "--slice length must be a whole number of ms, got '2.5' (e.g. --slice 250)",
+        ),
+        (
+            "fractional with ms",
+            "2.5ms",
+            "--slice length must be a whole number of ms, got '2.5' (e.g. --slice 250)",
+        ),
+        (
+            "non-numeric",
+            "abc",
+            "--slice length must be a whole number of ms, got 'abc' (e.g. --slice 250)",
+        ),
+        (
+            "zero",
+            "0",
+            "--slice length must be above 0, not 0 (e.g. --slice 250)",
+        ),
+        (
+            "negative",
+            "-5",
+            "--slice length must be above 0, not -5 (e.g. --slice 250)",
+        ),
+    ] {
+        let run = run_lib(&base, &["--slice", flag]);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
+        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn an_empty_source_is_refused_instead_of_writing_a_padded_silent_grain() {
     let base = temp_base("empty");
     let src = base.join("empty.wav");

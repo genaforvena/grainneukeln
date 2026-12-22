@@ -1606,7 +1606,7 @@ fn lib_reports_out_of_range_integer_flags_as_too_large() {
         (
             "slice-negative-overflow",
             &["--slice", "-99999999999999999999999999999999999999999"],
-            "--slice length must be positive",
+            "--slice length must be above 0",
         ),
     ];
     for (tag, flag, want) in cases {
