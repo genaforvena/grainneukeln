@@ -196,10 +196,15 @@ enum WavReadPlan {
     /// its RIFF pad byte and shifts every later chunk header: ffmpeg rejects it (no
     /// `fmt ` tag found) instead of letting hound's more forgiving reader decode it.
     MissingFmt,
+    /// The walk found `fmt ` but no nonzero `data` chunk, as when an unpadded odd-sized
+    /// chunk between them shifts the `data` header: ffmpeg rejects it (no `data` tag
+    /// found) and Python's `wave` fails, so do not let hound's forgiving reader decode it.
+    MissingData,
 }
 
 /// Scan a WAV stream's chunk headers and pick the decode path. Seeks; any unreadable
-/// structure goes to [`WavReadPlan::Hound`] so the normal path reports it.
+/// structure goes to [`WavReadPlan::Hound`] so the normal path reports it. A complete
+/// walk that misses `fmt ` or nonzero `data` is rejected like ffmpeg.
 fn wav_read_plan<R: Read + Seek>(reader: &mut R) -> WavReadPlan {
     use std::io::SeekFrom;
     let len = match reader.seek(SeekFrom::End(0)) {
@@ -257,10 +262,10 @@ fn wav_read_plan<R: Read + Seek>(reader: &mut R) -> WavReadPlan {
         }
         at = next;
     }
-    if saw_fmt {
-        WavReadPlan::Hound
-    } else {
-        WavReadPlan::MissingFmt
+    match (saw_fmt, saw_data) {
+        (true, true) => WavReadPlan::Hound,
+        (true, false) => WavReadPlan::MissingData,
+        (false, _) => WavReadPlan::MissingFmt,
     }
 }
 
@@ -281,7 +286,7 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
                 }
             }
         }
-        WavReadPlan::MissingFmt => {
+        WavReadPlan::MissingFmt | WavReadPlan::MissingData => {
             return Err(AudioError::Decode(
                 "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)".to_string(),
             ));
@@ -1858,7 +1863,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
                         }
                     }
                 }
-                WavReadPlan::MissingFmt => {
+                WavReadPlan::MissingFmt | WavReadPlan::MissingData => {
                     return Err(AudioError::Decode(
                         "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)".to_string(),
                     ));
@@ -4547,6 +4552,60 @@ mod odd_chunk_tests {
             "{}",
             err.plain()
         );
+    }
+
+    #[test]
+    fn unpadded_odd_chunk_after_fmt_before_data_is_rejected_like_ffmpeg() {
+        // An odd-sized `JUNK` between `fmt ` and `data` without its RIFF pad byte shifts the
+        // `data` header: ffmpeg 6.1.1 finds no `data` tag and rejects the file (so does
+        // Python's wave), while hound's forgiving reader used to decode it.
+        let make = |padded: bool| -> Vec<u8> {
+            let mut body = Vec::new();
+            body.extend_from_slice(b"WAVE");
+            body.extend_from_slice(b"fmt ");
+            body.extend_from_slice(&16u32.to_le_bytes());
+            body.extend_from_slice(&1u16.to_le_bytes()); // PCM
+            body.extend_from_slice(&1u16.to_le_bytes()); // mono
+            body.extend_from_slice(&8000u32.to_le_bytes());
+            body.extend_from_slice(&16000u32.to_le_bytes());
+            body.extend_from_slice(&2u16.to_le_bytes());
+            body.extend_from_slice(&16u16.to_le_bytes());
+            body.extend_from_slice(b"JUNK");
+            body.extend_from_slice(&3u32.to_le_bytes());
+            body.extend_from_slice(b"abc");
+            if padded {
+                body.push(0);
+            }
+            body.extend_from_slice(b"data");
+            body.extend_from_slice(&16000u32.to_le_bytes());
+            let audio = body.len();
+            body.resize(audio + 16000, 0);
+            let mut out = b"RIFF".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        let err = read_audio_bytes(make(false), "wav")
+            .expect_err("no data chunk found after the shifted header");
+        assert!(
+            err.plain().contains("not a readable WAV"),
+            "{}",
+            err.plain()
+        );
+        let path = std::env::temp_dir().join(format!(
+            "gk-audio-unpadded-after-fmt-{}.wav",
+            std::process::id()
+        ));
+        std::fs::write(&path, make(false)).unwrap();
+        let err = read_wav(&path).expect_err("read_wav must reject it too");
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            err.plain().contains("not a readable WAV"),
+            "{}",
+            err.plain()
+        );
+        let padded = read_audio_bytes(make(true), "wav").expect("padded odd chunk decodes");
+        assert_eq!(padded.frames(), 8000);
     }
 
     #[test]
