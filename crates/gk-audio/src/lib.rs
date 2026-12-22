@@ -2163,12 +2163,94 @@ fn decode_ogg_data(data: &[u8]) -> Result<Audio, AudioError> {
     joined.ok_or_else(|| AudioError::Unsupported("no decoded audio".into()))
 }
 
+/// ffmpeg's default audio stream among the multiplexed audio streams of one Ogg link: highest
+/// score of `channels + 100_000_000*(has packets)` (Ogg streams carry no disposition bit; ties
+/// go to the first stream). Filter the link's pages down to that logical stream so symphonia
+/// decodes it instead of the first stream. A single audio stream is returned unchanged.
+fn ogg_select_audio_stream(data: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let start = skip_id3v2(data);
+    let mut pages: Vec<(usize, usize, u32, bool, u64)> = Vec::new();
+    let mut pos = start;
+    while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
+        let header_type = data[pos + 5];
+        let granule = u64::from_le_bytes(data[pos + 6..pos + 14].try_into().unwrap());
+        let serial = u32::from_le_bytes(data[pos + 14..pos + 18].try_into().unwrap());
+        let segments = data[pos + 26] as usize;
+        let table_end = pos + 27 + segments;
+        if table_end > data.len() {
+            break;
+        }
+        let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
+        let end = table_end + body;
+        if end > data.len() {
+            break;
+        }
+        pages.push((pos, end, serial, header_type & 0x02 != 0, granule));
+        pos = end;
+    }
+    struct Stream {
+        serial: u32,
+        channels: u16,
+        has_packets: bool,
+    }
+    let mut streams: Vec<Stream> = Vec::new();
+    for &(pstart, pend, serial, bos, _) in &pages {
+        if !bos || streams.iter().any(|s| s.serial == serial) {
+            continue;
+        }
+        let segments = data[pstart + 26] as usize;
+        let payload = &data[pstart + 27 + segments..pend];
+        let channels = if payload.starts_with(b"\x01vorbis") {
+            payload.get(11).map(|&c| u16::from(c))
+        } else if payload.starts_with(b"OpusHead") {
+            payload.get(9).map(|&c| u16::from(c))
+        } else {
+            None
+        };
+        if let Some(channels) = channels {
+            let has_packets = pages
+                .iter()
+                .any(|&(_, _, s, bos, granule)| s == serial && !bos && granule > 0);
+            streams.push(Stream {
+                serial,
+                channels,
+                has_packets,
+            });
+        }
+    }
+    if streams.len() <= 1 {
+        return std::borrow::Cow::Borrowed(data);
+    }
+    let mut best: Option<(u64, u32)> = None;
+    for stream in &streams {
+        let mut score = u64::from(stream.channels);
+        if stream.has_packets {
+            score += 100_000_000;
+        }
+        if score > 0 && best.is_none_or(|(best_score, _)| score > best_score) {
+            best = Some((score, stream.serial));
+        }
+    }
+    let Some((_, selected)) = best else {
+        return std::borrow::Cow::Borrowed(data);
+    };
+    let mut out = Vec::with_capacity(data.len());
+    for &(pstart, pend, serial, _, _) in &pages {
+        if serial == selected {
+            out.extend_from_slice(&data[pstart..pend]);
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 /// Decode one physical Ogg stream. A cut download often ends inside the last page (or right
 /// after the last complete page without its EOS flag); ffmpeg decodes the complete pages before
 /// the cut, while symphonia refuses the whole stream with "unexpected end of file". When the
 /// direct decode fails, trim to the last complete page, set its EOS flag and fix its CRC
 /// (ffmpeg's Ogg demuxer does the same effectively) and try again.
 fn decode_ogg_link(link: &[u8]) -> Result<Audio, AudioError> {
+    let selected = ogg_select_audio_stream(link);
+    let link = selected.as_ref();
     match decode_symphonia(Box::new(std::io::Cursor::new(link.to_vec())), Some("ogg")) {
         Ok(mut audio) => {
             trim_ogg_opus(link, &mut audio);
@@ -3086,9 +3168,22 @@ pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// DiscardPadding (nanoseconds converted at the decoded sample rate).
 fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
     webm_normalize_segment(&mut data);
-    let pre_skip = webm_opus_head_pre_skip(&data).unwrap_or(0) as usize;
-    let discard = ebml_last_discard_padding(&data);
-    let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("webm"))?;
+    let selected = webm_default_audio_track(&data);
+    let pre_skip = match &selected {
+        Some(track) => track.pre_skip.unwrap_or(0),
+        None => webm_opus_head_pre_skip(&data).unwrap_or(0),
+    } as usize;
+    let discard = match &selected {
+        Some(track) => track.discard,
+        None => ebml_last_discard_padding(&data),
+    };
+    let preferred_track_id = selected.as_ref().and_then(|t| u32::try_from(t.number).ok());
+    let mut audio = decode_symphonia_with_edits(
+        Box::new(std::io::Cursor::new(data)),
+        Some("webm"),
+        None,
+        preferred_track_id,
+    )?;
     let channels = audio.channels as usize;
     let total = audio.samples.len() / channels.max(1);
     // ffmpeg applies the last BlockGroup's DiscardPadding to that block's decoded samples:
@@ -3477,6 +3572,203 @@ fn webm_opus_head_pre_skip(data: &[u8]) -> Option<u16> {
     let head = webm_opus_head(data)?;
     let b = head.get(10..12)?;
     Some(u16::from_le_bytes([b[0], b[1]]))
+}
+
+struct WebmAudioTrack {
+    number: u64,
+    pre_skip: Option<u16>,
+    discard: Option<(i64, usize)>,
+}
+
+/// The audio track ffmpeg's CLI auto-selects in a WebM/Matroska file: highest score of
+/// `channels + 100_000_000*(has packets) + 5_000_000*(FlagDefault)` (FlagDefault defaults to
+/// 1 when the element is absent, as ffmpeg's matroska demuxer reads it); ties go to the first
+/// track. Returns the selected TrackNumber, its Opus pre-skip, and its last DiscardPadding.
+fn webm_default_audio_track(data: &[u8]) -> Option<WebmAudioTrack> {
+    let data = &data[skip_id3v2(data)..];
+    const SEGMENT: u64 = 0x1853_8067;
+    const TRACKS: u64 = 0x1654_AE6B;
+    const TRACK_ENTRY: u64 = 0xAE;
+    const TRACK_NUMBER: u64 = 0xD7;
+    const TRACK_TYPE: u64 = 0x83;
+    const FLAG_DEFAULT: u64 = 0x88;
+    const CODEC_ID: u64 = 0x86;
+    const CODEC_PRIVATE: u64 = 0x63A2;
+    const AUDIO: u64 = 0xE1;
+    const CHANNELS: u64 = 0x9F;
+    const TRACK_TYPE_AUDIO: u64 = 2;
+    const CLUSTER: u64 = 0x1F43_B675;
+    const SIMPLE_BLOCK: u64 = 0xA3;
+    const BLOCK_GROUP: u64 = 0xA0;
+    const BLOCK: u64 = 0xA1;
+    const DISCARD_PADDING: u64 = 0x75A2;
+
+    fn children(buf: &[u8]) -> Vec<(u64, &[u8])> {
+        let mut out = Vec::new();
+        let mut pos = 0usize;
+        while pos < buf.len() {
+            let Some((id, _, idl)) = ebml_vint(&buf[pos..], true) else {
+                break;
+            };
+            let Some((size, unknown, szl)) = ebml_vint(&buf[pos + idl..], false) else {
+                break;
+            };
+            let Some(body_start) = pos.checked_add(idl + szl) else {
+                break;
+            };
+            if body_start > buf.len() {
+                break;
+            }
+            let body_end = if unknown {
+                buf.len()
+            } else {
+                (body_start as u64)
+                    .saturating_add(size)
+                    .min(buf.len() as u64) as usize
+            };
+            out.push((id, &buf[body_start..body_end]));
+            if body_end <= pos {
+                break;
+            }
+            pos = body_end;
+        }
+        out
+    }
+    fn uint(body: &[u8]) -> u64 {
+        body.iter().fold(0u64, |v, &b| (v << 8) | u64::from(b))
+    }
+    fn sint(body: &[u8]) -> i64 {
+        let mut v: i64 = if body.first().is_some_and(|b| b & 0x80 != 0) {
+            -1
+        } else {
+            0
+        };
+        for &b in body {
+            v = (v << 8) | i64::from(b);
+        }
+        v
+    }
+    fn block_track_and_samples(body: &[u8]) -> Option<(u64, usize)> {
+        let (track, _, track_len) = ebml_vint(body, false)?;
+        let packet = body.get(track_len + 3..)?;
+        Some((track, opus_packet_samples(packet)))
+    }
+
+    struct Track {
+        number: u64,
+        channels: u16,
+        default: bool,
+        pre_skip: Option<u16>,
+        has_packets: bool,
+        discard: Option<(i64, usize)>,
+    }
+    let segment = children(data).into_iter().find(|(id, _)| *id == SEGMENT)?.1;
+    let mut tracks: Vec<Track> = Vec::new();
+    for (id, body) in children(segment) {
+        if id != TRACKS {
+            continue;
+        }
+        for (eid, entry) in children(body) {
+            if eid != TRACK_ENTRY {
+                continue;
+            }
+            let mut number = None;
+            let mut track_type = None;
+            let mut flag_default = true;
+            let mut codec_id = None;
+            let mut codec_private = None;
+            let mut channels = 1u16;
+            for (cid, cbody) in children(entry) {
+                match cid {
+                    TRACK_NUMBER => number = Some(uint(cbody)),
+                    TRACK_TYPE => track_type = Some(uint(cbody)),
+                    FLAG_DEFAULT => flag_default = uint(cbody) != 0,
+                    CODEC_ID => codec_id = Some(cbody),
+                    CODEC_PRIVATE => codec_private = Some(cbody),
+                    AUDIO => {
+                        if let Some((_, ch)) =
+                            children(cbody).into_iter().find(|(id, _)| *id == CHANNELS)
+                        {
+                            channels = uint(ch) as u16;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if track_type != Some(TRACK_TYPE_AUDIO) {
+                continue;
+            }
+            let Some(number) = number else {
+                continue;
+            };
+            let pre_skip = (codec_id == Some(b"A_OPUS".as_slice()))
+                .then(|| codec_private.filter(|p| p.starts_with(b"OpusHead")))
+                .flatten()
+                .and_then(|head| head.get(10..12))
+                .map(|b| u16::from_le_bytes([b[0], b[1]]));
+            tracks.push(Track {
+                number,
+                channels,
+                default: flag_default,
+                pre_skip,
+                has_packets: false,
+                discard: None,
+            });
+        }
+    }
+    for (id, body) in children(segment) {
+        if id != CLUSTER {
+            continue;
+        }
+        for (cid, cbody) in children(body) {
+            match cid {
+                SIMPLE_BLOCK => {
+                    if let Some((track, _)) = block_track_and_samples(cbody) {
+                        if let Some(t) = tracks.iter_mut().find(|t| t.number == track) {
+                            t.has_packets = true;
+                        }
+                    }
+                }
+                BLOCK_GROUP => {
+                    let kids = children(cbody);
+                    let Some((_, block)) = kids.iter().find(|(id, _)| *id == BLOCK) else {
+                        continue;
+                    };
+                    let Some((track, samples)) = block_track_and_samples(block) else {
+                        continue;
+                    };
+                    let Some(t) = tracks.iter_mut().find(|t| t.number == track) else {
+                        continue;
+                    };
+                    t.has_packets = true;
+                    if let Some((_, pad)) = kids.iter().find(|(id, _)| *id == DISCARD_PADDING) {
+                        t.discard = Some((sint(pad), samples));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut best: Option<(u64, usize)> = None;
+    for (i, track) in tracks.iter().enumerate() {
+        let mut score = u64::from(track.channels);
+        if track.has_packets {
+            score += 100_000_000;
+        }
+        if track.default {
+            score += 5_000_000;
+        }
+        if score > 0 && best.is_none_or(|(best_score, _)| score > best_score) {
+            best = Some((score, i));
+        }
+    }
+    let (_, index) = best?;
+    let track = &tracks[index];
+    Some(WebmAudioTrack {
+        number: track.number,
+        pre_skip: track.pre_skip,
+        discard: track.discard,
+    })
 }
 
 /// Read one EBML variable-length integer. Returns (value, is_unknown_size, length). The ID form keeps its
@@ -5723,6 +6015,106 @@ mod ogg_opus_tests {
         vorbis.extend(vorbis_tracks);
         let vorbis_segment = ebml(&[0x18, 0x53, 0x80, 0x67], &vorbis);
         assert_eq!(webm_opus_head_pre_skip(&vorbis_segment), None);
+    }
+
+    #[test]
+    fn multiplexed_ogg_selects_most_channel_audio_stream_like_ffmpeg() {
+        fn page(granule: u64, serial: u32, bos: bool, body: &[u8]) -> Vec<u8> {
+            let mut p = Vec::new();
+            p.extend_from_slice(b"OggS");
+            p.push(0);
+            p.push(if bos { 2 } else { 0 });
+            p.extend_from_slice(&granule.to_le_bytes());
+            p.extend_from_slice(&serial.to_le_bytes());
+            p.extend_from_slice(&0u32.to_le_bytes());
+            p.extend_from_slice(&0u32.to_le_bytes());
+            p.push(1);
+            p.push(body.len() as u8);
+            p.extend_from_slice(body);
+            p
+        }
+        fn vorbis_head(channels: u8) -> Vec<u8> {
+            let mut h = b"\x01vorbis".to_vec();
+            h.extend_from_slice(&[0, 0, 0, 0]);
+            h.push(channels);
+            h
+        }
+        let mut data = page(0, 1, true, &vorbis_head(1));
+        data.extend(page(0, 2, true, &vorbis_head(2)));
+        data.extend(page(10, 1, false, b"mono data"));
+        data.extend(page(20, 2, false, b"stereo data"));
+        let selected = ogg_select_audio_stream(&data);
+        assert!(selected.starts_with(b"OggS"));
+        let serial = u32::from_le_bytes(selected[14..18].try_into().unwrap());
+        assert_eq!(serial, 2);
+        assert!(selected.windows(11).any(|w| w == b"stereo data"));
+        assert!(!selected.windows(9).any(|w| w == b"mono data"));
+    }
+
+    #[test]
+    fn webm_default_audio_track_follows_flag_default_and_channels() {
+        fn e(id: &[u8], body: &[u8]) -> Vec<u8> {
+            let mut out = id.to_vec();
+            if body.len() < 0x7f {
+                out.push(0x80 | body.len() as u8);
+            } else {
+                let len = body.len() as u16;
+                out.push(0x40 | (len >> 8) as u8);
+                out.push((len & 0xff) as u8);
+            }
+            out.extend_from_slice(body);
+            out
+        }
+        fn track(
+            number: u8,
+            channels: u8,
+            flag_default: Option<u8>,
+            opus_pre_skip: u16,
+        ) -> Vec<u8> {
+            let mut parts = vec![
+                e(&[0xd7], &[number]),
+                e(&[0x83], &[2]),
+                e(&[0x86], b"A_OPUS"),
+                e(&[0x63, 0xa2], &opus_head(opus_pre_skip)),
+                e(&[0xe1], &e(&[0x9f], &[channels])),
+            ];
+            if let Some(flag) = flag_default {
+                parts.push(e(&[0x88], &[flag]));
+            }
+            e(&[0xae], &parts.concat())
+        }
+        fn block(number: u8) -> Vec<u8> {
+            e(&[0xa3], &[0x80 | number, 0, 0, 0, 0xfc])
+        }
+        fn webm(entries: &[Vec<u8>], blocks: &[Vec<u8>]) -> Vec<u8> {
+            let tracks = e(&[0x16, 0x54, 0xae, 0x6b], &entries.concat());
+            let cluster = e(&[0x1f, 0x43, 0xb6, 0x75], &blocks.concat());
+            e(&[0x18, 0x53, 0x80, 0x67], &[tracks, cluster].concat())
+        }
+        // Mono first (FlagDefault 1) beats disabled stereo.
+        let mono_default = webm(
+            &[track(1, 1, Some(1), 100), track(2, 2, Some(0), 200)],
+            &[block(1), block(2)],
+        );
+        let picked = webm_default_audio_track(&mono_default).unwrap();
+        assert_eq!((picked.number, picked.pre_skip), (1, Some(100)));
+        // Both default -> stereo wins; neither default -> stereo wins; absent FlagDefault = 1.
+        let both = webm(
+            &[track(1, 1, Some(1), 0), track(2, 2, Some(1), 0)],
+            &[block(1), block(2)],
+        );
+        assert_eq!(webm_default_audio_track(&both).unwrap().number, 2);
+        let neither = webm(
+            &[track(1, 1, Some(0), 0), track(2, 2, Some(0), 0)],
+            &[block(1), block(2)],
+        );
+        assert_eq!(webm_default_audio_track(&neither).unwrap().number, 2);
+        // A track with no blocks loses to one with blocks despite more channels/default.
+        let empty = webm(
+            &[track(1, 1, None, 0), track(2, 2, Some(1), 0)],
+            &[block(1)],
+        );
+        assert_eq!(webm_default_audio_track(&empty).unwrap().number, 1);
     }
 
     #[test]

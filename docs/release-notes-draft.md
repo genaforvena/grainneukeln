@@ -152,6 +152,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   either order, equal channels with 44.1 vs 48 kHz, and disposition combinations; porter
   2026-12-22; tests `default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg`,
   `m4a_decodes_the_highest_channel_audio_track_and_its_edit_list`, `crates/gk-audio`).
+  Multi-track WebM/Matroska and multiplexed Ogg files now select their default audio track by
+  the same ffmpeg score (channels, packets, `FlagDefault` for Matroska; channels for Ogg), so a
+  two-track Opus WebM or multiplexed Vorbis/Opus Ogg decodes the stream ffmpeg 6.1.1 picks instead
+  of always the first audio track (tests
+  `webm_default_audio_track_follows_flag_default_and_channels`,
+  `multiplexed_ogg_selects_most_channel_audio_stream_like_ffmpeg`, `crates/gk-audio`).
   Stacked ID3v2 tags before MP3 start and tags before/between/after chained Ogg links decode like
   ffmpeg; an ID3v2 tag between MP3 frames remains a known difference in ffmpeg's resync frame
   loss (`docs/rust-port.md`).

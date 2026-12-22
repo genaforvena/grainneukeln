@@ -239,13 +239,24 @@ tolerances and version pins in them still hold.
   first or second beats disabled stereo, both enabled or neither enabled -> stereo, neither
   enabled with mono first -> stereo; porter 2026-12-22; tests
   `default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg`,
-  `m4a_decodes_the_highest_channel_audio_track_and_its_edit_list`), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
-  that track's CodecID is `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
+  `m4a_decodes_the_highest_channel_audio_track_and_its_edit_list`), webm/matroska by the OpusHead
+  pre-skip of the ffmpeg-selected audio track's CodecPrivate (only when that track's CodecID is
+  `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
   rounded to the nearest sample like ffmpeg's av_rescale_q, both read in gk-audio since the decoder and mkv reader do not apply them; applied to the last
-  BlockGroup's block as ffmpeg 6.1.1 does: a positive value trims from the block's end only when
+  BlockGroup's block of the selected track as ffmpeg 6.1.1 does: a positive value trims from the block's end only when
   it fits in the block's decoded Opus samples, a larger value is ignored, and a negative value
   trims |value| from the block's start clamped to the block; the block duration comes from the
   Opus TOC; porter 2026-12-22, test `webm_discard_padding_follows_ffmpeg_block_rules`),
+  multi-track WebM/Matroska: the audio track is selected by the same ffmpeg score
+  `channels + 100000000*(has blocks) + 5000000*(FlagDefault, default 1 when absent)`
+  (`webm_default_audio_track`; ties first), and symphonia is given that TrackNumber; checked
+  against ffmpeg 6.1.1 on two-track Opus WebM (mono+stereo either order, default on/off both
+  tracks; porter 2026-12-22; test `webm_default_audio_track_follows_flag_default_and_channels`),
+  multiplexed Ogg: among the BOS audio streams of a link (Vorbis/Opus headers), select
+  `channels + 100000000*(has data pages)` (ties first) and filter pages to that serial
+  (`ogg_select_audio_stream`); checked against ffmpeg 6.1.1 on multiplexed mono+stereo Vorbis
+  and Opus Ogg (ffmpeg's own single-link Vorbis 128-sample-per-channel delta is unchanged;
+  porter 2026-12-22; test `multiplexed_ogg_selects_most_channel_audio_stream_like_ffmpeg`),
   ogg Opus by the OpusHead
   pre-skip (only when the stream's first page starts with `OpusHead`) and the last Ogg granule
   position of the first logical stream (gk-audio, since symphonia's Ogg reader leaves both to the
