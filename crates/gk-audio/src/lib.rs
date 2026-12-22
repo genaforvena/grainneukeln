@@ -382,13 +382,15 @@ fn ima_adpcm_to_i16(
     let mut out = Vec::with_capacity(frames.checked_mul(channels)?);
     let mut pred = vec![0i32; channels];
     let mut idx = vec![0i32; channels];
-    let mut decode_block = |block: &[u8], samples: usize| -> Option<()> {
+    let mut decode_block = |block: &[u8], samples: usize| -> Result<(), ()> {
         for ch in 0..channels {
             let h = ch * 4;
-            pred[ch] = i16::from_le_bytes(block[h..h + 2].try_into().ok()?) as i32;
-            let i = block[h + 2] as i32;
+            pred[ch] = i16::from_le_bytes(block[h..h + 2].try_into().map_err(|_| ())?) as i32;
+            // ffmpeg's adpcm_ima_wav reads the step index as a 16-bit LE word (the u8 step
+            // plus the pad byte) and rejects anything above 88.
+            let i = u16::from_le_bytes([block[h + 2], block[h + 3]]) as i32;
             if i > 88 {
-                return None;
+                return Err(());
             }
             idx[ch] = i;
         }
@@ -404,7 +406,7 @@ fn ima_adpcm_to_i16(
             let take = (samples - s).min(8);
             for ch in 0..channels {
                 for j in 0..take {
-                    let byte = *payload.get(nib_at / 2)?;
+                    let byte = *payload.get(nib_at / 2).ok_or(())?;
                     let nibble = (if nib_at.is_multiple_of(2) {
                         byte & 0x0f
                     } else {
@@ -421,13 +423,24 @@ fn ima_adpcm_to_i16(
             }
             s += take;
         }
-        Some(())
+        Ok(())
     };
+    // ffmpeg stops at the first block with an invalid step index, keeps the samples of the
+    // complete blocks before it and ignores later blocks.
+    let mut stopped = false;
     for block in data[..full_blocks * block_align].chunks_exact(block_align) {
-        decode_block(block, samples_per_block)?;
+        if decode_block(block, samples_per_block).is_err() {
+            stopped = true;
+            break;
+        }
     }
-    if let Some(samples) = partial_samples {
-        decode_block(remainder, samples)?;
+    if !stopped {
+        if let Some(samples) = partial_samples {
+            let _ = decode_block(remainder, samples);
+        }
+    }
+    if out.is_empty() {
+        return None;
     }
     Some(out)
 }
@@ -4586,6 +4599,77 @@ mod odd_chunk_tests {
         }
         // A remainder shorter than the 4-byte mono header has no samples to decode.
         assert!(rebuild_wav(&make(1, 8, 9, &[0x64, 0x00, 5], &[])).is_none());
+    }
+
+    #[test]
+    fn ima_invalid_step_index_keeps_earlier_blocks_like_ffmpeg() {
+        let make = |channels: u16, block: u16, spb: u16, data: &[u8]| -> Vec<u8> {
+            let mut fmt = Vec::new();
+            fmt.extend_from_slice(&0x0011u16.to_le_bytes()); // WAVE_FORMAT_DVI_ADPCM
+            fmt.extend_from_slice(&channels.to_le_bytes());
+            fmt.extend_from_slice(&8000u32.to_le_bytes());
+            fmt.extend_from_slice(&8000u32.to_le_bytes());
+            fmt.extend_from_slice(&block.to_le_bytes());
+            fmt.extend_from_slice(&4u16.to_le_bytes());
+            fmt.extend_from_slice(&2u16.to_le_bytes());
+            fmt.extend_from_slice(&spb.to_le_bytes());
+            let mut body = b"WAVE".to_vec();
+            body.extend_from_slice(b"fmt ");
+            body.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+            body.extend_from_slice(&fmt);
+            body.extend_from_slice(b"data");
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+            let mut out = b"RIFF".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        let decode = |i: usize, bytes: &[u8]| -> Result<Vec<f32>, AudioError> {
+            let path = std::env::temp_dir().join(format!(
+                "gk-audio-ima-badstep-{i}-{}.wav",
+                std::process::id()
+            ));
+            std::fs::write(&path, bytes).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            a.map(|a| a.samples)
+        };
+        // ffmpeg 6.1.1 reads the step index as a 16-bit LE word (step byte plus pad byte) and
+        // errors above 88. It stops at that block, keeps the complete blocks decoded before it
+        // and ignores later ones. Case from probe19: two 4-byte mono blocks, the second with
+        // step bytes 0x70 0x2f (12144) -> ffmpeg writes the first block's single sample (100).
+        let two_blocks = make(1, 4, 1, &[0x64, 0, 5, 0, 0xc8, 0, 0x70, 0x2f]);
+        let got = decode(0, &two_blocks).expect("the first block is kept");
+        assert_eq!(got, vec![100.0 / 32768.0]);
+        // Three 8-byte mono blocks (9 samples each): an invalid second block keeps the nine
+        // samples of the first and stops before the third (ffmpeg output: 100 104 113 102 101
+        // 102 120 81 109).
+        let good = [0x64u8, 0, 5, 0, 0x31, 0x8c, 0x70, 0x2f];
+        let bad = [0xc8u8, 0, 0x70, 0, 0x11, 0x11, 0x11, 0x11];
+        let third = [0x2cu8, 0, 10, 0, 0x11, 0x22, 0x33, 0x44];
+        let mut mid = good.to_vec();
+        mid.extend_from_slice(&bad);
+        mid.extend_from_slice(&third);
+        let want: Vec<f32> = [100, 104, 113, 102, 101, 102, 120, 81, 109]
+            .iter()
+            .map(|&s| s as f32 / 32768.0)
+            .collect();
+        assert_eq!(
+            decode(1, &make(1, 8, 9, &mid)).expect("keeps block 1"),
+            want
+        );
+        // A bad first block decodes nothing; ffmpeg reports no frames.
+        let mut first = bad.to_vec();
+        first.extend_from_slice(&good);
+        first.extend_from_slice(&third);
+        assert!(decode(2, &make(1, 8, 9, &first)).is_err());
+        // The pad byte is the high half of the 16-bit step index: step 5 with pad 1 is 261.
+        let pad = [0x64u8, 0, 5, 1, 0x31, 0x8c, 0x70, 0x2f];
+        assert!(decode(3, &make(1, 8, 9, &pad)).is_err());
+        // A stereo block whose second channel has step 112 yields no samples either.
+        let stereo_bad = [0x64u8, 0, 5, 0, 0xc8, 0, 0x70, 0];
+        assert!(decode(4, &make(2, 8, 1, &stereo_bad)).is_err());
     }
 
     #[test]

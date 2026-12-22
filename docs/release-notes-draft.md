@@ -4,6 +4,22 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **IMA ADPCM with an invalid step index keeps earlier blocks like ffmpeg:** ffmpeg's
+  `adpcm_ima_wav` reads the block's step index as a 16-bit LE word (the step byte plus the pad
+  byte) and errors above 88; it stops at that block and keeps the complete blocks decoded before
+  it. A two-block mono file (`block_align` 4, second block step bytes `0x70 0x2f` = 12144) used to
+  make gk reject the whole file as unreadable; gk now keeps the first block's single sample like
+  ffmpeg (exit 0 there, refused here only when no block decodes), and a nonzero pad byte with an
+  otherwise valid step (5 with pad 1 = 261) now stops decoding like ffmpeg instead of being
+  ignored. `ima_adpcm_to_i16` in `crates/gk-audio/src/lib.rs`; test
+  `ima_invalid_step_index_keeps_earlier_blocks_like_ffmpeg`; docs/rust-port.md records it and the
+  remaining malformed-input differences.
+
+- **`stretch` moves the same grains, never adds or removes them:** `docs/language.md` and
+  `README.md` now say the placement sets the grain count and `stretch` only changes their spacing
+  and the output length (`seed 7 | euclid 2 8` gives 48 grains; adding `stretch 0.5` still gives
+  48, twice as long).
+
 - **An escaped trailing quote no longer looks like a closing quote:** `pat "x..x\"` and
   `mix "grid 1\"` end in an escaped quote, so the string is unclosed; they now say `has no closing
   quote` instead of blaming the backslash or reporting a bogus inner-grid error. `mix "grid 1\\"`
