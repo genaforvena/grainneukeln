@@ -98,7 +98,9 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   and the quoted argument of `mix` use this escaping, so `mix "grid 1 | mix \"pat bembe\""` stays one script
   and the inner mix is refused as a nested mix rather than split at the quote (f75c8c4). A quote escaped
   by an odd trailing backslash does not close the string: `pat "x..x\"` and `mix "grid 1\"` are reported
-  as having no closing quote, while `mix "grid 1\\"` is closed and its inner script is `grid 1\` (2026-12-22).
+  as having no closing quote, while `mix "grid 1\\"` is closed and its inner script is `grid 1\`. An
+  unescaped quote earlier closes the string too, so `pat "x..x"x"` and `mix "grid 1"x"` leave the final
+  quote opening a new string and are reported as having no closing quote (2026-12-22).
 - Inside a quoted slot string `#` is a hit, not a comment: `pat "x#x#"` is four hits, while
   `pat x..x # x..x` is the pattern `x..x` followed by a comment. Hits are `x X 1 # o`, rests
   `. - _ 0`; spaces, `|`, `,` and `;` are ignored there as bar or group separators, so

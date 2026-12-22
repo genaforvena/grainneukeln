@@ -542,18 +542,27 @@ fn unquote_word(word: &str) -> &str {
         .unwrap_or(word)
 }
 
-/// Whether a `"`-opened word ends in a real closing quote: an odd run of backslashes before the
-/// final `"` escapes it (`"grid 1\"` has no closing quote), an even run does not (`"grid 1\\"`).
+/// Whether a `"`-opened word's final `"` is its real closing quote: an odd run of backslashes
+/// before the final `"` escapes it (`"grid 1\"` has no closing quote), an even run does not
+/// (`"grid 1\\"`), and an unescaped `"` earlier closes the string so the final one opens a new
+/// one (`"grid 1"x"` has no closing quote).
 fn quoted_closed(word: &str) -> bool {
-    if word.len() < 2 || !word.starts_with('"') || !word.ends_with('"') {
+    let mut chars = word.chars();
+    if chars.next() != Some('"') {
         return false;
     }
-    let trailing = word[..word.len() - 1]
-        .chars()
-        .rev()
-        .take_while(|c| *c == '\\')
-        .count();
-    trailing % 2 == 0
+    let mut escaped = false;
+    let mut chars = chars.peekable();
+    while let Some(c) = chars.next() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            return chars.peek().is_none();
+        }
+    }
+    false
 }
 
 /// Whether a `pat` statement names a pattern that resolves (the same test `pat_grid` applies).
@@ -4558,6 +4567,14 @@ mod tests {
             "{:?}",
             backslash.notes
         );
+        // An unescaped quote closes the string early, so the final quote opens a new string:
+        // the pattern is unclosed, not a bad slot character for the stray inner quote.
+        let early = parse("grid 1 | pat \"x..x\"x\"");
+        assert!(
+            early.notes[0].contains("no closing quote"),
+            "{:?}",
+            early.notes
+        );
     }
 
     #[test]
@@ -4756,6 +4773,16 @@ mod tests {
             unclosed.notes
         );
         assert_eq!(evaluate(&unclosed, 500.0, 2000.0), grid);
+        // An unescaped quote closes the mix script early, so the final quote opens a new one:
+        // the script has no closing quote instead of an error inside `grid 1"x`.
+        let early = parse("grid 1 | mix \"grid 1\"x\"");
+        assert_eq!(early.notes.len(), 1, "{:?}", early.notes);
+        assert!(
+            early.notes[0].contains("the script has no closing quote"),
+            "{:?}",
+            early.notes
+        );
+        assert_eq!(evaluate(&early, 500.0, 2000.0), grid);
         // An escaped backslash before the closing quote keeps the mix closed; the inner grid
         // then names the stray backslash instead of claiming there is no closing quote.
         let backslash = parse("grid 1 | mix \"grid 1\\\\\"");

@@ -7,8 +7,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **An escaped trailing quote no longer looks like a closing quote:** `pat "x..x\"` and
   `mix "grid 1\"` end in an escaped quote, so the string is unclosed; they now say `has no closing
   quote` instead of blaming the backslash or reporting a bogus inner-grid error. `mix "grid 1\\"`
-  stays closed (inner `grid 1\`). `quoted_closed` in `crates/gk-lang/src/lib.rs`; tests in
-  `quoted_pat_slot_string_is_the_same_pattern_and_a_bad_one_gives_a_note` and
+  stays closed (inner `grid 1\`). The same check now catches an unescaped quote that closes the
+  string early: `pat "x..x"x"` and `mix "grid 1"x"` report `has no closing quote` instead of a stray
+  quote-slot error or an inner `grid 1"x` error. `quoted_closed` in `crates/gk-lang/src/lib.rs`;
+  tests in `quoted_pat_slot_string_is_the_same_pattern_and_a_bad_one_gives_a_note` and
   `mix_uses_the_enclosing_seed_and_refuses_nesting_and_bad_quotes`; docs/language.md says so.
 
 - **`gk lib --band 200 3000 foo` names the extra word as the band's:** with SOURCE and OUT already
