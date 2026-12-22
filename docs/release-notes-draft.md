@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **ADPCM WAV header rules match ffmpeg 6.1.1:** MS ADPCM and IMA ADPCM WAVs whose format chunk
+  is an even 14..22 bytes (no samples-per-block extension), whose wBitsPerSample is 8/defaulted,
+  whose samples-per-block field disagrees with the block align, or whose block align is 0 used
+  to be refused or decoded to a different length; gk now accepts the same headers, ignores the
+  IMA extension's samples-per-block like ffmpeg, and treats a zero block align as one block
+  (`adpcm_header_fields_follow_ffmpeg_rules`, `crates/gk-audio`).
 - **WebM DiscardPadding follows ffmpeg 6.1.1's block rules:** a positive padding larger than
   the last Opus block's decoded samples is ignored (gk used to trim it), and a negative padding
   trims from the block's start clamped to the block (gk used to ignore it). The block duration

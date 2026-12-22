@@ -1348,17 +1348,19 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     } else {
         &[]
     };
-    if fmt.len() < 14 {
+    // ffmpeg's WAV header parser accepts an even fmt size of at least 14 and rejects an odd
+    // one (a 14-byte WAVEFORMAT omits bits, which default to 8).
+    if fmt.len() < 14 || fmt.len() % 2 == 1 {
         return None;
     }
     let mut tag = u16::from_le_bytes(fmt[0..2].try_into().ok()?);
     let channels = u16::from_le_bytes(fmt[2..4].try_into().ok()?) as usize;
     let rate = u32::from_le_bytes(fmt[4..8].try_into().ok()?);
-    let block_align = u16::from_le_bytes(fmt[12..14].try_into().ok()?) as usize;
-    let bits = match fmt.len() {
-        14 => 8, // plain WAVEFORMAT: ffmpeg defaults the missing bits to 8
-        15 => fmt[14] as usize,
-        _ => u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize,
+    let mut block_align = u16::from_le_bytes(fmt[12..14].try_into().ok()?) as usize;
+    let bits = if fmt.len() == 14 {
+        8 // plain WAVEFORMAT: ffmpeg defaults the missing bits to 8
+    } else {
+        u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize
     };
     // ffmpeg 6.1.1 selects a WAVE_FORMATEXTENSIBLE codec from wValidBitsPerSample when it
     // is non-zero (ignoring wBitsPerSample); plain formats use wBitsPerSample.
@@ -1384,8 +1386,13 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     let (out_tag, out_bits, data): (u16, usize, Vec<u8>) = if tag == 0x0002 {
         // MS ADPCM (WAVE_FORMAT_ADPCM): 4-bit samples in fixed-size blocks, 7 header bytes per
         // channel (predictor, delta, sample1, sample2), then nibbles. Expanded to 16-bit PCM as
-        // ffmpeg decodes it, including a trailing partial block of at least the header.
-        if bits != 4 || block_align == 0 {
+        // ffmpeg decodes it, including a trailing partial block of at least the header. ffmpeg
+        // selects the codec from the tag alone and ignores wBitsPerSample; a zero block align
+        // makes the whole data chunk one block.
+        if block_align == 0 {
+            block_align = data.len();
+        }
+        if block_align == 0 {
             return None;
         }
         let pcm = ms_adpcm_to_i16(data, channels, block_align)?;
@@ -1398,19 +1405,19 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         // IMA ADPCM (WAVE_FORMAT_DVI_ADPCM): 4-bit samples in fixed-size blocks, 4-byte
         // per-channel header (i16 predictor, u8 step index, pad), then nibbles low-first in
         // 8-nibble runs alternating channels. Expanded to 16-bit PCM, as ffmpeg decodes it,
-        // including a trailing partial block of at least the header.
-        if bits != 4 || fmt.len() < 20 || block_align < 4 * channels {
+        // including a trailing partial block of at least the header. ffmpeg computes the
+        // samples per block from block align and channel count (ignoring the fmt extension's
+        // samples-per-block field); a zero block align makes the data chunk one block.
+        if !matches!(bits, 0 | 4) {
             return None;
         }
-        let spb = u16::from_le_bytes(fmt[18..20].try_into().ok()?) as usize;
-        let spb = if spb == 0 {
-            2 * (block_align - 4 * channels) / channels + 1
-        } else {
-            spb
-        };
-        if spb == 0 {
+        if block_align == 0 {
+            block_align = data.len();
+        }
+        if block_align < 4 * channels {
             return None;
         }
+        let spb = 2 * (block_align - 4 * channels) / channels + 1;
         let pcm = ima_adpcm_to_i16(data, channels, block_align, spb)?;
         let mut out = Vec::with_capacity(pcm.len() * 2);
         for s in pcm {
@@ -4149,6 +4156,104 @@ mod odd_chunk_tests {
         }
         // A remainder shorter than the 4-byte mono header has no samples to decode.
         assert!(rebuild_wav(&make(1, 8, 9, &[0x64, 0x00, 5], &[])).is_none());
+    }
+
+    #[test]
+    fn adpcm_header_fields_follow_ffmpeg_rules() {
+        fn wav(fmt: &[u8], data: &[u8]) -> Vec<u8> {
+            let mut body = b"WAVE".to_vec();
+            body.extend_from_slice(b"fmt ");
+            body.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+            body.extend_from_slice(fmt);
+            if fmt.len() % 2 == 1 {
+                body.push(0);
+            }
+            body.extend_from_slice(b"data");
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+            let mut out = b"RIFF".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&body);
+            out
+        }
+        fn fmt(tag: u16, ch: u16, block: u16, bits: u16) -> Vec<u8> {
+            let mut v = Vec::new();
+            v.extend_from_slice(&tag.to_le_bytes());
+            v.extend_from_slice(&ch.to_le_bytes());
+            v.extend_from_slice(&8000u32.to_le_bytes());
+            v.extend_from_slice(&8000u32.to_le_bytes());
+            v.extend_from_slice(&block.to_le_bytes());
+            v.extend_from_slice(&bits.to_le_bytes());
+            v
+        }
+        fn decode(bytes: &[u8]) -> Result<Audio, AudioError> {
+            let path = std::env::temp_dir().join(format!(
+                "gk-audio-adpcm-header-{}-{}.wav",
+                std::process::id(),
+                bytes.as_ptr() as usize
+            ));
+            std::fs::write(&path, bytes).expect("write the test WAV");
+            let out = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            out
+        }
+        let ms_block = [0u8, 16, 0, 0, 0, 0, 0, 0x11];
+        // ffmpeg selects MS ADPCM from the format tag alone, ignoring wBitsPerSample (8 and a
+        // 14-byte WAVEFORMAT whose bits default to 8 both decode) and a zero block align makes
+        // the whole chunk one block.
+        for (bits, block, fmt_len) in [(8, 8, None), (4, 0, None), (4, 8, Some(14))] {
+            let mut f = fmt(2, 1, block, bits);
+            if let Some(n) = fmt_len {
+                f.truncate(n);
+            }
+            let a = decode(&wav(&f, &ms_block)).expect("MS ADPCM decodes");
+            let want: Vec<f32> = [0, 0, 16, 32].iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(
+                a.samples, want,
+                "MS fmt len {:?} bits {bits} block {block}",
+                fmt_len
+            );
+        }
+        // MS ADPCM with a zero block align: one 13-byte block decodes 14 samples.
+        let ms_b = fmt(2, 1, 0, 4);
+        let block13 = [
+            0u8, 16, 0, 100, 0, 0xce, 0xff, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+        ];
+        let a = decode(&wav(&ms_b, &block13)).expect("MS zero block align decodes");
+        assert_eq!(a.samples.len(), 14);
+        assert_eq!(a.samples[0], -50.0 / 32768.0);
+        assert_eq!(a.samples[1], 100.0 / 32768.0);
+        assert_eq!(a.samples[2], 116.0 / 32768.0);
+        // IMA ADPCM accepts a 16-byte fmt (no samplesPerBlock extension), derives samples per
+        // block from block align, and ignores a wrong samplesPerBlock field (ffmpeg does).
+        let ima_block = [0x64u8, 0, 5, 0, 0x31, 0x8c, 0x70, 0x2f];
+        let want: Vec<f32> = [100, 104, 113, 102, 101, 102, 120, 81, 109]
+            .iter()
+            .map(|&s| s as f32 / 32768.0)
+            .collect();
+        for (block, fmt_extra) in [
+            (8u16, Vec::new()),
+            (0, Vec::new()),
+            (16, [2u8, 0, 5, 0].to_vec()),
+        ] {
+            let mut f = fmt(0x11, 1, block, 4);
+            f.extend_from_slice(&fmt_extra);
+            let mut data = ima_block.to_vec();
+            if block == 16 {
+                data.resize(16, 0);
+                data.extend_from_slice(&[0u8; 16]);
+            }
+            let a = decode(&wav(&f, &data)).expect("IMA ADPCM decodes");
+            if block == 16 {
+                assert_eq!(a.samples.len(), 50, "ignored samplesPerBlock field");
+            } else {
+                assert_eq!(a.samples, want, "IMA block {block}");
+            }
+        }
+        // An odd fmt chunk size is rejected like ffmpeg.
+        let mut odd = fmt(2, 1, 8, 8);
+        odd.push(0);
+        assert!(decode(&wav(&odd, &ms_block)).is_err());
     }
 
     #[test]

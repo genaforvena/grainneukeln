@@ -299,7 +299,12 @@ tolerances and version pins in them still hold.
   remainder is at least the codec header (IMA: header sample plus complete 8-sample groups of
   4*channels payload bytes, leftover bytes ignored; MS: header samples plus every available
   payload byte); a remainder shorter than the header is dropped (porter 2026-12-18, oracle review
-  of 9698240). A WAV header declaring 0 Hz or 0
+  of 9698240). Their header handling follows ffmpeg too (porter 2026-12-22, test
+  `adpcm_header_fields_follow_ffmpeg_rules`): an odd fmt chunk size is refused and an even one of
+  at least 14 bytes accepted (a 14-byte fmt defaults wBitsPerSample to 8); MS ADPCM ignores
+  wBitsPerSample, and IMA ADPCM accepts 0 or 4 bits and ignores the fmt extension's
+  samples-per-block field, deriving samples per block from block align and channels; a zero block
+  align makes the data chunk one block for both codecs. A WAV header declaring 0 Hz or 0
   channels is refused as unreadable (`AudioError::Decode`), matching soundfile and ffmpeg; before
   the guard a 0 Hz WAV reached `analyse`, divided by zero, and aborted on an unbounded grid
   allocation (porter 2026-12-18).
