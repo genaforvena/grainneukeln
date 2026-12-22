@@ -503,7 +503,7 @@ Raw automixes are routinely near-inaudible, so **every** export is loudness-norm
 
 ```
 gain = target_dbfs - seg.dBFS                    # bring RMS to target
-gain = min(gain, peak_dbfs - seg.max_dBFS)       # but never exceed the true-peak ceiling
+gain = min(gain, peak_dbfs - seg.max_dBFS)       # but never exceed the sample-peak ceiling
 ```
 
 Targets are env-tunable: `GRAINNEUKELN_TARGET_DBFS` (RMS, default **−16.0**) and
