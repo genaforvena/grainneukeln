@@ -574,21 +574,30 @@ fn ms_adpcm_to_i16(data: &[u8], channels: usize, block_align: usize) -> Option<V
     Some(out)
 }
 
-/// 80-bit IEEE 754 extended sample rate from an AIFF `COMM` chunk, rounded to the nearest Hz
-/// (ffmpeg reads it the same way). `None` for zero, negative, NaN or out-of-range values.
+/// 80-bit IEEE 754 extended sample rate from an AIFF `COMM` chunk, converted with ffmpeg
+/// 6.1.1's exact integer arithmetic (`aiffdec.c`): `exp = raw16 - 16383 - 63`, round half up on
+/// the 64-bit mantissa with wrapping 64-bit add (so e.g. 1.5 rounds through an overflow to 0 and
+/// is refused), then truncate to a positive signed 32-bit sample rate (2^31..=2^32 refused,
+/// values above can wrap back positive). `None` for zero, negative or out-of-range rates.
 fn extended80_to_u32(bytes: &[u8]) -> Option<u32> {
-    let sign = bytes[0] & 0x80 != 0;
-    let exp = (u16::from_be_bytes([bytes[0], bytes[1]]) & 0x7fff) as i32;
+    let raw_exp = u16::from_be_bytes([bytes[0], bytes[1]]) as i32;
+    let exp = raw_exp - 16383 - 63;
     let mant = u64::from_be_bytes(bytes[2..10].try_into().ok()?);
-    if sign || exp == 0 || exp == 0x7fff || mant == 0 {
+    if !(-63..=63).contains(&exp) {
         return None;
     }
-    let value = (mant as f64) * 2f64.powi(exp - 16383 - 63);
-    let rounded = value.round();
-    if !(1.0..=u32::MAX as f64).contains(&rounded) {
-        return None;
+    let value = if exp >= 0 {
+        mant << exp as u32
+    } else {
+        let shift = (-exp) as u32;
+        mant.wrapping_add(1u64 << (shift - 1)) >> shift
+    };
+    let rate = value as i32;
+    if rate <= 0 {
+        None
+    } else {
+        Some(rate as u32)
     }
-    Some(rounded as u32)
 }
 
 /// Signed integer PCM bytes to f32, interleaved, scaled by 2^(bits-1). AIFF stores a sample in
@@ -600,7 +609,9 @@ fn aiff_pcm_to_f32(
     bits: u16,
     big_endian: bool,
 ) -> Result<Vec<f32>, AudioError> {
-    if bits == 0 || bits > 32 {
+    // ffmpeg maps a declared width <= 8 bits (including 0) to PCM_S8, an 8-bit container.
+    let bits = bits.max(8);
+    if bits > 32 {
         return Err(AudioError::Unsupported(format!(
             "unsupported AIFF sample width: {bits} bits"
         )));
@@ -626,10 +637,14 @@ fn aiff_pcm_to_f32(
 
 /// Decode an AIFF or AIFC file (big-endian IFF chunks): `COMM` (channels, bits, 80-bit
 /// sample rate, and for AIFC the compression type) plus `SSND` (offset, block size, samples).
-/// The SSND data length decides the frame count; COMM's frame field is ignored like ffmpeg and
-/// libsndfile. Integer PCM of 1..=32 bits is stored MSB-justified in ceil(bits/8) bytes.
-/// Uncompressed PCM (`NONE`, `twos`, `sowt`, `in24`, `in32`), unsigned 8-bit `raw `, `fl32`/`fl64`
-/// floats and G.711 μ-law/A-law are accepted; other compression types are `Unsupported`.
+/// Follows ffmpeg 6.1.1's `aiff_read_header`: the FORM size bounds the chunk walk (at least 4),
+/// reads past the physical end are zero-filled, a COMM declaring fewer than 18 bytes is invalid,
+/// an AIFC COMM with no 4CC (or a non-AIFF-C FVER version) is bits-based PCM, the SSND length and
+/// offset decide the frame count (COMM's frame field is ignored), and a file with a valid COMM but
+/// no usable SSND data decodes as zero frames. Integer PCM widths 0..=32 bits use the
+/// ceil(bits/8)-byte MSB-justified container, except the fixed-width AIFC tags `sowt` (16-bit LE),
+/// `in24` (24-bit BE), `in32` (32-bit BE), `raw ` (8-bit unsigned), `fl32`/`fl64` and G.711
+/// μ-law/A-law. Other compression types are `Unsupported`.
 pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     let not_aiff = || {
         AudioError::Decode(
@@ -647,41 +662,95 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         b"AIFC" => true,
         _ => return Err(not_aiff()),
     };
-    let be_u16 = |at: usize| u16::from_be_bytes([bytes[at], bytes[at + 1]]);
     let be_u32 = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
-    let (mut channels, mut bits, mut rate, mut compression) = (0u16, 0u16, 0u32, *b"NONE");
-    let (mut ssnd_start, mut ssnd_end) = (None, None);
+    let form_size = be_u32(4);
+    // ffmpeg's probe refuses a FORM size below 4 (the container type alone).
+    if form_size < 4 {
+        return Err(not_aiff());
+    }
+    const AIFF_C_VERSION1: u32 = 0xA2805140;
+    let mut remaining = form_size as i64 - 4;
+    // ffmpeg keeps AIFF_C_VERSION1 for AIFC files unless an FVER chunk says otherwise; a
+    // non-AIFF-C version makes get_aiff_header ignore the compression tag (bits-based PCM).
+    let mut version = if aifc { AIFF_C_VERSION1 } else { 0 };
+    let (mut comm_ok, mut channels, mut bits, mut rate) = (false, 0u16, 0u16, 0u32);
+    let mut compression = *b"none";
+    let mut ssnd: Option<(i64, i64)> = None;
     let mut at = 12usize;
-    while at + 8 <= bytes.len() {
-        let id = &bytes[at..at + 4];
-        let size = be_u32(at + 4) as usize;
-        let body = at + 8;
-        if id == b"COMM" {
-            if body + 18 > bytes.len() || (aifc && body + 22 > bytes.len()) {
-                return Err(not_aiff());
+    while remaining > 0 {
+        if at + 8 > bytes.len() {
+            // ffmpeg's get_tag hits EOF here; it keeps the sound it has only when SSND was
+            // already seen and COMM supplied a block align, otherwise the file is unreadable.
+            if ssnd.is_some() && comm_ok {
+                break;
             }
-            channels = be_u16(body);
-            bits = be_u16(body + 6);
-            rate = extended80_to_u32(&bytes[body + 8..body + 18]).ok_or_else(|| {
-                AudioError::Decode(
-                    "not a readable AIFF file: the sample rate is invalid".to_string(),
-                )
-            })?;
-            if aifc {
-                compression = bytes[body + 18..body + 22].try_into().unwrap();
-            }
-        } else if id == b"SSND" && body + 8 <= bytes.len() {
-            let offset = be_u32(body) as usize;
-            // A cut file still decodes the whole frames present, like the WAV path.
-            let end = body.saturating_add(size).min(bytes.len());
-            let start = body.saturating_add(8).saturating_add(offset);
-            if start <= end {
-                ssnd_start = Some(start);
-                ssnd_end = Some(end);
-            }
+            return Err(not_aiff());
         }
-        // Chunks are padded to an even length. Stop on a size that cannot fit.
-        let next = body.saturating_add(size).saturating_add(size & 1);
+        let id = &bytes[at..at + 4];
+        let size = be_u32(at + 4);
+        let body = at + 8;
+        remaining -= 8 + size as i64;
+        match id {
+            b"COMM" => {
+                // ffmpeg rounds an odd COMM size up before its minimum-size check.
+                let size_eff = size as u64 + (size as u64 & 1);
+                if size_eff < 18 {
+                    return Err(not_aiff());
+                }
+                // avio_rb* zero-fills past the physical end of the file.
+                let mut buf = [0u8; 22];
+                let avail = bytes.len().saturating_sub(body).min(buf.len());
+                buf[..avail].copy_from_slice(&bytes[body..body + avail]);
+                channels = u16::from_be_bytes([buf[0], buf[1]]);
+                bits = u16::from_be_bytes([buf[6], buf[7]]);
+                rate = extended80_to_u32(&buf[8..18]).ok_or_else(|| {
+                    AudioError::Decode(
+                        "not a readable AIFF file: the sample rate is invalid".to_string(),
+                    )
+                })?;
+                // Only an AIFF-C v1 COMM of at least 22 bytes carries a compression tag; a
+                // shorter one falls back to bits-based PCM like plain AIFF. ffmpeg's codec-tag
+                // lookup is ASCII case-insensitive, so fold the tag to lower case.
+                compression = if size_eff >= 22 && version == AIFF_C_VERSION1 {
+                    let mut tag: [u8; 4] = buf[18..22].try_into().unwrap();
+                    tag.make_ascii_lowercase();
+                    tag
+                } else {
+                    *b"none"
+                };
+                comm_ok = true;
+                if ssnd.is_some() {
+                    break;
+                }
+            }
+            b"FVER" => {
+                let mut buf = [0u8; 4];
+                let avail = bytes.len().saturating_sub(body).min(4);
+                buf[..avail].copy_from_slice(&bytes[body..body + avail]);
+                version = u32::from_be_bytes(buf);
+            }
+            b"SSND" => {
+                // ffmpeg rejects an SSND chunk smaller than its 8-byte offset/blocksize header.
+                if size < 8 {
+                    return Err(not_aiff());
+                }
+                let mut buf = [0u8; 8];
+                let avail = bytes.len().saturating_sub(body).min(8);
+                buf[..avail].copy_from_slice(&bytes[body..body + avail]);
+                let offset = u32::from_be_bytes(buf[0..4].try_into().unwrap()) as i64;
+                let end = body as i64 + size as i64;
+                let start = body as i64 + 8 + offset;
+                ssnd = Some((start, end));
+            }
+            _ => {}
+        }
+        // Chunks are padded to an even length. Stop on a size that cannot advance.
+        let next = body
+            .saturating_add(size as usize)
+            .saturating_add((size as usize) & 1);
+        if size & 1 != 0 {
+            remaining -= 1;
+        }
         if next <= at {
             break;
         }
@@ -692,33 +761,56 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
             "not a readable AIFF file: the header declares 0 Hz or 0 channels".to_string(),
         ));
     }
-    let (start, end) = match (ssnd_start, ssnd_end) {
-        (Some(s), Some(e)) => (s, e),
-        _ => {
-            return Err(AudioError::Decode(
-                "not a readable AIFF file: the SSND audio chunk is missing".to_string(),
-            ))
-        }
+    if !comm_ok {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: the SSND audio chunk is missing".to_string(),
+        ));
+    }
+    let (start, end) = ssnd.unwrap_or((0, 0));
+    let audio: &[u8] = if start >= end || start >= bytes.len() as i64 {
+        &[]
+    } else {
+        let s = start as usize;
+        let e = end.min(bytes.len() as i64) as usize;
+        &bytes[s..e.max(s)]
     };
-    let audio = &bytes[start..end];
     let channels_usize = channels as usize;
-    let is_float = matches!(&compression, b"fl32" | b"FL32" | b"fl64" | b"FL64");
-    let is_companded = matches!(&compression, b"ulaw" | b"ULAW" | b"alaw" | b"ALAW");
-    let is_unsigned8 = matches!(&compression, b"raw " | b"RAW ");
+    let is_float = matches!(&compression, b"fl32" | b"fl64");
+    let is_companded = matches!(&compression, b"ulaw" | b"alaw");
+    let is_unsigned8 = matches!(&compression, b"raw ");
+    let is_bits_based = matches!(&compression, b"none" | b"twos");
+    if !(is_float
+        || is_companded
+        || is_unsigned8
+        || is_bits_based
+        || matches!(&compression, b"sowt" | b"in24" | b"in32"))
+    {
+        return Err(AudioError::Unsupported(format!(
+            "unsupported AIFF compression '{}'",
+            String::from_utf8_lossy(&compression)
+        )));
+    }
     let width = if is_float {
         match &compression {
-            b"fl32" | b"FL32" => 4,
+            b"fl32" => 4,
             _ => 8,
         }
     } else if is_companded || is_unsigned8 {
         1
+    } else if matches!(&compression, b"sowt") {
+        2
+    } else if matches!(&compression, b"in24") {
+        3
+    } else if matches!(&compression, b"in32") {
+        4
     } else {
-        if bits == 0 || bits > 32 {
+        let coded = bits.max(8);
+        if coded > 32 {
             return Err(AudioError::Unsupported(format!(
                 "unsupported AIFF sample width: {bits} bits"
             )));
         }
-        (bits as usize).div_ceil(8)
+        (coded as usize).div_ceil(8)
     };
     let frame_bytes = channels_usize.saturating_mul(width);
     if frame_bytes == 0 {
@@ -727,6 +819,14 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     // The SSND chunk length decides the frame count, not COMM's frame field (a stale smaller
     // COMM count does not truncate: ffmpeg and libsndfile both decode the whole SSND data).
     let frames = audio.len() / frame_bytes;
+    // ffmpeg's PCM decoder errors when its first packet is shorter than one frame (a single
+    // stray byte with a stereo 8-bit or mono 16-bit frame); leftover after complete frames is
+    // dropped like other containers.
+    if frames == 0 && !audio.is_empty() {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: the audio data is shorter than one frame".to_string(),
+        ));
+    }
     let count = frames.saturating_mul(channels_usize);
     let samples = if is_float {
         let mut out = Vec::with_capacity(count);
@@ -741,7 +841,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         }
         out
     } else if is_companded {
-        let expand = if matches!(&compression, b"ulaw" | b"ULAW") {
+        let expand = if &compression == b"ulaw" {
             mulaw_to_i16
         } else {
             alaw_to_i16
@@ -758,15 +858,14 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
             .take(count)
             .map(|&b| (b as f32 - 128.0) / 128.0)
             .collect()
-    } else if &compression == b"sowt" {
-        aiff_pcm_to_f32(audio, count, bits, false)?
-    } else if matches!(&compression, b"NONE" | b"twos" | b"in24" | b"in32") {
-        aiff_pcm_to_f32(audio, count, bits, true)?
+    } else if matches!(&compression, b"sowt") {
+        aiff_pcm_to_f32(audio, count, 16, false)?
+    } else if matches!(&compression, b"in24") {
+        aiff_pcm_to_f32(audio, count, 24, true)?
+    } else if matches!(&compression, b"in32") {
+        aiff_pcm_to_f32(audio, count, 32, true)?
     } else {
-        return Err(AudioError::Unsupported(format!(
-            "unsupported AIFF compression '{}'",
-            String::from_utf8_lossy(&compression)
-        )));
+        aiff_pcm_to_f32(audio, count, bits, true)?
     };
     Ok(Audio {
         samples,
@@ -5140,6 +5239,116 @@ mod aiff_tests {
         // Missing SSND chunk.
         bytes.truncate(12 + 8 + 18);
         assert!(decode_aiff(&bytes).is_err());
+    }
+
+    #[test]
+    fn aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation() {
+        let ext = |exp: u16, mant: u64| {
+            let mut b = [0u8; 10];
+            b[..2].copy_from_slice(&exp.to_be_bytes());
+            b[2..].copy_from_slice(&mant.to_be_bytes());
+            b
+        };
+        // 2.5 rounds half up to 3.
+        assert_eq!(
+            extended80_to_u32(&ext(16384, 0xa000_0000_0000_0000)),
+            Some(3)
+        );
+        // 1.5 wraps in ffmpeg's 64-bit round-half-up add, becoming 0 and refused.
+        assert_eq!(extended80_to_u32(&ext(16383, 0xc000_0000_0000_0000)), None);
+        // Below 1.0 the exponent is below ffmpeg's minimum.
+        assert_eq!(extended80_to_u32(&ext(16382, 0x8000_0000_0000_0000)), None);
+        // 2^31 does not fit a positive 32-bit rate; 2^32 + 2^17 truncates to 2^17.
+        assert_eq!(extended80_to_u32(&ext(16414, 0x8000_0000_0000_0000)), None);
+        assert_eq!(
+            extended80_to_u32(&ext(16415, 0x8001_0000_0000_0000)),
+            Some(131072)
+        );
+    }
+
+    #[test]
+    fn aiff_fixed_width_tags_and_zero_bits_match_ffmpeg() {
+        // Declared width 0 selects ffmpeg's PCM_S8: one signed byte per sample, /128.
+        let bytes = aiff(false, 1, 3, 0, 8000, None, &[0x03, 0xe8, 0x30], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.samples, vec![3.0 / 128.0, -24.0 / 128.0, 48.0 / 128.0]);
+        // AIFC sowt is fixed 16-bit LE; in24/in32 are fixed 24/32-bit BE, whatever COMM says.
+        let sowt: Vec<u8> = [1000i16, -2000]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        for bits in [0u16, 8, 24] {
+            let bytes = aiff(true, 1, 2, bits, 8000, Some(b"sowt"), &sowt, &[]);
+            assert_eq!(
+                decode_aiff(&bytes).unwrap().samples,
+                vec![1000.0 / 32768.0, -2000.0 / 32768.0]
+            );
+        }
+        let in24 = [0x12u8, 0x34, 0x56, 0xab, 0xcd, 0xef];
+        let bytes = aiff(true, 1, 2, 8, 8000, Some(b"in24"), &in24, &[]);
+        assert_eq!(
+            decode_aiff(&bytes).unwrap().samples,
+            vec![0x123456 as f32 / 8388608.0, -0x543211 as f32 / 8388608.0]
+        );
+        let in32: Vec<u8> = [12345678i32, -87654321]
+            .iter()
+            .flat_map(|s| s.to_be_bytes())
+            .collect();
+        let bytes = aiff(true, 1, 2, 0, 8000, Some(b"in32"), &in32, &[]);
+        assert_eq!(
+            decode_aiff(&bytes).unwrap().samples,
+            vec![12345678.0 / 2147483648.0, -87654321.0 / 2147483648.0]
+        );
+        // Compression tags are case-insensitive like ffmpeg's codec table.
+        let bytes = aiff(true, 1, 2, 0, 8000, Some(b"SOWT"), &sowt, &[]);
+        assert_eq!(
+            decode_aiff(&bytes).unwrap().samples,
+            vec![1000.0 / 32768.0, -2000.0 / 32768.0]
+        );
+    }
+
+    #[test]
+    fn aiff_form_size_missing_data_and_short_frames_match_ffmpeg() {
+        let pcm = [0u8; 4];
+        let bytes = aiff(false, 1, 2, 16, 8000, None, &pcm, &[]);
+        // FORM size below 4 is refused by ffmpeg's probe.
+        let mut bad = bytes.clone();
+        bad[4..8].copy_from_slice(&0u32.to_be_bytes());
+        assert!(decode_aiff(&bad).is_err());
+        // COMM with an exact FORM size and no SSND decodes zero frames.
+        let mut comm_only = bytes.clone();
+        comm_only.truncate(12 + 8 + 18);
+        comm_only[4..8].copy_from_slice(&(4u32 + 8 + 18).to_be_bytes());
+        assert_eq!(decode_aiff(&comm_only).unwrap().frames(), 0);
+        // SSND offset past its data end also decodes zero frames.
+        let mut offset = bytes.clone();
+        offset[12 + 26 + 8..12 + 26 + 12].copy_from_slice(&99u32.to_be_bytes());
+        assert_eq!(decode_aiff(&offset).unwrap().frames(), 0);
+        // A single stray byte (shorter than a frame) is a decode error.
+        let short = aiff(false, 1, 1, 16, 8000, None, &[0u8], &[]);
+        assert!(decode_aiff(&short).is_err());
+        // An AIFC COMM with no room for a compression tag behaves as plain bits-based AIFF.
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&1u16.to_be_bytes());
+        comm.extend_from_slice(&2u32.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes());
+        comm.extend_from_slice(&ext80(8000));
+        let mut ssnd = Vec::new();
+        ssnd.extend_from_slice(&0u32.to_be_bytes());
+        ssnd.extend_from_slice(&0u32.to_be_bytes());
+        ssnd.extend_from_slice(&[0x03, 0xe8, 0xf8, 0x30]);
+        let mut body = Vec::new();
+        body.extend_from_slice(b"AIFC");
+        body.extend_from_slice(&chunk(b"COMM", &comm));
+        body.extend_from_slice(&chunk(b"SSND", &ssnd));
+        let mut aifc = Vec::new();
+        aifc.extend_from_slice(b"FORM");
+        aifc.extend_from_slice(&((4 + body.len()) as u32).to_be_bytes());
+        aifc.extend_from_slice(&body);
+        assert_eq!(
+            decode_aiff(&aifc).unwrap().samples,
+            vec![1000.0 / 32768.0, -2000.0 / 32768.0]
+        );
     }
 
     #[test]

@@ -298,14 +298,23 @@ tolerances and version pins in them still hold.
   channels is refused as unreadable (`AudioError::Decode`), matching soundfile and ffmpeg; before
   the guard a 0 Hz WAV reached `analyse`, divided by zero, and aborted on an unbounded grid
   allocation (porter 2026-12-18).
-  AIFF/AIFC decode (`decode_aiff`) takes the frame count from the SSND chunk length, not the COMM
-  frame field (a smaller stale COMM count does not truncate, as ffmpeg and libsndfile read), and
-  decodes integer widths 1..=32 bits as their ceil(bits/8)-byte MSB-justified container (a 12-bit
-  sample reads like the signed 16-bit value in its two bytes); AIFC `NONE`, `twos`, `sowt`, `in24`,
-  `in32`, `fl32`/`fl64`, `raw `, `ulaw` and `alaw` are accepted, `ima4` is unsupported. Checked on
-  patched variants against ffmpeg 6.1.1 and local libsndfile 1.0.37 (porter 2026-12-22, tests
-  `aiff_frame_count_comes_from_ssnd_not_a_smaller_comm_field` and
-  `aiff_non_byte_width_samples_decode_msb_justified`).
+  AIFF/AIFC decode (`decode_aiff`) follows ffmpeg 6.1.1's `aiff_read_header`: the FORM size
+  (at least 4) bounds the chunk walk, reads past the physical end are zero-filled, an SSND chunk
+  under 8 bytes is invalid, and a valid COMM with no usable SSND data decodes zero frames. Frame
+  count comes from the SSND length and offset, not the COMM frame field (a smaller stale COMM
+  count does not truncate), and the 80-bit rate uses ffmpeg's 64-bit wrapping round-half-up then
+  positive 32-bit truncation (1.5 and rates at or above 2^31 are refused, 2^32+2^17 wraps to
+  2^17); a single stray byte shorter than a frame is a decode error. Integer widths 0..=32 bits
+  (0 maps to 8-bit PCM_S8) use the ceil(bits/8)-byte MSB-justified container (12-bit reads like
+  the signed 16-bit value in its bytes); AIFC tags are ASCII case-insensitive: `none`/`twos` are
+  bits-based PCM, `sowt` is fixed 16-bit LE, `in24`/`in32` fixed 24/32-bit BE, `raw ` fixed
+  8-bit unsigned, `fl32`/`fl64` float and `ulaw`/`alaw` G.711 regardless of the declared COMM
+  width; AIFC COMM under 22 bytes or a non-AIFF-C FVER version falls back to bits-based BE PCM.
+  `ima4` and other codecs (e.g. `ADP4` ADPCM) are unsupported. Checked on patched variants
+  against ffmpeg 6.1.1 and local libsndfile 1.0.37 (porter 2026-12-22, tests
+  `aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation`,
+  `aiff_fixed_width_tags_and_zero_bits_match_ffmpeg`,
+  `aiff_form_size_missing_data_and_short_frames_match_ffmpeg`).
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and
