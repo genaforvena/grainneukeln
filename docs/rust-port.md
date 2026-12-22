@@ -83,7 +83,7 @@ One Python side effect is part of the draw order. The first `change_audioseg_tem
 (numpy is untouched). A seeded fresh process therefore draws it at its first tempo change (a snapped grain or
 any grain with `ss` other than 1). `m q` models it in `plan_q` (`PyRandom::consume_effects_import`); the
 snapped m1_F1 render matches the in-process Python output (max 1 LSB), and `SRC2_SNAP` matches its golden
-(max 2 LSB). A second mix in the same process (TUI) would not draw it in Python; Rust does not model that yet.
+(max 2 LSB). A second mix in the same process (the removed TUI did this) would not draw it in Python; Rust does not model that yet.
 
 1. **Feature oracle.** A script runs librosa on `tests/fixtures` and stores tempo, beat times
    and onset envelope as golden JSON. The Rust beat tracker must match within tolerance (tempo
