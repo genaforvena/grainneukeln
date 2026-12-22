@@ -228,7 +228,12 @@ tolerances and version pins in them still hold.
   patched F1.m4a (declared count 0/5, count smaller or larger than entries, no entries, duplicate elst/edts;
   porter 2026-12-22; test `patched_edit_lists_with_odd_counts_and_duplicate_boxes_decode_like_ffmpeg`)), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
   that track's CodecID is `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
-  both read in gk-audio since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead
+  both read in gk-audio since the decoder and mkv reader do not apply them; applied to the last
+  BlockGroup's block as ffmpeg 6.1.1 does: a positive value trims from the block's end only when
+  it fits in the block's decoded Opus samples, a larger value is ignored, and a negative value
+  trims |value| from the block's start clamped to the block; the block duration comes from the
+  Opus TOC; porter 2026-12-22, test `webm_discard_padding_follows_ffmpeg_block_rules`),
+  ogg Opus by the OpusHead
   pre-skip (only when the stream's first page starts with `OpusHead`) and the last Ogg granule
   position of the first logical stream (gk-audio, since symphonia's Ogg reader leaves both to the
   caller; page walkers skip a leading ID3v2 tag, and a Vorbis comment containing "OpusHead" does

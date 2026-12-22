@@ -2947,15 +2947,37 @@ pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
     webm_normalize_segment(&mut data);
     let pre_skip = webm_opus_head_pre_skip(&data).unwrap_or(0) as usize;
-    let tail_ns = ebml_last_discard_padding(&data).unwrap_or(0);
+    let discard = ebml_last_discard_padding(&data);
     let mut audio = decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("webm"))?;
     let channels = audio.channels as usize;
-    let tail = usize::try_from((tail_ns as u128 * audio.sample_rate as u128) / 1_000_000_000)
-        .unwrap_or(usize::MAX);
+    let total = audio.samples.len() / channels.max(1);
+    // ffmpeg applies the last BlockGroup's DiscardPadding to that block's decoded samples:
+    // a positive value trims from the block's end only when it fits in the block (a larger
+    // value is ignored), and a negative value trims |value| from the block's start, clamped
+    // to the block. The conversion uses the decoded rate, truncated to samples.
+    if let Some((tail_ns, block_samples)) = discard {
+        let block = block_samples.min(total);
+        if block > 0 {
+            let samples = usize::try_from(
+                (tail_ns.unsigned_abs() as u128 * audio.sample_rate as u128) / 1_000_000_000,
+            )
+            .unwrap_or(usize::MAX);
+            if tail_ns > 0 {
+                if samples <= block {
+                    audio.samples.truncate((total - samples) * channels);
+                }
+            } else if tail_ns < 0 {
+                let skip = samples.min(block);
+                let start = (total - block) * channels;
+                audio.samples.drain(start..start + skip * channels);
+            }
+        }
+    }
     let total = audio.samples.len() / channels.max(1);
     let keep_from = pre_skip.min(total);
-    let keep_to = total.saturating_sub(tail).max(keep_from);
-    audio.samples = audio.samples[keep_from * channels..keep_to * channels].to_vec();
+    if keep_from > 0 {
+        audio.samples.drain(..keep_from * channels);
+    }
     Ok(audio)
 }
 
@@ -3335,50 +3357,96 @@ fn ebml_vint(buf: &[u8], keep_marker: bool) -> Option<(u64, bool, usize)> {
     Some((value, all_ones, len))
 }
 
-/// The DiscardPadding (0x75A2, signed nanoseconds) of the last BlockGroup in the file, walking Segment,
-/// Cluster and BlockGroup masters. Unknown-size masters extend to the end of their parent.
-fn ebml_last_discard_padding(data: &[u8]) -> Option<u64> {
+/// Decoded samples at 48 kHz of one Opus packet (from its TOC byte): frame duration times the
+/// frame count, the block duration ffmpeg compares DiscardPadding against.
+fn opus_packet_samples(packet: &[u8]) -> usize {
+    let Some(&toc) = packet.first() else {
+        return 0;
+    };
+    let config = toc >> 3;
+    let frame = match config {
+        0..=11 => [480usize, 960, 1920, 2880][(config % 4) as usize],
+        12..=15 => [480usize, 960][(config % 2) as usize],
+        _ => [120usize, 240, 480, 960][(config % 4) as usize],
+    };
+    let count = match toc & 3 {
+        0 => 1,
+        1 | 2 => 2,
+        _ => packet.get(1).map_or(0, |b| (b & 0x3f) as usize),
+    };
+    frame.saturating_mul(count)
+}
+
+/// The DiscardPadding (0x75A2, signed nanoseconds) of the last BlockGroup in the file and the
+/// decoded sample count of its Block (Opus TOC at 48 kHz), walking Segment, Cluster and
+/// BlockGroup masters. Unknown-size masters extend to the end of their parent.
+fn ebml_last_discard_padding(data: &[u8]) -> Option<(i64, usize)> {
     let data = &data[skip_id3v2(data)..];
     const SEGMENT: u64 = 0x1853_8067;
     const CLUSTER: u64 = 0x1F43_B675;
     const BLOCK_GROUP: u64 = 0xA0;
+    const BLOCK: u64 = 0xA1;
     const DISCARD_PADDING: u64 = 0x75A2;
     let mut found = None;
-    fn walk(buf: &[u8], found: &mut Option<u64>) {
+    fn children(buf: &[u8]) -> Vec<(u64, &[u8])> {
+        let mut out = Vec::new();
         let mut pos = 0usize;
         while pos < buf.len() {
             let Some((id, _, idl)) = ebml_vint(&buf[pos..], true) else {
-                return;
+                break;
             };
             let Some((size, unknown, szl)) = ebml_vint(&buf[pos + idl..], false) else {
-                return;
+                break;
             };
             let body_start = pos + idl + szl;
+            if body_start > buf.len() {
+                break;
+            }
             let body_end = if unknown {
                 buf.len()
             } else {
                 (body_start as u64 + size).min(buf.len() as u64) as usize
             };
-            if body_start > buf.len() {
-                return;
-            }
-            let body = &buf[body_start..body_end];
+            out.push((id, &buf[body_start..body_end]));
+            pos = body_end;
+        }
+        out
+    }
+    fn signed(body: &[u8]) -> i64 {
+        let mut v: i64 = if body.first().is_some_and(|b| b & 0x80 != 0) {
+            -1
+        } else {
+            0
+        };
+        for &b in body {
+            v = (v << 8) | b as i64;
+        }
+        v
+    }
+    fn block_samples(body: &[u8]) -> usize {
+        // Block: track-number vint, 2-byte timecode, 1-byte flags, then the Opus packet.
+        let Some((_, _, track_len)) = ebml_vint(body, false) else {
+            return 0;
+        };
+        let packet = body.get(track_len + 3..).unwrap_or(&[]);
+        opus_packet_samples(packet)
+    }
+    fn walk(buf: &[u8], found: &mut Option<(i64, usize)>) {
+        for (id, body) in children(buf) {
             match id {
-                SEGMENT | CLUSTER | BLOCK_GROUP => walk(body, found),
-                DISCARD_PADDING => {
-                    let mut v: i64 = if body.first().is_some_and(|b| b & 0x80 != 0) {
-                        -1
-                    } else {
-                        0
-                    };
-                    for &b in body {
-                        v = (v << 8) | b as i64;
+                SEGMENT | CLUSTER => walk(body, found),
+                BLOCK_GROUP => {
+                    let kids = children(body);
+                    if let Some((_, pad)) = kids.iter().find(|(id, _)| *id == DISCARD_PADDING) {
+                        let samples = kids
+                            .iter()
+                            .find(|(id, _)| *id == BLOCK)
+                            .map_or(0, |(_, block)| block_samples(block));
+                        *found = Some((signed(pad), samples));
                     }
-                    *found = Some(v.max(0) as u64);
                 }
                 _ => {}
             }
-            pos = body_end;
         }
     }
     walk(data, &mut found);
@@ -6965,6 +7033,41 @@ mod trailing_tag_tests {
             assert_eq!(got.frames(), full.frames());
             assert_eq!(got.samples, full.samples);
         }
+    }
+
+    #[test]
+    fn webm_discard_padding_follows_ffmpeg_block_rules() {
+        let base = fixture("F1.webm");
+        let at = base
+            .windows(3)
+            .position(|w| w == [0x75, 0xa2, 0x84])
+            .expect("DiscardPadding element");
+        let patch = |ns: i32| {
+            let mut data = base.clone();
+            data[at + 3..at + 7].copy_from_slice(&ns.to_be_bytes());
+            read_audio_bytes(data, "webm").expect("patched webm")
+        };
+        // The last Opus block is 20 ms (960 samples at 48 kHz).
+        let zero = patch(0);
+        assert_eq!(zero.frames(), 154248);
+        assert_eq!(patch(20_000_000).frames(), 154248 - 960);
+        // A positive padding larger than the block is ignored by ffmpeg.
+        assert_eq!(patch(21_000_000).frames(), 154248);
+        // A negative padding trims from the block's start, clamped to the block.
+        let neg = patch(-10_000_000);
+        assert_eq!(neg.frames(), 154248 - 480);
+        assert_eq!(neg.samples[..153288], zero.samples[..153288]);
+        assert_eq!(neg.samples[153288..], zero.samples[153768..]);
+        let clamped = patch(-50_000_000);
+        assert_eq!(clamped.frames(), 154248 - 960);
+        assert_eq!(clamped.samples, zero.samples[..153288]);
+        // TOC frame sizes and counts: 10 ms one frame, 20 ms two frames, 60 ms one frame.
+        assert_eq!(opus_packet_samples(&[0xd0]), 480);
+        assert_eq!(opus_packet_samples(&[0xd9]), 1920);
+        assert_eq!(opus_packet_samples(&[0x18]), 2880);
+        assert_eq!(opus_packet_samples(&[0xf8]), 960);
+        assert_eq!(opus_packet_samples(&[0xfb, 0x03]), 3 * 960);
+        assert_eq!(opus_packet_samples(&[]), 0);
     }
 
     #[test]

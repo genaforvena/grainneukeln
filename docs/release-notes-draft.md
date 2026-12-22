@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **WebM DiscardPadding follows ffmpeg 6.1.1's block rules:** a positive padding larger than
+  the last Opus block's decoded samples is ignored (gk used to trim it), and a negative padding
+  trims from the block's start clamped to the block (gk used to ignore it). The block duration
+  is read from the Opus TOC (`ebml_last_discard_padding` / `opus_packet_samples`, `crates/gk-audio`;
+  test `webm_discard_padding_follows_ffmpeg_block_rules`, checked against ffmpeg 6.1.1 on patched
+  F1.webm and a 60 ms-frame WebM).
+
 - **Raw FLAC frames without the `fLaC` magic or STREAMINFO decode like ffmpeg 6.1.1:**
   a `.flac` whose magic bytes are wrong (`fLaX`) or whose metadata header was dropped used to be
   refused; `decode_flac_raw_frames` now finds the first valid FLAC frame header and wraps the
