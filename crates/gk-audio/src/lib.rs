@@ -6,6 +6,7 @@
 
 pub mod loudness;
 mod qcelp;
+mod qdmc;
 
 use std::io::{Read, Seek, Write};
 use std::path::Path;
@@ -1971,6 +1972,10 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     // QCELP block align from the last `wave` chunk seen after COMM (a wave chunk before
     // COMM is ignored by ffmpeg because the codec is not QCELP yet); default full rate.
     let mut qcelp_block_align = 35usize;
+    // QDMC/QDM2: the last `wave` chunk is the decoder extradata; the first time it is
+    // seen after COMM and the codec's block_align is still 0, bytes 44..48 set block_align.
+    let mut qdmc_extradata: Option<Vec<u8>> = None;
+    let mut qdmc_block_align = 0usize;
     let mut at = 12usize;
     while remaining > 0 {
         if at + 8 > bytes.len() {
@@ -2049,6 +2054,21 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 if comm_ok && &compression == b"qclp" {
                     let half = size >= 25 && bytes.get(body + 24).copied().unwrap_or(0) == b'H';
                     qcelp_block_align = if half { 17 } else { 35 };
+                }
+                if comm_ok && matches!(&compression, b"qdmc" | b"qdm2") {
+                    // ff_get_extradata copies the declared chunk size; bytes past EOF are
+                    // zero-filled, so only the in-file prefix can carry a header.
+                    let avail = bytes.len().saturating_sub(body).min(size as usize);
+                    let mut extra = vec![0u8; avail];
+                    extra.copy_from_slice(&bytes[body..body + avail]);
+                    if size >= 48 && qdmc_block_align == 0 {
+                        let at = body + 44;
+                        let mut b4 = [0u8; 4];
+                        let n = bytes.len().saturating_sub(at).min(4);
+                        b4[..n].copy_from_slice(&bytes[at..at + n]);
+                        qdmc_block_align = u32::from_be_bytes(b4) as usize;
+                    }
+                    qdmc_extradata = Some(extra);
                 }
             }
             b"CHAN" => {
@@ -2179,6 +2199,30 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
             samples: qcelp::decode_qcelp(audio, qcelp_block_align),
             channels: 1,
             sample_rate: rate,
+        });
+    }
+    if &compression == b"qdmc" {
+        let extra = qdmc_extradata.ok_or_else(|| {
+            AudioError::Decode(
+                "not a readable AIFF file: QDMC needs a wave chunk with block_align".to_string(),
+            )
+        })?;
+        if qdmc_block_align == 0 {
+            return Err(AudioError::Decode(
+                "not a readable AIFF file: QDMC has no valid block_align".to_string(),
+            ));
+        }
+        let decoded = qdmc::decode_qdmc(audio, &extra, qdmc_block_align)
+            .map_err(|msg| AudioError::Decode(format!("not a readable AIFF file: {msg}")))?;
+        let samples = decoded
+            .samples
+            .iter()
+            .map(|&s| s as f32 / 32768.0)
+            .collect();
+        return Ok(Audio {
+            samples,
+            channels: decoded.channels,
+            sample_rate: decoded.sample_rate,
         });
     }
     let is_float = matches!(&compression, b"fl32" | b"fl64");
@@ -9578,6 +9622,172 @@ mod aiff_tests {
             decode_aiff(&mk(&[comm, chan_ok, ssnd])).unwrap().frames(),
             4
         );
+    }
+
+    #[test]
+    fn aiff_qdmc_decodes_like_ffmpeg() {
+        // ffmpeg 6.1.1's qdmc decode of this compact 8000 Hz mono AIFC file (2 x 128-byte
+        // frames, fft 64, bitrate 2000): 2 frames x 2048 samples. Values are the int16
+        // output at selected sample indices; the oracle tolerance is <= 4 LSB.
+        let frame: Vec<u8> = [
+            "514d43016321d2a2429224092185245d52615111b1902045009234142055480bf4aba849",
+            "43d5a449cba26f6c460733a646ad2b6a84a5597c8d9dd1bde92c4cf424c6086d8ad6c38c",
+            "5ae3dd983235ca0100000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000",
+        ]
+        .concat()
+        .as_bytes()
+        .chunks(2)
+        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
+        .collect();
+        assert_eq!(frame.len(), 128);
+        let wave_qdmc = |ch: u32, rate: u32, bitrate: u32, fft: u32, checksum: u32, ba: u32| {
+            let mut e = Vec::new();
+            e.extend_from_slice(b"frmaQDMC");
+            e.extend_from_slice(&36u32.to_be_bytes());
+            e.extend_from_slice(b"QDCA");
+            e.extend_from_slice(&0u32.to_be_bytes());
+            e.extend_from_slice(&ch.to_be_bytes());
+            e.extend_from_slice(&rate.to_be_bytes());
+            e.extend_from_slice(&bitrate.to_be_bytes());
+            e.extend_from_slice(&0u32.to_be_bytes());
+            e.extend_from_slice(&fft.to_be_bytes());
+            e.extend_from_slice(&checksum.to_be_bytes());
+            e.extend_from_slice(&ba.to_be_bytes());
+            assert_eq!(e.len(), 48);
+            e
+        };
+        let wave = wave_qdmc(1, 8000, 2000, 64, 128, 128);
+        let before = chunk(b"wave", &wave);
+        let audio = [&frame[..], &frame[..]].concat();
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"QDMC"), &audio, &before);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 4096));
+        let lsb = |v: f32| (v * 32768.0).round() as i32;
+        for (i, expected) in [
+            (0usize, 0i32),
+            (50, 880),
+            (100, -114),
+            (300, 2632),
+            (500, -6600),
+            (800, -10457),
+            (1000, 7206),
+            (1500, 13910),
+            (2000, -3019),
+            (2047, 32767),
+            (2048, 12637),
+            (2100, 17605),
+            (2500, 409),
+            (3000, 14927),
+            (3500, 9982),
+            (4000, 13635),
+            (4095, 6145),
+        ] {
+            assert!(
+                (lsb(a.samples[i]) - expected).abs() <= 4,
+                "sample {i}: {} vs {expected}",
+                lsb(a.samples[i])
+            );
+        }
+        // Extradata channels/rate override COMM (as ffmpeg's qdmc init does).
+        let bytes = aiff(true, 2, 0, 16, 44100, Some(b"QDMC"), &audio, &before);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 4096));
+        // Missing or too-short wave, zero block_align, bad channels/FFT are refused.
+        assert!(decode_aiff(&aiff(true, 1, 0, 16, 8000, Some(b"QDMC"), &audio, &[])).is_err());
+        let short = chunk(b"wave", &wave[..44]);
+        assert!(decode_aiff(&aiff(true, 1, 0, 16, 8000, Some(b"QDMC"), &audio, &short)).is_err());
+        for bad in [
+            wave_qdmc(1, 8000, 2000, 64, 128, 0),
+            wave_qdmc(3, 8000, 2000, 64, 128, 128),
+            wave_qdmc(1, 8000, 2000, 200, 128, 128),
+        ] {
+            let before = chunk(b"wave", &bad);
+            assert!(decode_aiff(&aiff(true, 1, 0, 16, 8000, Some(b"QDMC"), &[], &before)).is_err());
+        }
+        // A frame error on the first frame is an error; after a decoded frame ffmpeg ends
+        // the stream and keeps the frames it already produced.
+        let mut bad_label = frame.clone();
+        bad_label[0] = b'X';
+        let mut bad_sum = frame.clone();
+        bad_sum[4] ^= 1;
+        assert!(decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            8000,
+            Some(b"QDMC"),
+            &bad_label,
+            &before
+        ))
+        .is_err());
+        assert!(decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            8000,
+            Some(b"QDMC"),
+            &bad_sum,
+            &before
+        ))
+        .is_err());
+        assert!(decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            8000,
+            Some(b"QDMC"),
+            &frame[..127],
+            &before
+        ))
+        .is_err());
+        let partial = [&frame[..], &frame[..20]].concat();
+        let a = decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            8000,
+            Some(b"QDMC"),
+            &partial,
+            &before,
+        ))
+        .unwrap();
+        assert_eq!(a.frames(), 2048);
+        let late_bad = [&frame[..], &bad_label[..]].concat();
+        let a = decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            8000,
+            Some(b"QDMC"),
+            &late_bad,
+            &before,
+        ))
+        .unwrap();
+        assert_eq!(a.frames(), 2048);
+        // Empty SSND with valid extradata decodes as zero frames; block_align above 4096
+        // fails the demuxer in ffmpeg and yields no audio.
+        let a = decode_aiff(&aiff(true, 1, 0, 16, 8000, Some(b"QDMC"), &[], &before)).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 0));
+        let big = wave_qdmc(1, 8000, 2000, 64, 128, 4097);
+        let before_big = chunk(b"wave", &big);
+        let a = decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            8000,
+            Some(b"QDMC"),
+            &frame,
+            &before_big,
+        ))
+        .unwrap();
+        assert_eq!(a.frames(), 0);
     }
 
     #[test]
