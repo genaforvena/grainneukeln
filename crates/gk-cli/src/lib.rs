@@ -52,7 +52,8 @@ pub fn integer_word_negative(v: &str) -> Option<bool> {
 }
 
 /// Parse `--pick N` (1-based): a non-numeric word says so; a numeric word that overflows is
-/// "too large" (or "must be >= 1" when negative), not "not a number".
+/// "too large" (or "must be >= 1" when negative), not "not a number". A fractional, non-finite
+/// or scientific-notation word is named with its reason instead of claiming it is not a number.
 pub fn parse_pick(v: &str) -> Result<usize, String> {
     match v.parse::<i128>() {
         Ok(n) => {
@@ -64,7 +65,23 @@ pub fn parse_pick(v: &str) -> Result<usize, String> {
         Err(_) => match integer_word_negative(v) {
             Some(true) => Err(format!("--pick must be >= 1, not {v}")),
             Some(false) => Err(format!("--pick is too large, not {v:?}")),
-            None => Err(format!("--pick takes a number, not {v:?}")),
+            None => {
+                if v.is_empty() {
+                    return Err("--pick needs a number >= 1 (e.g. --pick 2)".to_string());
+                }
+                match v.parse::<f64>() {
+                    Ok(f) if !f.is_finite() => Err(format!(
+                        "--pick must be a finite whole number >= 1, got {v:?} (e.g. --pick 2)"
+                    )),
+                    Ok(f) if f < 1.0 => {
+                        Err(format!("--pick must be >= 1, not {v:?} (e.g. --pick 2)"))
+                    }
+                    Ok(_) => Err(format!(
+                        "--pick must be a whole number >= 1, got {v:?} (e.g. --pick 2)"
+                    )),
+                    Err(_) => Err(format!("--pick takes a number, not {v:?}")),
+                }
+            }
         },
     }
 }

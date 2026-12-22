@@ -182,6 +182,12 @@ refused with exit 2 (`unknown flag -x`, `unknown flag --bogus`). Flags that take
 `--play only applies to gk repl`. A single-valued flag given twice (`--pick`, `--record`,
 `--record-device`, `--record-backend`, `--dump-grains`) is refused with exit 2 and names the flag
 (`--pick given twice`), before a mic is opened or any output is written, as `gk lib` already did.
+A malformed `--pick` word (global, shared by `gk -e`, `gk run`, `gk repl` and `gk lib`) names why:
+`--pick 1.5` and `--pick 1e2` say it must be a whole number >= 1 (`got "1.5"`), `--pick NaN` and
+`--pick 1e400` say it must be a finite whole number >= 1, `--pick -1.5` (below 1) says `must be >= 1`,
+and an empty `--pick=` or `--pick ""` says `--pick needs a number >= 1 (e.g. --pick 2)`; the
+already-pinned `--pick abc` (`takes a number, not "abc"`) and all-digit overflow (`is too large`)
+notes are unchanged.
 A value-taking flag takes the next word verbatim, even when it looks like a flag or the terminator:
 `--dump-grains --help` writes the grain log to a file named `--help` (it does not print help), and
 `--record-device -- -e 'SCRIPT' OUT.wav` uses `--` as the device name and still reads `-e` as the

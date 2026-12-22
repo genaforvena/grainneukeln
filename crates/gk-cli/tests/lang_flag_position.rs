@@ -846,6 +846,41 @@ fn pick_rejects_non_positive_values_and_names_the_number_error() {
             &["--pick", "-99999999999999999999999999999999999999999"],
             "--pick must be >= 1, not -99999999999999999999999999999999999999999",
         ),
+        (
+            "fractional",
+            &["--pick", "1.5"],
+            "--pick must be a whole number >= 1, got \"1.5\" (e.g. --pick 2)",
+        ),
+        (
+            "fraction-below-one",
+            &["--pick=-1.5"],
+            "--pick must be >= 1, not \"-1.5\" (e.g. --pick 2)",
+        ),
+        (
+            "scientific",
+            &["--pick", "1e2"],
+            "--pick must be a whole number >= 1, got \"1e2\" (e.g. --pick 2)",
+        ),
+        (
+            "nan",
+            &["--pick", "NaN"],
+            "--pick must be a finite whole number >= 1, got \"NaN\" (e.g. --pick 2)",
+        ),
+        (
+            "infinite",
+            &["--pick", "1e400"],
+            "--pick must be a finite whole number >= 1, got \"1e400\" (e.g. --pick 2)",
+        ),
+        (
+            "empty-inline",
+            &["--pick="],
+            "--pick needs a number >= 1 (e.g. --pick 2)",
+        ),
+        (
+            "empty-word",
+            &["--pick", ""],
+            "--pick needs a number >= 1 (e.g. --pick 2)",
+        ),
     ];
     for (tag, flag, want) in cases {
         let mut args: Vec<String> = flag.iter().map(|w| (*w).to_string()).collect();

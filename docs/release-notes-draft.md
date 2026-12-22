@@ -4,6 +4,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`--pick` names a fractional, non-finite or empty word instead of calling it "not a number":**
+  `--pick 1.5` and `--pick 1e2` said `--pick takes a number, not "1.5"` though they are numbers;
+  they now say `--pick must be a whole number >= 1, got "1.5"`, `--pick NaN`/`1e400` say
+  `must be a finite whole number >= 1`, `--pick -1.5` (below 1) says `must be >= 1, not "-1.5"`,
+  and `--pick=`/`--pick ""` say `--pick needs a number >= 1 (e.g. --pick 2)`. The pinned
+  `--pick abc` and all-digit-overflow notes are unchanged, as is the global double-quote style
+  (`--clusters`/`--policy` keep the script's single-quote `got '...'` style). Shared `parse_pick`
+  in `crates/gk-cli/src/lib.rs`; cases added to
+  `pick_rejects_non_positive_values_and_names_the_number_error`
+  (`crates/gk-cli/tests/lang_flag_position.rs`) and
+  `lib_pick_rejects_fractional_non_finite_and_empty_words_with_the_reason`
+  (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` says so.
 - **`gk lib --clusters` and `--policy` name the bad word like the script:** `--clusters 1.5`
   said `--clusters takes an integer >= 1, not "1.5"` and `--clusters 1e400`/`NaN` fell into the
   same generic note; they now say `--clusters must be a whole number >= 1, got '1.5'` and

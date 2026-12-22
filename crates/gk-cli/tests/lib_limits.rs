@@ -384,6 +384,40 @@ fn malformed_lib_operator_flags_name_the_reason_like_the_script() {
 }
 
 #[test]
+fn lib_pick_rejects_fractional_non_finite_and_empty_words_with_the_reason() {
+    let base = temp_base("pick-words");
+    for (tag, extra, want) in [
+        (
+            "fractional",
+            &["--pick", "1.5"][..],
+            "--pick must be a whole number >= 1, got \"1.5\" (e.g. --pick 2)",
+        ),
+        (
+            "nan",
+            &["--pick", "NaN"][..],
+            "--pick must be a finite whole number >= 1, got \"NaN\" (e.g. --pick 2)",
+        ),
+        (
+            "infinite",
+            &["--pick", "1e400"][..],
+            "--pick must be a finite whole number >= 1, got \"1e400\" (e.g. --pick 2)",
+        ),
+        (
+            "empty",
+            &["--pick="][..],
+            "--pick needs a number >= 1 (e.g. --pick 2)",
+        ),
+    ] {
+        let run = run_lib(&base, extra);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
+        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn an_empty_source_is_refused_instead_of_writing_a_padded_silent_grain() {
     let base = temp_base("empty");
     let src = base.join("empty.wav");
