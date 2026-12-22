@@ -40,6 +40,9 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
   and longer** (`stretch 2` is twice as fast).
   `speed 0.5` changes only each grain's playback (pitch kept), not the hit times: `speed 0.5` makes grains
   sound longer, `stretch 0.5` makes the mix slower. For slower *and* longer grains, use both.
+  `stretch` never changes the grain count: it moves the same grains further apart (or closer). For
+  fewer hits change the placement (see **Sparser**); different placements have different counts on
+  the same source (`grid 2 | pick random` is 12 grains on the click fixture, `euclid 2 8` is 48).
 - **Faster**: `stretch 2` (whole mix) or `speed 2` (per grain).
 - **Sparser** (fewer hits; larger K = more hits, smaller K = fewer): smaller K in `euclid K N` (`euclid 3 8`
   -> `euclid 2 8`: fewer hits per cycle), a longer `grid N` window when no later
@@ -507,7 +510,7 @@ Example: `slice 250 | grid 1 | snap` plays each 250 ms grain at speed 0.5. Statu
 speed = grain length divided by the list's slot (for `grid N` that slot is the whole N-beat window; an unfilled grid
 grain keeps its `slice` length, not the gap to the next grain). An argument leaves the list alone. With a `mix` layer as the only placement there is no window, so `snap` says so and leaves the list alone (put a placement outside the quotes or write `snap` inside them).
 
-**`stretch R`** moves when grains start: R is the speed factor, **R > 1 is faster and shorter, R < 1 is slower and longer** (not a length factor: `stretch 2` does not double the length). Each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower (novice LANGUAGE #2904).
+**`stretch R`** moves when grains start: R is the speed factor, **R > 1 is faster and shorter, R < 1 is slower and longer** (not a length factor: `stretch 2` does not double the length). Each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds, and it never adds or removes grains: the count is the same with or without `stretch` (`euclid 2 8` stays 48 grains on the click fixture with `stretch 0.5`; only the places and output length double). To change the count, change the placement. The whole mix's speed (`s`) is the same thing: R < 1 is slower (novice LANGUAGE #2904).
 Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. The output keeps the source's
 length or grows to the last grain's end, whichever is later, so grains moved past the end are heard
 (a list made only of filled slots is exactly the filled timeline: the fills are divided too).
