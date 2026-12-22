@@ -1808,7 +1808,11 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "w64" => decode_w64(&data),
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
         "flac" => decode_flac_data(data),
-        "mp3" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3")),
+        "mp3" => {
+            let mut data = data;
+            mp3_pad_truncated_frame(&mut data);
+            decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3"))
+        }
         "aac" => decode_aac_data(data),
         "ogg" | "oga" | "opus" => decode_ogg_data(&data),
         "m4a" => {
@@ -1829,8 +1833,87 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
 
 /// Decode an mp3 file from disk.
 pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
-    let file = std::fs::File::open(path)?;
-    decode_symphonia(Box::new(file), Some("mp3"))
+    let mut data = std::fs::read(path)?;
+    mp3_pad_truncated_frame(&mut data);
+    decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3"))
+}
+
+/// Length in bytes of the MPEG audio frame whose header starts at `buf[0..4]`, when it is a
+/// Layer III frame with a known bitrate and sample rate (symphonia's MP3 demuxer only accepts
+/// Layer III). `None` for junk or unsupported headers.
+fn mp3_frame_len(buf: &[u8]) -> Option<usize> {
+    if buf.len() < 4 || buf[0] != 0xff || buf[1] & 0xe0 != 0xe0 {
+        return None;
+    }
+    let version = (buf[1] >> 3) & 0x03; // 3 MPEG1, 2 MPEG2, 0 MPEG2.5, 1 reserved
+    let layer = (buf[1] >> 1) & 0x03; // 1 Layer III, others Layer I/II
+    if version == 1 || layer != 1 {
+        return None;
+    }
+    let bitrate_idx = (buf[2] >> 4) & 0x0f;
+    let rate_idx = (buf[2] >> 2) & 0x03;
+    let padding = ((buf[2] >> 1) & 0x01) as usize;
+    if bitrate_idx == 0 || bitrate_idx == 15 || rate_idx == 3 {
+        return None;
+    }
+    const MPEG1_L3_KBPS: [u32; 16] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
+    ];
+    const MPEG2_L3_KBPS: [u32; 16] = [
+        0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0,
+    ];
+    let rate_base = [44100usize, 48000, 32000][rate_idx as usize];
+    let sample_rate = match version {
+        3 => rate_base,
+        2 => rate_base / 2,
+        _ => rate_base / 4,
+    };
+    let bitrate_kbps = if version == 3 {
+        MPEG1_L3_KBPS[bitrate_idx as usize]
+    } else {
+        MPEG2_L3_KBPS[bitrate_idx as usize]
+    };
+    let bitrate_bps = bitrate_kbps * 1000;
+    let mut frame_len = if version == 3 {
+        144 * bitrate_bps as usize / sample_rate
+    } else {
+        72 * bitrate_bps as usize / sample_rate
+    };
+    frame_len += padding;
+    (frame_len >= 4).then_some(frame_len)
+}
+
+/// ffmpeg decodes a trailing MPEG frame whose body is cut short by padding the missing bytes
+/// with zeros (symphonia's demuxer drops the incomplete frame, one 576/1152-sample frame less
+/// than ffmpeg on any truncated MP3). Pad that one partial frame so the decoders agree.
+fn mp3_pad_truncated_frame(data: &mut Vec<u8>) {
+    let mut pos = skip_id3v2(data);
+    let mut saw_frame = false;
+    let mut last_header: Option<(u8, u8, u8)> = None;
+    while pos + 4 <= data.len() {
+        let Some(len) = mp3_frame_len(&data[pos..]) else {
+            return;
+        };
+        let version = (data[pos + 1] >> 3) & 0x03;
+        let layer = (data[pos + 1] >> 1) & 0x03;
+        let rate_idx = (data[pos + 2] >> 2) & 0x03;
+        let header = (version, layer, rate_idx);
+        if let Some(prev) = last_header {
+            // A bogus sync in trailing junk can look like a frame of another stream.
+            if prev != header {
+                return;
+            }
+        }
+        if pos + len > data.len() {
+            if saw_frame {
+                data.resize(pos + len, 0);
+            }
+            return;
+        }
+        saw_frame = true;
+        last_header = Some(header);
+        pos += len;
+    }
 }
 
 /// Decode an ogg (Vorbis or Opus) file from disk.
@@ -6186,6 +6269,45 @@ mod trailing_tag_tests {
         assert_eq!(cut.samples, full_alac.samples);
         // Cutting before the moov atom starts loses the metadata: ffmpeg fails too.
         assert!(read_audio_bytes(base[..base.len() / 2].to_vec(), "m4a").is_err());
+    }
+
+    #[test]
+    fn mp3_truncated_frame_pads_like_ffmpeg() {
+        let base = fixture("F1.mp3");
+        let full = read_audio_bytes(base.clone(), "mp3").expect("base mp3");
+        assert_eq!(full.frames(), 70560);
+        // ffmpeg decodes the final partial MPEG frame by zero-padding its missing bytes, so a
+        // cut file has one more frame than the complete frames before the cut.
+        for (cut, frames) in [
+            (base.len() - 1, 70560usize),
+            (base.len() / 2, 34607),
+            (4096, 4079),
+            (39529, 53039),
+        ] {
+            let got = read_audio_bytes(base[..cut].to_vec(), "mp3")
+                .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            assert_eq!(got.frames(), frames, "cut {cut}");
+            assert_eq!(
+                (got.channels, got.sample_rate),
+                (full.channels, full.sample_rate)
+            );
+            // Complete packets before the partial one decode identically to the whole file.
+            let complete = frames - 576;
+            assert_eq!(
+                got.samples[..complete],
+                full.samples[..complete],
+                "cut {cut} complete frames"
+            );
+        }
+        // The one-byte cut only loses bytes after the final frame's audio data.
+        let cut = read_audio_bytes(base[..base.len() - 1].to_vec(), "mp3").expect("cut 1");
+        assert_eq!(cut.samples, full.samples);
+        // Trailing junk after the last frame is not padded into a bogus frame.
+        let mut junk = base.clone();
+        junk.extend_from_slice(b"JUNKJUNK");
+        let with_junk = read_audio_bytes(junk, "mp3").expect("junk mp3");
+        assert_eq!(with_junk.frames(), full.frames());
+        assert_eq!(with_junk.samples, full.samples);
     }
 
     #[test]

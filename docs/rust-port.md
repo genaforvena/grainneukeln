@@ -350,17 +350,20 @@ tolerances and version pins in them still hold.
   page is rejected while leading ID3v2 stays accepted; `decode_aac_data` walks complete ADTS
   frames and retries the prefix ending at the last complete frame when symphonia hits EOF;
   `mp4_trim_truncated_moov` trims a cut final `moov` to its last complete child box so the
-  audio metadata still decodes. Known open differences on malformed input: ffmpeg decodes raw
+  audio metadata still decodes; `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
+  which ffmpeg decodes as a full frame (one frame more than symphonia's demuxer would emit).
+  Known open differences on malformed input: ffmpeg decodes raw
   FLAC frames without a `fLaC` magic/STREAMINFO (gk needs the metadata), and on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
-  differ (probe13, 2026-12-22); MP3 truncation decodes fewer frames than ffmpeg, and truncated
+  differ (probe13, 2026-12-22); truncated
   WebM fails the EBML segment probe (trailing zero bytes also fail) (probe14, 2026-12-22).
   Checked against ffmpeg 6.1.1 on
-  patched F1.flac/F1.ogg/opus_trim.ogg/F1.aac/F1.m4a/alac.m4a variants (porter 2026-12-22,
+  patched F1.flac/F1.ogg/opus_trim.ogg/F1.aac/F1.m4a/alac.m4a/F1.mp3 variants (porter 2026-12-22,
   tests `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg`,
   `ogg_truncated_page_decodes_complete_pages_and_rejects_junk_prefix_like_ffmpeg`,
   `aac_truncated_adts_decodes_complete_frames_like_ffmpeg`,
-  `m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg`).
+  `m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg`,
+  `mp3_truncated_frame_pads_like_ffmpeg`).
   Resampling is dropped (owner 2026-12-07): no rubato usage anywhere.
 - Seam 2 (onset, tempo, beats): `crates/gk-onset`, librosa 0.11 defaults (median onset envelope,
   120 BPM prior, DP tightness 100, trim). Golden tests on the seam-2 click clip and the 25
