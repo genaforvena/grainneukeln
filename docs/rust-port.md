@@ -228,7 +228,7 @@ tolerances and version pins in them still hold.
   patched F1.m4a (declared count 0/5, count smaller or larger than entries, no entries, duplicate elst/edts;
   porter 2026-12-22; test `patched_edit_lists_with_odd_counts_and_duplicate_boxes_decode_like_ffmpeg`)), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
   that track's CodecID is `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
-  both read in gk-audio since the decoder and mkv reader do not apply them; applied to the last
+  rounded to the nearest sample like ffmpeg's av_rescale_q, both read in gk-audio since the decoder and mkv reader do not apply them; applied to the last
   BlockGroup's block as ffmpeg 6.1.1 does: a positive value trims from the block's end only when
   it fits in the block's decoded Opus samples, a larger value is ignored, and a negative value
   trims |value| from the block's start clamped to the block; the block duration comes from the
@@ -250,10 +250,13 @@ tolerances and version pins in them still hold.
   Vorbis cleanly (a 1 s single-page libvorbis link loses its last 128 samples, and two concatenated
   `F1.ogg` links gain 256 samples at the boundary), so its frame count differs from the clean
   per-link join while single-link `F1.ogg` matches the golden. Links whose sample rate or channel
-  count differ are refused with `chained Ogg streams differ in format (...)`: ffmpeg's CLI resamples
-  and downmixes later links to the first stream's output format, and resampling was dropped (owner
-  2026-12-07); probe: concatenated 44100 Hz mono + 22050 Hz stereo Vorbis links decode in ffmpeg
-  6.1.1 to 89284 mono frames at 44100 Hz, gk errors with this message. Test
+  count differ are refused with `chained Ogg streams differ in format (...)`: ffmpeg's CLI keeps
+  only the first link when the codec format differs (concatenated `F1.ogg` + `opus_trim.ogg`:
+  logs `failed to create or replace stream`, 70560 frames), and for Vorbis links with different
+  rates or channel counts it resamples and downmixes later links to the first stream's output
+  format (concatenated 44100 Hz mono + 22050 Hz stereo Vorbis links decode in ffmpeg 6.1.1 to
+  89284 mono frames at 44100 Hz, gk errors with this message); resampling was dropped (owner
+  2026-12-07). Test
   `chained_ogg_links_with_different_formats_are_refused` (`gk-audio`). A later link that
   fails to decode (a chained download cut inside the second link, or a later link with
   damaged pages) is dropped and the complete earlier links decode, as ffmpeg 6.1.1 does for
@@ -312,10 +315,13 @@ tolerances and version pins in them still hold.
   4*channels payload bytes, leftover bytes ignored; MS: header samples plus every available
   payload byte); a remainder shorter than the header is dropped (porter 2026-12-18, oracle review
   of 9698240). Their header handling follows ffmpeg too (porter 2026-12-22, test
-  `adpcm_header_fields_follow_ffmpeg_rules`): an odd fmt chunk size is refused and an even one of
-  at least 14 bytes accepted (a 14-byte fmt defaults wBitsPerSample to 8); MS ADPCM ignores
-  wBitsPerSample, and IMA ADPCM accepts 0 or 4 bits and ignores the fmt extension's
-  samples-per-block field, deriving samples per block from block align and channels; a zero block
+  `adpcm_header_fields_follow_ffmpeg_rules`): a fmt chunk of at least 14 bytes is accepted
+  whether even or odd (ffmpeg reads fields past an odd body into the following RIFF pad byte;
+  a 14-byte fmt defaults wBitsPerSample to 8) and a shorter one refused; MS ADPCM ignores
+  wBitsPerSample, and gk's IMA ADPCM path accepts wBitsPerSample 0 or 4 and ignores the fmt
+  extension's samples-per-block field, deriving samples per block from block align and
+  channels (ffmpeg's `adpcm_ima_wav` also decodes 2/3/5-bit layouts and routes 8 bits to
+  ADPCM_ZORK, which gk refuses); a zero block
   align makes the data chunk one block for both codecs. A WAV header declaring 0 Hz or 0
   channels is refused as unreadable (`AudioError::Decode`), matching soundfile and ffmpeg; before
   the guard a 0 Hz WAV reached `analyse`, divided by zero, and aborted on an unbounded grid

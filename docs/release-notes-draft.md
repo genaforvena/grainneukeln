@@ -5,14 +5,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 ## New since rust-rc5
 
 - **ADPCM WAV header rules match ffmpeg 6.1.1:** MS ADPCM and IMA ADPCM WAVs whose format chunk
-  is an even 14..22 bytes (no samples-per-block extension), whose wBitsPerSample is 8/defaulted,
-  whose samples-per-block field disagrees with the block align, or whose block align is 0 used
-  to be refused or decoded to a different length; gk now accepts the same headers, ignores the
-  IMA extension's samples-per-block like ffmpeg, and treats a zero block align as one block
+  is odd-sized (ffmpeg reads fields past the body into the RIFF pad byte) or 14..22 bytes (no
+  samples-per-block extension), whose wBitsPerSample is 8/defaulted, whose samples-per-block
+  field disagrees with the block align, or whose block align is 0 used to be refused or decoded
+  to a different length; gk now accepts the same headers and treats a zero block align as one
+  block. gk's IMA path handles the 4-bit layout (and 0); ffmpeg's 2/3/5-bit IMA layouts and
+  8-bit ADPCM_ZORK remain unsupported
   (`adpcm_header_fields_follow_ffmpeg_rules`, `crates/gk-audio`).
 - **WebM DiscardPadding follows ffmpeg 6.1.1's block rules:** a positive padding larger than
-  the last Opus block's decoded samples is ignored (gk used to trim it), and a negative padding
-  trims from the block's start clamped to the block (gk used to ignore it). The block duration
+  the last Opus block's decoded samples is ignored (gk used to trim it), a negative padding
+  trims from the block's start clamped to the block (gk used to ignore it), and the
+  nanosecond value is rounded to the nearest sample at the decoded rate like ffmpeg's
+  `av_rescale_q` (gk truncated before). The block duration
   is read from the Opus TOC (`ebml_last_discard_padding` / `opus_packet_samples`, `crates/gk-audio`;
   test `webm_discard_padding_follows_ffmpeg_block_rules`, checked against ffmpeg 6.1.1 on patched
   F1.webm and a 60 ms-frame WebM).
@@ -250,9 +254,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   decodes chained Vorbis with boundary artifacts (a 1 s single-page libvorbis link loses its last
   128 samples; two concatenated `F1.ogg` links yield 256 extra samples at the boundary), so its
   frame count differs from gk's clean per-link join. A chained file whose links differ in sample
-  rate or channel count is refused with `chained Ogg streams differ in format`: ffmpeg's CLI
-  resamples/downmixes later links to the first stream's format, and resampling was dropped (owner
-  2026-12-07). Test `chained_ogg_links_with_different_formats_are_refused` (`crates/gk-audio`).
+  rate or channel count is refused with `chained Ogg streams differ in format`: ffmpeg's CLI keeps
+  only the first link when the codec format differs (concatenated `F1.ogg` + `opus_trim.ogg`:
+  logs `failed to create or replace stream`, 70560 frames), and for Vorbis links with different
+  rates or channel counts it resamples/downmixes later links to the first stream's format
+  (44100 Hz mono + 22050 Hz stereo decodes to 89284 mono frames at 44100 Hz); resampling was
+  dropped (owner 2026-12-07). Test `chained_ogg_links_with_different_formats_are_refused` (`crates/gk-audio`).
 
 - **Opus trimming no longer misfires on metadata or a leading ID3v2 tag:** gk-audio looked for the
   bytes `OpusHead` anywhere in the file and started its Ogg page walk at byte 0. A Vorbis file whose
@@ -263,7 +270,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (`opus_trim.ogg` behind a tag: 24960 frames instead of 24000). The Ogg helpers now skip a leading
   ID3v2 tag and take the `OpusHead` only from a first page that starts with it; WebM reads the
   pre-skip from the first audio track's `CodecPrivate` in the EBML Tracks element (only when its
-  `CodecID` is `A_OPUS`), and DiscardPadding is converted at the decoded sample rate. All four
+  `CodecID` is `A_OPUS`), and DiscardPadding is converted at the decoded sample rate (rounded
+  to the nearest sample). All four
   files now match ffmpeg's frame counts. Tests `id3_prefixed_ogg_opus_still_trims_preskip_and_granule`,
   `a_vorbis_comment_containing_opus_head_is_not_trimmed` and
   `webm_opus_preskip_comes_from_the_audio_tracks_codec_private` in `crates/gk-audio`.

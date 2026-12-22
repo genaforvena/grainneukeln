@@ -1276,7 +1276,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         }
         at = 20usize.checked_add(ds64_size)?;
     }
-    let mut fmt: Option<&[u8]> = None;
+    let mut fmt: Option<(&[u8], usize)> = None;
     let (mut data_ofs, mut data_end): (Option<usize>, u64) = (None, 0);
     while at + 8 <= bytes.len() {
         let id = &bytes[at..at + 4];
@@ -1289,7 +1289,14 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
                 let size = usize::try_from(u64::from(raw))
                     .unwrap_or(usize::MAX)
                     .min(bytes.len() - body);
-                fmt = Some(&bytes[body..body + size]);
+                // ffmpeg reads header fields straight from the stream, so an odd-sized fmt
+                // chunk's last field can extend into the RIFF pad byte after the body.
+                let take = if size % 2 == 1 && size < bytes.len() - body {
+                    size + 1
+                } else {
+                    size
+                };
+                fmt = Some((&bytes[body..body + take], size));
             }
             b"data" => {
                 if rf64 || bw64 {
@@ -1337,7 +1344,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
             _ => break,
         }
     }
-    let (fmt, start) = (fmt?, data_ofs?);
+    let ((fmt, fmt_size), start) = (fmt?, data_ofs?);
     let end = if data_end >= bytes.len() as u64 {
         bytes.len()
     } else {
@@ -1348,19 +1355,22 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     } else {
         &[]
     };
-    // ffmpeg's WAV header parser accepts an even fmt size of at least 14 and rejects an odd
-    // one (a 14-byte WAVEFORMAT omits bits, which default to 8).
-    if fmt.len() < 14 || fmt.len() % 2 == 1 {
+    // ffmpeg's WAV header parser rejects only a fmt size below 14; an odd size is accepted
+    // and fields are read straight from the stream, into the following RIFF pad byte when the
+    // field starts at the body's end (a 14-byte WAVEFORMAT omits bits, which default to 8).
+    if fmt_size < 14 {
         return None;
     }
     let mut tag = u16::from_le_bytes(fmt[0..2].try_into().ok()?);
     let channels = u16::from_le_bytes(fmt[2..4].try_into().ok()?) as usize;
     let rate = u32::from_le_bytes(fmt[4..8].try_into().ok()?);
     let mut block_align = u16::from_le_bytes(fmt[12..14].try_into().ok()?) as usize;
-    let bits = if fmt.len() == 14 {
+    let bits = if fmt_size == 14 {
         8 // plain WAVEFORMAT: ffmpeg defaults the missing bits to 8
     } else {
-        u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize
+        let lo = *fmt.get(14).unwrap_or(&0);
+        let hi = *fmt.get(15).unwrap_or(&0);
+        u16::from_le_bytes([lo, hi]) as usize
     };
     // ffmpeg 6.1.1 selects a WAVE_FORMATEXTENSIBLE codec from wValidBitsPerSample when it
     // is non-zero (ignoring wBitsPerSample); plain formats use wBitsPerSample.
@@ -1368,7 +1378,7 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     if tag == 0xFFFE {
         // WAVEFORMATEXTENSIBLE: cbSize must cover the 22 Pcm/extensible bytes and the real
         // format tag is the first two bytes of SubFormat at 24.
-        if fmt.len() < 40 || u16::from_le_bytes(fmt[16..18].try_into().ok()?) < 22 {
+        if fmt_size < 40 || u16::from_le_bytes(fmt[16..18].try_into().ok()?) < 22 {
             return None;
         }
         tag = u16::from_le_bytes(fmt[24..26].try_into().ok()?);
@@ -1408,6 +1418,9 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         // including a trailing partial block of at least the header. ffmpeg computes the
         // samples per block from block align and channel count (ignoring the fmt extension's
         // samples-per-block field); a zero block align makes the data chunk one block.
+        // gk handles the common 4-bit layout (and 0, which ffmpeg also decodes as 4-bit).
+        // ffmpeg's adpcm_ima_wav additionally decodes 2/3/5-bit layouts and routes 8 bits to
+        // ADPCM_ZORK; gk refuses those.
         if !matches!(bits, 0 | 4) {
             return None;
         }
@@ -2970,12 +2983,14 @@ fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
     // ffmpeg applies the last BlockGroup's DiscardPadding to that block's decoded samples:
     // a positive value trims from the block's end only when it fits in the block (a larger
     // value is ignored), and a negative value trims |value| from the block's start, clamped
-    // to the block. The conversion uses the decoded rate, truncated to samples.
+    // to the block. The conversion uses the decoded rate, rounded to the nearest sample (half
+    // away from zero), as ffmpeg's av_rescale_q with AV_ROUND_NEAR_INF does.
     if let Some((tail_ns, block_samples)) = discard {
         let block = block_samples.min(total);
         if block > 0 {
             let samples = usize::try_from(
-                (tail_ns.unsigned_abs() as u128 * audio.sample_rate as u128) / 1_000_000_000,
+                (tail_ns.unsigned_abs() as u128 * audio.sample_rate as u128 + 500_000_000)
+                    / 1_000_000_000,
             )
             .unwrap_or(usize::MAX);
             if tail_ns > 0 {
@@ -4259,10 +4274,34 @@ mod odd_chunk_tests {
                 assert_eq!(a.samples, want, "IMA block {block}");
             }
         }
-        // An odd fmt chunk size is rejected like ffmpeg.
-        let mut odd = fmt(2, 1, 8, 8);
-        odd.push(0);
-        assert!(decode(&wav(&odd, &ms_block)).is_err());
+        // An odd fmt chunk size is accepted like ffmpeg: fields read past the body continue
+        // into the RIFF pad byte (a 15-byte fmt reads wBits across the pad).
+        let want_ima: Vec<f32> = [100, 104, 113, 102, 101, 102, 120, 81, 109]
+            .iter()
+            .map(|&s| s as f32 / 32768.0)
+            .collect();
+        let want_ms: Vec<f32> = [0, 0, 16, 32].iter().map(|&s| s as f32 / 32768.0).collect();
+        let mut odd_ms = fmt(2, 1, 8, 8);
+        odd_ms.push(0);
+        let a = decode(&wav(&odd_ms, &ms_block)).expect("odd MS fmt decodes like ffmpeg");
+        assert_eq!(a.samples, want_ms);
+        let mut odd_ima = fmt(0x11, 1, 8, 4);
+        odd_ima.push(0);
+        let a = decode(&wav(&odd_ima, &ima_block)).expect("odd IMA fmt decodes like ffmpeg");
+        assert_eq!(a.samples, want_ima);
+        let mut odd15 = fmt(0x11, 1, 8, 4);
+        odd15.truncate(14);
+        odd15.push(4);
+        let a = decode(&wav(&odd15, &ima_block)).expect("15-byte IMA fmt crosses the pad");
+        assert_eq!(a.samples, want_ima);
+        // gk handles only the 4-bit IMA layout (0 is treated like 4). ffmpeg's adpcm_ima_wav
+        // also decodes 2/3/5-bit layouts and maps 8 bits to ADPCM_ZORK; those stay unsupported.
+        for bits in [1u16, 2, 3, 5, 6, 7, 8] {
+            assert!(
+                decode(&wav(&fmt(0x11, 1, 8, bits), &ima_block)).is_err(),
+                "IMA bits {bits} must be refused"
+            );
+        }
     }
 
     #[test]
@@ -5363,9 +5402,12 @@ mod ogg_opus_tests {
 
     #[test]
     fn chained_ogg_links_with_different_formats_are_refused() {
-        // F1.ogg is 22050 Hz mono, opus_trim.ogg is 48000 Hz mono. ffmpeg's CLI resamples the
-        // second link to the first stream's output format; resampling was dropped by the owner
-        // (2026-12-07), so gk refuses the mismatch instead of joining wrong rates.
+        // F1.ogg is 22050 Hz mono, opus_trim.ogg is 48000 Hz mono. ffmpeg 6.1.1 keeps only the
+        // first link here (logs "failed to create or replace stream", 70560 samples); for Vorbis
+        // links whose rate or channel count differ it resamples/downmixes to the first stream
+        // (44100 Hz mono + 22050 Hz stereo decodes to 89284 mono frames at 44100 Hz). Resampling
+        // was dropped (owner 2026-12-07), so gk refuses the mismatch instead of joining wrong
+        // rates.
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode");
         let mut chained = std::fs::read(dir.join("F1.ogg")).expect("read F1.ogg");
         chained.extend_from_slice(&std::fs::read(dir.join("opus_trim.ogg")).expect("read opus"));
@@ -7220,6 +7262,12 @@ mod trailing_tag_tests {
         let clamped = patch(-50_000_000);
         assert_eq!(clamped.frames(), 154248 - 960);
         assert_eq!(clamped.samples, zero.samples[..153288]);
+        // Conversion rounds to the nearest sample (half away from zero), like ffmpeg's
+        // av_rescale_q: 10417 ns at 48 kHz is 0.500016 samples, 10416 ns is 0.499968.
+        assert_eq!(patch(10_417).frames(), 154248 - 1);
+        assert_eq!(patch(-10_417).frames(), 154248 - 1);
+        assert_eq!(patch(10_416).frames(), 154248);
+        assert_eq!(patch(-10_416).frames(), 154248);
         // TOC frame sizes and counts: 10 ms one frame, 20 ms two frames, 60 ms one frame.
         assert_eq!(opus_packet_samples(&[0xd0]), 480);
         assert_eq!(opus_packet_samples(&[0xd9]), 1920);
