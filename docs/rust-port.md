@@ -428,7 +428,16 @@ tolerances and version pins in them still hold.
   kept), a trailing partial packet is dropped, and non-empty data with no complete packet is
   refused like ffmpeg's "Packet is too small" (`aiff_gsm_decodes_like_ffmpeg`, checked
   against ffmpeg 6.1.1 on 80 random payloads up to 20000 bytes across 1-4 COMM channels and
-  tag case variants). Other codec tags (QDMC/QDM2, QCELP) are unsupported.
+  tag case variants). AIFC `Qclp` decodes like ffmpeg 6.1.1's `qcelp` decoder: 160 mono
+  samples per packet (COMM channels ignored, rate kept), a 35-byte full-rate packet by
+  default and 17-byte half-rate packets when a `wave` chunk after COMM has size >= 25 and
+  byte 24 == 'H' (a wave chunk before COMM is ignored); the rate byte selects/validates the
+  frame, packets carry persistent synthesis, LPC, pitch, postfilter and erasure state, a
+  trailing partial packet still decodes as a frame (as ffmpeg feeds it), and the float output
+  matches ffmpeg 6.1.1 bit-for-bit (`aiff_qcelp_decodes_like_ffmpeg`, checked against
+  ffmpeg 6.1.1 on 220 random payloads across tag case, 1-4 COMM channels, rates 8-48 kHz,
+  full/half rates, wave ordering, partial packets and empty data). Other codec tags
+  (QDMC/QDM2) are unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and

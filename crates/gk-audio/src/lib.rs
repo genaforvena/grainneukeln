@@ -5,6 +5,7 @@
 //! Only WAV is handled here; other containers come later in this seam.
 
 pub mod loudness;
+mod qcelp;
 
 use std::io::{Read, Seek, Write};
 use std::path::Path;
@@ -1967,6 +1968,9 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     let (mut comm_ok, mut channels, mut bits, mut rate) = (false, 0u16, 0u16, 0u32);
     let mut compression = *b"none";
     let mut ssnd: Option<(i64, i64)> = None;
+    // QCELP block align from the last `wave` chunk seen after COMM (a wave chunk before
+    // COMM is ignored by ffmpeg because the codec is not QCELP yet); default full rate.
+    let mut qcelp_block_align = 35usize;
     let mut at = 12usize;
     while remaining > 0 {
         if at + 8 > bytes.len() {
@@ -2041,6 +2045,10 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 // ffmpeg rejects a wave chunk larger than 1 GiB before reading it.
                 if size as u64 > (1u64 << 30) {
                     return Err(not_aiff());
+                }
+                if comm_ok && &compression == b"qclp" {
+                    let half = size >= 25 && bytes.get(body + 24).copied().unwrap_or(0) == b'H';
+                    qcelp_block_align = if half { 17 } else { 35 };
                 }
             }
             b"CHAN" => {
@@ -2160,6 +2168,15 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     if &compression == b"gsm " {
         return Ok(Audio {
             samples: aiff_gsm_to_f32(audio)?,
+            channels: 1,
+            sample_rate: rate,
+        });
+    }
+    if &compression == b"qclp" {
+        // aiffdec: a `wave` chunk's 25th byte selects half rate (17-byte frames) when 'H';
+        // otherwise full rate (35 bytes). The decoder always emits 160 mono samples per packet.
+        return Ok(Audio {
+            samples: qcelp::decode_qcelp(audio, qcelp_block_align),
             channels: 1,
             sample_rate: rate,
         });
@@ -9148,6 +9165,127 @@ mod aiff_tests {
         let bytes = aiff(true, 2, 0, 16, 8000, Some(b"GSM "), &[], &[]);
         let a = decode_aiff(&bytes).unwrap();
         assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 0));
+    }
+
+    #[test]
+    #[allow(clippy::excessive_precision)]
+    fn aiff_qcelp_decodes_like_ffmpeg() {
+        // Expected samples are ffmpeg 6.1.1's `qcelp` decode (float output) of AIFC `Qclp`:
+        // 160 mono samples per 35-byte full-rate packet (17-byte half-rate after COMM + `wave`
+        // with byte 24 == 'H'). Two clean full-rate frames exercise state across packets.
+        let full: Vec<u8> = [
+            "044aebe859c9b3dd383e29e9861868ab759e685b4860b1bdd16bceec8dc0523f5c02ca",
+            "044b5362550d79e5c6401a7e94adafb9f7cd1f3399de817adffc824b1da7541b8c3d19",
+        ]
+        .concat()
+        .as_bytes()
+        .chunks(2)
+        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
+        .collect();
+        let full_expected: [(usize, f32); 20] = [
+            (0, 0.0003069660742767155),
+            (1, -0.00021147835650481284),
+            (2, -0.0007341162418015301),
+            (10, -0.000352429662598297),
+            (40, -0.01346376072615385),
+            (41, -0.0023237084969878197),
+            (80, 0.015448261052370071),
+            (120, -0.0025792706292122602),
+            (159, 0.023654896765947342),
+            (160, 0.08121298998594284),
+            (161, -0.11206767708063126),
+            (162, 0.06155949458479881),
+            (175, -0.03999731317162514),
+            (176, 0.0581863708794117),
+            (192, 0.033268049359321594),
+            (200, 0.037090983241796494),
+            (224, 0.17937976121902466),
+            (255, -0.016951551660895348),
+            (300, -0.07052203267812729),
+            (319, 0.03637217357754707),
+        ];
+        for tag in [b"Qclp", b"qclp", b"QClp"] {
+            for channels in [1u16, 2, 4] {
+                let bytes = aiff(true, channels, 0, 16, 22050, Some(tag), &full, &[]);
+                let a = decode_aiff(&bytes).unwrap();
+                assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 22050, 320));
+                for (i, v) in full_expected {
+                    assert_eq!(a.samples[i], v, "sample {i}");
+                }
+            }
+        }
+        // Half rate selected by a `wave` chunk after COMM.
+        let half: Vec<u8> = [
+            "03c5d71484f8cf9bf4b76f47904730804b",
+            "03c5d71484f8cf9bf4b76f47904730804b",
+        ]
+        .concat()
+        .as_bytes()
+        .chunks(2)
+        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
+        .collect();
+        let mut wave = vec![0u8; 25];
+        wave[24] = b'H';
+        let mut before = Vec::new();
+        before.extend_from_slice(b"wave");
+        before.extend_from_slice(&25u32.to_be_bytes());
+        before.extend_from_slice(&wave);
+        before.push(0);
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"Qclp"), &half, &before);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 320));
+        for (i, v) in [
+            (0usize, 0.0f32),
+            (10, -0.0034261485561728477),
+            (40, -0.011325356550514698),
+            (80, -0.012240470387041569),
+            (120, -0.13659025728702545),
+            (159, 0.05410020425915718),
+            (160, 0.11463776230812073),
+            (161, -0.42705613374710083),
+            (162, 0.6467229723930359),
+            (176, -0.22796744108200073),
+            (224, 1.2729734182357788),
+            (255, -0.4895839989185333),
+            (300, -0.20492084324359894),
+            (319, -0.1967460960149765),
+        ] {
+            assert_eq!(a.samples[i], v, "half sample {i}");
+        }
+        // A `wave` chunk before COMM is ignored by ffmpeg's aiffdec (codec not QCELP yet):
+        // the half payload then decodes as one 35-byte packet (160 samples).
+        let mut body = b"AIFC".to_vec();
+        let mut push_chunk = |id: &[u8; 4], data: &[u8]| {
+            body.extend_from_slice(id);
+            body.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            body.extend_from_slice(data);
+            if data.len() & 1 != 0 {
+                body.push(0);
+            }
+        };
+        push_chunk(b"FVER", &0xA2805140u32.to_be_bytes());
+        push_chunk(b"wave", &wave);
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&1u16.to_be_bytes());
+        comm.extend_from_slice(&0u32.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes());
+        comm.extend_from_slice(&ext80(8000));
+        comm.extend_from_slice(b"Qclp");
+        push_chunk(b"COMM", &comm);
+        let mut ssnd = vec![0u8; 8];
+        ssnd.extend_from_slice(&half);
+        push_chunk(b"SSND", &ssnd);
+        let mut bytes = b"FORM".to_vec();
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(&body);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 160));
+        // A trailing partial packet still decodes as one 160-sample frame; empty is zero.
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"Qclp"), &full[..45], &[]);
+        assert_eq!(decode_aiff(&bytes).unwrap().frames(), 320);
+        let bytes = aiff(true, 3, 0, 16, 8000, Some(b"Qclp"), &[], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.frames()), (1, 0));
     }
 
     #[test]

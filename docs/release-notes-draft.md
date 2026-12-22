@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFC `Qclp` (QCELP) decodes like ffmpeg:** AIFF-C files with the `Qclp` compression tag
+  used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's `qcelp` decoder
+  (160 mono samples per packet, full rate 35 bytes or half rate 17 bytes selected by a
+  `wave` chunk after COMM, persistent state, float output bit-identical to ffmpeg). Test
+  `aiff_qcelp_decodes_like_ffmpeg` (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so.
+
 - **AIFC `GSM ` decodes like ffmpeg:** AIFF-C files with the `GSM ` compression tag used to
   be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's 13 kbit/s `gsm` decoder
   (33-byte packets of 160 samples, mono regardless of COMM channels, persistent state). Test
