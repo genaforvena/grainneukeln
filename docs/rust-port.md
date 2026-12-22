@@ -264,6 +264,14 @@ tolerances and version pins in them still hold.
   channels is refused as unreadable (`AudioError::Decode`), matching soundfile and ffmpeg; before
   the guard a 0 Hz WAV reached `analyse`, divided by zero, and aborted on an unbounded grid
   allocation (porter 2026-12-18).
+  AIFF/AIFC decode (`decode_aiff`) takes the frame count from the SSND chunk length, not the COMM
+  frame field (a smaller stale COMM count does not truncate, as ffmpeg and libsndfile read), and
+  decodes integer widths 1..=32 bits as their ceil(bits/8)-byte MSB-justified container (a 12-bit
+  sample reads like the signed 16-bit value in its two bytes); AIFC `NONE`, `twos`, `sowt`, `in24`,
+  `in32`, `fl32`/`fl64`, `raw `, `ulaw` and `alaw` are accepted, `ima4` is unsupported. Checked on
+  patched variants against ffmpeg 6.1.1 and local libsndfile 1.0.37 (porter 2026-12-22, tests
+  `aiff_frame_count_comes_from_ssnd_not_a_smaller_comm_field` and
+  `aiff_non_byte_width_samples_decode_msb_justified`).
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and

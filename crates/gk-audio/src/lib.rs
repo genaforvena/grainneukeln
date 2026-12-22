@@ -476,19 +476,22 @@ fn extended80_to_u32(bytes: &[u8]) -> Option<u32> {
     Some(rounded as u32)
 }
 
-/// Signed integer PCM bytes to f32, interleaved, scaled by 2^(bits-1) (soundfile and the WAV path).
+/// Signed integer PCM bytes to f32, interleaved, scaled by 2^(bits-1). AIFF stores a sample in
+/// ceil(bits/8) bytes, MSB-justified (the low bits of the last byte are padding), so a 12-bit
+/// sample in two bytes decodes like the signed 16-bit value the bytes hold (ffmpeg, libsndfile).
 fn aiff_pcm_to_f32(
     bytes: &[u8],
     count: usize,
     bits: u16,
     big_endian: bool,
 ) -> Result<Vec<f32>, AudioError> {
-    if !(8..=32).contains(&bits) || !bits.is_multiple_of(8) {
+    if bits == 0 || bits > 32 {
         return Err(AudioError::Unsupported(format!(
             "unsupported AIFF sample width: {bits} bits"
         )));
     }
-    let width = (bits / 8) as usize;
+    let width = (bits as usize).div_ceil(8);
+    let bits = (width * 8) as u32;
     let scale = 2f32.powi(bits as i32 - 1);
     let mut out = Vec::with_capacity(count);
     for chunk in bytes.chunks_exact(width).take(count) {
@@ -506,8 +509,10 @@ fn aiff_pcm_to_f32(
     Ok(out)
 }
 
-/// Decode an AIFF or AIFC file (big-endian IFF chunks): `COMM` (channels, frames, bits, 80-bit
+/// Decode an AIFF or AIFC file (big-endian IFF chunks): `COMM` (channels, bits, 80-bit
 /// sample rate, and for AIFC the compression type) plus `SSND` (offset, block size, samples).
+/// The SSND data length decides the frame count; COMM's frame field is ignored like ffmpeg and
+/// libsndfile. Integer PCM of 1..=32 bits is stored MSB-justified in ceil(bits/8) bytes.
 /// Uncompressed PCM (`NONE`, `twos`, `sowt`, `in24`, `in32`), unsigned 8-bit `raw `, `fl32`/`fl64`
 /// floats and G.711 μ-law/A-law are accepted; other compression types are `Unsupported`.
 pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
@@ -529,8 +534,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     };
     let be_u16 = |at: usize| u16::from_be_bytes([bytes[at], bytes[at + 1]]);
     let be_u32 = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
-    let (mut channels, mut num_frames, mut bits, mut rate, mut compression) =
-        (0u16, 0u32, 0u16, 0u32, *b"NONE");
+    let (mut channels, mut bits, mut rate, mut compression) = (0u16, 0u16, 0u32, *b"NONE");
     let (mut ssnd_start, mut ssnd_end) = (None, None);
     let mut at = 12usize;
     while at + 8 <= bytes.len() {
@@ -542,7 +546,6 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 return Err(not_aiff());
             }
             channels = be_u16(body);
-            num_frames = be_u32(body + 2);
             bits = be_u16(body + 6);
             rate = extended80_to_u32(&bytes[body + 8..body + 18]).ok_or_else(|| {
                 AudioError::Decode(
@@ -595,23 +598,20 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     } else if is_companded || is_unsigned8 {
         1
     } else {
-        if !(8..=32).contains(&bits) || !bits.is_multiple_of(8) {
+        if bits == 0 || bits > 32 {
             return Err(AudioError::Unsupported(format!(
                 "unsupported AIFF sample width: {bits} bits"
             )));
         }
-        (bits / 8) as usize
+        (bits as usize).div_ceil(8)
     };
     let frame_bytes = channels_usize.saturating_mul(width);
     if frame_bytes == 0 {
         return Err(not_aiff());
     }
-    let available_frames = audio.len() / frame_bytes;
-    let frames = if num_frames > 0 {
-        available_frames.min(num_frames as usize)
-    } else {
-        available_frames
-    };
+    // The SSND chunk length decides the frame count, not COMM's frame field (a stale smaller
+    // COMM count does not truncate: ffmpeg and libsndfile both decode the whole SSND data).
+    let frames = audio.len() / frame_bytes;
     let count = frames.saturating_mul(channels_usize);
     let samples = if is_float {
         let mut out = Vec::with_capacity(count);
@@ -3939,6 +3939,43 @@ mod aiff_tests {
         assert_eq!(
             a.samples,
             pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn aiff_frame_count_comes_from_ssnd_not_a_smaller_comm_field() {
+        // A stale COMM frame count does not truncate the SSND data (ffmpeg, libsndfile).
+        let pcm: [i16; 5] = [100, -200, 300, -400, 500];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+        let bytes = aiff(false, 1, 2, 16, 22050, None, &data, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 5);
+        assert_eq!(
+            a.samples,
+            pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn aiff_non_byte_width_samples_decode_msb_justified() {
+        // 12-bit sample in 2 bytes: the low nibble is padding, so the value is the signed 16-bit
+        // container / 32768, like ffmpeg and libsndfile.
+        let pcm: [i16; 2] = [0x1230, -0x4560];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+        let bytes = aiff(false, 1, 2, 12, 22050, None, &data, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 2);
+        assert_eq!(
+            a.samples,
+            pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
+        );
+        // 20-bit sample in 3 bytes (24-bit container, low nibble padding).
+        let raw = [0x12u8, 0x30, 0x40, 0xed, 0xcb, 0xb0]; // 0x123040, -0x123450
+        let bytes = aiff(false, 1, 2, 20, 22050, None, &raw, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(
+            a.samples,
+            vec![0x123040 as f32 / 8388608.0, -0x123450 as f32 / 8388608.0]
         );
     }
 

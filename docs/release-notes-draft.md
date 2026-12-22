@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFF files with a stale frame count or non-byte sample width decode:** `decode_aiff` truncated
+  the audio to the `COMM` chunk's frame count when that field was smaller than the `SSND` data
+  (a 4000-frame 12-bit file with a 3997-frame COMM decoded 3997 frames; ffmpeg 6.1.1 and
+  libsndfile 1.0.37 decode all 4000), and refused widths that are not a multiple of 8 bits
+  although AIFF stores such samples MSB-justified in `ceil(bits/8)` bytes (a 12-bit sample decodes
+  like the signed 16-bit value in its two bytes). The frame count now comes from the `SSND` length
+  and integer widths 1..=32 bits decode; tests
+  `aiff_frame_count_comes_from_ssnd_not_a_smaller_comm_field` and
+  `aiff_non_byte_width_samples_decode_msb_justified` (`crates/gk-audio`).
+
 - **M4A edit lists with empty edits decode like ffmpeg:** a leading empty edit was already skipped, but an
   empty edit (`media_time -1`) after a non-empty one was dropped while ffmpeg 6.1.1's `mov_build_index`
   treats it as a later edit at media time -1 and appends packets from the start of the track up to its
