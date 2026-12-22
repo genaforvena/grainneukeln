@@ -68,8 +68,9 @@ gk run tresillo.gk song.mp3 out.wav
 
 Every run writes two files: a 16-bit WAV and an MP3 with the same name (320 kbps at 44.1 kHz; a lower
 sample rate gets the MP3 format's highest rate for that rate, so a 22.05 kHz source renders at
-160 kbps). A source below the MP3's 8 kHz minimum (such as a 4 kHz WAV) keeps its own rate in the
-WAV and gets an 8 kHz MP3. If OUT is an existing folder you get `out.wav` and `out.mp3` inside it; if OUT is a name
+160 kbps). The WAV keeps the source's rate; a source rate the MP3 format lacks (it has 8, 11.025, 12,
+16, 22.05, 24, 32, 44.1 and 48 kHz) uses the nearest MP3 rate, tie to the higher one (12.345 kHz -> 12 kHz,
+a 4 kHz WAV -> 8 kHz). If OUT is an existing folder you get `out.wav` and `out.mp3` inside it; if OUT is a name
 ending in `.wav` or `.mp3` (either case, so `Friend.WAV` writes `Friend.WAV` and `Friend.mp3`), the other
 file gets the same name with the other extension; any other name
 gets both extensions. A missing output folder is created, and so is a missing folder for a

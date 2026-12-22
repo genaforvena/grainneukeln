@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An odd source sample rate becomes the nearest MP3 rate:** a WAV at a rate the MP3 format lacks
+  (it has 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 and 48 kHz) got the next rate above instead of
+  the nearer one, so a 12.345 kHz source rendered a 16 kHz MP3 (`0.77 s` for a one-second source)
+  and a 37.8 kHz source rendered at 44.1 kHz where ffmpeg (the Python tool) gives 12 kHz and 32 kHz.
+  `mp3_output_rate` in `gk-audio` now picks the nearest rate (ties go up), matching ffmpeg
+  `libmp3lame`; test `mp3_output_rate_matches_ffmpeg_and_encodes_at_the_nearest_rate`. README and
+  `docs/rust-port.md` state the rule.
+
 - **A silent failing capture backend reports its exit status:** when `--record` used a backend
   (`pw-record`, `parecord`, `ffmpeg`, `arecord`) that exited non-zero without printing anything and
   wrote no audio, gk said only `wrote no audio to … (and said nothing)`. `Take::stop` in

@@ -2125,16 +2125,17 @@ const MP3_MIN_LAME_IN_RATE: u32 = 16;
 #[cfg(feature = "mp3-encode")]
 const MP3_MAX_OUTPUT_FRAMES: usize = 1 << 29;
 
-/// Output sample rate LAME 4.0 picks for `input` when no rate is set: the lowest MP3 rate at or
-/// above it, capped at 48 kHz (its `optimum_samplefreq` ladder for the default low-pass). Input
-/// below 8 kHz is resampled up to 8 kHz, so that MP3 has more frames than the render.
+/// Output sample rate MP3 encoding uses for `input`: the nearest MP3 rate, with a tie going to the
+/// higher rate, as ffmpeg's libmp3lame export picks (the Python tool's MP3). The nine MP3 rates
+/// run 8-48 kHz, so an input below 8 kHz is resampled up to 8 kHz and one above 48 kHz down to
+/// 48 kHz, and an odd rate such as 12.345 kHz becomes 12 kHz (not 16 kHz).
 #[cfg(feature = "mp3-encode")]
 fn mp3_output_rate(input: u32) -> u32 {
     const MP3_RATES: [u32; 9] = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
     MP3_RATES
         .iter()
         .copied()
-        .find(|&rate| input <= rate)
+        .min_by_key(|&rate| (input.abs_diff(rate), std::cmp::Reverse(rate)))
         .unwrap_or(48000)
 }
 
@@ -3012,6 +3013,44 @@ mod mp3_encode_tests {
         let back =
             decode_symphonia(Box::new(std::io::Cursor::new(bytes)), Some("mp3")).expect("decode");
         assert_eq!(back.samples.len(), frames, "decoded frames");
+    }
+
+    #[test]
+    fn mp3_output_rate_matches_ffmpeg_and_encodes_at_the_nearest_rate() {
+        // ffmpeg 6.1.1 `-c:a libmp3lame -b:a 320k` output sample rates for these inputs.
+        for (input, want) in [
+            (4000u32, 8000u32),
+            (7999, 8000),
+            (9000, 8000),
+            (10000, 11025),
+            (11512, 11025),
+            (11513, 12000),
+            (12345, 12000),
+            (14000, 16000),
+            (18000, 16000),
+            (22050, 22050),
+            (23026, 24000),
+            (28000, 32000),
+            (34000, 32000),
+            (37800, 32000),
+            (40000, 44100),
+            (44551, 44100),
+            (48001, 48000),
+            (96000, 48000),
+        ] {
+            assert_eq!(mp3_output_rate(input), want, "{input} Hz");
+        }
+        // End to end on an odd rate: 12345 frames at 12.345 kHz is one second, which must decode
+        // as one second at 12 kHz, not 0.77 s at 16 kHz.
+        let bytes = encode_mp3(&tone(1, 12345, 12345)).expect("encode");
+        let back =
+            decode_symphonia(Box::new(std::io::Cursor::new(bytes)), Some("mp3")).expect("decode");
+        assert_eq!(back.sample_rate, 12000);
+        let frames = back.samples.len() as i64;
+        assert!(
+            (frames - 12000).abs() <= 8,
+            "decoded {frames} frames, want 12000"
+        );
     }
 
     #[test]
