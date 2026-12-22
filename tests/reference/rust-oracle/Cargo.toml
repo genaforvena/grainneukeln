@@ -64,3 +64,7 @@ path = "src/bin/decode_golden.rs"
 [[bin]]
 name = "oracle-m1-dist40"
 path = "src/bin/compare_m1_dist40.rs"
+
+[[bin]]
+name = "oracle-compare-qdmc-qdm2"
+path = "src/bin/compare_qdmc_qdm2.rs"

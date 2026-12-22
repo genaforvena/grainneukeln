@@ -1139,5 +1139,17 @@ failing result.
   while still catching a wrong FFT sign, scaling, phase, overlap-add offset or patch.
 - Negative controls: a golden shifted by one sample, or a sample moved by 5 LSB, must be RED;
   a missing golden must be UNKNOWN.
-- Golden generator and status: to be added with the comparison once the seam lands. The
-  QDMC/QDM2 parity rows stay `todo`/`ported` until oracle runs the comparison itself.
+- Golden generator and status: fixtures `tests/reference/qdmc_qdm2/*.aif` (15 small AIFC files:
+  mono QDMC, QDM2 mono/stereo, `block_align` 300 > `checksum_size` 64 and the
+  `block_align` < `checksum_size` refusal, wave rate 96000 and the 0 / 0xFFFFFFFF refusals, bad
+  checksum tail, missing wave, zero block_align, bad channels/FFT) and golden
+  `tests/reference/qdmc_qdm2_golden.json` hold the ffmpeg 6.1.1 decoded int16 stream for each
+  fixture. Generator: `python3 scripts/gen_qdmc_qdm2_golden.py` (`--check` verifies the
+  committed fixtures and golden against a fresh generation). Comparator:
+  `cargo run -q --manifest-path tests/reference/rust-oracle/Cargo.toml --bin
+  oracle-compare-qdmc-qdm2` (GREEN 0 / RED 2 / UNKNOWN 3; missing golden or fixture is
+  UNKNOWN); `--self-test` exercises the three negative controls above.
+  Oracle run 2026-12-22 23:50Z at 849fd0f: independent sweeps (592 QDMC cases, 243 QDM2
+  cases) and the committed comparator agree — 15/15 fixtures GREEN (maxdiff 0, QDM2 wave-rate
+  96000 maxdiff 1), refusals exact, self-test negative controls RED/RED/UNKNOWN as specified.
+  Both QDMC/QDM2 parity rows are `verified`.
