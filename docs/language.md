@@ -936,9 +936,10 @@ Resolved since rev 1:
   `crates/gk-cli/src/lib_cmd.rs` + `crates/gk-mix` and verified by the oracle CLI check against the
   five m1/stereo goldens (levelled `cli_*` view, exact) plus the documented pins (floor grid,
   repeated bands, whole-track tempo, per-grain speed, dump three-column slot grid, separate reverse
-  stream, 120 ms fallback, rejects/aliases); `--band LOW` must be a positive cutoff (`0` is rejected
-  at flag parsing with exit 2 and a clear message, before any analysis or render starts; the script's
-  `band` operator drops an invalid band with a note and keeps rendering).
+  stream, 120 ms fallback, rejects/aliases); `--band LOW HIGH` is checked at flag parsing like the
+  script's `band` (`0 < LOW < HIGH`, finite numbers; a bad word is named, both words when neither
+  is a number) and exits 2 before any analysis or render starts; the script's `band` operator drops
+  an invalid band with a note and keeps rendering.
 - `grid` default window for the `q` presets (`tr`, `bm`): the placement (`pat`, `euclid`, `poly`)
   replaces the grid list and brings its own cycle, so the presets do not depend on the grid window
   (`grid 1 | pat tresillo` gives the same grains as `pat tresillo`).

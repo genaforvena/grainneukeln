@@ -323,12 +323,66 @@ fn a_zero_band_low_is_refused_at_parse_with_a_clear_message() {
     let run = run_lib(&base, &["--band", "0", "1000"]);
     assert_eq!(run.status.code(), Some(2), "run: {run:?}");
     let stderr = String::from_utf8_lossy(&run.stderr);
-    assert!(stderr.contains("need 0 < LOW < HIGH"), "{stderr:?}");
+    assert!(
+        stderr.contains("--band frequencies must be above 0 Hz, got 0"),
+        "{stderr:?}"
+    );
     assert!(
         !stderr.contains("band filter:"),
         "rejected before rendering: {stderr:?}"
     );
     assert!(!base.join("out.wav").exists(), "nothing written");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_malformed_band_flag_names_the_bad_word_like_the_script() {
+    let base = temp_base("band-words");
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &["--band", "abc", "def"],
+            "--band frequencies must be numbers, got 'abc' and 'def'",
+        ),
+        (
+            &["--band", "abc", "1000"],
+            "--band frequencies must be numbers, got 'abc'",
+        ),
+        (
+            &["--band", "100", "abc"],
+            "--band frequencies must be numbers, got 'abc'",
+        ),
+        (
+            &["--band", "NaN", "1000"],
+            "--band must be two finite frequencies in Hz with low < high, got 'NaN'",
+        ),
+        (
+            &["--band", "100", "Infinity"],
+            "--band must be two finite frequencies in Hz with low < high, got 'Infinity'",
+        ),
+        (
+            &["--band", "0", "1000"],
+            "--band frequencies must be above 0 Hz, got 0",
+        ),
+        (
+            &["--band", "100", "50"],
+            "--band needs low < high, got 100 50",
+        ),
+        (
+            &["--band", "100"],
+            "--band needs LOW HIGH (e.g. --band 200 3000)",
+        ),
+    ];
+    for (flags, expected) in cases {
+        let run = run_lib(&base, flags);
+        assert_eq!(run.status.code(), Some(2), "{flags:?}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(expected), "{flags:?}: {stderr:?}");
+        assert!(
+            !stderr.contains("band filter:"),
+            "{flags:?}: rejected before rendering: {stderr:?}"
+        );
+        assert!(!base.join("out.wav").exists(), "{flags:?}: nothing written");
+    }
     let _ = std::fs::remove_dir_all(&base);
 }
 

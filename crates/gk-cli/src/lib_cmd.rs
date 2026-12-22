@@ -286,18 +286,8 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 let high = words
                     .get(i)
                     .cloned()
-                    .ok_or_else(|| "--band needs LOW HIGH".to_string())?;
-                let lo: f64 = low
-                    .parse()
-                    .map_err(|_| format!("--band LOW is not a number: {low:?}"))?;
-                let hi: f64 = high
-                    .parse()
-                    .map_err(|_| format!("--band HIGH is not a number: {high:?}"))?;
-                if !lo.is_finite() || !hi.is_finite() || lo <= 0.0 || hi <= 0.0 || lo >= hi {
-                    return Err(format!(
-                        "--band {low} {high}: need 0 < LOW < HIGH (positive cutoffs)"
-                    ));
-                }
+                    .ok_or_else(|| "--band needs LOW HIGH (e.g. --band 200 3000)".to_string())?;
+                let (lo, hi) = parse_band_words(&low, &high)?;
                 bands.push((lo, hi));
             }
             "--list-inputs" => {
@@ -405,6 +395,56 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         pick: pick.map(|p| p.0),
         list_inputs,
     })
+}
+
+/// Check `--band LOW HIGH` the way the script's `band` operator does, naming the offending word
+/// (both when neither is a number) and the `low < high` edge. Non-finite values (`NaN`, `inf`) are
+/// named as such instead of falling into the ordering test.
+fn parse_band_words(low: &str, high: &str) -> Result<(f64, f64), String> {
+    let (low_parse, high_parse) = (low.parse::<f64>(), high.parse::<f64>());
+    if low_parse.is_err() && high_parse.is_err() {
+        return Err(format!(
+            "--band frequencies must be numbers, got '{low}' and '{high}' (e.g. --band 200 3000)"
+        ));
+    }
+    if low_parse.is_err() {
+        return Err(format!(
+            "--band frequencies must be numbers, got '{low}' (e.g. --band 200 3000)"
+        ));
+    }
+    let lo = low_parse.unwrap_or_default();
+    if !lo.is_finite() {
+        return Err(format!(
+            "--band must be two finite frequencies in Hz with low < high, got '{low}' (e.g. --band 200 3000)"
+        ));
+    }
+    if lo <= 0.0 {
+        return Err(format!(
+            "--band frequencies must be above 0 Hz, got {low} (e.g. --band 200 3000)"
+        ));
+    }
+    if high_parse.is_err() {
+        return Err(format!(
+            "--band frequencies must be numbers, got '{high}' (e.g. --band 200 3000)"
+        ));
+    }
+    let hi = high_parse.unwrap_or_default();
+    if !hi.is_finite() {
+        return Err(format!(
+            "--band must be two finite frequencies in Hz with low < high, got '{high}' (e.g. --band 200 3000)"
+        ));
+    }
+    if hi <= 0.0 {
+        return Err(format!(
+            "--band frequencies must be above 0 Hz, got {high} (e.g. --band 200 3000)"
+        ));
+    }
+    if lo >= hi {
+        return Err(format!(
+            "--band needs low < high, got {low} {high} (e.g. --band 200 3000)"
+        ));
+    }
+    Ok((lo, hi))
 }
 
 fn pydub_len_ms(frames: usize, rate: u32) -> i64 {
