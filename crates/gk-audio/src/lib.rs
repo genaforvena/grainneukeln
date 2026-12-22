@@ -2778,6 +2778,31 @@ fn decode_aac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
                         return Ok(audio);
                     }
                 }
+                // Symphonia's ADTS probe needs a second frame header to accept the stream, so a
+                // file holding exactly one complete frame plus a cut or missing next frame fails
+                // to probe. Decode the frame twice and keep the first half, matching ffmpeg which
+                // keeps the complete frame.
+                if let Some((start, frame_end)) = adts_first_frame(&shared) {
+                    if frame_end == end {
+                        let frame = &shared[start..frame_end];
+                        let mut doubled = Vec::with_capacity(frame.len() * 2);
+                        doubled.extend_from_slice(frame);
+                        doubled.extend_from_slice(frame);
+                        if let Ok(audio) =
+                            decode_symphonia(Box::new(std::io::Cursor::new(doubled)), Some("aac"))
+                        {
+                            let frames = audio.frames();
+                            if frames > 0 && frames % 2 == 0 {
+                                let keep = frames / 2 * audio.channels as usize;
+                                return Ok(Audio {
+                                    samples: audio.samples[..keep].to_vec(),
+                                    channels: audio.channels,
+                                    sample_rate: audio.sample_rate,
+                                });
+                            }
+                        }
+                    }
+                }
             }
             Err(err)
         }
@@ -2813,6 +2838,31 @@ fn adts_last_frame_end(data: &[u8]) -> Option<usize> {
         end = Some(p);
     }
     end
+}
+
+/// Start and end of the first complete ADTS frame in `data` (after any leading ID3v2 tag), as
+/// ffmpeg's demuxer finds it: resync to the first 12-bit syncword, then use that frame's length.
+fn adts_first_frame(data: &[u8]) -> Option<(usize, usize)> {
+    let mut p = skip_id3v2(data);
+    while p + 7 <= data.len() {
+        let sync = data[p] == 0xFF && (data[p + 1] & 0xF6) == 0xF0;
+        if !sync {
+            p += 1;
+            continue;
+        }
+        let header = if data[p + 1] & 1 == 1 { 7 } else { 9 };
+        if p + header > data.len() {
+            return None;
+        }
+        let len = (((data[p + 3] & 0x03) as usize) << 11)
+            | ((data[p + 4] as usize) << 3)
+            | ((data[p + 5] as usize) >> 5);
+        if len < header || p + len > data.len() {
+            return None;
+        }
+        return Some((p, p + len));
+    }
+    None
 }
 
 /// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia ignores the MP4 edit list, so the
@@ -7972,6 +8022,33 @@ mod trailing_tag_tests {
             read_audio_bytes(junk, "aac").expect("junk aac").frames(),
             full.frames()
         );
+    }
+
+    #[test]
+    fn aac_single_complete_frame_plus_cut_next_frame_decodes_like_ffmpeg() {
+        let base = fixture("F1.aac");
+        let full = read_audio_bytes(base.clone(), "aac").expect("base aac");
+        let (start, end) = adts_first_frame(&base).expect("first frame");
+        assert!(start < end);
+        for cut in [end, end + 20, base.len().min(end + 100)] {
+            if cut > base.len() {
+                continue;
+            }
+            let got = read_audio_bytes(base[..cut].to_vec(), "aac")
+                .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            assert_eq!(got.frames(), 1024, "cut {cut}");
+            assert_eq!(got.channels, full.channels, "cut {cut}");
+            assert_eq!(got.sample_rate, full.sample_rate, "cut {cut}");
+            assert_eq!(
+                got.samples,
+                full.samples[..1024 * full.channels as usize],
+                "cut {cut} samples"
+            );
+        }
+        // The exact single frame also decodes (ffmpeg keeps it; Symphonia's probe needs two).
+        let got = read_audio_bytes(base[..end].to_vec(), "aac").expect("exact single frame");
+        assert_eq!(got.frames(), 1024);
+        assert_eq!(got.samples, full.samples[..1024 * full.channels as usize]);
     }
 
     #[test]

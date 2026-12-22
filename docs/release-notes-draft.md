@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A truncated ADTS AAC file with one complete frame decodes that frame like ffmpeg:** a `.aac`
+  cut after its first complete ADTS frame (plus part of the next, or exactly the one frame) was
+  rejected because symphonia's probe needs a second frame header; gk now decodes the complete
+  frame (1024 samples), matching ffmpeg 6.1.1. `decode_aac_data` in
+  `crates/gk-audio/src/lib.rs`; test
+  `aac_single_complete_frame_plus_cut_next_frame_decodes_like_ffmpeg`; docs/rust-port.md says so.
+  Known open difference recorded there: an M4A cut 2 bytes before the end of `trak` (with `moov`
+  at the end) is still refused as `no decodable track` while ffmpeg decodes the full stream.
+
 - **A Wave64 cut inside its `fmt ` chunk is refused instead of panicking:** a `.w64` cut after the
   `fmt ` GUID and part of its size (e.g. the first 60 bytes of a 4104-byte PCM file) made
   `rebuild_w64` slice past EOF (`range start index 64 out of range for slice of length 60`).
