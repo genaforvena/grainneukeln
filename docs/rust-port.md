@@ -280,9 +280,12 @@ tolerances and version pins in them still hold.
   `w64_rejects_a_top_level_size_below_72_like_ffmpeg`,
   `rf64_uses_ds64_data_size_regardless_of_chunk_raw_size`,
   `w64_small_chunk_after_data_resumes_at_later_data_like_ffmpeg`,
-  `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg`), 8-bit G.711 A-law/μ-law WAV
+  `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg`), G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
-  codes checked; porter 2026-12-18), IMA ADPCM WAV (tag 0x0011, expanded to 16-bit linear PCM
+  codes checked; ffmpeg selects the codec from the tag alone and decodes one byte per sample
+  whatever wBitsPerSample/wBlockAlign declare, porter 2026-12-22, tests
+  `g711_wavs_ignore_declared_bits_and_block_align_like_ffmpeg` and
+  `w64_g711_ignores_declared_bits_and_block_align_like_ffmpeg`), IMA ADPCM WAV (tag 0x0011, expanded to 16-bit linear PCM
   with ffmpeg's block/nibble decode; mono and stereo at 8-48 kHz match ffmpeg sample for sample;
   porter 2026-12-18) and MS ADPCM WAV (tag 0x0002, mono and stereo, expanded to 16-bit linear PCM
   with ffmpeg's `adpcm_ms` field-major header, coefficient, nibble and delta arithmetic; ffmpeg

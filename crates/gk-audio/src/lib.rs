@@ -1095,8 +1095,9 @@ pub fn read_w64(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// RIFF spec (an odd-sized chunk is followed by one pad byte), so hound reads layouts it rejects:
 /// an RF64 header (64-bit sizes in its `ds64` chunk, as ffmpeg writes for large files), 32-bit PCM
 /// in an 18/40-byte WAVEFORMATEX, 64-bit float samples (converted to f32, as soundfile
-/// and ffmpeg do), 8-bit G.711 A-law/μ-law samples (expanded to 16-bit PCM, the tag ffmpeg
-/// decodes), IMA and MS ADPCM blocks (expanded to 16-bit PCM, including a final partial block of
+/// and ffmpeg do), G.711 A-law/μ-law samples (expanded to 16-bit PCM, the tag ffmpeg
+/// decodes regardless of the declared sample width), IMA and MS ADPCM blocks (expanded
+/// to 16-bit PCM, including a final partial block of
 /// at least the codec's header as ffmpeg decodes it), and a cut `data` chunk (whole frames
 /// present only). `None` when the bytes are
 /// not RIFF/WAVE, no whole frame is left, or the codec/width is not one of these accepted layouts.
@@ -1350,10 +1351,12 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
         };
         (3u16, out_bits, data)
     } else {
-        // 8-bit G.711 A-law (tag 6) / μ-law (tag 7), expanded to 16-bit PCM.
+        // G.711 A-law (tag 6) / μ-law (tag 7), expanded to 16-bit PCM. ffmpeg selects the
+        // codec from the tag alone and decodes one byte per sample regardless of the declared
+        // wBitsPerSample or wBlockAlign.
         let codec = match tag {
-            6 if bits == 8 => 2u8,
-            7 if bits == 8 => 3,
+            6 => 2u8,
+            7 => 3,
             _ => return None,
         };
         let block = channels;
@@ -2962,6 +2965,57 @@ mod odd_chunk_tests {
             let a = a.expect("a G.711 WAV decodes through read_wav");
             assert_eq!(a.sample_rate, 8000);
             assert_eq!(a.channels, 1);
+            let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
+            assert_eq!(a.samples, want_f32);
+        }
+    }
+
+    #[test]
+    fn g711_wavs_ignore_declared_bits_and_block_align_like_ffmpeg() {
+        // ffmpeg selects pcm_alaw/pcm_mulaw from the tag alone: one byte per sample,
+        // whatever wBitsPerSample and wBlockAlign claim (checked against ffmpeg 6.1.1).
+        let make = |tag: u16, channels: u16, bits: u16, block_align: u16, data: &[u8]| -> Vec<u8> {
+            let mut body = Vec::new();
+            body.extend_from_slice(b"WAVE");
+            body.extend_from_slice(b"fmt ");
+            body.extend_from_slice(&16u32.to_le_bytes());
+            body.extend_from_slice(&tag.to_le_bytes());
+            body.extend_from_slice(&channels.to_le_bytes());
+            body.extend_from_slice(&8000u32.to_le_bytes());
+            body.extend_from_slice(&(8000u32 * block_align as u32).to_le_bytes());
+            body.extend_from_slice(&block_align.to_le_bytes());
+            body.extend_from_slice(&bits.to_le_bytes());
+            body.extend_from_slice(b"data");
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+            let mut out = b"RIFF".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        let cases: [(u16, u16, &[u8], Vec<i16>); 3] = [
+            (7, 1, &[0x00, 0x7f, 0x80, 0xff], vec![-32124, 0, 32124, 0]),
+            (6, 2, &[0x00, 0xd5, 0x55, 0xff], vec![-5504, 8, -8, 848]),
+            // Odd byte count: every byte is a sample, not a block_align-sized frame.
+            (
+                7,
+                1,
+                &[0x00, 0x7f, 0x80, 0xff, 1, 2, 3],
+                [0x00, 0x7f, 0x80, 0xff, 1, 2, 3]
+                    .iter()
+                    .map(|&b| mulaw_to_i16(b))
+                    .collect(),
+            ),
+        ];
+        for (i, (tag, channels, data, want)) in cases.into_iter().enumerate() {
+            let wav = make(tag, channels, 16, 2 * channels, data);
+            let path = std::env::temp_dir()
+                .join(format!("gk-audio-g711-16-{i}-{}.wav", std::process::id()));
+            std::fs::write(&path, &wav).expect("write the test WAV");
+            let a = read_wav(&path);
+            let _ = std::fs::remove_file(&path);
+            let a = a.expect("a G.711 WAV decodes regardless of declared bits");
+            assert_eq!(a.channels, channels);
             let want_f32: Vec<f32> = want.iter().map(|&s| s as f32 / 32768.0).collect();
             assert_eq!(a.samples, want_f32);
         }
@@ -5163,6 +5217,27 @@ mod w64_tests {
             a.samples,
             pcm.iter().map(|&s| s as f32 / 32768.0).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn w64_g711_ignores_declared_bits_and_block_align_like_ffmpeg() {
+        // ffmpeg's w64 path selects G.711 from the tag alone: all 12 bytes decode as samples.
+        let mut fmt = Vec::new();
+        fmt.extend_from_slice(&6u16.to_le_bytes()); // A-law
+        fmt.extend_from_slice(&1u16.to_le_bytes());
+        fmt.extend_from_slice(&8000u32.to_le_bytes());
+        fmt.extend_from_slice(&16000u32.to_le_bytes());
+        fmt.extend_from_slice(&2u16.to_le_bytes()); // block_align disagrees
+        fmt.extend_from_slice(&16u16.to_le_bytes()); // bits disagrees
+        let data: Vec<u8> = (0u8..12).collect();
+        let bytes = w64_file(&fmt, &data);
+        let a = decode_w64(&bytes).expect("G.711 W64 decodes regardless of declared bits");
+        assert_eq!((a.channels, a.sample_rate), (1, 8000));
+        let want: Vec<f32> = data
+            .iter()
+            .map(|&b| alaw_to_i16(b) as f32 / 32768.0)
+            .collect();
+        assert_eq!(a.samples, want);
     }
 
     #[test]
