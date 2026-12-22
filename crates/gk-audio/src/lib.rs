@@ -1813,6 +1813,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "ogg" | "oga" | "opus" => decode_ogg_data(&data),
         "m4a" => {
             let mut data = data;
+            mp4_trim_truncated_moov(&mut data);
             mp4_normalize_elst_counts(&mut data);
             let edits = mp4_edits(&data);
             decode_symphonia_with_edits(
@@ -2293,6 +2294,7 @@ fn adts_last_frame_end(data: &[u8]) -> Option<usize> {
 pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let data = std::fs::read(path)?;
     let mut data = data;
+    mp4_trim_truncated_moov(&mut data);
     mp4_normalize_elst_counts(&mut data);
     let edits = mp4_edits(&data);
     decode_symphonia_with_edits(
@@ -2300,6 +2302,68 @@ pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         Some("m4a"),
         edits.as_deref(),
     )
+}
+
+/// ffmpeg decodes an MP4 whose final `moov` is cut off as long as the boxes it needs are
+/// complete; symphonia's probe rejects the file when `moov`'s declared size runs past EOF.
+/// Trim the trailing incomplete child box(es) of a truncated `moov` and rewrite its size to the
+/// last complete child, leaving the audio metadata intact.
+fn mp4_trim_truncated_moov(buf: &mut Vec<u8>) {
+    let mut pos = 0usize;
+    while pos + 8 <= buf.len() {
+        let size32 = u32::from_be_bytes(buf[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind = [buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]];
+        let (header, wide, size) = match size32 {
+            1 if pos + 16 <= buf.len() => {
+                let n = u64::from_be_bytes(buf[pos + 8..pos + 16].try_into().unwrap());
+                (16usize, true, n)
+            }
+            0 => (8usize, false, (buf.len() - pos) as u64),
+            n => (8usize, false, n as u64),
+        };
+        if size < header as u64 {
+            break;
+        }
+        let end = pos.saturating_add(usize::try_from(size).unwrap_or(usize::MAX));
+        if &kind == b"moov" && end > buf.len() {
+            let mut p = pos + header;
+            let mut last = p;
+            while p + 8 <= buf.len() {
+                let csz32 = u32::from_be_bytes(buf[p..p + 4].try_into().unwrap()) as usize;
+                let (chdr, csz) = match csz32 {
+                    1 if p + 16 <= buf.len() => {
+                        let n = u64::from_be_bytes(buf[p + 8..p + 16].try_into().unwrap());
+                        (16usize, n)
+                    }
+                    0 => (8usize, (buf.len() - p) as u64),
+                    n => (8usize, n as u64),
+                };
+                if csz < chdr as u64 {
+                    break;
+                }
+                let cend = p.saturating_add(usize::try_from(csz).unwrap_or(usize::MAX));
+                if cend > buf.len() {
+                    break;
+                }
+                last = cend;
+                p = cend;
+            }
+            if last > pos + header {
+                buf.truncate(last);
+                let new_size = (last - pos) as u64;
+                if wide {
+                    buf[pos + 8..pos + 16].copy_from_slice(&new_size.to_be_bytes());
+                } else if new_size <= u32::MAX as u64 {
+                    buf[pos..pos + 4].copy_from_slice(&(new_size as u32).to_be_bytes());
+                }
+            }
+            return;
+        }
+        if end > buf.len() {
+            break;
+        }
+        pos = end;
+    }
 }
 
 /// ffmpeg's MP4 demuxer derives an `elst`'s entries from the box length, ignoring the declared
@@ -6100,6 +6164,28 @@ mod trailing_tag_tests {
             read_audio_bytes(junk, "aac").expect("junk aac").frames(),
             full.frames()
         );
+    }
+
+    #[test]
+    fn m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg() {
+        let base = fixture("F1.m4a");
+        let full = read_audio_bytes(base.clone(), "m4a").expect("base m4a");
+        for cut in [base.len() - 1, base.len() - 16] {
+            let got = read_audio_bytes(base[..cut].to_vec(), "m4a")
+                .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            assert_eq!(got.frames(), full.frames(), "cut {cut}");
+            assert_eq!(got.samples, full.samples, "cut {cut} samples");
+            assert_eq!(
+                (got.channels, got.sample_rate),
+                (full.channels, full.sample_rate)
+            );
+        }
+        let alac = fixture("alac.m4a");
+        let full_alac = read_audio_bytes(alac.clone(), "m4a").expect("base alac");
+        let cut = read_audio_bytes(alac[..alac.len() - 1].to_vec(), "m4a").expect("cut alac");
+        assert_eq!(cut.samples, full_alac.samples);
+        // Cutting before the moov atom starts loses the metadata: ffmpeg fails too.
+        assert!(read_audio_bytes(base[..base.len() / 2].to_vec(), "m4a").is_err());
     }
 
     #[test]
