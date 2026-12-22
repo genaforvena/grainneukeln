@@ -444,9 +444,12 @@ tolerances and version pins in them still hold.
   differ (probe13, 2026-12-22). An AIFF with an odd-size `COMM` chunk (17..=25 bytes tested,
   padded to even) decodes its `SSND` frames in gk, while ffmpeg 6.1.1 parses the header but
   emits no packets for an `SSND` after that chunk (0 frames, exit 0); an `SSND` before the odd
-  `COMM` decodes in both (AIFF probe, 2026-12-22). A WAV whose odd-size pre-`data` chunk
+  `COMM` decodes in both (AIFF probe, 2026-12-22). A WAV whose odd-size chunk before `fmt `
   omits its RIFF pad byte is rejected by gk and ffmpeg 6.1.1 alike (`fmt ` tag not found after
-  the shifted chunk header; `unpadded_odd_chunk_before_fmt_is_rejected_like_ffmpeg`). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
+  the shifted chunk header; `unpadded_odd_chunk_before_fmt_is_rejected_like_ffmpeg`). The same
+  unpadded odd chunk between `fmt ` and `data` is still decoded by gk through hound while
+  ffmpeg 6.1.1 rejects it (`no 'data' tag found`, exit 183) and Python's `wave` fails (oracle
+  2026-12-22, 8 kHz mono 16-bit `JUNK(3)` fixture). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
   gk while ffmpeg's resync drops different samples (probe20, e.g. 13230 frames vs ffmpeg's 12719
   with a tag after one audio frame, 12078 after four); a tag placed immediately after the first
   MPEG frame makes symphonia's strict first-frame check reject that frame, losing a Xing/LAME
