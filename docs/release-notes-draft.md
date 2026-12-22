@@ -13,7 +13,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   frame like ffmpeg (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`,
   `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, `crates/gk-audio`). Checked
   against ffmpeg 6.1.1 on patched F1.flac (`fLaX..` and `F1.flac[45..]`, trailing junk/ID3v1,
-  and a raw cut after complete frames); the decoded audio is identical to the full decode.
+  and a raw cut after complete frames); the decoded audio is identical to the full decode. A FLAC
+  cut inside its first frame has no complete frame and now fails as unreadable (`not a readable
+  .flac file`) like ffmpeg 6.1.1 (exit 69, invalid residual) instead of returning a valid empty
+  stream (`flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, `crates/gk-audio`).
 
 - **Truncated WebM and MP3 downloads decode the complete blocks/frames like ffmpeg 6.1.1:**
   a cut or zero-padded `.webm` used to fail symphonia's EBML segment probe; `webm_normalize_segment`

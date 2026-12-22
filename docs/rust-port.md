@@ -360,7 +360,10 @@ tolerances and version pins in them still hold.
   frames in a synthetic STREAMINFO from the header's rate, channels and sample size, so raw FLAC
   frames decode like ffmpeg including trailing junk and a cut trailing frame
   (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`,
-  `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, porter 2026-12-22).
+  `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, porter 2026-12-22). A file
+  cut inside its first frame (magic or raw, e.g. 300 bytes) has no complete FLAC frame and is
+  refused as unreadable like ffmpeg (which exits 69 on invalid residual) instead of decoding as a
+  valid empty stream.
   Known open differences on malformed input: on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). On an MP3 with about two frames or fewer (e.g. F1.mp3 cut to

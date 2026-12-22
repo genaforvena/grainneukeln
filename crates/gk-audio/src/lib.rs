@@ -2097,6 +2097,15 @@ pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// ID3v2) and trailing junk. ffmpeg stops at the stream's last frame; symphonia extends the last
 /// frame's fragment into trailing bytes, fails its CRC, and reports an unexpected end of file.
 fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
+    let tagged = flac_strip_trailing_tags(&data);
+    if let Some(metadata_end) = flac_metadata_end(&data[..tagged]) {
+        if metadata_end < tagged && flac_frames_last_end(&data[..tagged], metadata_end).is_none() {
+            return Err(AudioError::Decode(
+                "not a readable .flac file: it is cut inside or damaged in its first FLAC frame (no complete frame is present); the file is truncated or damaged"
+                    .to_string(),
+            ));
+        }
+    }
     match decode_flac_standard(&data) {
         Ok(audio) => Ok(audio),
         Err(err) => decode_flac_raw_frames(&data).map_err(|_| err),
@@ -2156,7 +2165,10 @@ fn decode_flac_raw_frames(data: &[u8]) -> Result<Audio, AudioError> {
                     (info.sample_rate, info.bits, info.channels)
                 {
                     if sample_rate > 0 && bits > 0 {
-                        let end = flac_frames_last_end(data, pos).unwrap_or(data.len());
+                        let Some(end) = flac_frames_last_end(data, pos) else {
+                            pos += 1;
+                            continue;
+                        };
                         let mut wrapped = flac_synthetic_header(
                             info.block_size,
                             sample_rate,
@@ -2393,6 +2405,12 @@ fn flac_crc16(mut crc: u16, byte: u8) -> u16 {
 /// frame sync misreads payload bytes as headers; walking contiguously from the metadata end does
 /// not.
 fn flac_last_frame_end(data: &[u8]) -> Option<usize> {
+    let p = flac_metadata_end(data)?;
+    flac_frames_last_end(data, p)
+}
+
+/// End of the `fLaC` metadata block chain (the byte after the last metadata block).
+fn flac_metadata_end(data: &[u8]) -> Option<usize> {
     let base = skip_id3v2(data);
     let marker = base + data[base..].windows(4).position(|w| w == b"fLaC")?;
     let mut p = marker + 4;
@@ -2408,10 +2426,9 @@ fn flac_last_frame_end(data: &[u8]) -> Option<usize> {
             return None;
         }
         if last {
-            break;
+            return Some(p);
         }
     }
-    flac_frames_last_end(data, p)
 }
 
 /// End of the last complete FLAC frame starting contiguously at `p`, using each frame's CRC-16
@@ -6522,6 +6539,20 @@ mod trailing_tag_tests {
         let got = read_flac_bytes(&cut[first..]).expect("raw cut");
         assert_eq!(got.frames(), 34560);
         assert_eq!(got.samples, full.samples[..34560 * got.channels as usize]);
+        // A cut inside the first frame has no complete frame: ffmpeg fails (invalid residual)
+        // and gk must not report a valid empty stream.
+        for (name, data) in [
+            ("magic cut in first frame", base[..first + 300].to_vec()),
+            ("raw cut in first frame", base[first..first + 300].to_vec()),
+        ] {
+            let err = read_flac_bytes(&data)
+                .err()
+                .unwrap_or_else(|| panic!("{name}: decoded as valid audio"));
+            assert!(
+                err.plain().contains("not a readable .flac file"),
+                "{name}: unexpected error: {err}"
+            );
+        }
     }
 
     #[test]
