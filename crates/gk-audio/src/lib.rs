@@ -9907,6 +9907,54 @@ mod aiff_tests {
             &chunk(b"wave", &ch3)
         ))
         .is_err());
+        // Wave sample_rate 0 or > i32::MAX is refused (ffmpeg accepts 1..=i32::MAX only).
+        for bad_rate in [0u32, 0x8000_0000, 0xffff_ffff] {
+            let w = wave_qdm2(1, bad_rate, 128000, 512, 256, 512, 512);
+            assert!(decode_aiff(&aiff(
+                true,
+                1,
+                0,
+                16,
+                44100,
+                Some(b"QDM2"),
+                &frame,
+                &chunk(b"wave", &w)
+            ))
+            .is_err());
+        }
+        // block_align > checksum_size: each block_align packet decodes only
+        // floor(block_align / checksum_size) frames; the trailing bytes are ignored and
+        // the next packet starts at the block_align boundary.
+        let wide = wave_qdm2(1, 44100, 128000, 512, 256, 512, 768);
+        let mut one_block = frame.clone();
+        one_block.resize(768, 0);
+        let mut audio_two_blocks = one_block.clone();
+        audio_two_blocks.extend_from_slice(&one_block);
+        let a = decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            44100,
+            Some(b"QDM2"),
+            &audio_two_blocks,
+            &chunk(b"wave", &wide),
+        ))
+        .unwrap();
+        assert_eq!(a.frames(), 1024);
+        // block_align < checksum_size: every demux packet is too short, refused.
+        let narrow = wave_qdm2(1, 44100, 128000, 512, 256, 512, 64);
+        assert!(decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            44100,
+            Some(b"QDM2"),
+            &frame[..128],
+            &chunk(b"wave", &narrow)
+        ))
+        .is_err());
         let bad_fft = wave_qdm2(1, 44100, 128000, 1024, 100, 512, 512);
         assert!(decode_aiff(&aiff(
             true,

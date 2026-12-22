@@ -2286,6 +2286,11 @@ impl Qdm2State {
         }
         let channels = ch_i as usize;
         let sample_rate = read_be32(&mut pos);
+        // ffmpeg sets avctx->sample_rate from the wave extradata and accepts only
+        // 1..=INT32_MAX (0 and > i32::MAX are rejected at open/init).
+        if sample_rate == 0 || sample_rate > i32::MAX as u32 {
+            return Err("invalid sample rate");
+        }
         let bit_rate = read_be32(&mut pos) as i64;
         let group_size = read_be32(&mut pos) as i32;
         let fft_size = read_be32(&mut pos) as i32;
@@ -3796,22 +3801,30 @@ pub(crate) fn decode_qdm2(
     let mut at = 0usize;
     let mut decoded_any = false;
     while at < audio.len() {
+        // ffmpeg's AIFF demuxer emits one block_align-byte packet per decode call and
+        // libavcodec keeps calling decode_frame on the remainder the codec reports as
+        // consumed (checksum_size bytes each time). So a packet decodes
+        // floor(packet_len / checksum_size) frames; its < checksum_size tail is ignored
+        // and the next packet starts at the next block_align boundary.
         let packet_end = at.saturating_add(block_align).min(audio.len());
-        let mut off = at;
-        while off < packet_end {
-            if packet_end - off < checksum_size {
-                // ffmpeg's decode_frame rejects a packet shorter than checksum_size. With
-                // frames already decoded the CLI keeps them and exits 0; otherwise it fails.
-                if decoded_any {
-                    return Ok(Qdm2Output {
-                        samples: out_s16,
-                        channels,
-                        sample_rate,
-                    });
-                }
-                return Err("frame shorter than checksum_size");
+        let packet_len = packet_end - at;
+        if packet_len < checksum_size {
+            // ffmpeg's decode_frame rejects a packet shorter than checksum_size. With
+            // frames already decoded the CLI keeps them and exits 0; otherwise it fails.
+            if decoded_any {
+                return Ok(Qdm2Output {
+                    samples: out_s16,
+                    channels,
+                    sample_rate,
+                });
             }
-            match state.decode_packet(&vlcs, &audio[off..packet_end], &mut out_s16) {
+            return Err("frame shorter than checksum_size");
+        }
+        let mut off = at;
+        let mut chunks = packet_len / checksum_size;
+        while chunks > 0 {
+            let end = off + checksum_size;
+            match state.decode_packet(&vlcs, &audio[off..end], &mut out_s16) {
                 Ok(()) => {
                     decoded_any = true;
                 }
@@ -3826,7 +3839,8 @@ pub(crate) fn decode_qdm2(
                     return Err(msg);
                 }
             }
-            off += checksum_size;
+            off = end;
+            chunks -= 1;
         }
         at = packet_end;
     }
