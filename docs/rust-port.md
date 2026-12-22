@@ -268,10 +268,19 @@ tolerances and version pins in them still hold.
   duplicate/missing chunk rules: the first `fmt ` wins, the last nonzero `data` chunk wins, a zero-size `data`
   chunk means the rest of the file from its body and stops the scan (overriding an earlier `data`), a 14-byte
   WAVEFORMAT `fmt ` defaults its missing bits to 8-bit unsigned PCM, and `data` before `fmt ` is accepted;
-  Wave64 rejects a top-level riff size below 72 bytes (larger ones, even past EOF, are ignored) and keeps its
-  last-`fmt ` behaviour (porter 2026-12-22; tests `duplicate_fmt_and_data_chunks_follow_ffmpeg`,
+  RF64/BW64 require a leading `ds64` and use its 64-bit `data_size` for every `data` chunk regardless of the
+  chunk's 32-bit size (a zero-size `data` keeps scanning for RF64, stops for BW64); Wave64 rejects a top-level
+  riff size below 72 bytes (larger ones, even past EOF, are ignored), keeps its last-`fmt `/last-`data` header
+  rules, walks chunks with ffmpeg's exact advances (a `data` chunk skips its body unaligned; a 15/17-byte `fmt `
+  body reads 16 bytes, so the next chunk is misaligned and rejected), and after a `data` chunk ends resumes at a
+  later `data` GUID as ffmpeg's `find_guid` does (a chunk of size <=24 leaves the position after its header,
+  retried once after the probe pass within ffmpeg's 5 s / 5 MB limits) (porter 2026-12-22; tests
+  `duplicate_fmt_and_data_chunks_follow_ffmpeg`,
   `zero_size_data_takes_the_rest_of_the_file_and_stops_scanning`, `fmt14_defaults_to_8_bit_like_ffmpeg`,
-  `w64_rejects_a_top_level_size_below_72_like_ffmpeg`), 8-bit G.711 A-law/μ-law WAV
+  `w64_rejects_a_top_level_size_below_72_like_ffmpeg`,
+  `rf64_uses_ds64_data_size_regardless_of_chunk_raw_size`,
+  `w64_small_chunk_after_data_resumes_at_later_data_like_ffmpeg`,
+  `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg`), 8-bit G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
   codes checked; porter 2026-12-18), IMA ADPCM WAV (tag 0x0011, expanded to 16-bit linear PCM
   with ffmpeg's block/nibble decode; mono and stereo at 8-48 kHz match ffmpeg sample for sample;

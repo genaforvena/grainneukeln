@@ -9,12 +9,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   parses the first `fmt `, uses the last nonzero `data`, and treats a zero-size `data` as the rest of the file
   from its body while stopping the chunk scan (a later zero-size `data` therefore yields an empty stream). A
   14-byte WAVEFORMAT `fmt ` (missing bits) was refused, though ffmpeg defaults it to 8-bit unsigned PCM, and a
-  `data` chunk before `fmt ` is now accepted. Wave64 now refuses a top-level riff size below 72 bytes as ffmpeg
-  does (larger values, even past EOF, are ignored). Checked against ffmpeg 6.1.1 sample-for-sample; tests
+  `data` chunk before `fmt ` is now accepted. RF64/BW64 `data` chunks now take their size from `ds64`
+  regardless of the chunk's 32-bit size (and BW64 is accepted); Wave64 now refuses a top-level riff size below
+  72 bytes as ffmpeg does (larger values, even past EOF, are ignored), rejects fmt chunks with 15/17-byte bodies
+  (ffmpeg's 16-byte read misaligns its walk), and after a `data` chunk ends resumes at a later `data` GUID past a
+  size <=24 chunk as ffmpeg's `find_guid`/probe retry does. Checked against ffmpeg 6.1.1 sample-for-sample; tests
   `duplicate_fmt_and_data_chunks_follow_ffmpeg`,
   `zero_size_data_takes_the_rest_of_the_file_and_stops_scanning`,
-  `fmt14_defaults_to_8_bit_like_ffmpeg` and
-  `w64_rejects_a_top_level_size_below_72_like_ffmpeg` (`crates/gk-audio`).
+  `fmt14_defaults_to_8_bit_like_ffmpeg`,
+  `w64_rejects_a_top_level_size_below_72_like_ffmpeg`,
+  `rf64_uses_ds64_data_size_regardless_of_chunk_raw_size`,
+  `w64_small_chunk_after_data_resumes_at_later_data_like_ffmpeg` and
+  `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg` (`crates/gk-audio`).
 
 - **WAV PCM widths, extensible valid bits and Audition "24.0 float" decode like ffmpeg:** a WAV with
   PCM bits that are not a multiple of 8 (12-bit, 20-bit) or 64-bit PCM was refused, though ffmpeg 6.1.1 reads
