@@ -1809,6 +1809,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
         "flac" => decode_flac_data(data),
         "mp3" => {
+            mp3_readable(&data)?;
             let mut data = data;
             mp3_pad_truncated_frame(&mut data);
             decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3"))
@@ -1834,6 +1835,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
 /// Decode an mp3 file from disk.
 pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let mut data = std::fs::read(path)?;
+    mp3_readable(&data)?;
     mp3_pad_truncated_frame(&mut data);
     decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3"))
 }
@@ -1842,6 +1844,19 @@ pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// Layer III frame with a known bitrate and sample rate (symphonia's MP3 demuxer only accepts
 /// Layer III). `None` for junk or unsupported headers.
 fn mp3_frame_len(buf: &[u8]) -> Option<usize> {
+    mp3_header(buf).map(|h| h.len)
+}
+
+/// The parsed fields of an MPEG Layer III frame header that the MP3 demuxers inspect.
+#[derive(Clone, Copy)]
+struct Mp3Header {
+    len: usize,
+    raw: u32,
+    lsf: bool,
+    mono: bool,
+}
+
+fn mp3_header(buf: &[u8]) -> Option<Mp3Header> {
     if buf.len() < 4 || buf[0] != 0xff || buf[1] & 0xe0 != 0xe0 {
         return None;
     }
@@ -1880,7 +1895,110 @@ fn mp3_frame_len(buf: &[u8]) -> Option<usize> {
         72 * bitrate_bps as usize / sample_rate
     };
     frame_len += padding;
-    (frame_len >= 4).then_some(frame_len)
+    if frame_len < 4 {
+        return None;
+    }
+    Some(Mp3Header {
+        len: frame_len,
+        raw: u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]),
+        lsf: version != 3,
+        mono: (buf[3] >> 6) & 0x03 == 3,
+    })
+}
+
+/// The mask ffmpeg's MP3 demuxer compares adjacent frame headers with: version, layer,
+/// bitrate and sample rate must agree, while padding and the rest may differ.
+const MP3_HEADER_MASK: u32 = 0xFFFE_0CCF;
+
+fn read_u32_be(data: &[u8], pos: usize) -> Option<u32> {
+    data.get(pos..pos + 4)
+        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// True when the first frame carries a Xing/Info or VBRI tag that ffmpeg's
+/// `mp3_parse_vbr_tags` treats as a VBR tag frame and skips before its header scan.
+fn mp3_has_vbr_tag(data: &[u8], start: usize, first: Mp3Header) -> bool {
+    let xing_skip = match (first.lsf, first.mono) {
+        (false, false) => 32,
+        (false, true) => 17,
+        (true, false) => 17,
+        (true, true) => 9,
+    };
+    let mut frames = 0u32;
+    let mut size = 0u32;
+    let xing = start + 4 + xing_skip;
+    if matches!(data.get(xing..xing + 4), Some(b"Xing" | b"Info")) {
+        let flags = read_u32_be(data, xing + 4).unwrap_or(0);
+        let mut pos = xing + 8;
+        if flags & 0x01 != 0 {
+            frames = read_u32_be(data, pos).unwrap_or(0);
+            pos += 4;
+        }
+        if flags & 0x02 != 0 {
+            size = read_u32_be(data, pos).unwrap_or(0);
+        }
+    }
+    let vbri = start + 4 + 32;
+    if data.get(vbri..vbri + 4) == Some(b"VBRI".as_slice()) {
+        let version = data
+            .get(vbri + 4..vbri + 6)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+            .unwrap_or(0);
+        if version == 1 {
+            size = read_u32_be(data, vbri + 10).unwrap_or(0);
+            frames = read_u32_be(data, vbri + 14).unwrap_or(0);
+        }
+    }
+    frames != 0 || size != 0
+}
+
+/// Mirrors ffmpeg 6.1.1's `mp3_read_header` header check: skip an ID3v2 tag and a VBR tag
+/// frame, then require a valid frame header whose following frame also has a readable header
+/// of the same stream within the first 64 KiB. With no such pair, ffmpeg's probe fails on
+/// files cut to one or two frames after a Xing/Info frame (F1.mp3 cut to 500..882 bytes),
+/// where symphonia would otherwise decode nothing and return an empty stream.
+fn mp3_header_readable_like_ffmpeg(data: &[u8]) -> bool {
+    let start = skip_id3v2(data);
+    let mut off = start;
+    if let Some(first) = data.get(start..start + 4).and_then(mp3_header) {
+        if mp3_has_vbr_tag(data, start, first) {
+            off = start + first.len;
+        }
+    }
+    let mut i = 0usize;
+    while i < 64 * 1024 {
+        let pos = off + i;
+        let Some(header_bytes) = data.get(pos..pos + 4) else {
+            return false;
+        };
+        let Some(first) = mp3_header(header_bytes) else {
+            i += 1;
+            continue;
+        };
+        let next = pos + first.len;
+        let Some(next_bytes) = data.get(next..next + 4) else {
+            return false;
+        };
+        let Some(second) = mp3_header(next_bytes) else {
+            i += 1;
+            continue;
+        };
+        if first.raw & MP3_HEADER_MASK == second.raw & MP3_HEADER_MASK {
+            return true;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn mp3_readable(data: &[u8]) -> Result<(), AudioError> {
+    if mp3_header_readable_like_ffmpeg(data) {
+        Ok(())
+    } else {
+        Err(AudioError::Decode(
+            "not a readable .mp3 file: the file is damaged or its content is not .mp3 (gk chooses the decoder from the file extension; no pair of matching MPEG frame headers was found)".to_string(),
+        ))
+    }
 }
 
 /// ffmpeg decodes a trailing MPEG frame whose body is cut short by padding the missing bytes
@@ -6786,6 +6904,31 @@ mod trailing_tag_tests {
         let with_junk = read_audio_bytes(junk, "mp3").expect("junk mp3");
         assert_eq!(with_junk.frames(), full.frames());
         assert_eq!(with_junk.samples, full.samples);
+        // ffmpeg skips F1's first Xing/Info frame and then needs a readable header for the
+        // frame after the next one: cuts through the second frame (500..882 bytes) are
+        // rejected, as they are by ffmpeg's probe, while a 4-byte third-frame header is enough.
+        for cut in [500usize, 879, 882] {
+            let err = read_audio_bytes(base[..cut].to_vec(), "mp3")
+                .expect_err("short cut without the third header must fail like ffmpeg");
+            assert!(
+                err.plain().contains("not a readable .mp3 file"),
+                "cut {cut}: {err}"
+            );
+        }
+        let third_header = read_audio_bytes(base[..883].to_vec(), "mp3").expect("third header");
+        assert_eq!(
+            (
+                third_header.samples.len(),
+                third_header.channels,
+                third_header.sample_rate
+            ),
+            (47, 1, 22050)
+        );
+        // Without a VBR tag frame, two complete frames are accepted (the second header is
+        // the one ffmpeg checks); a single frame is not.
+        let raw_two = read_audio_bytes(base[462..1297].to_vec(), "mp3").expect("two raw frames");
+        assert_eq!(raw_two.frames(), 1152);
+        assert!(read_audio_bytes(base[462..879].to_vec(), "mp3").is_err());
     }
 
     #[test]

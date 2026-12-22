@@ -370,9 +370,13 @@ tolerances and version pins in them still hold.
   than 10 bytes fails in both (ffmpeg cannot detect the format).
   Known open differences on malformed input: on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
-  differ (probe13, 2026-12-22). On an MP3 with about two frames or fewer (e.g. F1.mp3 cut to
-  500-879 bytes) ffmpeg's probe rejects the file where gk returns empty audio with exit 0;
-  from the third frame on, including a cut partial frame, counts match (probe15, 2026-12-22).
+  differ (probe13, 2026-12-22). Short MP3 cuts agree with ffmpeg too: after an ID3v2 tag
+  and a Xing/Info or VBRI tag frame, `mp3_header_readable_like_ffmpeg` (used by `read_audio_bytes`
+  and `read_mp3`) mirrors ffmpeg 6.1.1's `mp3_read_header` check and requires a valid frame
+  header whose following frame also starts with a readable matching header; F1.mp3 cut to
+  500..882 bytes (one or two frames after the Info frame) is refused like ffmpeg instead of
+  decoding as empty audio, while 883 bytes (the third header's 4 bytes) still decodes (probe15,
+  2026-12-22; `mp3_truncated_frame_pads_like_ffmpeg`).
   Checked against ffmpeg 6.1.1 on
   patched F1.flac/F1.ogg/opus_trim.ogg/F1.aac/F1.m4a/alac.m4a/F1.mp3/F1.webm variants (porter 2026-12-22,
   tests `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg`,

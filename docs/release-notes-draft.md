@@ -30,9 +30,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `decode_webm_data` in `crates/gk-audio`). A cut `.mp3` lost its trailing partial MPEG frame, which
   ffmpeg decodes as a full frame; `mp3_pad_truncated_frame` zero-pads the cut frame so the frame
   count matches ffmpeg (`mp3_truncated_frame_pads_like_ffmpeg`). Complete frames match the full
-  decode; the padded frame is the zero-padded partial frame. (An MP3 of about two frames or fewer,
-  F1.mp3 cut to 500-879 bytes, still returns empty audio with exit 0 where ffmpeg's probe rejects
-  it; documented in `docs/rust-port.md`, probe15, 2026-12-22.) Checked against ffmpeg 6.1.1 on
+  decode; the padded frame is the zero-padded partial frame. A short cut after a Xing/Info tag
+  frame (F1.mp3 cut to 500-882 bytes) is now refused like ffmpeg's probe instead of returning
+  empty audio: `mp3_header_readable_like_ffmpeg` mirrors ffmpeg's header check, while 883 bytes
+  (the third frame header) still decodes. Checked against ffmpeg 6.1.1 on
   patched F1.mp3/F1.webm cut at 4096..52690 bytes and trailing zero/junk variants.
 
 - **A truncated M4A with a cut final `moov` decodes the metadata present:** a cut `.m4a` whose
