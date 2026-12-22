@@ -142,13 +142,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `extensible_valid_bits_select_the_codec_like_ffmpeg` (`crates/gk-audio`).
 
 - **M4A/MP4 files with several audio tracks decode the track ffmpeg 6.1.1 selects:** gk always
-  decoded the first audio track, while ffmpeg's CLI default audio stream is the audio track with
-  the most channels (ties go to the first track in the file; sample rate is not a tie-break). A
-  silent mono first track followed by a stereo track used to yield the mono silence; gk now picks
-  that track's `tkhd` track_ID (`mp4_default_audio_track_id`) and applies only its `elst` edits.
+  decoded the first audio track, while ffmpeg's CLI auto-selects the audio track with the
+  highest score `channels + 100000000*(has packets) + 5000000*(tkhd enabled /
+  AV_DISPOSITION_DEFAULT)` (ties go to the first track in the file; sample rate is not a
+  tie-break, and a tkhd-enabled mono track can beat a disabled stereo track). A silent mono
+  first track followed by a stereo track used to yield the mono silence; gk now picks that
+  track's `tkhd` track_ID (`mp4_default_audio_track_id`) and applies only its `elst` edits.
   Checked against ffmpeg 6.1.1 on two-track M4A files (mono+stereo either order, 2+6 channels
-  either order, equal channels with 44.1 vs 48 kHz; porter 2026-12-22; tests
-  `default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg`,
+  either order, equal channels with 44.1 vs 48 kHz, and disposition combinations; porter
+  2026-12-22; tests `default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg`,
   `m4a_decodes_the_highest_channel_audio_track_and_its_edit_list`, `crates/gk-audio`).
   Stacked ID3v2 tags before MP3 start and tags before/between/after chained Ogg links decode like
   ffmpeg; an ID3v2 tag between MP3 frames remains a known difference in ffmpeg's resync frame

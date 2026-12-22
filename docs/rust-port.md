@@ -227,12 +227,17 @@ tolerances and version pins in them still hold.
   before symphonia decodes so a short declared count cannot fail the probe. Checked against ffmpeg 6.1.1 on
   patched F1.m4a (declared count 0/5, count smaller or larger than entries, no entries, duplicate elst/edts;
   porter 2026-12-22; test `patched_edit_lists_with_odd_counts_and_duplicate_boxes_decode_like_ffmpeg`)),
-  multi-track M4A/MP4: ffmpeg's CLI default audio stream is the audio track with the most channels
-  (ties go to the first track in the file), independent of sample rate; gk picks that track's
-  `tkhd` track_ID (`mp4_default_audio_track_id`) and applies only that track's `elst` edits instead
-  of always the first audio track (`decode_symphonia_with_edits` preferred track id). Checked
-  against ffmpeg 6.1.1 on two-track M4A files (mono+stereo either order, 2+6 channels either order,
-  equal channels with 44.1 vs 48 kHz; porter 2026-12-22; tests
+  multi-track M4A/MP4: ffmpeg's CLI auto-selects the audio track with the highest score
+  `channels + 100000000*(has packets) + 5000000*(tkhd enabled / AV_DISPOSITION_DEFAULT)`
+  (ffmpeg 6.1.1 `map_auto_audio` in `fftools/ffmpeg_mux_init.c`; ties go to the first track in
+  the file, sample rate is not a tie-break); gk scores tracks the same way (sample table
+  `stsz`/`stz2` count > 0 for packets, `tkhd` flags bit 0 for default), picks that track's
+  `tkhd` track_ID (`mp4_default_audio_track_id`) and applies only that track's `elst` edits
+  instead of always the first audio track (`decode_symphonia_with_edits` preferred track id).
+  Checked against ffmpeg 6.1.1 on two-track M4A files (mono+stereo either order, 2+6 channels
+  either order, equal channels with 44.1 vs 48 kHz, and disposition combinations: enabled mono
+  first or second beats disabled stereo, both enabled or neither enabled -> stereo, neither
+  enabled with mono first -> stereo; porter 2026-12-22; tests
   `default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg`,
   `m4a_decodes_the_highest_channel_audio_track_and_its_edit_list`), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
   that track's CodecID is `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,

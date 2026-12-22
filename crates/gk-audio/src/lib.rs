@@ -2896,6 +2896,14 @@ fn mp4_tkhd_track_id(trak: &[u8]) -> Option<u32> {
     Some(u32::from_be_bytes(tkhd.get(at..at + 4)?.try_into().ok()?))
 }
 
+/// Whether the `tkhd` box of a `trak` has the enabled flag set (flags bit 0). ffmpeg's mov
+/// demuxer maps that flag to `AV_DISPOSITION_DEFAULT`.
+fn mp4_tkhd_enabled(trak: &[u8]) -> bool {
+    mp4_child(trak, b"tkhd")
+        .and_then(|tkhd| tkhd.get(1..4))
+        .is_some_and(|flags| flags[2] & 1 != 0)
+}
+
 /// Channel count of the first sample entry in a `trak`'s `stsd` (the audio sample entry's
 /// `channelcount` field, which ffmpeg uses for its default track choice).
 fn mp4_audio_channels(trak: &[u8]) -> Option<u16> {
@@ -2907,11 +2915,32 @@ fn mp4_audio_channels(trak: &[u8]) -> Option<u16> {
     Some(u16::from_be_bytes(entry.get(16..18)?.try_into().ok()?))
 }
 
-/// The audio (`soun`) track ffmpeg's CLI selects by default: the one with the most channels;
-/// a tie goes to the first track in the file. Returns its `tkhd` track_ID.
+/// Whether a `trak` has at least one sample in its sample size table (`stsz` / `stz2`), the
+/// condition behind ffmpeg's `AVSTREAM_EVENT_FLAG_NEW_PACKETS` score bonus.
+fn mp4_audio_has_samples(trak: &[u8]) -> bool {
+    let Some(mdia) = mp4_child(trak, b"mdia") else {
+        return false;
+    };
+    let Some(minf) = mp4_child(mdia, b"minf") else {
+        return false;
+    };
+    let Some(stbl) = mp4_child(minf, b"stbl") else {
+        return false;
+    };
+    [b"stsz", b"stz2"].into_iter().any(|name| {
+        mp4_child(stbl, name)
+            .and_then(|st| st.get(8..12))
+            .and_then(|b| b.try_into().ok())
+            .is_some_and(|b| u32::from_be_bytes(b) > 0)
+    })
+}
+
+/// The audio (`soun`) track ffmpeg's CLI auto-selects: highest score of
+/// `channels + 100_000_000*(has packets) + 5_000_000*(tkhd enabled/default)`; a tie goes to
+/// the first track in the file. Returns its `tkhd` track_ID.
 fn mp4_default_audio_track_id(data: &[u8]) -> Option<u32> {
     let moov = mp4_child(data, b"moov")?;
-    let mut best: Option<(u16, u32)> = None;
+    let mut best: Option<(u64, u32)> = None;
     for (kind, trak) in mp4_boxes(moov) {
         if &kind != b"trak" {
             continue;
@@ -2927,9 +2956,16 @@ fn mp4_default_audio_track_id(data: &[u8]) -> Option<u32> {
             Some(id) => id,
             None => continue,
         };
-        let channels = mp4_audio_channels(trak).unwrap_or(0);
-        if best.is_none_or(|(best_channels, _)| channels > best_channels) {
-            best = Some((channels, id));
+        let mut score = u64::from(mp4_audio_channels(trak).unwrap_or(0));
+        if mp4_audio_has_samples(trak) {
+            score += 100_000_000;
+        }
+        if mp4_tkhd_enabled(trak) {
+            score += 5_000_000;
+        }
+        // ffmpeg starts best_score at 0 and only takes a strictly higher score.
+        if score > 0 && best.is_none_or(|(best_score, _)| score > best_score) {
+            best = Some((score, id));
         }
     }
     best.map(|(_, id)| id)
@@ -5817,6 +5853,34 @@ mod m4a_edit_list_tests {
         bx(b"stsd", &body)
     }
 
+    fn stsz(samples: u32) -> Vec<u8> {
+        let mut body = vec![0u8; 12];
+        body[8..12].copy_from_slice(&samples.to_be_bytes());
+        bx(b"stsz", &body)
+    }
+
+    fn tkhd_flags(id: u32, flags: u32) -> Vec<u8> {
+        let mut body = vec![0u8; 12];
+        body[1..4].copy_from_slice(&flags.to_be_bytes()[1..]);
+        body.extend_from_slice(&id.to_be_bytes());
+        body.extend_from_slice(&[0u8; 60]);
+        bx(b"tkhd", &body)
+    }
+
+    fn track_full(id: u32, channels: u16, flags: u32, samples: u32) -> Vec<u8> {
+        let mdia = [
+            hdlr(b"soun"),
+            bx(
+                b"minf",
+                &bx(b"stbl", &[stsd(channels), stsz(samples)].concat()),
+            ),
+        ];
+        bx(
+            b"trak",
+            &[tkhd_flags(id, flags), bx(b"mdia", &mdia.concat())].concat(),
+        )
+    }
+
     fn elst_box(version: u8, entries: &[(u32, i64)]) -> Vec<u8> {
         let mut body = vec![version, 0, 0, 0];
         body.extend_from_slice(&(entries.len() as u32).to_be_bytes());
@@ -5888,6 +5952,20 @@ mod m4a_edit_list_tests {
         assert_eq!(mp4_default_audio_track_id(&no_edits), Some(11));
         assert!(mp4_edits_for_track(&no_edits, Some(11)).is_none());
         assert!(mp4_edits_for_track(&no_edits, Some(10)).is_some());
+        // ffmpeg prefers a tkhd-enabled (AV_DISPOSITION_DEFAULT) track over one with more
+        // channels, in either order; when both or neither are enabled, channels decide.
+        let enabled_mono_first = file(&[track_full(12, 1, 3, 10), track_full(13, 2, 2, 10)]);
+        assert_eq!(mp4_default_audio_track_id(&enabled_mono_first), Some(12));
+        let enabled_mono_second = file(&[track_full(14, 2, 2, 10), track_full(15, 1, 3, 10)]);
+        assert_eq!(mp4_default_audio_track_id(&enabled_mono_second), Some(15));
+        let both_enabled = file(&[track_full(16, 1, 3, 10), track_full(17, 2, 3, 10)]);
+        assert_eq!(mp4_default_audio_track_id(&both_enabled), Some(17));
+        let neither_enabled = file(&[track_full(18, 1, 2, 10), track_full(19, 2, 2, 10)]);
+        assert_eq!(mp4_default_audio_track_id(&neither_enabled), Some(19));
+        // A track with no samples gets no NEW_PACKETS bonus, so a non-empty mono track beats
+        // an empty enabled stereo track.
+        let empty_stereo = file(&[track_full(20, 2, 3, 0), track_full(21, 1, 2, 10)]);
+        assert_eq!(mp4_default_audio_track_id(&empty_stereo), Some(21));
     }
 
     /// Copy `trak` with a new `tkhd` track_ID, every `stsd` sample entry set to `channels`,
