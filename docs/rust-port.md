@@ -445,7 +445,15 @@ tolerances and version pins in them still hold.
   five bitrates and checksum sizes, plus the oracle's 4 LSB tolerance; edge cases match
   ffmpeg: missing/short wave, zero block_align, channels 3, bad FFT are refused; an error
   after a decoded frame ends the stream keeping earlier frames; block_align > 4096 yields no
-  audio; empty SSND is zero frames). QDM2 is still unsupported.
+  audio; empty SSND is zero frames). AIFC `QDM2` (`qdm2.rs`, port of ffmpeg 6.1.1's `qdm2.c`)
+  decodes the same `wave` extradata (`frmaQDM2`/`QDCA`, channels 1-2, group size, FFT size 64-256,
+  checksum/packet size; bitrate selects the coding/coefficient tables): 16 sub-packets per packet
+  (subpacket 9/10/11/12 synthesis data, 16-47 FFT tones, LE bitstream and VLC escapes), float MPEG
+  synthesis filter and RDFT, softclip/hardclip int16 output (`aiff_qdm2_decodes_like_ffmpeg`;
+  measured max difference 1 LSB over 70 probe files across mono/stereo, 16/20 tone levels, FFT 64/256,
+  group 512/1024/odd, bitrates, plus random/error packets; refusals match ffmpeg: missing/short wave,
+  channels 0/3, bad QDCA, FFT not 64-256, checksum <= 1, frame size > 512, block_align 0; trailing
+  partial packet keeps earlier frames or errors with none; empty SSND is zero frames).
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and

@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFC `QDM2` (QDesign Music 2) decodes like ffmpeg:** AIFF-C files with the `QDM2`
+  compression tag used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's
+  `qdm2` decoder (channels/rate from the `wave` chunk, 1-2 channels, float MPEG synthesis
+  filter and RDFT, int16 output within 4 LSB of ffmpeg). Test `aiff_qdm2_decodes_like_ffmpeg`
+  (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so.
+
 - **AIFC `QDMC` (QDesign Music 1) decodes like ffmpeg:** AIFF-C files with the `QDMC`
   compression tag used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's
   `qdmc` decoder (channels/rate/frame size from the `wave` chunk, 1-2 channels, int16 output

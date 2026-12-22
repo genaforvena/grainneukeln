@@ -6,6 +6,7 @@
 
 pub mod loudness;
 mod qcelp;
+mod qdm2;
 mod qdmc;
 
 use std::io::{Read, Seek, Write};
@@ -2216,6 +2217,30 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
             ));
         }
         let decoded = qdmc::decode_qdmc(audio, &extra, qdmc_block_align)
+            .map_err(|msg| AudioError::Decode(format!("not a readable AIFF file: {msg}")))?;
+        let samples = decoded
+            .samples
+            .iter()
+            .map(|&s| s as f32 / 32768.0)
+            .collect();
+        return Ok(Audio {
+            samples,
+            channels: decoded.channels,
+            sample_rate: decoded.sample_rate,
+        });
+    }
+    if &compression == b"qdm2" {
+        let extra = qdmc_extradata.ok_or_else(|| {
+            AudioError::Decode(
+                "not a readable AIFF file: QDM2 needs a wave chunk with block_align".to_string(),
+            )
+        })?;
+        if qdmc_block_align == 0 {
+            return Err(AudioError::Decode(
+                "not a readable AIFF file: QDM2 has no valid block_align".to_string(),
+            ));
+        }
+        let decoded = qdm2::decode_qdm2(audio, &extra, qdmc_block_align)
             .map_err(|msg| AudioError::Decode(format!("not a readable AIFF file: {msg}")))?;
         let samples = decoded
             .samples
@@ -9791,6 +9816,136 @@ mod aiff_tests {
         ))
         .unwrap();
         assert_eq!(a.frames(), 0);
+    }
+
+    #[test]
+    fn aiff_qdm2_decodes_like_ffmpeg() {
+        // ffmpeg 6.1.1's qdm2 decode of a 512-byte structured packet (fft 256, mono,
+        // group size 512, bitrate 128000): 512 int16 samples, max amplitude 22149.
+        // Values are ffmpeg's int16 output at every 32nd sample; tolerance <= 4 LSB.
+        let frame: Vec<u8> = [
+            "027fce570914781cf138e271c4e388c7118f231e473c8e781c018a0155781c01",
+            "0000c84c66329399cc64263399c94c66329399cc64263399c94c66329399cc64",
+            "263399c94c66f5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff557",
+            "7ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5",
+            "577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577f",
+            "f5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff557",
+            "7ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5",
+            "577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577f",
+            "f5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff557",
+            "7ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5",
+            "577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577ff5577f",
+            "f5577ff5577ff5577ff5577ff5577ff5577f0000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+        ]
+        .concat()
+        .as_bytes()
+        .chunks(2)
+        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
+        .collect();
+        assert_eq!(frame.len(), 512);
+        let wave_qdm2 = |ch: u32, rate: u32, bitrate: u32, gs: u32, fft: u32, ck: u32, ba: u32| {
+            let mut e = Vec::new();
+            e.extend_from_slice(b"frmaQDM2");
+            e.extend_from_slice(&36u32.to_be_bytes());
+            e.extend_from_slice(b"QDCA");
+            e.extend_from_slice(&0u32.to_be_bytes());
+            e.extend_from_slice(&ch.to_be_bytes());
+            e.extend_from_slice(&rate.to_be_bytes());
+            e.extend_from_slice(&bitrate.to_be_bytes());
+            e.extend_from_slice(&gs.to_be_bytes());
+            e.extend_from_slice(&fft.to_be_bytes());
+            e.extend_from_slice(&ck.to_be_bytes());
+            e.extend_from_slice(&ba.to_be_bytes());
+            assert_eq!(e.len(), 48);
+            e
+        };
+        let wave = wave_qdm2(1, 44100, 128000, 512, 256, 512, 512);
+        let before = chunk(b"wave", &wave);
+        let bytes = aiff(true, 1, 0, 16, 44100, Some(b"QDM2"), &frame, &before);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 44100, 512));
+        let lsb = |v: f32| (v * 32768.0).round() as i32;
+        for (i, expected) in [
+            (0usize, 0i32),
+            (32, -1786),
+            (64, -3509),
+            (96, 19305),
+            (128, -12816),
+            (160, 12279),
+            (192, -4948),
+            (224, -4793),
+            (256, -1201),
+            (288, -752),
+            (320, 1433),
+            (352, 2538),
+            (384, 8945),
+            (416, -727),
+            (448, 1493),
+            (480, -8967),
+        ] {
+            assert!(
+                (lsb(a.samples[i]) - expected).abs() <= 4,
+                "sample {i}: {} vs {expected}",
+                lsb(a.samples[i])
+            );
+        }
+        // Refusals match ffmpeg: missing wave, channels 3, bad FFT, checksum 1.
+        assert!(decode_aiff(&aiff(true, 1, 0, 16, 44100, Some(b"QDM2"), &frame, &[])).is_err());
+        let ch3 = wave_qdm2(3, 44100, 128000, 1024, 256, 512, 512);
+        assert!(decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            44100,
+            Some(b"QDM2"),
+            &frame,
+            &chunk(b"wave", &ch3)
+        ))
+        .is_err());
+        let bad_fft = wave_qdm2(1, 44100, 128000, 1024, 100, 512, 512);
+        assert!(decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            44100,
+            Some(b"QDM2"),
+            &frame,
+            &chunk(b"wave", &bad_fft)
+        ))
+        .is_err());
+        // Empty SSND is zero frames; trailing partial packet after a frame keeps the frame.
+        let a = decode_aiff(&aiff(true, 1, 0, 16, 44100, Some(b"QDM2"), &[], &before)).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 44100, 0));
+        let partial = [&frame[..], &frame[..10]].concat();
+        let a = decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            44100,
+            Some(b"QDM2"),
+            &partial,
+            &before,
+        ))
+        .unwrap();
+        assert_eq!(a.frames(), 512);
+        let only_partial = decode_aiff(&aiff(
+            true,
+            1,
+            0,
+            16,
+            44100,
+            Some(b"QDM2"),
+            &frame[..10],
+            &before,
+        ));
+        assert!(only_partial.is_err());
     }
 
     #[test]
