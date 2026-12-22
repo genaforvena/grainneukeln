@@ -1808,7 +1808,8 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "w64" => decode_w64(&data),
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
         "flac" => decode_flac_data(data),
-        "mp3" | "aac" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext)),
+        "mp3" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3")),
+        "aac" => decode_aac_data(data),
         "ogg" | "oga" | "opus" => decode_ogg_data(&data),
         "m4a" => {
             let mut data = data;
@@ -2225,8 +2226,62 @@ fn flac_last_frame_end(data: &[u8]) -> Option<usize> {
 
 /// Decode an ADTS AAC (`.aac`) file from disk.
 pub fn read_aac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
-    let file = std::fs::File::open(path)?;
-    decode_symphonia(Box::new(file), Some("aac"))
+    decode_aac_data(std::fs::read(path)?)
+}
+
+/// Decode an ADTS AAC stream, keeping the complete frames of a cut file as ffmpeg does: its
+/// demuxer drops a trailing partial frame instead of failing on it. Symphonia returns EOF on a
+/// partial frame, so on error retry the prefix ending at the last complete ADTS frame.
+fn decode_aac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
+    use std::sync::Arc;
+    let shared: Arc<[u8]> = data.into();
+    match decode_symphonia(Box::new(std::io::Cursor::new(shared.clone())), Some("aac")) {
+        Ok(audio) => Ok(audio),
+        Err(err) => {
+            if let Some(end) = adts_last_frame_end(&shared) {
+                if end < shared.len() {
+                    if let Ok(audio) = decode_symphonia(
+                        Box::new(std::io::Cursor::new(shared[..end].to_vec())),
+                        Some("aac"),
+                    ) {
+                        return Ok(audio);
+                    }
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+/// End of the last complete ADTS frame in `data` (after any leading ID3v2 tag). Resyncs to the
+/// first 12-bit syncword like ffmpeg, then walks contiguous frames; returns `None` when no
+/// complete frame is present.
+fn adts_last_frame_end(data: &[u8]) -> Option<usize> {
+    let mut p = skip_id3v2(data);
+    let mut end = None;
+    while p + 7 <= data.len() {
+        let sync = data[p] == 0xFF && (data[p + 1] & 0xF6) == 0xF0;
+        if !sync {
+            if end.is_some() {
+                break;
+            }
+            p += 1;
+            continue;
+        }
+        let header = if data[p + 1] & 1 == 1 { 7 } else { 9 };
+        if p + header > data.len() {
+            break;
+        }
+        let len = (((data[p + 3] & 0x03) as usize) << 11)
+            | ((data[p + 4] as usize) << 3)
+            | ((data[p + 5] as usize) >> 5);
+        if len < header || p + len > data.len() {
+            break;
+        }
+        p += len;
+        end = Some(p);
+    }
+    end
 }
 
 /// Decode an AAC-in-MP4 (`.m4a`) file from disk. symphonia ignores the MP4 edit list, so the
@@ -6019,6 +6074,32 @@ mod trailing_tag_tests {
         let tagged_audio = read_audio_bytes(tagged, "ogg").expect("tagged ogg");
         assert_eq!(tagged_audio.frames(), full.frames());
         assert_eq!(tagged_audio.samples.len(), full.samples.len());
+    }
+
+    #[test]
+    fn aac_truncated_adts_decodes_complete_frames_like_ffmpeg() {
+        let base = fixture("F1.aac");
+        let full = read_audio_bytes(base.clone(), "aac").expect("base aac");
+        // One byte cut: the final ADTS frame is incomplete; complete frames decode (70656).
+        for (cut, frames) in [(base.len() - 1, 70656usize), (base.len() / 2, 34816usize)] {
+            let got = read_audio_bytes(base[..cut].to_vec(), "aac")
+                .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            assert_eq!(got.frames(), frames, "cut {cut}");
+            assert_eq!(got.channels, full.channels);
+            assert_eq!(got.sample_rate, full.sample_rate);
+            assert_eq!(
+                got.samples,
+                full.samples[..frames * full.channels as usize],
+                "cut {cut} samples"
+            );
+        }
+        // Trailing junk after the last frame stays ignored, as ffmpeg does.
+        let mut junk = base.clone();
+        junk.extend_from_slice(b"GARBAGE_TRAILING");
+        assert_eq!(
+            read_audio_bytes(junk, "aac").expect("junk aac").frames(),
+            full.frames()
+        );
     }
 
     #[test]
