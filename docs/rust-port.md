@@ -340,6 +340,19 @@ tolerances and version pins in them still hold.
   WAV layouts match `tests/reference/audio_io_layouts_golden.tsv` (float32 mono 44.1k, u8 mono 8k,
   pcm16 3-channel 48k, pcm16 mono 37.8k; oracle 2026-12-06, 4/4 exact). The script CLI renders every
   supported source format end to end and an 8-bit WAV (`crates/gk-cli/tests/source_formats.rs`).
+  A cut FLAC or Ogg download decodes the complete frames/pages present, as ffmpeg 6.1.1 does:
+  `decode_flac_data` walks frames contiguously from the metadata end using frame CRC-16 and
+  marks STREAMINFO total_samples unknown on the complete-frame prefix (symphonia refuses EOF
+  before the declared count); `decode_ogg_data` retries an incomplete trailing page (or missing
+  EOS flag) by trimming to the last complete page and setting EOS with a fixed Ogg CRC, keeping
+  ffmpeg's rule that only header pages left means an error; a junk prefix before the first Ogg
+  page is rejected while leading ID3v2 stays accepted. Known open differences on malformed
+  input (probe13, 2026-12-22): ffmpeg decodes raw FLAC frames without a `fLaC` magic/STREAMINFO
+  (gk needs the metadata), and on a corrupt byte inside a frame ffmpeg drops different frames
+  by CRC/resync than symphonia, so frame counts differ. Checked against ffmpeg 6.1.1 on
+  patched F1.flac/F1.ogg/opus_trim.ogg variants (porter 2026-12-22, tests
+  `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg`,
+  `ogg_truncated_page_decodes_complete_pages_and_rejects_junk_prefix_like_ffmpeg`).
   Resampling is dropped (owner 2026-12-07): no rubato usage anywhere.
 - Seam 2 (onset, tempo, beats): `crates/gk-onset`, librosa 0.11 defaults (median onset envelope,
   120 BPM prior, DP tightness 100, trim). Golden tests on the seam-2 click clip and the 25

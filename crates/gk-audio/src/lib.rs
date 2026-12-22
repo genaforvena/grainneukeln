@@ -1895,19 +1895,20 @@ fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
 /// Decode Ogg Vorbis/Opus bytes, handling a chained file link by link (each link gets its own
 /// Opus pre-skip and last-granule trim, as ffmpeg decodes it).
 fn decode_ogg_data(data: &[u8]) -> Result<Audio, AudioError> {
+    let start = skip_id3v2(data);
+    if data.len() < start + 4 || &data[start..start + 4] != b"OggS" {
+        return Err(AudioError::Decode(
+            "not an Ogg file (no OggS page start after any ID3v2 tag)".to_string(),
+        ));
+    }
     let links = ogg_chain_links(data);
     if links.len() <= 1 {
-        let mut audio =
-            decode_symphonia(Box::new(std::io::Cursor::new(data.to_vec())), Some("ogg"))?;
-        trim_ogg_opus(data, &mut audio);
-        return Ok(audio);
+        return decode_ogg_link(data);
     }
     let mut joined: Option<Audio> = None;
     for range in links {
         let link = &data[range];
-        let mut audio =
-            decode_symphonia(Box::new(std::io::Cursor::new(link.to_vec())), Some("ogg"))?;
-        trim_ogg_opus(link, &mut audio);
+        let audio = decode_ogg_link(link)?;
         match &mut joined {
             None => joined = Some(audio),
             Some(first) => {
@@ -1922,6 +1923,84 @@ fn decode_ogg_data(data: &[u8]) -> Result<Audio, AudioError> {
         }
     }
     joined.ok_or_else(|| AudioError::Unsupported("no decoded audio".into()))
+}
+
+/// Decode one physical Ogg stream. A cut download often ends inside the last page (or right
+/// after the last complete page without its EOS flag); ffmpeg decodes the complete pages before
+/// the cut, while symphonia refuses the whole stream with "unexpected end of file". When the
+/// direct decode fails, trim to the last complete page, set its EOS flag and fix its CRC
+/// (ffmpeg's Ogg demuxer does the same effectively) and try again.
+fn decode_ogg_link(link: &[u8]) -> Result<Audio, AudioError> {
+    match decode_symphonia(Box::new(std::io::Cursor::new(link.to_vec())), Some("ogg")) {
+        Ok(mut audio) => {
+            trim_ogg_opus(link, &mut audio);
+            Ok(audio)
+        }
+        Err(err) => {
+            if let Some(patched) = ogg_with_eos_if_truncated(link) {
+                if let Ok(mut audio) =
+                    decode_symphonia(Box::new(std::io::Cursor::new(patched.clone())), Some("ogg"))
+                {
+                    trim_ogg_opus(&patched, &mut audio);
+                    return Ok(audio);
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+/// The Ogg CRC-32 (poly 0x04c11db7, init 0, no reflection, no final xor).
+fn ogg_crc32(data: &[u8]) -> u32 {
+    let mut crc = 0u32;
+    for &byte in data {
+        crc ^= (byte as u32) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 != 0 {
+                (crc << 1) ^ 0x04c1_1db7
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc
+}
+
+/// Start and end of the last complete Ogg page in `data` (after any leading ID3v2 tag).
+fn ogg_last_complete_page(data: &[u8]) -> Option<(usize, usize)> {
+    let mut pos = skip_id3v2(data);
+    let mut last = None;
+    while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
+        let segments = data[pos + 26] as usize;
+        let table_end = pos + 27 + segments;
+        if table_end > data.len() {
+            break;
+        }
+        let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
+        let end = table_end + body;
+        if end > data.len() {
+            break;
+        }
+        last = Some((pos, end));
+        pos = end;
+    }
+    last
+}
+
+/// For a stream with a partial trailing page or a last complete page missing its EOS flag,
+/// return the complete pages with the last page marked EOS and its CRC recomputed. None when
+/// the file already ends on a complete EOS page.
+fn ogg_with_eos_if_truncated(data: &[u8]) -> Option<Vec<u8>> {
+    let (start, end) = ogg_last_complete_page(data)?;
+    if end == data.len() && data[start + 5] & 0x04 != 0 {
+        return None;
+    }
+    let mut out = data[..end].to_vec();
+    out[start + 5] |= 0x04;
+    out[start + 22..start + 26].copy_from_slice(&[0u8; 4]);
+    let crc = ogg_crc32(&out[start..end]);
+    out[start + 22..start + 26].copy_from_slice(&crc.to_le_bytes());
+    Some(out)
 }
 
 /// Decode a flac file from disk.
@@ -1944,10 +2023,7 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
             };
         if let Some(end) = flac_last_frame_end(&shared) {
             if end < shared.len() {
-                if let Ok(audio) = decode_symphonia(
-                    Box::new(std::io::Cursor::new(shared[..end].to_vec())),
-                    Some("flac"),
-                ) {
+                if let Ok(audio) = decode_flac_prefix(&shared[..end]) {
                     return Ok(audio);
                 }
             }
@@ -1960,16 +2036,38 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
         Err(err) => {
             if let Some(end) = flac_last_frame_end(&data) {
                 if end < tagged {
-                    if let Ok(audio) = decode_symphonia(
-                        Box::new(std::io::Cursor::new(data[..end].to_vec())),
-                        Some("flac"),
-                    ) {
+                    if let Ok(audio) = decode_flac_prefix(&data[..end]) {
                         return Ok(audio);
                     }
                 }
             }
             Err(err)
         }
+    }
+}
+
+/// Decode a FLAC stream cut at a complete-frame boundary. Symphonia's FLAC demuxer refuses a
+/// stream that ends before STREAMINFO's total sample count (a truncated file); ffmpeg decodes the
+/// frames present. Mark the length unknown (STREAMINFO total_samples = 0, a legal FLAC value
+/// meaning unknown) so symphonia returns the complete frames instead of an EOF error.
+fn decode_flac_prefix(prefix: &[u8]) -> Result<Audio, AudioError> {
+    let mut patched = prefix.to_vec();
+    flac_clear_total_samples(&mut patched);
+    decode_symphonia(Box::new(std::io::Cursor::new(patched)), Some("flac"))
+}
+
+/// Zero the 36-bit STREAMINFO total_samples field when the block is present.
+fn flac_clear_total_samples(data: &mut [u8]) {
+    let base = skip_id3v2(data);
+    let Some(rel) = data[base..].windows(4).position(|w| w == b"fLaC") else {
+        return;
+    };
+    // Metadata block header (4 bytes) then the 34-byte STREAMINFO body; total_samples is the
+    // low 36 bits of the 8-byte group at body offset 10.
+    let body = base + rel + 8;
+    if body + 18 <= data.len() && data[body - 4] & 0x7f == 0 {
+        data[body + 13] &= 0xF0;
+        data[body + 14..body + 18].fill(0);
     }
 }
 
@@ -2074,22 +2172,52 @@ fn flac_crc16(mut crc: u16, byte: u8) -> u16 {
     crc
 }
 
-/// End of the last FLAC frame: scan valid frame headers and use the frame's CRC-16 footer (CRC
-/// over the whole frame including the footer is zero) to find where each frame ends, keeping the
-/// furthest end. Trailing junk after the last frame is dropped.
+/// End of the last complete FLAC frame: find the STREAMINFO/metadata block chain after the
+/// `fLaC` marker, then walk frames from the first one using each frame's CRC-16 footer (CRC over
+/// the whole frame including the footer is zero) to find where it ends. Stops at the first
+/// incomplete frame or trailing junk, so a file cut short yields the end of its last complete
+/// frame (ffmpeg decodes those frames) and trailing tags are dropped. A scan over every byte for
+/// frame sync misreads payload bytes as headers; walking contiguously from the metadata end does
+/// not.
 fn flac_last_frame_end(data: &[u8]) -> Option<usize> {
+    let base = skip_id3v2(data);
+    let marker = base + data[base..].windows(4).position(|w| w == b"fLaC")?;
+    let mut p = marker + 4;
+    loop {
+        if p + 4 > data.len() {
+            return None;
+        }
+        let last = data[p] & 0x80 != 0;
+        let len =
+            ((data[p + 1] as usize) << 16) | ((data[p + 2] as usize) << 8) | data[p + 3] as usize;
+        p = p.checked_add(4 + len)?;
+        if p > data.len() {
+            return None;
+        }
+        if last {
+            break;
+        }
+    }
     let mut best = None;
-    for p in 0..data.len().saturating_sub(6) {
+    while p < data.len() {
         if flac_frame_header_len(data, p).is_none() {
-            continue;
+            break;
         }
         let mut crc = 0u16;
+        let mut end = None;
         for (j, &b) in data[p..].iter().enumerate() {
             crc = flac_crc16(crc, b);
             if crc == 0 && j >= 6 {
-                best = Some(p + j + 1);
+                end = Some(p + j + 1);
                 break;
             }
+        }
+        match end {
+            Some(e) => {
+                best = Some(e);
+                p = e;
+            }
+            None => break,
         }
     }
     best
@@ -5846,6 +5974,51 @@ mod trailing_tag_tests {
 
     fn read_flac_bytes(data: &[u8]) -> Result<Audio, AudioError> {
         read_audio_bytes(data.to_vec(), "flac")
+    }
+
+    #[test]
+    fn flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        let full = read_flac_bytes(&base).expect("base flac");
+        for (cut, frames) in [(base.len() - 1, 69120usize), (base.len() / 2, 25344usize)] {
+            let got = read_flac_bytes(&base[..cut]).unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            assert_eq!(got.frames(), frames, "cut {cut}");
+            assert_eq!(got.channels, full.channels);
+            assert_eq!(got.sample_rate, full.sample_rate);
+            assert_eq!(
+                got.samples,
+                full.samples[..frames * full.channels as usize],
+                "cut {cut} samples"
+            );
+        }
+    }
+
+    #[test]
+    fn ogg_truncated_page_decodes_complete_pages_and_rejects_junk_prefix_like_ffmpeg() {
+        let base = fixture("F1.ogg");
+        let full = read_audio_bytes(base.clone(), "ogg").expect("base ogg");
+        // One byte cut: the final EOS page is incomplete; complete pages decode (66432 frames).
+        let got = read_audio_bytes(base[..base.len() - 1].to_vec(), "ogg").expect("cut ogg");
+        assert_eq!(got.frames(), 66432);
+        assert_eq!(got.samples, full.samples[..66432 * got.channels as usize]);
+        // Cut after the first complete audio page (graph page 2 ends at byte 5321): 21888 frames.
+        let got = read_audio_bytes(base[..5321].to_vec(), "ogg").expect("one audio page");
+        assert_eq!(got.frames(), 21888);
+        assert_eq!(got.samples, full.samples[..21888 * got.channels as usize]);
+        // Cut inside the first audio page: ffmpeg sees only headers and fails; so does gk.
+        assert!(read_audio_bytes(base[..base.len() / 2].to_vec(), "ogg").is_err());
+        // Opus cut one byte: its only audio page is incomplete, so no audio remains (error).
+        let opus = fixture("opus_trim.ogg");
+        assert!(read_audio_bytes(opus[..opus.len() - 1].to_vec(), "ogg").is_err());
+        // Junk before the first Ogg page is rejected (ffmpeg rejects it), ID3v2 is accepted.
+        let mut junk = b"JUNKJUNK".to_vec();
+        junk.extend_from_slice(&base);
+        assert!(read_audio_bytes(junk, "ogg").is_err());
+        let mut tagged = id3v2_tag(&[0u8; 4]);
+        tagged.extend_from_slice(&base);
+        let tagged_audio = read_audio_bytes(tagged, "ogg").expect("tagged ogg");
+        assert_eq!(tagged_audio.frames(), full.frames());
+        assert_eq!(tagged_audio.samples.len(), full.samples.len());
     }
 
     #[test]
