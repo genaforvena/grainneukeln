@@ -4,6 +4,73 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Truncated WebM and MP3 downloads decode the complete blocks/frames like ffmpeg 6.1.1:**
+  a cut or zero-padded `.webm` used to fail symphonia's EBML segment probe; `webm_normalize_segment`
+  now ignores bytes after the Segment, drops a SeekHead index, and trims a cut trailing Cluster to
+  its complete children so the blocks that are present decode (`webm_truncated_segment_decodes_complete_blocks_like_ffmpeg`,
+  `decode_webm_data` in `crates/gk-audio`). A cut `.mp3` lost its trailing partial MPEG frame, which
+  ffmpeg decodes as a full frame; `mp3_pad_truncated_frame` zero-pads the cut frame so the frame
+  count matches ffmpeg (`mp3_truncated_frame_pads_like_ffmpeg`). Complete frames match the full
+  decode; the padded frame is the zero-padded partial frame. (An MP3 of about two frames or fewer,
+  F1.mp3 cut to 500-879 bytes, still returns empty audio with exit 0 where ffmpeg's probe rejects
+  it; documented in `docs/rust-port.md`, probe15, 2026-12-22.) Checked against ffmpeg 6.1.1 on
+  patched F1.mp3/F1.webm cut at 4096..52690 bytes and trailing zero/junk variants.
+
+- **A truncated M4A with a cut final `moov` decodes the metadata present:** a cut `.m4a` whose
+  trailing `moov` box was incomplete failed symphonia's metadata probe, though ffmpeg 6.1.1 decodes
+  the complete boxes it has. `mp4_trim_truncated_moov` trims the cut final `moov` to its last
+  complete child box before decoding; checked on patched F1.m4a and alac.m4a variants
+  (`m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg`, `crates/gk-audio`).
+
+- **Truncated ADTS AAC (`.aac`) decodes its complete frames:** a cut ADTS stream lost the
+  complete frames before the partial tail; `decode_aac_data` walks the ADTS frames and, when
+  symphonia hits EOF, retries the prefix ending at the last complete frame so the frame count
+  matches ffmpeg 6.1.1 (`aac_truncated_adts_decodes_complete_frames_like_ffmpeg`,
+  `crates/gk-audio`).
+
+- **Truncated FLAC and Ogg downloads decode the complete frames/pages:**
+  `decode_flac_data` walks frames contiguously from the metadata end using frame CRC-16 and
+  marks STREAMINFO `total_samples` unknown on the complete-frame prefix (symphonia otherwise
+  refuses EOF before the declared count); `decode_ogg_data` trims an incomplete trailing page
+  (or one missing its EOS flag) to the last complete page and sets EOS with a fixed Ogg CRC.
+  Leading ID3v2 is accepted while a junk prefix before the first page is refused, keeping
+  ffmpeg's rule that header pages alone are an error. Checked against ffmpeg 6.1.1 on patched
+  F1.flac/F1.ogg/opus_trim.ogg cuts; tests
+  `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg` and
+  `ogg_truncated_page_decodes_complete_pages_and_rejects_junk_prefix_like_ffmpeg`
+  (`crates/gk-audio`). Residual malformed differences recorded in `docs/rust-port.md` (probe13):
+  gk still needs a `fLaC` magic/STREAMINFO, and a corrupt byte inside a frame can make ffmpeg and
+  symphonia drop different frames by CRC/resync.
+
+- **AIFF/AIFC chunk walks, fixed-width tags and rate math match ffmpeg:**
+  `decode_aiff` follows ffmpeg 6.1.1's `aiff_read_header`: the FORM size bounds the chunk walk
+  (at least 4), reads past EOF are zero-filled, an SSND under 8 bytes is invalid, and a valid
+  COMM with no usable SSND data decodes zero frames. The 80-bit rate uses ffmpeg's 64-bit
+  wrapping round-half-up then positive 32-bit truncation (1.5 and rates at or above 2^31 are
+  refused; 2^32+2^17 wraps to 2^17);
+  AIFC tags are ASCII case-insensitive and fixed-width (`sowt` 16-bit LE, `in24`/`in32`
+  24/32-bit BE, `raw ` 8-bit unsigned, `ulaw`/`alaw` G.711 regardless of COMM width); an AIFC
+  COMM under 22 bytes or a non-AIFF-C FVER version falls back to bits-based BE PCM. The walk
+  also matches ffmpeg's per-chunk cursor rules (`FVER` reads only its 4-byte version, a zero tag
+  after SSND/COMM stops at the first sound chunk, `wave` over 1 GiB and a CHAN under 12 bytes
+  are refused). Tests `aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation`,
+  `aiff_fixed_width_tags_and_zero_bits_match_ffmpeg`,
+  `aiff_form_size_missing_data_and_short_frames_match_ffmpeg` and
+  `aiff_fver_wave_chan_and_zero_tag_follow_ffmpeg_walk` (`crates/gk-audio`).
+
+- **G.711 WAV/W64 layouts and RF64/Wave64 chunk-walk edges match ffmpeg 6.1.1:**
+  format tags 6/7 now decode one byte per sample regardless of the declared
+  `wBitsPerSample`/`wBlockAlign` (ffmpeg picks the codec from the tag alone); tests
+  `g711_wavs_ignore_declared_bits_and_block_align_like_ffmpeg` and
+  `w64_g711_ignores_declared_bits_and_block_align_like_ffmpeg`. Wave64 uses its last duplicate
+  `fmt ` chunk and does not map a 24-bit block-aligned layout to Audition float
+  (`w64_duplicate_fmt_keeps_the_last_chunk_like_ffmpeg`,
+  `w64_24bit_with_block_align_4_is_pcm_not_audition_float_like_ffmpeg`). RF64/BW64 take every
+  `data` size from `ds64` regardless of the chunk's 32-bit size (`rf64_uses_ds64_data_size_regardless_of_chunk_raw_size`);
+  Wave64 follows ffmpeg's exact chunk advances, including misaligned 15/17-byte `fmt ` bodies
+  and resuming at a later `data` GUID after a small chunk (`w64_small_chunk_after_data_resumes_at_later_data_like_ffmpeg`,
+  `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg`; `crates/gk-audio`).
+
 - **Duplicate/missing WAV chunks and W64 header sizes decode like ffmpeg 6.1.1:** a WAV with two `fmt ` chunks
   used the last one, two `data` chunks used the first, and a zero-size `data` chunk produced no audio; ffmpeg
   parses the first `fmt `, uses the last nonzero `data`, and treats a zero-size `data` as the rest of the file
