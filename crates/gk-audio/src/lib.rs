@@ -1214,6 +1214,8 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "mp3" | "aac" => decode_symphonia(Box::new(std::io::Cursor::new(data)), Some(&ext)),
         "ogg" | "oga" | "opus" => decode_ogg_data(&data),
         "m4a" => {
+            let mut data = data;
+            mp4_normalize_elst_counts(&mut data);
             let edits = mp4_edits(&data);
             decode_symphonia_with_edits(
                 Box::new(std::io::Cursor::new(data)),
@@ -1510,12 +1512,52 @@ pub fn read_aac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// ffmpeg's mov_build_index reads it).
 pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let data = std::fs::read(path)?;
+    let mut data = data;
+    mp4_normalize_elst_counts(&mut data);
     let edits = mp4_edits(&data);
     decode_symphonia_with_edits(
         Box::new(std::io::Cursor::new(data)),
         Some("m4a"),
         edits.as_deref(),
     )
+}
+
+/// ffmpeg's MP4 demuxer derives an `elst`'s entries from the box length, ignoring the declared
+/// entry count (a muxer can write a count smaller or larger than the entries it padded; trailing
+/// bytes that do not form a whole entry are dropped). symphonia trusts the count and fails on a
+/// short atom, so rewrite every `elst` count in place to the number of complete entries before
+/// decoding. Entry bytes are untouched.
+fn mp4_normalize_elst_counts(buf: &mut [u8]) {
+    let mut pos = 0usize;
+    while pos + 8 <= buf.len() {
+        let size32 = u32::from_be_bytes(buf[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind = [buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]];
+        let (header, size) = match size32 {
+            1 if pos + 16 <= buf.len() => {
+                let n = u64::from_be_bytes(buf[pos + 8..pos + 16].try_into().unwrap());
+                (16usize, usize::try_from(n).unwrap_or(usize::MAX))
+            }
+            0 => (8usize, buf.len() - pos),
+            n => (8usize, n),
+        };
+        if size < header || size > buf.len() - pos {
+            break;
+        }
+        let body = &mut buf[pos + header..pos + size];
+        match &kind {
+            b"moov" | b"trak" | b"edts" => mp4_normalize_elst_counts(body),
+            b"elst" if body.len() >= 8 => {
+                let entry_size = if body[0] == 1 { 20 } else { 12 };
+                let actual = ((body.len() - 8) / entry_size).min(u32::MAX as usize) as u32;
+                let declared = u32::from_be_bytes(body[4..8].try_into().unwrap());
+                if declared != actual {
+                    body[4..8].copy_from_slice(&actual.to_be_bytes());
+                }
+            }
+            _ => {}
+        }
+        pos += size;
+    }
 }
 
 /// Iterate the boxes of an ISO-BMFF buffer as (fourcc, body). Handles 64-bit and to-end sizes.
@@ -1582,17 +1624,28 @@ fn mp4_edits_inner(data: &[u8]) -> Option<Vec<Mp4Edit>> {
     })?;
     let mdia = child(trak, b"mdia")?;
     let media_timescale = child(&mdia, b"mdhd").and_then(|b| mp4_timescale(&b));
-    let edts = child(trak, b"edts")?;
-    let elst = child(&edts, b"elst")?;
+    // ffmpeg's mov_read_elst replaces the track's edit list at each `edts`/`elst` it reads, so a
+    // duplicated box pair uses the last one. It also ignores the declared entry count and reads
+    // the complete entries that fit in the box body (a trailing partial entry is dropped).
+    let last_child = |buf: &[u8], name: &[u8; 4]| -> Option<Vec<u8>> {
+        mp4_boxes(buf)
+            .into_iter()
+            .rev()
+            .find(|(k, _)| k == name)
+            .map(|(_, b)| b.to_vec())
+    };
+    let edts = last_child(trak, b"edts")?;
+    let elst = last_child(&edts, b"elst")?;
     let version = *elst.first()?;
-    let count = u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?);
+    elst.get(4..8)?;
+    let entry_size = if version == 1 { 20usize } else { 12 };
+    let count = (elst.len() - 8) / entry_size;
     if count == 0 {
         return None;
     }
-    let entry_size = if version == 1 { 20usize } else { 12 };
     let mut edits = Vec::new();
     let mut found_non_empty = false;
-    for i in 0..count as usize {
+    for i in 0..count {
         let at = 8usize.checked_add(i.checked_mul(entry_size)?)?;
         let (segment_duration, media_time) = if version == 1 {
             (
@@ -3678,6 +3731,177 @@ mod m4a_edit_list_tests {
             out.extend_from_slice(&bx(&kind, &body));
         }
         out
+    }
+
+    fn elst_body(
+        version: u8,
+        declared_count: u32,
+        entries: &[(u32, i64)],
+        extra: &[u8],
+    ) -> Vec<u8> {
+        let mut body = vec![version, 0, 0, 0];
+        body.extend_from_slice(&declared_count.to_be_bytes());
+        for &(dur, media_time) in entries {
+            if version == 1 {
+                body.extend_from_slice(&u64::from(dur).to_be_bytes());
+                body.extend_from_slice(&media_time.to_be_bytes());
+            } else {
+                body.extend_from_slice(&dur.to_be_bytes());
+                body.extend_from_slice(&(media_time as i32).to_be_bytes());
+            }
+            body.extend_from_slice(&1i16.to_be_bytes());
+            body.extend_from_slice(&0i16.to_be_bytes());
+        }
+        body.extend_from_slice(extra);
+        body
+    }
+
+    fn trak_with_edts(handler: &[u8; 4], edts_boxes: &[Vec<u8>]) -> Vec<u8> {
+        let mut parts = vec![bx(b"mdia", &hdlr(handler))];
+        parts.extend(edts_boxes.iter().cloned());
+        bx(b"trak", &parts.concat())
+    }
+
+    #[test]
+    fn elst_entry_count_is_ignored_and_last_box_wins_like_ffmpeg() {
+        let one = bx(b"elst", &elst_body(0, 1, &[(1000, 1024)], &[]));
+        // A declared count of 0 or 5 does not change the entry read from the box body, and
+        // trailing bytes that do not form a whole entry are dropped.
+        for declared in [0u32, 5, 1] {
+            let body = elst_body(0, declared, &[(1000, 1024)], &[0u8; 7]);
+            let bytes = file(&[trak_with_edts(b"soun", &[bx(b"edts", &bx(b"elst", &body))])]);
+            let edits = mp4_edits(&bytes).expect("edit list");
+            assert_eq!(edits.len(), 1, "declared {declared}");
+            assert_eq!(edits[0].media_time, 1024, "declared {declared}");
+        }
+        let two = elst_body(0, 1, &[(1000, 1024), (500, 2048)], &[]);
+        let bytes = file(&[trak_with_edts(b"soun", &[bx(b"edts", &bx(b"elst", &two))])]);
+        assert_eq!(mp4_edits(&bytes).expect("edit list").len(), 2);
+        let none = elst_body(0, 1, &[], &[]);
+        let bytes = file(&[trak_with_edts(b"soun", &[bx(b"edts", &bx(b"elst", &none))])]);
+        assert!(mp4_edits(&bytes).is_none());
+        // Duplicate elst boxes in one edts, and duplicate edts boxes: the last one is used.
+        let second = bx(b"elst", &elst_body(0, 1, &[(500, 2048)], &[]));
+        let bytes = file(&[trak_with_edts(
+            b"soun",
+            &[bx(b"edts", &[one.clone(), second].concat())],
+        )]);
+        assert_eq!(mp4_edits(&bytes).expect("edit list")[0].media_time, 2048);
+        let bytes = file(&[trak_with_edts(
+            b"soun",
+            &[
+                bx(b"edts", &one),
+                bx(b"edts", &bx(b"elst", &elst_body(0, 1, &[(500, 2048)], &[]))),
+            ],
+        )]);
+        assert_eq!(mp4_edits(&bytes).expect("edit list")[0].media_time, 2048);
+    }
+
+    /// Replace the first `edts` box of the real F1.m4a fixture with `new_edts` boxes.
+    fn with_new_edts(buf: &[u8], new_edts: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (kind, body) in mp4_boxes(buf) {
+            if &kind == b"moov" {
+                let mut moov = Vec::new();
+                for (tk, tb) in mp4_boxes(body) {
+                    if &tk == b"trak" {
+                        let mut trak = Vec::new();
+                        let mut replaced = false;
+                        for (ck, cb) in mp4_boxes(tb) {
+                            if &ck == b"edts" && !replaced {
+                                for e in new_edts {
+                                    trak.extend_from_slice(e);
+                                }
+                                replaced = true;
+                            } else {
+                                trak.extend_from_slice(&bx(&ck, cb));
+                            }
+                        }
+                        moov.extend_from_slice(&bx(b"trak", &trak));
+                    } else {
+                        moov.extend_from_slice(&bx(&tk, tb));
+                    }
+                }
+                out.extend_from_slice(&bx(b"moov", &moov));
+            } else {
+                out.extend_from_slice(&bx(&kind, body));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn patched_edit_lists_with_odd_counts_and_duplicate_boxes_decode_like_ffmpeg() {
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.m4a");
+        let original = std::fs::read(&fixture).expect("read F1.m4a");
+        let dir = std::env::temp_dir().join(format!("gk-elst-count-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // ffmpeg 6.1.1 frame counts for F1.m4a patched with these boxes.
+        let cases: &[(&str, Vec<Vec<u8>>, usize)] = &[
+            (
+                "count0-one-entry",
+                vec![bx(
+                    b"edts",
+                    &bx(b"elst", &elst_body(0, 0, &[(1000, 1024)], &[])),
+                )],
+                22528,
+            ),
+            (
+                "count5-one-entry",
+                vec![bx(
+                    b"edts",
+                    &bx(b"elst", &elst_body(0, 5, &[(1000, 1024)], &[])),
+                )],
+                22528,
+            ),
+            (
+                "count1-two-entries",
+                vec![bx(
+                    b"edts",
+                    &bx(
+                        b"elst",
+                        &elst_body(0, 1, &[(1000, 1024), (1000, 2000)], &[]),
+                    ),
+                )],
+                45056,
+            ),
+            (
+                "count1-no-entries",
+                vec![bx(b"edts", &bx(b"elst", &elst_body(0, 1, &[], &[])))],
+                71680,
+            ),
+            (
+                "duplicate-elst",
+                vec![bx(
+                    b"edts",
+                    &[
+                        bx(b"elst", &elst_body(0, 1, &[(1000, 1024)], &[])),
+                        bx(b"elst", &elst_body(0, 1, &[(500, 1024)], &[])),
+                    ]
+                    .concat(),
+                )],
+                11264,
+            ),
+            (
+                "duplicate-edts",
+                vec![
+                    bx(
+                        b"edts",
+                        &bx(b"elst", &elst_body(0, 1, &[(1000, 1024)], &[])),
+                    ),
+                    bx(b"edts", &bx(b"elst", &elst_body(0, 1, &[(500, 1024)], &[]))),
+                ],
+                11264,
+            ),
+        ];
+        for (name, edts, frames) in cases {
+            let path = dir.join(format!("{name}.m4a"));
+            std::fs::write(&path, with_new_edts(&original, edts)).unwrap();
+            let got = read_m4a(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(got.samples.len() / got.channels as usize, *frames, "{name}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

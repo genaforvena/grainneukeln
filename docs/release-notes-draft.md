@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **M4A edit lists with an inconsistent entry count or duplicate `edts`/`elst` boxes decode like ffmpeg:**
+  `mp4_edits` trusted the `elst` entry count, so a box whose count was 0 or smaller than its entries applied
+  too few edits, and a count larger than the box made symphonia fail the probe; ffmpeg 6.1.1 ignores the count
+  and reads the complete entries that fit in the box body. Duplicate `edts`/`elst` boxes now use the last pair
+  as ffmpeg does instead of the first, and the count field is normalized before symphonia decodes. Checked
+  against ffmpeg 6.1.1 on patched F1.m4a (declared counts 0/1/5, no entries, trailing partial entry,
+  duplicate boxes); test `patched_edit_lists_with_odd_counts_and_duplicate_boxes_decode_like_ffmpeg`
+  (`crates/gk-audio`).
+
 - **AIFF files with a stale frame count or non-byte sample width decode:** `decode_aiff` truncated
   the audio to the `COMM` chunk's frame count when that field was smaller than the `SSND` data
   (a 4000-frame 12-bit file with a 3997-frame COMM decoded 3997 frames; ffmpeg 6.1.1 and
