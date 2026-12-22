@@ -249,7 +249,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   single-link decode. Chained Vorbis matches twice the single-link samples; ffmpeg 6.1.1
   decodes chained Vorbis with boundary artifacts (a 1 s single-page libvorbis link loses its last
   128 samples; two concatenated `F1.ogg` links yield 256 extra samples at the boundary), so its
-  frame count differs from gk's clean per-link join.
+  frame count differs from gk's clean per-link join. A chained file whose links differ in sample
+  rate or channel count is refused with `chained Ogg streams differ in format`: ffmpeg's CLI
+  resamples/downmixes later links to the first stream's format, and resampling was dropped (owner
+  2026-12-07). Test `chained_ogg_links_with_different_formats_are_refused` (`crates/gk-audio`).
 
 - **Opus trimming no longer misfires on metadata or a leading ID3v2 tag:** gk-audio looked for the
   bytes `OpusHead` anywhere in the file and started its Ogg page walk at byte 0. A Vorbis file whose

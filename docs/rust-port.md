@@ -249,7 +249,12 @@ tolerances and version pins in them still hold.
   Chained Vorbis matches twice the single-link samples too; ffmpeg 6.1.1 does not decode chained
   Vorbis cleanly (a 1 s single-page libvorbis link loses its last 128 samples, and two concatenated
   `F1.ogg` links gain 256 samples at the boundary), so its frame count differs from the clean
-  per-link join while single-link `F1.ogg` matches the golden.
+  per-link join while single-link `F1.ogg` matches the golden. Links whose sample rate or channel
+  count differ are refused with `chained Ogg streams differ in format (...)`: ffmpeg's CLI resamples
+  and downmixes later links to the first stream's output format, and resampling was dropped (owner
+  2026-12-07); probe: concatenated 44100 Hz mono + 22050 Hz stereo Vorbis links decode in ffmpeg
+  6.1.1 to 89284 mono frames at 44100 Hz, gk errors with this message. Test
+  `chained_ogg_links_with_different_formats_are_refused` (`gk-audio`).
   All five match `tests/reference/decode_golden.json`
   (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle. The golden also covers
   ALAC in M4A, trimmed Ogg Opus, 64-bit float WAV and 18-byte WAVEFORMATEX PCM32 WAV (oracle 2026-12-18,

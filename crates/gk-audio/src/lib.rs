@@ -5353,6 +5353,23 @@ mod ogg_opus_tests {
     }
 
     #[test]
+    fn chained_ogg_links_with_different_formats_are_refused() {
+        // F1.ogg is 22050 Hz mono, opus_trim.ogg is 48000 Hz mono. ffmpeg's CLI resamples the
+        // second link to the first stream's output format; resampling was dropped by the owner
+        // (2026-12-07), so gk refuses the mismatch instead of joining wrong rates.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode");
+        let mut chained = std::fs::read(dir.join("F1.ogg")).expect("read F1.ogg");
+        chained.extend_from_slice(&std::fs::read(dir.join("opus_trim.ogg")).expect("read opus"));
+        let err =
+            read_audio_bytes(chained, "ogg").expect_err("differing link formats must be refused");
+        assert!(
+            err.to_string()
+                .contains("chained Ogg streams differ in format"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn ogg_opus_trims_preskip_and_last_granule() {
         let mut data = ogg_page(0, &opus_head(2));
         data.extend(ogg_page(0, b"packet"));
