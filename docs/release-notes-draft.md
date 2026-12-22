@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`gk lib --clusters` and `--policy` name the bad word like the script:** `--clusters 1.5`
+  said `--clusters takes an integer >= 1, not "1.5"` and `--clusters 1e400`/`NaN` fell into the
+  same generic note; they now say `--clusters must be a whole number >= 1, got '1.5'` and
+  `--clusters must be a finite whole number >= 1, got '1e400'` (`--clusters is too large` for a
+  finite all-digit overflow, `must be >= 1` for negatives and fractions below 1). `--policy SIM`
+  now says `--policy takes sim or con (or similarity/contrast), got 'SIM'`, and an empty
+  `--policy=` says `--policy needs sim|con (or similarity|contrast)`. Test cases in
+  `malformed_lib_operator_flags_name_the_reason_like_the_script`
+  (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` says so.
 - **ADPCM WAV header rules match ffmpeg 6.1.1:** MS ADPCM and IMA ADPCM WAVs whose format chunk
   is odd-sized (ffmpeg reads fields past the body into the RIFF pad byte) or 14..22 bytes (no
   samples-per-block extension), whose wBitsPerSample is 8/defaulted, whose samples-per-block

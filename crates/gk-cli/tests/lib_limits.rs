@@ -328,6 +328,51 @@ fn malformed_lib_operator_flags_name_the_reason_like_the_script() {
             &["--seed", "18446744073709551616"][..],
             "--seed is too large, not '18446744073709551616' (e.g. --seed 7)",
         ),
+        (
+            "fractional clusters",
+            &["--clusters", "1.5"][..],
+            "--clusters must be a whole number >= 1, got '1.5' (e.g. --clusters 6)",
+        ),
+        (
+            "nan clusters",
+            &["--clusters", "NaN"][..],
+            "--clusters must be a finite whole number >= 1, got 'NaN' (e.g. --clusters 6)",
+        ),
+        (
+            "infinite clusters",
+            &["--clusters", "1e400"][..],
+            "--clusters must be a finite whole number >= 1, got '1e400' (e.g. --clusters 6)",
+        ),
+        (
+            "huge clusters",
+            &["--clusters", "99999999999999999999999999"][..],
+            "--clusters is too large, not '99999999999999999999999999' (e.g. --clusters 6)",
+        ),
+        (
+            "negative clusters",
+            &["--clusters", "-1"][..],
+            "--clusters must be >= 1, not '-1' (e.g. --clusters 6)",
+        ),
+        (
+            "non-numeric clusters",
+            &["--clusters", "abc"][..],
+            "--clusters must be a whole number >= 1, got 'abc' (e.g. --clusters 6)",
+        ),
+        (
+            "empty clusters",
+            &["--clusters="][..],
+            "--clusters must be a whole number >= 1, got '' (e.g. --clusters 6)",
+        ),
+        (
+            "unknown policy",
+            &["--policy", "SIM"][..],
+            "--policy takes sim or con (or similarity/contrast), got 'SIM' (e.g. --policy sim)",
+        ),
+        (
+            "empty policy",
+            &["--policy="][..],
+            "--policy needs sim|con (or similarity|contrast) (e.g. --policy sim)",
+        ),
     ] {
         let run = run_lib(&base, extra);
         assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");

@@ -110,9 +110,15 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 let con = match v.as_str() {
                     "sim" | "similarity" => false,
                     "con" | "contrast" => true,
+                    "" => {
+                        return Err(
+                            "--policy needs sim|con (or similarity|contrast) (e.g. --policy sim)"
+                                .to_string(),
+                        )
+                    }
                     _ => {
                         return Err(format!(
-                            "--policy takes sim|con (or similarity|contrast), not {v:?}"
+                            "--policy takes sim or con (or similarity/contrast), got '{v}' (e.g. --policy sim)"
                         ))
                     }
                 };
@@ -125,14 +131,50 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 let v = value(&mut i, name, inline)?;
                 let k: i64 = match v.parse() {
                     Ok(k) => k,
-                    Err(_) => match crate::integer_word_negative(&v) {
-                        Some(true) => return Err(format!("--clusters must be >= 1, not {v}")),
-                        Some(false) => return Err(format!("--clusters is too large, not {v:?}")),
-                        None => return Err(format!("--clusters takes an integer >= 1, not {v:?}")),
-                    },
+                    Err(_) => {
+                        if non_finite_number(&v).is_some() {
+                            return Err(format!(
+                                "--clusters must be a finite whole number >= 1, got '{v}' (e.g. --clusters 6)"
+                            ));
+                        }
+                        if let Ok(f) = v.parse::<f64>() {
+                            if f < 1.0 {
+                                return Err(format!(
+                                    "--clusters must be >= 1, not '{v}' (e.g. --clusters 6)"
+                                ));
+                            }
+                            if f.fract() != 0.0 {
+                                return Err(format!(
+                                    "--clusters must be a whole number >= 1, got '{v}' (e.g. --clusters 6)"
+                                ));
+                            }
+                            return Err(format!(
+                                "--clusters is too large, not '{v}' (e.g. --clusters 6)"
+                            ));
+                        }
+                        match crate::integer_word_negative(&v) {
+                            Some(true) => {
+                                return Err(format!(
+                                    "--clusters must be >= 1, not '{v}' (e.g. --clusters 6)"
+                                ))
+                            }
+                            Some(false) => {
+                                return Err(format!(
+                                    "--clusters is too large, not '{v}' (e.g. --clusters 6)"
+                                ))
+                            }
+                            None => {
+                                return Err(format!(
+                                    "--clusters must be a whole number >= 1, got '{v}' (e.g. --clusters 6)"
+                                ))
+                            }
+                        }
+                    }
                 };
                 if k < 1 {
-                    return Err(format!("--clusters must be >= 1, not {k}"));
+                    return Err(format!(
+                        "--clusters must be >= 1, not '{v}' (e.g. --clusters 6)"
+                    ));
                 }
                 clusters = Some((k as usize, v));
             }
