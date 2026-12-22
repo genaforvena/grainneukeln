@@ -2118,7 +2118,16 @@ fn decode_ogg_data(data: &[u8]) -> Result<Audio, AudioError> {
     let mut joined: Option<Audio> = None;
     for range in links {
         let link = &data[range];
-        let audio = decode_ogg_link(link)?;
+        let audio = match decode_ogg_link(link) {
+            Ok(audio) => audio,
+            Err(_) if joined.is_some() => {
+                // A download cut inside a later link (or a damaged link) leaves the complete
+                // earlier links readable: ffmpeg 6.1.1 decodes those and drops the rest, so
+                // stop here instead of failing the whole file.
+                break;
+            }
+            Err(err) => return Err(err),
+        };
         match &mut joined {
             None => joined = Some(audio),
             Some(first) => {
@@ -5367,6 +5376,34 @@ mod ogg_opus_tests {
                 .contains("chained Ogg streams differ in format"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn a_cut_later_chained_ogg_link_keeps_the_complete_earlier_links() {
+        // A download cut inside the second link of a chained Ogg file: ffmpeg 6.1.1 decodes
+        // the complete first link and drops a second link that has no complete audio page
+        // (F1.ogg cut at half decodes 0 frames alone). gk used to fail the whole file.
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.ogg");
+        let data = std::fs::read(&path).expect("read F1.ogg");
+        let single = read_audio_bytes(data.clone(), "ogg").expect("single link");
+        let mut chained = data.clone();
+        chained.extend_from_slice(&data[..data.len() / 2]);
+        let got = read_audio_bytes(chained, "ogg").expect("earlier link kept");
+        assert_eq!(got.samples, single.samples);
+        assert_eq!(
+            (got.channels, got.sample_rate),
+            (single.channels, single.sample_rate)
+        );
+        // A later link cut after complete audio pages still contributes those pages.
+        let cut = data.len() * 9 / 10;
+        let partial = read_audio_bytes(data[..cut].to_vec(), "ogg").expect("cut alone");
+        let mut chained = data.clone();
+        chained.extend_from_slice(&data[..cut]);
+        let got = read_audio_bytes(chained, "ogg").expect("earlier links plus partial link");
+        let mut expected = single.samples;
+        expected.extend_from_slice(&partial.samples);
+        assert_eq!(got.samples, expected);
     }
 
     #[test]

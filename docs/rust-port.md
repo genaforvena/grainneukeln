@@ -254,7 +254,14 @@ tolerances and version pins in them still hold.
   and downmixes later links to the first stream's output format, and resampling was dropped (owner
   2026-12-07); probe: concatenated 44100 Hz mono + 22050 Hz stereo Vorbis links decode in ffmpeg
   6.1.1 to 89284 mono frames at 44100 Hz, gk errors with this message. Test
-  `chained_ogg_links_with_different_formats_are_refused` (`gk-audio`).
+  `chained_ogg_links_with_different_formats_are_refused` (`gk-audio`). A later link that
+  fails to decode (a chained download cut inside the second link, or a later link with
+  damaged pages) is dropped and the complete earlier links decode, as ffmpeg 6.1.1 does for
+  a cut last link (a half-cut second F1.ogg link adds 0 frames alone; the chain keeps the
+  first link's 70560); a failed first link is still an error. gk stops at the first failed
+  later link: ffmpeg resynchronises to a still later link after a torn page in the middle,
+  gk does not. Test `a_cut_later_chained_ogg_link_keeps_the_complete_earlier_links`
+  (porter 2026-12-22).
   All five match `tests/reference/decode_golden.json`
   (frames exact, head max diff at most 1 LSB, tolerance 4); verdict stays with oracle. The golden also covers
   ALAC in M4A, trimmed Ogg Opus, 64-bit float WAV and 18-byte WAVEFORMATEX PCM32 WAV (oracle 2026-12-18,
