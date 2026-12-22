@@ -172,9 +172,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   COMM under 22 bytes or a non-AIFF-C FVER version falls back to bits-based BE PCM. The walk
   also matches ffmpeg's per-chunk cursor rules (`FVER` reads only its 4-byte version, a zero tag
   after SSND/COMM stops at the first sound chunk, `wave` over 1 GiB and a CHAN under 12 bytes
-  are refused). Tests `aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation`,
+  are refused); an odd-size COMM (17..=25 bytes) misaligns the walk one byte past the next
+  chunk like ffmpeg 6.1.1, so an SSND after it yields 0 frames (an SSND before it still
+  decodes). Tests `aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation`,
   `aiff_fixed_width_tags_and_zero_bits_match_ffmpeg`,
-  `aiff_form_size_missing_data_and_short_frames_match_ffmpeg` and
+  `aiff_form_size_missing_data_and_short_frames_match_ffmpeg`,
+  `aiff_odd_comm_skips_one_byte_too_many_like_ffmpeg` and
   `aiff_fver_wave_chan_and_zero_tag_follow_ffmpeg_walk` (`crates/gk-audio`).
 
 - **G.711 WAV/W64 layouts and RF64/Wave64 chunk-walk edges match ffmpeg 6.1.1:**

@@ -790,6 +790,13 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 if ssnd.is_some() {
                     break;
                 }
+                // ffmpeg 6.1.1's get_aiff_header rounds an odd COMM size up and skips the
+                // rounded remainder itself, then the chunk loop skips the odd-size pad byte
+                // again: the walk lands one byte past the next chunk, so an SSND after an odd
+                // COMM is never found (0 frames, not an error; fixed in later ffmpeg).
+                if size & 1 != 0 {
+                    next = next.saturating_add(1);
+                }
             }
             b"FVER" => {
                 let mut buf = [0u8; 4];
@@ -7542,6 +7549,93 @@ mod aiff_tests {
             decode_aiff(&aifc).unwrap().samples,
             vec![1000.0 / 32768.0, -2000.0 / 32768.0]
         );
+    }
+
+    #[test]
+    fn aiff_odd_comm_skips_one_byte_too_many_like_ffmpeg() {
+        // ffmpeg 6.1.1 rounds an odd COMM size up in get_aiff_header (skipping the rounded
+        // remainder) and then the chunk loop skips the odd pad byte again, so the walk lands
+        // one byte past the next chunk and an SSND after an odd COMM yields 0 frames.
+        let pcm: [i16; 4] = [1000, -2000, 3000, -4000];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_be_bytes()).collect();
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&1u16.to_be_bytes());
+        comm.extend_from_slice(&4u32.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes());
+        comm.extend_from_slice(&ext80(8000));
+        let ssnd_body = [0u8; 8].iter().chain(&data).copied().collect::<Vec<u8>>();
+        let ssnd = chunk(b"SSND", &ssnd_body);
+        let raw = |id: &[u8; 4], size: u32, body: &[u8], pad: bool| -> Vec<u8> {
+            let mut c = Vec::new();
+            c.extend_from_slice(id);
+            c.extend_from_slice(&size.to_be_bytes());
+            c.extend_from_slice(body);
+            if pad {
+                c.push(0);
+            }
+            c
+        };
+        let form = |chunks: &[Vec<u8>]| -> Vec<u8> {
+            let mut body = b"AIFF".to_vec();
+            for c in chunks {
+                body.extend_from_slice(c);
+            }
+            let mut out = b"FORM".to_vec();
+            out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        for size in [16u32, 17, 19, 20, 21, 22, 23, 24, 25, 26] {
+            let mut body = comm.clone();
+            if size as usize > body.len() {
+                body.resize(size as usize, 0);
+            } else {
+                body.truncate(size as usize);
+            }
+            let c = raw(b"COMM", size, &body, size % 2 == 1);
+            let bytes = form(&[c, ssnd.clone()]);
+            let got = decode_aiff(&bytes);
+            if size < 18 && size % 2 == 0 {
+                // A 16-byte COMM is invalid in ffmpeg (even size below the 18-byte minimum).
+                assert!(got.is_err(), "size {size}");
+            } else if size % 2 == 1 || size < 18 {
+                // Odd COMM (17 also rounds up to 18 and is accepted): walk misaligns, 0 frames.
+                assert_eq!(
+                    got.expect("odd COMM still parses").frames(),
+                    0,
+                    "size {size}"
+                );
+            } else {
+                assert_eq!(got.expect("even COMM decodes").frames(), 4, "size {size}");
+            }
+        }
+        // An unpadded odd COMM also misaligns and yields 0 frames.
+        let unpadded = form(&[
+            raw(
+                b"COMM",
+                19,
+                &comm.clone()[..18]
+                    .iter()
+                    .copied()
+                    .chain([0])
+                    .collect::<Vec<u8>>(),
+                false,
+            ),
+            ssnd.clone(),
+        ]);
+        assert_eq!(decode_aiff(&unpadded).unwrap().frames(), 0);
+        // SSND before an odd COMM still decodes: COMM after SSND ends the walk before the
+        // extra pad skip would matter.
+        let before = form(&[
+            ssnd,
+            raw(
+                b"COMM",
+                19,
+                &comm.iter().copied().chain([0]).collect::<Vec<u8>>(),
+                true,
+            ),
+        ]);
+        assert_eq!(decode_aiff(&before).unwrap().frames(), 4);
     }
 
     #[test]

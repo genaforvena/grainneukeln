@@ -371,12 +371,17 @@ tolerances and version pins in them still hold.
   dword (plus the generic odd-size pad) and leaves any declared remainder unread; a zero tag
   after SSND and COMM stops the walk at the first sound chunk; a `wave` chunk declaring more
   than 1 GiB and a CHAN chunk under 12 bytes are refused; a CHAN descriptor list that runs past
-  EOF is invalid, while a short one is left unread after its 12-byte header.
-  `ima4` and other codecs (e.g. `ADP4` ADPCM) are unsupported. Checked on patched variants
+  EOF is invalid, while a short one is left unread after its 12-byte header. An odd-size COMM
+  chunk (17..=25 bytes tested) walks like ffmpeg 6.1.1 too: `get_aiff_header` rounds the size
+  up and skips the rounded remainder, then the loop skips the odd-size pad again, so the walk
+  lands one byte past the next chunk and an SSND after an odd COMM yields zero frames (not an
+  error; an SSND before the odd COMM still decodes). `ima4` and other codecs (e.g. `ADP4` ADPCM)
+  are unsupported. Checked on patched variants
   against ffmpeg 6.1.1 and local libsndfile 1.0.37 (porter 2026-12-22, tests
   `aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation`,
   `aiff_fixed_width_tags_and_zero_bits_match_ffmpeg`,
   `aiff_form_size_missing_data_and_short_frames_match_ffmpeg`,
+  `aiff_odd_comm_skips_one_byte_too_many_like_ffmpeg`,
   `aiff_fver_wave_chan_and_zero_tag_follow_ffmpeg_walk`).
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
@@ -441,10 +446,7 @@ tolerances and version pins in them still hold.
   porter 2026-12-22).
   Known open differences on malformed input: on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
-  differ (probe13, 2026-12-22). An AIFF with an odd-size `COMM` chunk (17..=25 bytes tested,
-  padded to even) decodes its `SSND` frames in gk, while ffmpeg 6.1.1 parses the header but
-  emits no packets for an `SSND` after that chunk (0 frames, exit 0); an `SSND` before the odd
-  `COMM` decodes in both (AIFF probe, 2026-12-22). A WAV whose odd-size chunk before `fmt `
+  differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `
   or between `fmt ` and `data` omits its RIFF pad byte is rejected by gk and ffmpeg 6.1.1
   alike (`fmt ` tag not found, or no `data` tag after the shifted chunk header; Python's
   `wave` also fails on the shifted `data`; the same rejection applies after a leading ID3v2
