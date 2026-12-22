@@ -214,7 +214,13 @@ tolerances and version pins in them still hold.
   media_time priming and cuts the tail at packet granularity, keeping packets whose start is below media_time +
   duration, and later non-empty edits append whole packets whose start is at or after their media_time and below
   their end, concatenated, as ffmpeg's MP4 demuxer does; porter 2026-12-21, multi-edit checked against ffmpeg on
-  patched F1.m4a), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
+  patched F1.m4a. ffmpeg's `mov_build_index` skips only *leading* `media_time == -1` entries: an empty edit after
+  a non-empty one enters as a later edit at media time -1, appending packets from the start of the track up to
+  its duration, and any other negative media time stays signed; an edit list of only leading empty entries
+  presents no packets (0 frames), and an edit list that keeps no packets returns empty audio with the stream's
+  rate/channels instead of "no decoded audio". Checked against ffmpeg 6.1.1 on 24 patched M4A variants
+  (empty/trailing/middle/multiple empty edits, zero durations, -2 media time, all-empty, version 1; porter
+  2026-12-22; test `an_empty_edit_after_a_non_empty_edit_appends_from_the_start_like_ffmpeg`)), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
   that track's CodecID is `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
   both read in gk-audio since the decoder and mkv reader do not apply them), ogg Opus by the OpusHead
   pre-skip (only when the stream's first page starts with `OpusHead`) and the last Ogg granule

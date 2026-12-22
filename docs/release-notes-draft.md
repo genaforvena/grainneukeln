@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **M4A edit lists with empty edits decode like ffmpeg:** a leading empty edit was already skipped, but an
+  empty edit (`media_time -1`) after a non-empty one was dropped while ffmpeg 6.1.1's `mov_build_index`
+  treats it as a later edit at media time -1 and appends packets from the start of the track up to its
+  duration; an edit list made only of leading empty edits presents no packets (ffmpeg outputs 0 frames), and
+  an edit list that keeps no packets now yields empty audio with the stream's rate/channels instead of
+  `no decoded audio`. Other negative media times stay signed as ffmpeg reads them. Checked against ffmpeg
+  6.1.1 on 24 patched M4A variants; test
+  `an_empty_edit_after_a_non_empty_edit_appends_from_the_start_like_ffmpeg` (`crates/gk-audio`).
+
 - **An odd source sample rate becomes the nearest MP3 rate:** a WAV at a rate the MP3 format lacks
   (it has 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 and 48 kHz) got the next rate above instead of
   the nearer one, so a 12.345 kHz source rendered a 16 kHz MP3 (`0.77 s` for a one-second source)
