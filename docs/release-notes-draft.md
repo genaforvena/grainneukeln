@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFC `MAC3` and `MAC6` (MACE) decode like ffmpeg:** AIFF-C files with the `MAC3` or
+  `MAC6` compression tags used to be refused as unsupported; gk now decodes them like
+  ffmpeg 6.1.1's `mace3`/`mace6` (1 or 2 channels, persistent per-channel predictor and
+  adaptive factor, trailing partial group dropped, all-dropped or >2-channel payloads
+  refused). Test `aiff_mac3_and_mac6_decode_like_ffmpeg`
+  (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so.
+
 - **AIFC `CBD2` and `SDX2` DPCM decode like ffmpeg:** AIFF-C files with the `CBD2`
   (Cuberoot-Delta-Exact) or `SDX2` (Squareroot-Delta-Exact) compression tag used to be
   refused as unsupported; gk now decodes them like ffmpeg 6.1.1's `dpcm` decoder (even

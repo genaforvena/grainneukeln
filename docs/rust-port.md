@@ -403,8 +403,14 @@ tolerances and version pins in them still hold.
   added with int16 clipping; at most 2 channels, a trailing odd stereo byte is dropped,
   and a non-empty one-byte stereo payload is refused like ffmpeg's empty packet
   (`aiff_cbd2_and_sdx2_decode_like_ffmpeg`, checked against ffmpeg 6.1.1 on mono/stereo
-  vectors). Other codec tags (MACE3/MACE6, GSM, G722/G726, QDMC/QDM2, QCELP) are
-  unsupported.
+  vectors). AIFC `MAC3`/`MAC6` (Macintosh Audio Compression/Expansion 3:1 and 6:1) decode
+  like ffmpeg 6.1.1's `mace3`/`mace6`: 1 or 2 channels, persistent per-channel state,
+  MACE3 groups two bytes per channel per group into 3 samples per byte (tables MACEtab1/2/3/
+  4), MACE6 one byte per channel per group into 6 interpolated samples per byte with the
+  adaptive factor; a trailing partial group is dropped and refused when nothing remains,
+  and more than 2 channels is refused (`aiff_mac3_and_mac6_decode_like_ffmpeg`, checked
+  against ffmpeg 6.1.1 on mono/stereo vectors and 80 random payloads up to 300 bytes).
+  Other codec tags (GSM, G722/G726, QDMC/QDM2, QCELP) are unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and
