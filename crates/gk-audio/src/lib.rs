@@ -1575,7 +1575,7 @@ pub fn decode_symphonia(
     source: Box<dyn MediaSource>,
     extension: Option<&str>,
 ) -> Result<Audio, AudioError> {
-    decode_symphonia_with_edits(source, extension, None)
+    decode_symphonia_with_edits(source, extension, None, None)
 }
 
 /// Like [`decode_symphonia`], but applies an M4A edit list `edits` (media timescale units) as
@@ -1590,6 +1590,7 @@ fn decode_symphonia_with_edits(
     source: Box<dyn MediaSource>,
     extension: Option<&str>,
     edits: Option<&[Mp4Edit]>,
+    preferred_track_id: Option<u32>,
 ) -> Result<Audio, AudioError> {
     let mss = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
@@ -1612,8 +1613,9 @@ fn decode_symphonia_with_edits(
                 "not a readable {label} file: the file is damaged or its content is not {label} (gk chooses the decoder from the file extension; probe said: {e})"
             ))
         })?;
-    let track = format
-        .default_track(TrackType::Audio)
+    let track = preferred_track_id
+        .and_then(|id| format.tracks().iter().find(|t| t.id == id))
+        .or_else(|| format.default_track(TrackType::Audio))
         .ok_or_else(|| AudioError::Unsupported("no decodable track".into()))?;
     let track_id = track.id;
     let params = track
@@ -1842,11 +1844,13 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             let mut data = data;
             mp4_trim_truncated_moov(&mut data);
             mp4_normalize_elst_counts(&mut data);
-            let edits = mp4_edits(&data);
+            let track_id = mp4_default_audio_track_id(&data);
+            let edits = mp4_edits_for_track(&data, track_id);
             decode_symphonia_with_edits(
                 Box::new(std::io::Cursor::new(data)),
                 Some("m4a"),
                 edits.as_deref(),
+                track_id,
             )
         }
         "webm" => decode_webm_data(data),
@@ -2725,11 +2729,13 @@ pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let mut data = data;
     mp4_trim_truncated_moov(&mut data);
     mp4_normalize_elst_counts(&mut data);
-    let edits = mp4_edits(&data);
+    let track_id = mp4_default_audio_track_id(&data);
+    let edits = mp4_edits_for_track(&data, track_id);
     decode_symphonia_with_edits(
         Box::new(std::io::Cursor::new(data)),
         Some("m4a"),
         edits.as_deref(),
+        track_id,
     )
 }
 
@@ -2871,14 +2877,78 @@ struct Mp4Edit {
     end_media_sample: Option<i64>,
 }
 
-/// Every `elst` entry of the audio (`soun`) track, in order, with leading empty edits
-/// (`media_time == -1`) skipped. `None` when there is no usable edit list (or it has no
-/// entries); `Some(&[])` when every entry was a leading empty edit, which presents no packets.
-fn mp4_edits(data: &[u8]) -> Option<Vec<Mp4Edit>> {
-    mp4_edits_inner(data)
+/// First child box named `name` in `buf`.
+fn mp4_child<'a>(buf: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
+    mp4_boxes(buf)
+        .into_iter()
+        .find(|(kind, _)| kind == name)
+        .map(|(_, body)| body)
 }
 
-fn mp4_edits_inner(data: &[u8]) -> Option<Vec<Mp4Edit>> {
+/// The `tkhd` track_ID of a `trak` body (version 0 or 1).
+fn mp4_tkhd_track_id(trak: &[u8]) -> Option<u32> {
+    let tkhd = mp4_child(trak, b"tkhd")?;
+    let at = match *tkhd.first()? {
+        0 => 12,
+        1 => 20,
+        _ => return None,
+    };
+    Some(u32::from_be_bytes(tkhd.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// Channel count of the first sample entry in a `trak`'s `stsd` (the audio sample entry's
+/// `channelcount` field, which ffmpeg uses for its default track choice).
+fn mp4_audio_channels(trak: &[u8]) -> Option<u16> {
+    let mdia = mp4_child(trak, b"mdia")?;
+    let minf = mp4_child(mdia, b"minf")?;
+    let stbl = mp4_child(minf, b"stbl")?;
+    let stsd = mp4_child(stbl, b"stsd")?;
+    let (_, entry) = mp4_boxes(stsd.get(8..)?).into_iter().next()?;
+    Some(u16::from_be_bytes(entry.get(16..18)?.try_into().ok()?))
+}
+
+/// The audio (`soun`) track ffmpeg's CLI selects by default: the one with the most channels;
+/// a tie goes to the first track in the file. Returns its `tkhd` track_ID.
+fn mp4_default_audio_track_id(data: &[u8]) -> Option<u32> {
+    let moov = mp4_child(data, b"moov")?;
+    let mut best: Option<(u16, u32)> = None;
+    for (kind, trak) in mp4_boxes(moov) {
+        if &kind != b"trak" {
+            continue;
+        }
+        let mdia = match mp4_child(trak, b"mdia") {
+            Some(m) => m,
+            None => continue,
+        };
+        if mp4_child(mdia, b"hdlr").and_then(|h| h.get(8..12)) != Some(b"soun".as_slice()) {
+            continue;
+        }
+        let id = match mp4_tkhd_track_id(trak) {
+            Some(id) => id,
+            None => continue,
+        };
+        let channels = mp4_audio_channels(trak).unwrap_or(0);
+        if best.is_none_or(|(best_channels, _)| channels > best_channels) {
+            best = Some((channels, id));
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
+/// Every `elst` entry of the first audio (`soun`) track (test helper; production selects the
+/// track with [`mp4_default_audio_track_id`]).
+#[cfg(test)]
+fn mp4_edits(data: &[u8]) -> Option<Vec<Mp4Edit>> {
+    mp4_edits_for_track(data, None)
+}
+
+/// Like [`mp4_edits`], for the `soun` track with `tkhd` track_ID `track_id` (the first audio
+/// track when `None`), so the edit list always belongs to the track ffmpeg would decode.
+fn mp4_edits_for_track(data: &[u8], track_id: Option<u32>) -> Option<Vec<Mp4Edit>> {
+    mp4_edits_inner(data, track_id)
+}
+
+fn mp4_edits_inner(data: &[u8], wanted_track_id: Option<u32>) -> Option<Vec<Mp4Edit>> {
     let child = |buf: &[u8], name: &[u8; 4]| -> Option<Vec<u8>> {
         mp4_boxes(buf)
             .into_iter()
@@ -2889,6 +2959,9 @@ fn mp4_edits_inner(data: &[u8]) -> Option<Vec<Mp4Edit>> {
     let movie_timescale = child(&moov, b"mvhd").and_then(|b| mp4_timescale(&b));
     let trak = mp4_boxes(&moov).into_iter().find_map(|(kind, trak)| {
         if &kind != b"trak" {
+            return None;
+        }
+        if wanted_track_id.is_some_and(|id| mp4_tkhd_track_id(trak) != Some(id)) {
             return None;
         }
         let mdia = child(trak, b"mdia")?;
@@ -5727,6 +5800,183 @@ mod m4a_edit_list_tests {
 
     fn file(traks: &[Vec<u8>]) -> Vec<u8> {
         bx(b"moov", &traks.concat())
+    }
+
+    fn tkhd(id: u32) -> Vec<u8> {
+        let mut body = vec![0u8; 12];
+        body.extend_from_slice(&id.to_be_bytes());
+        body.extend_from_slice(&[0u8; 60]);
+        bx(b"tkhd", &body)
+    }
+
+    fn stsd(channels: u16) -> Vec<u8> {
+        let mut entry = vec![0u8; 28];
+        entry[16..18].copy_from_slice(&channels.to_be_bytes());
+        let mut body = vec![0u8; 8];
+        body.extend_from_slice(&bx(b"mp4a", &entry));
+        bx(b"stsd", &body)
+    }
+
+    fn elst_box(version: u8, entries: &[(u32, i64)]) -> Vec<u8> {
+        let mut body = vec![version, 0, 0, 0];
+        body.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+        for &(dur, media_time) in entries {
+            if version == 1 {
+                body.extend_from_slice(&u64::from(dur).to_be_bytes());
+                body.extend_from_slice(&media_time.to_be_bytes());
+            } else {
+                body.extend_from_slice(&dur.to_be_bytes());
+                body.extend_from_slice(&(media_time as i32).to_be_bytes());
+            }
+            body.extend_from_slice(&1i16.to_be_bytes());
+            body.extend_from_slice(&0i16.to_be_bytes());
+        }
+        bx(b"edts", &bx(b"elst", &body))
+    }
+
+    fn track_with_id(
+        id: u32,
+        handler: &[u8; 4],
+        channels: Option<u16>,
+        elst: Option<Vec<u8>>,
+    ) -> Vec<u8> {
+        let mut mdia = vec![hdlr(handler)];
+        if let Some(ch) = channels {
+            mdia.push(bx(b"minf", &bx(b"stbl", &stsd(ch))));
+        }
+        let mut parts = vec![tkhd(id), bx(b"mdia", &mdia.concat())];
+        if let Some(e) = elst {
+            parts.push(e);
+        }
+        bx(b"trak", &parts.concat())
+    }
+
+    #[test]
+    fn default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg() {
+        let bytes = file(&[
+            track_with_id(1, b"vide", None, Some(elst_box(0, &[(3000, 0)]))),
+            track_with_id(2, b"soun", Some(1), Some(elst_box(0, &[(3000, 1024)]))),
+            track_with_id(3, b"soun", Some(2), Some(elst_box(0, &[(3000, 2048)]))),
+        ]);
+        assert_eq!(mp4_default_audio_track_id(&bytes), Some(3));
+        assert_eq!(
+            mp4_edits_for_track(&bytes, Some(3)).unwrap()[0].media_time,
+            2048
+        );
+        assert_eq!(mp4_edits(&bytes).unwrap()[0].media_time, 1024);
+        // Ties go to the first audio track; six channels beats two in either order.
+        let tie = file(&[
+            track_with_id(4, b"soun", Some(2), Some(elst_box(0, &[(3000, 111)]))),
+            track_with_id(5, b"soun", Some(2), Some(elst_box(0, &[(3000, 222)]))),
+        ]);
+        assert_eq!(mp4_default_audio_track_id(&tie), Some(4));
+        let six_second = file(&[
+            track_with_id(6, b"soun", Some(2), None),
+            track_with_id(7, b"soun", Some(6), None),
+        ]);
+        assert_eq!(mp4_default_audio_track_id(&six_second), Some(7));
+        let six_first = file(&[
+            track_with_id(8, b"soun", Some(6), None),
+            track_with_id(9, b"soun", Some(2), None),
+        ]);
+        assert_eq!(mp4_default_audio_track_id(&six_first), Some(8));
+        // A selected track without an edit list does not inherit the other track's elst.
+        let no_edits = file(&[
+            track_with_id(10, b"soun", Some(1), Some(elst_box(0, &[(3000, 1024)]))),
+            track_with_id(11, b"soun", Some(2), None),
+        ]);
+        assert_eq!(mp4_default_audio_track_id(&no_edits), Some(11));
+        assert!(mp4_edits_for_track(&no_edits, Some(11)).is_none());
+        assert!(mp4_edits_for_track(&no_edits, Some(10)).is_some());
+    }
+
+    /// Copy `trak` with a new `tkhd` track_ID, every `stsd` sample entry set to `channels`,
+    /// and its `edts` removed (so the duplicated track has no edit list).
+    fn retrack(trak: &[u8], id: u32, channels: u16) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (kind, body) in mp4_boxes(trak) {
+            match &kind {
+                b"tkhd" => {
+                    let mut b = body.to_vec();
+                    let at = if b.first() == Some(&1) { 20 } else { 12 };
+                    b[at..at + 4].copy_from_slice(&id.to_be_bytes());
+                    out.extend_from_slice(&bx(b"tkhd", &b));
+                }
+                b"edts" => {}
+                b"mdia" => {
+                    let mut md = Vec::new();
+                    for (mk, mb) in mp4_boxes(body) {
+                        if &mk != b"minf" {
+                            md.extend_from_slice(&bx(&mk, mb));
+                            continue;
+                        }
+                        let mut mi = Vec::new();
+                        for (ik, ib) in mp4_boxes(mb) {
+                            if &ik != b"stbl" {
+                                mi.extend_from_slice(&bx(&ik, ib));
+                                continue;
+                            }
+                            let mut st = Vec::new();
+                            for (sk, sb) in mp4_boxes(ib) {
+                                if &sk != b"stsd" {
+                                    st.extend_from_slice(&bx(&sk, sb));
+                                    continue;
+                                }
+                                let mut sd = sb[..8].to_vec();
+                                for (ek, eb) in mp4_boxes(&sb[8..]) {
+                                    let mut e = eb.to_vec();
+                                    e[16..18].copy_from_slice(&channels.to_be_bytes());
+                                    sd.extend_from_slice(&bx(&ek, &e));
+                                }
+                                st.extend_from_slice(&bx(b"stsd", &sd));
+                            }
+                            mi.extend_from_slice(&bx(b"stbl", &st));
+                        }
+                        md.extend_from_slice(&bx(b"minf", &mi));
+                    }
+                    out.extend_from_slice(&bx(b"mdia", &md));
+                }
+                _ => out.extend_from_slice(&bx(&kind, body)),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn m4a_decodes_the_highest_channel_audio_track_and_its_edit_list() {
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.m4a");
+        let original = std::fs::read(&fixture).expect("read F1.m4a");
+        let base = read_m4a(&fixture).expect("F1.m4a decodes");
+        let frames = base.samples.len() / base.channels as usize;
+        assert_eq!(frames, 70656);
+        let mut out = Vec::new();
+        for (kind, body) in mp4_boxes(&original) {
+            if &kind != b"moov" {
+                out.extend_from_slice(&bx(&kind, body));
+                continue;
+            }
+            let mut moov = Vec::new();
+            for (tk, tb) in mp4_boxes(body) {
+                moov.extend_from_slice(&bx(&tk, tb));
+                if &tk == b"trak" {
+                    // F1.m4a's only track is audio (mono). Duplicate it as a stereo track with
+                    // no edit list: ffmpeg selects the most-channel track, so gk must decode
+                    // all 71680 raw samples of track 2, not the 70656 edited samples of track 1.
+                    let copy = retrack(tb, 99, 2);
+                    moov.extend_from_slice(&bx(b"trak", &copy));
+                }
+            }
+            out.extend_from_slice(&bx(b"moov", &moov));
+        }
+        let dir = std::env::temp_dir().join(format!("gk-two-track-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("two-track.m4a");
+        std::fs::write(&path, out).unwrap();
+        let got = read_m4a(&path).expect("two-track m4a decodes");
+        assert_eq!(got.channels, base.channels);
+        assert_eq!(got.samples.len() / got.channels as usize, 71680);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

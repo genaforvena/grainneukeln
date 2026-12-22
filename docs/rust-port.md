@@ -226,7 +226,15 @@ tolerances and version pins in them still hold.
   duplicated the last box pair wins; every `elst` count is rewritten in place to its actual complete entries
   before symphonia decodes so a short declared count cannot fail the probe. Checked against ffmpeg 6.1.1 on
   patched F1.m4a (declared count 0/5, count smaller or larger than entries, no entries, duplicate elst/edts;
-  porter 2026-12-22; test `patched_edit_lists_with_odd_counts_and_duplicate_boxes_decode_like_ffmpeg`)), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
+  porter 2026-12-22; test `patched_edit_lists_with_odd_counts_and_duplicate_boxes_decode_like_ffmpeg`)),
+  multi-track M4A/MP4: ffmpeg's CLI default audio stream is the audio track with the most channels
+  (ties go to the first track in the file), independent of sample rate; gk picks that track's
+  `tkhd` track_ID (`mp4_default_audio_track_id`) and applies only that track's `elst` edits instead
+  of always the first audio track (`decode_symphonia_with_edits` preferred track id). Checked
+  against ffmpeg 6.1.1 on two-track M4A files (mono+stereo either order, 2+6 channels either order,
+  equal channels with 44.1 vs 48 kHz; porter 2026-12-22; tests
+  `default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg`,
+  `m4a_decodes_the_highest_channel_audio_track_and_its_edit_list`), webm by the OpusHead pre-skip of the first audio track's CodecPrivate (only when
   that track's CodecID is `A_OPUS`) and the Matroska DiscardPadding (converted at the decoded rate,
   rounded to the nearest sample like ffmpeg's av_rescale_q, both read in gk-audio since the decoder and mkv reader do not apply them; applied to the last
   BlockGroup's block as ffmpeg 6.1.1 does: a positive value trims from the block's end only when
@@ -399,7 +407,12 @@ tolerances and version pins in them still hold.
   than 10 bytes fails in both (ffmpeg cannot detect the format).
   Known open differences on malformed input: on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
-  differ (probe13, 2026-12-22). Short MP3 cuts agree with ffmpeg too: after an ID3v2 tag
+  differ (probe13, 2026-12-22). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
+  gk while ffmpeg's resync drops different samples (probe20, e.g. 13230 frames vs ffmpeg's 12719
+  with a tag after one audio frame, 12078 after four); a tag placed immediately after the first
+  MPEG frame makes symphonia's strict first-frame check reject that frame, losing a Xing/LAME
+  delay/padding trim (14976 vs ffmpeg's 13230). Stacked ID3v2 tags before MP3 start, trailing
+  tags, and ID3v2 tags before/between/after chained Ogg links match ffmpeg. Short MP3 cuts agree with ffmpeg too: after an ID3v2 tag
   and a Xing/Info or VBRI tag frame, `mp3_header_readable_like_ffmpeg` (used by `read_audio_bytes`
   and `read_mp3`) mirrors ffmpeg 6.1.1's `mp3_read_header` check and requires a valid frame
   header whose following frame also starts with a readable matching header; F1.mp3 cut to

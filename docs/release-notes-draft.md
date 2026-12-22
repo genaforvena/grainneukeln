@@ -141,6 +141,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `audition_24_0_float_wavs_decode_like_ffmpeg_pcm_f24le` and
   `extensible_valid_bits_select_the_codec_like_ffmpeg` (`crates/gk-audio`).
 
+- **M4A/MP4 files with several audio tracks decode the track ffmpeg 6.1.1 selects:** gk always
+  decoded the first audio track, while ffmpeg's CLI default audio stream is the audio track with
+  the most channels (ties go to the first track in the file; sample rate is not a tie-break). A
+  silent mono first track followed by a stereo track used to yield the mono silence; gk now picks
+  that track's `tkhd` track_ID (`mp4_default_audio_track_id`) and applies only its `elst` edits.
+  Checked against ffmpeg 6.1.1 on two-track M4A files (mono+stereo either order, 2+6 channels
+  either order, equal channels with 44.1 vs 48 kHz; porter 2026-12-22; tests
+  `default_audio_track_is_the_one_with_the_most_channels_like_ffmpeg`,
+  `m4a_decodes_the_highest_channel_audio_track_and_its_edit_list`, `crates/gk-audio`).
+  Stacked ID3v2 tags before MP3 start and tags before/between/after chained Ogg links decode like
+  ffmpeg; an ID3v2 tag between MP3 frames remains a known difference in ffmpeg's resync frame
+  loss (`docs/rust-port.md`).
+
 - **M4A edit lists with an inconsistent entry count or duplicate `edts`/`elst` boxes decode like ffmpeg:**
   `mp4_edits` trusted the `elst` entry count, so a box whose count was 0 or smaller than its entries applied
   too few edits, and a count larger than the box made symphonia fail the probe; ffmpeg 6.1.1 ignores the count
