@@ -1112,3 +1112,32 @@ oracle-compare). The 17:48Z RED gate signal for unformatted `amc_word_paths.rs` 
 commit; the landed file is formatted and passes. No defects found. Maintainability note only:
 `amc` is matched twice (in the `words.first()` table and again in the `first_pos` check), so the
 second branch is unreachable for plain `gk amc ...` but still covers `gk --low-memory amc ...`.
+
+## AIFC QDMC and QDM2 decode (written 2026-12-22 22:21Z, before any Rust QDMC/QDM2 exists)
+
+Reference decoder: ffmpeg 6.1.1 (`ffmpeg -i FILE -f s16le -`), same host binary used by every
+AIFC codec row. Fixed before the porter's QDMC/QDM2 seam is compared; never loosened after a
+failing result.
+
+- Header acceptance and refusal: exact. A file ffmpeg 6.1.1 decodes must decode with the same
+  channel count (1 or 2 from the `wave` extradata, without upmixing), rate and frame count; a
+  file ffmpeg refuses must be refused (non-zero exit), with no partial audio.
+- Frame count: EXACT, every decoded packet produces its full `frame_size` samples (or the
+  block size QDM2 defines), trailing partial input handled as ffmpeg does.
+- Samples: the decoder outputs int16 like ffmpeg; compare the decoded int16 streams,
+  `|rust - ffmpeg| <= 4` LSB per sample, over the whole decoded output of each test file
+  (small random/structured payloads), not a head. Same bound as seam 6 and the other decode
+  rows (1e-4 of full scale rounded up).
+- Why not bit-exact: ffmpeg's QDMC/QDM2 synthesis calls `av_tx_init(AV_TX_FLOAT_FFT/RDFT)`
+  with `scale=1.f`, which selects host SIMD (avx2/fma3) f32 FFT codelets, and QDM2 also uses
+  the float MPEG synthesis filter; an independent Rust implementation cannot reproduce those
+  f32 rounding bits across targets. Evidence: a Monte Carlo of ffmpeg's QDMC synthesis path
+  (512/256-point unnormalised inverse FFT, sparse QDMC `amplitude_tab` lines, overlap-add,
+  `av_clipf` then int16 truncation toward zero) with a float64 FFT vs a float32 radix-2 FFT,
+  400 files / 152832 samples with amplitudes up to `amplitude_tab[46]` = 7e6: 550 samples
+  differed (509 by 1 LSB, 36 by 2, 5 by 3); max 3 LSB. The 4 LSB bound covers that with margin
+  while still catching a wrong FFT sign, scaling, phase, overlap-add offset or patch.
+- Negative controls: a golden shifted by one sample, or a sample moved by 5 LSB, must be RED;
+  a missing golden must be UNKNOWN.
+- Golden generator and status: to be added with the comparison once the seam lands. The
+  QDMC/QDM2 parity rows stay `todo`/`ported` until oracle runs the comparison itself.
