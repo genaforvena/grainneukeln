@@ -269,6 +269,34 @@ fn wav_read_plan<R: Read + Seek>(reader: &mut R) -> WavReadPlan {
     }
 }
 
+/// Decode WAV bytes whose leading ID3v2 tag (if any) has been stripped, using the same
+/// chunk-header plan as [`read_wav`]: reject a complete walk that misses `fmt ` or nonzero
+/// `data` like ffmpeg, rebuild disagreeing `fmt ` or existing odd chunks, else hound.
+fn decode_wav_body(data: &[u8]) -> Result<Audio, AudioError> {
+    match wav_read_plan(&mut std::io::Cursor::new(data)) {
+        WavReadPlan::Rebuild => {
+            if let Some(fixed) = rebuild_wav(data) {
+                if let Ok(audio) = decode_wav(std::io::Cursor::new(fixed)) {
+                    return Ok(audio);
+                }
+            }
+        }
+        WavReadPlan::MissingFmt | WavReadPlan::MissingData => {
+            return Err(AudioError::Decode(
+                "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)".to_string(),
+            ));
+        }
+        WavReadPlan::Hound => {}
+    }
+    match decode_wav(std::io::Cursor::new(data)) {
+        Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => match rebuild_wav(data) {
+            Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
+            None => Err(e),
+        },
+        other => other,
+    }
+}
+
 /// Decode a WAV file from disk.
 pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let path = path.as_ref();
@@ -306,17 +334,7 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
             // ID3 like its other demuxers), so strip the tag before the chunk walk.
             let tag = skip_id3v2(&bytes);
             if tag > 0 {
-                let body = &bytes[tag..];
-                return match decode_wav(std::io::Cursor::new(body)) {
-                    Ok(audio) => Ok(audio),
-                    Err(e2 @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
-                        match rebuild_wav(body) {
-                            Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
-                            None => Err(e2),
-                        }
-                    }
-                    Err(other) => Err(other),
-                };
+                return decode_wav_body(&bytes[tag..]);
             }
             match rebuild_wav(&bytes) {
                 Some(fixed) => match decode_wav(std::io::Cursor::new(fixed)) {
@@ -1855,30 +1873,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
     match ext.as_str() {
         "wav" => {
             let data = &data[skip_id3v2(&data)..];
-            match wav_read_plan(&mut std::io::Cursor::new(data)) {
-                WavReadPlan::Rebuild => {
-                    if let Some(fixed) = rebuild_wav(data) {
-                        if let Ok(audio) = decode_wav(std::io::Cursor::new(fixed)) {
-                            return Ok(audio);
-                        }
-                    }
-                }
-                WavReadPlan::MissingFmt | WavReadPlan::MissingData => {
-                    return Err(AudioError::Decode(
-                        "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)".to_string(),
-                    ));
-                }
-                WavReadPlan::Hound => {}
-            }
-            match decode_wav(std::io::Cursor::new(data)) {
-                Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
-                    match rebuild_wav(data) {
-                        Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
-                        None => Err(e),
-                    }
-                }
-                other => other,
-            }
+            decode_wav_body(data)
         }
         "w64" => decode_w64(&data),
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
@@ -4606,6 +4601,37 @@ mod odd_chunk_tests {
         );
         let padded = read_audio_bytes(make(true), "wav").expect("padded odd chunk decodes");
         assert_eq!(padded.frames(), 8000);
+        // An ID3v2 tag before the WAV must not let the forgiving fallback skip the same check.
+        let mut tag = b"ID3\x04\x00\x00\x00\x00\x00\x40".to_vec();
+        tag.resize(74, 0);
+        let mut tagged_unpadded = tag.clone();
+        tagged_unpadded.extend_from_slice(&make(false));
+        let err = read_audio_bytes(tagged_unpadded.clone(), "wav")
+            .expect_err("tagged WAV bytes must be rejected too");
+        assert!(
+            err.plain().contains("not a readable WAV"),
+            "{}",
+            err.plain()
+        );
+        let tagged_path = std::env::temp_dir().join(format!(
+            "gk-audio-unpadded-after-fmt-id3-{}.wav",
+            std::process::id()
+        ));
+        std::fs::write(&tagged_path, &tagged_unpadded).unwrap();
+        let err = read_wav(&tagged_path).expect_err("tagged read_wav must reject it too");
+        assert!(
+            err.plain().contains("not a readable WAV"),
+            "{}",
+            err.plain()
+        );
+        let mut tagged_padded = tag;
+        tagged_padded.extend_from_slice(&make(true));
+        let audio = read_audio_bytes(tagged_padded.clone(), "wav").expect("tagged padded decodes");
+        assert_eq!(audio.frames(), 8000);
+        std::fs::write(&tagged_path, &tagged_padded).unwrap();
+        let audio = read_wav(&tagged_path).expect("tagged padded decodes from disk");
+        let _ = std::fs::remove_file(&tagged_path);
+        assert_eq!(audio.frames(), 8000);
     }
 
     #[test]

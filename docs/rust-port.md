@@ -447,7 +447,8 @@ tolerances and version pins in them still hold.
   `COMM` decodes in both (AIFF probe, 2026-12-22). A WAV whose odd-size chunk before `fmt `
   or between `fmt ` and `data` omits its RIFF pad byte is rejected by gk and ffmpeg 6.1.1
   alike (`fmt ` tag not found, or no `data` tag after the shifted chunk header; Python's
-  `wave` also fails on the shifted `data`; tests
+  `wave` also fails on the shifted `data`; the same rejection applies after a leading ID3v2
+  tag; tests
   `unpadded_odd_chunk_before_fmt_is_rejected_like_ffmpeg` and
   `unpadded_odd_chunk_after_fmt_before_data_is_rejected_like_ffmpeg`). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
   gk while ffmpeg's resync drops different samples (probe20, e.g. 13230 frames vs ffmpeg's 12719
