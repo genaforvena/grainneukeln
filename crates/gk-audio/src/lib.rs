@@ -2143,6 +2143,11 @@ fn decode_flac_standard(data: &[u8]) -> Result<Audio, AudioError> {
 /// header in a synthetic STREAMINFO (length unknown, MD5 absent) so symphonia's decoder can play
 /// them; later bytes are the raw frames unchanged.
 fn decode_flac_raw_frames(data: &[u8]) -> Result<Audio, AudioError> {
+    // Trim trailing tags before scanning, and stop at the last complete frame: symphonia extends
+    // the last frame into trailing junk or a cut frame, fails its CRC, and drops that frame where
+    // ffmpeg keeps it (oracle review of d4aeb2c).
+    let trimmed = flac_strip_trailing_tags(data);
+    let data = &data[..trimmed];
     let mut pos = 0usize;
     while pos + 6 <= data.len() {
         if data[pos] == 0xFF && (data[pos + 1] & 0xFE) == 0xF8 {
@@ -2151,13 +2156,14 @@ fn decode_flac_raw_frames(data: &[u8]) -> Result<Audio, AudioError> {
                     (info.sample_rate, info.bits, info.channels)
                 {
                     if sample_rate > 0 && bits > 0 {
+                        let end = flac_frames_last_end(data, pos).unwrap_or(data.len());
                         let mut wrapped = flac_synthetic_header(
                             info.block_size,
                             sample_rate,
                             info.channels,
                             bits,
                         );
-                        wrapped.extend_from_slice(&data[pos..]);
+                        wrapped.extend_from_slice(&data[pos..end]);
                         if let Ok(audio) =
                             decode_symphonia(Box::new(std::io::Cursor::new(wrapped)), Some("flac"))
                         {
@@ -2405,6 +2411,14 @@ fn flac_last_frame_end(data: &[u8]) -> Option<usize> {
             break;
         }
     }
+    flac_frames_last_end(data, p)
+}
+
+/// End of the last complete FLAC frame starting contiguously at `p`, using each frame's CRC-16
+/// footer (CRC over the whole frame including the footer is zero). Stops at the first incomplete
+/// frame or trailing junk. Used by both the magic path (after metadata) and the raw-frame
+/// fallback (from the first valid frame header).
+fn flac_frames_last_end(data: &[u8], mut p: usize) -> Option<usize> {
     let mut best = None;
     while p < data.len() {
         if flac_frame_header_len(data, p).is_none() {
@@ -6464,6 +6478,50 @@ mod trailing_tag_tests {
                 "cut {cut} samples"
             );
         }
+    }
+
+    fn flac_first_frame(data: &[u8]) -> usize {
+        (0..data.len())
+            .find(|&p| {
+                flac_frame_info(data, p).is_some_and(|i| {
+                    i.sample_rate.is_some() && i.bits.is_some() && (1..=8).contains(&i.channels)
+                })
+            })
+            .expect("first FLAC frame header")
+    }
+
+    #[test]
+    fn flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        let full = read_flac_bytes(&base).expect("base flac");
+        assert_eq!(full.frames(), 70560);
+        let first = flac_first_frame(&base);
+        assert_eq!(first, 8288);
+        let raw = &base[first..];
+        let raw_full = read_flac_bytes(raw).expect("raw frames");
+        assert_eq!(raw_full.frames(), full.frames());
+        assert_eq!(raw_full.samples, full.samples);
+        // Trailing junk or tags after the last complete frame: ffmpeg keeps every 1440-sample
+        // frame; gk used to drop the final one when symphonia extended it into the junk.
+        let mut id3v1 = b"TAG".to_vec();
+        id3v1.extend_from_slice(&[b'X'; 125]);
+        for (name, suffix) in [
+            ("one byte", b"X".to_vec()),
+            ("100 bytes", vec![b'X'; 100]),
+            ("ID3v1", id3v1),
+        ] {
+            let mut v = raw.to_vec();
+            v.extend_from_slice(&suffix);
+            let got = read_flac_bytes(&v).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(got.frames(), full.frames(), "{name}");
+            assert_eq!(got.samples, full.samples, "{name}");
+        }
+        // A cut after complete raw frames (24 frames = 34560 samples) decodes those frames, not
+        // 24 minus the one the demuxer dropped.
+        let cut = &base[..22928];
+        let got = read_flac_bytes(&cut[first..]).expect("raw cut");
+        assert_eq!(got.frames(), 34560);
+        assert_eq!(got.samples, full.samples[..34560 * got.channels as usize]);
     }
 
     #[test]

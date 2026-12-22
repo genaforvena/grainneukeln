@@ -355,9 +355,12 @@ tolerances and version pins in them still hold.
   `webm_normalize_segment` drops a SeekHead index and trims a cut trailing Cluster to its
   complete blocks (and ignores bytes after a known Segment) so symphonia's EBML iterator
   accepts a truncated or zero-padded WebM. When the `fLaC` magic or its metadata is missing,
-  `decode_flac_raw_frames` finds the first valid frame header and wraps the frames in a synthetic
-  STREAMINFO from the header's rate, channels and sample size, so raw FLAC frames decode like
-  ffmpeg (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`, porter 2026-12-22).
+  `decode_flac_raw_frames` finds the first valid frame header, trims trailing tags and stops at
+  the last complete frame (`flac_frames_last_end`, shared with the magic path), and wraps the
+  frames in a synthetic STREAMINFO from the header's rate, channels and sample size, so raw FLAC
+  frames decode like ffmpeg including trailing junk and a cut trailing frame
+  (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`,
+  `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, porter 2026-12-22).
   Known open differences on malformed input: on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). On an MP3 with about two frames or fewer (e.g. F1.mp3 cut to
