@@ -361,10 +361,13 @@ tolerances and version pins in them still hold.
   frames decode like ffmpeg including trailing junk and a cut trailing frame
   (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`,
   `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, porter 2026-12-22). A file
-  cut inside its first frame (magic or raw, e.g. 300 bytes) has no complete FLAC frame and is
-  refused as unreadable like ffmpeg (which exits 69 on invalid residual) instead of decoding as a
-  valid empty stream; a frame-less FLAC whose STREAMINFO declares zero samples still decodes as an
-  empty stream like ffmpeg, while metadata declaring samples with no frame is refused.
+  cut inside its first frame has no complete FLAC frame: ffmpeg starts a frame and fails (exit 69)
+  only when at least 10 bytes after the metadata (or, raw, at the first frame) parse as a frame
+  header, e.g. 300 bytes; gk refuses that as unreadable instead of decoding it as a valid empty
+  stream. A metadata-only FLAC (whatever STREAMINFO's total samples field says) or metadata
+  followed by trailing junk, tags, or fewer than 10 bytes of a first frame (including a complete
+  6-byte header with no payload) decodes as an empty stream like ffmpeg. A raw frame cut shorter
+  than 10 bytes fails in both (ffmpeg cannot detect the format).
   Known open differences on malformed input: on a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). On an MP3 with about two frames or fewer (e.g. F1.mp3 cut to

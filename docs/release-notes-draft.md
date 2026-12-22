@@ -14,10 +14,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, `crates/gk-audio`). Checked
   against ffmpeg 6.1.1 on patched F1.flac (`fLaX..` and `F1.flac[45..]`, trailing junk/ID3v1,
   and a raw cut after complete frames); the decoded audio is identical to the full decode. A FLAC
-  cut inside its first frame has no complete frame and now fails as unreadable (`not a readable
-  .flac file`) like ffmpeg 6.1.1 (exit 69, invalid residual) instead of returning a valid empty
-  stream; a frame-less FLAC whose STREAMINFO declares zero samples still decodes as empty like
-  ffmpeg, and metadata that declares samples with no frame is refused
+  cut inside its first frame has no complete frame: when at least 10 bytes after the metadata (or
+  at a raw frame start) parse as a frame header (e.g. 300 bytes) it fails as unreadable
+  (`not a readable .flac file`) like ffmpeg 6.1.1 (exit 69, invalid residual) instead of returning
+  a valid empty stream; a frame-less FLAC, a metadata-only file (whatever STREAMINFO declares),
+  metadata plus junk or tags, or metadata plus fewer than 10 bytes of a first frame decodes as
+  empty like ffmpeg (a raw frame cut to fewer than 10 bytes fails in both, as ffmpeg cannot
+  detect the format)
   (`flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, `crates/gk-audio`).
 
 - **Truncated WebM and MP3 downloads decode the complete blocks/frames like ffmpeg 6.1.1:**

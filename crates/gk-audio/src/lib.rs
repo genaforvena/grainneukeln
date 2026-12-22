@@ -2099,21 +2099,31 @@ pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
     let tagged = flac_strip_trailing_tags(&data);
     if let Some(metadata_end) = flac_metadata_end(&data[..tagged]) {
-        if metadata_end < tagged && flac_frames_last_end(&data[..tagged], metadata_end).is_none() {
-            return Err(flac_no_complete_frame());
-        }
         if metadata_end == tagged {
-            if let Some((sample_rate, channels, 0)) = flac_streaminfo(&data[..tagged]) {
+            // Metadata with no bytes after it: ffmpeg decodes zero samples whatever
+            // STREAMINFO's total samples field claims.
+            if let Some((sample_rate, channels, _)) = flac_streaminfo(&data[..tagged]) {
                 return Ok(Audio {
                     samples: Vec::new(),
                     channels,
                     sample_rate,
                 });
             }
-            if let Some((_, _, total_samples)) = flac_streaminfo(&data[..tagged]) {
-                if total_samples > 0 {
-                    return Err(flac_no_complete_frame());
-                }
+        } else if flac_frames_last_end(&data[..tagged], metadata_end).is_none() {
+            // No complete frame. ffmpeg's parser needs at least 10 bytes after the metadata
+            // and a parseable frame header to start a frame (a cut first frame); trailing
+            // junk or fewer than 10 bytes decode as an empty stream.
+            if tagged - metadata_end >= 10
+                && flac_frame_header_len(&data[..tagged], metadata_end).is_some()
+            {
+                return Err(flac_no_complete_frame());
+            }
+            if let Some((sample_rate, channels, _)) = flac_streaminfo(&data[..tagged]) {
+                return Ok(Audio {
+                    samples: Vec::new(),
+                    channels,
+                    sample_rate,
+                });
             }
         }
     }
@@ -6587,15 +6597,56 @@ mod trailing_tag_tests {
                 "{name}: unexpected error: {err}"
             );
         }
-        // A valid FLAC whose STREAMINFO declares zero samples and carries no frames is an
-        // empty stream like ffmpeg; metadata that declares samples but has no frame is cut.
+        // A valid FLAC with metadata and no complete frame decodes as an empty stream like
+        // ffmpeg, whatever STREAMINFO's total samples says. ffmpeg starts a frame (and then
+        // fails) only with at least 10 bytes of a parseable frame header after the metadata;
+        // fewer than 10 bytes decode as empty.
         let empty = flac_synthetic_header(16, 22050, 1, 16);
         let got = read_flac_bytes(&empty).expect("empty FLAC");
         assert_eq!((got.frames(), got.channels, got.sample_rate), (0, 1, 22050));
-        let err = read_flac_bytes(&base[..first])
+        let mut id3v1 = b"TAG".to_vec();
+        id3v1.extend_from_slice(&[b'X'; 125]);
+        let mut meta_cases = vec![
+            ("metadata only", base[..first].to_vec()),
+            ("metadata plus junk byte", [&base[..first], b"X"].concat()),
+            (
+                "metadata plus 100 junk bytes",
+                [&base[..first], &[b'X'; 100]].concat(),
+            ),
+            (
+                "metadata plus ID3v1",
+                [&base[..first], id3v1.as_slice()].concat(),
+            ),
+            (
+                "metadata plus ID3v2 header",
+                [&base[..first], b"ID3\x03\x00\x00\x00\x00\x00\x00"].concat(),
+            ),
+            ("metadata plus 1 frame byte", base[..first + 1].to_vec()),
+            (
+                "zero metadata plus junk",
+                [flac_synthetic_header(16, 22050, 1, 16).as_slice(), b"X"].concat(),
+            ),
+        ];
+        // A parseable first-frame header with no complete frame still fails.
+        let cut_err = read_flac_bytes(&base[..first + 300])
             .err()
-            .unwrap_or_else(|| panic!("metadata-only F1 decoded as valid audio"));
-        assert!(err.plain().contains("not a readable .flac file"), "{err}");
+            .unwrap_or_else(|| panic!("cut first frame decoded as valid audio"));
+        assert!(
+            cut_err.plain().contains("not a readable .flac file"),
+            "{cut_err}"
+        );
+        // The first 9 bytes include a complete 6-byte frame header but stay under ffmpeg's
+        // 10-byte minimum, so they decode empty too.
+        meta_cases.push(("metadata plus 6 frame bytes", base[..first + 6].to_vec()));
+        meta_cases.push(("metadata plus 9 frame bytes", base[..first + 9].to_vec()));
+        for (name, data) in meta_cases {
+            let got = read_flac_bytes(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(
+                (got.frames(), got.channels, got.sample_rate),
+                (0, full.channels, full.sample_rate),
+                "{name}"
+            );
+        }
     }
 
     #[test]
