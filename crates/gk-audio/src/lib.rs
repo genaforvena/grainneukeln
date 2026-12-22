@@ -963,6 +963,181 @@ fn aiff_mace_to_f32(audio: &[u8], channels: usize, mace3: bool) -> Result<Vec<f3
     Ok(out)
 }
 
+// G.722 tables and predictor from ffmpeg 6.1.1 libavcodec/g722.c.
+const G722_INV_LOG2: [i16; 32] = [
+    2048, 2093, 2139, 2186, 2233, 2282, 2332, 2383, 2435, 2489, 2543, 2599, 2656, 2714, 2774, 2834,
+    2896, 2960, 3025, 3091, 3158, 3228, 3298, 3371, 3444, 3520, 3597, 3676, 3756, 3838, 3922, 4008,
+];
+const G722_HIGH_LOG_FACTOR_STEP: [i16; 2] = [798, -214];
+const G722_HIGH_INV_QUANT: [i16; 4] = [-926, -202, 926, 202];
+const G722_LOW_LOG_FACTOR_STEP: [i16; 16] = [
+    -60, 3042, 1198, 538, 334, 172, 58, -30, 3042, 1198, 538, 334, 172, 58, -30, -60,
+];
+const G722_LOW_INV_QUANT4: [i16; 16] = [
+    0, -2557, -1612, -1121, -786, -530, -323, -150, 2557, 1612, 1121, 786, 530, 323, 150, 0,
+];
+const G722_LOW_INV_QUANT6: [i16; 64] = [
+    -17, -17, -17, -17, -3101, -2738, -2376, -2088, -1873, -1689, -1535, -1399, -1279, -1170,
+    -1072, -982, -899, -822, -750, -682, -618, -558, -501, -447, -396, -347, -300, -254, -211,
+    -170, -130, -91, 3101, 2738, 2376, 2088, 1873, 1689, 1535, 1399, 1279, 1170, 1072, 982, 899,
+    822, 750, 682, 618, 558, 501, 447, 396, 347, 300, 254, 211, 170, 130, 91, 54, 17, -54, -17,
+];
+const G722_PREV_SAMPLES_LEN: usize = 1024;
+
+/// One G.722 band's predictor and quantizer-adaptation state (ffmpeg `G722Band`).
+#[derive(Default, Clone)]
+struct G722Band {
+    s_predictor: i16,
+    s_zero: i32,
+    part_reconst_mem: [i8; 2],
+    prev_qtzd_reconst: i16,
+    pole_mem: [i16; 2],
+    diff_mem: [i32; 6],
+    zero_mem: [i16; 6],
+    log_factor: i16,
+    scale_factor: i16,
+}
+
+fn g722_clip_int16(v: i32) -> i16 {
+    v.clamp(-32768, 32767) as i16
+}
+
+fn g722_clip_intp2(v: i32, p: u32) -> i32 {
+    v.clamp(-(1 << p), (1 << p) - 1)
+}
+
+fn g722_s_zero(band: &mut G722Band, cur_diff: i32) {
+    let mut s_zero = 0i32;
+    let d = if cur_diff != 0 { 1 } else { 0 };
+    for k in (0..6).rev() {
+        let x = if k == 0 {
+            cur_diff * 2
+        } else {
+            band.diff_mem[k - 1]
+        };
+        let delta = if (band.diff_mem[k] ^ cur_diff) < 0 {
+            -128
+        } else {
+            128
+        };
+        let new_zero = (((band.zero_mem[k] as i32) * 255) >> 8) + d * delta;
+        band.zero_mem[k] = new_zero as i16;
+        band.diff_mem[k] = x;
+        s_zero += (x * band.zero_mem[k] as i32) >> 15;
+    }
+    band.s_zero = s_zero;
+}
+
+fn g722_adaptive_prediction(band: &mut G722Band, cur_diff: i32) {
+    let cur_part_reconst = ((band.s_zero + cur_diff) < 0) as i8;
+    let sg0: i32 = if cur_part_reconst != band.part_reconst_mem[0] {
+        1
+    } else {
+        -1
+    };
+    let sg1: i32 = if cur_part_reconst == band.part_reconst_mem[1] {
+        1
+    } else {
+        -1
+    };
+    band.part_reconst_mem[1] = band.part_reconst_mem[0];
+    band.part_reconst_mem[0] = cur_part_reconst;
+
+    let pm0_clipped = (band.pole_mem[0] as i32).clamp(-8191, 8191);
+    let pm1 = ((sg0 * pm0_clipped) >> 5) + (sg1 * 128) + (((band.pole_mem[1] as i32) * 127) >> 7);
+    band.pole_mem[1] = pm1.clamp(-12288, 12288) as i16;
+
+    let limit = 15360 - band.pole_mem[1] as i32;
+    let pm0 = -192 * sg0 + (((band.pole_mem[0] as i32) * 255) >> 8);
+    band.pole_mem[0] = pm0.clamp(-limit, limit) as i16;
+
+    g722_s_zero(band, cur_diff);
+
+    let cur_qtzd_reconst = g722_clip_int16((band.s_predictor as i32 + cur_diff) * 2) as i32;
+    let s_predictor = band.s_zero
+        + (((band.pole_mem[0] as i32) * cur_qtzd_reconst) >> 15)
+        + (((band.pole_mem[1] as i32) * band.prev_qtzd_reconst as i32) >> 15);
+    band.s_predictor = g722_clip_int16(s_predictor);
+    band.prev_qtzd_reconst = cur_qtzd_reconst as i16;
+}
+
+fn g722_linear_scale_factor(log_factor: i32) -> i16 {
+    let wd1 = G722_INV_LOG2[((log_factor >> 6) & 31) as usize] as i32;
+    let shift = log_factor >> 11;
+    let value = if shift < 0 {
+        wd1 >> -shift
+    } else {
+        wd1 << shift
+    };
+    value as i16
+}
+
+fn g722_update_low_predictor(band: &mut G722Band, ilow: usize) {
+    let cur_diff = ((band.scale_factor as i32) * G722_LOW_INV_QUANT4[ilow] as i32) >> 10;
+    g722_adaptive_prediction(band, cur_diff);
+    let log_factor =
+        (((band.log_factor as i32) * 127) >> 7) + G722_LOW_LOG_FACTOR_STEP[ilow] as i32;
+    band.log_factor = log_factor.clamp(0, 18432) as i16;
+    band.scale_factor = g722_linear_scale_factor(band.log_factor as i32 - (8 << 11));
+}
+
+fn g722_update_high_predictor(band: &mut G722Band, dhigh: i32, ihigh: usize) {
+    g722_adaptive_prediction(band, dhigh);
+    let log_factor =
+        (((band.log_factor as i32) * 127) >> 7) + G722_HIGH_LOG_FACTOR_STEP[ihigh & 1] as i32;
+    band.log_factor = log_factor.clamp(0, 22528) as i16;
+    band.scale_factor = g722_linear_scale_factor(band.log_factor as i32 - (10 << 11));
+}
+
+/// G.722 quadrature mirror filter (ITU-T G.722 Table 11) over 24 samples.
+fn g722_qmf(s: &[i16]) -> [i32; 2] {
+    const C1: [i32; 12] = [3, -11, 12, 32, -210, 951, 3876, -805, 362, -156, 53, -11];
+    const C0: [i32; 12] = [-11, 53, -156, 362, -805, 3876, 951, -210, 32, 12, -11, 3];
+    let mut xout = [0i32; 2];
+    for i in 0..12 {
+        xout[1] += s[2 * i] as i32 * C1[i];
+        xout[0] += s[2 * i + 1] as i32 * C0[i];
+    }
+    xout
+}
+
+/// Decode AIFF-C `G722` into interleaved f32, following ffmpeg 6.1.1's `g722` decoder
+/// (`g722dec.c`/`g722.c`/`g722dsp.c`) with its default 8-bit codewords: the decoder forces
+/// a mono output regardless of the COMM channel count, each byte yields two samples, and the
+/// two-band adaptive predictor and QMF state persist across the whole stream.
+fn aiff_g722_to_f32(audio: &[u8]) -> Vec<f32> {
+    let mut bands = [G722Band::default(), G722Band::default()];
+    bands[0].scale_factor = 8;
+    bands[1].scale_factor = 2;
+    let mut prev_samples = [0i16; G722_PREV_SAMPLES_LEN];
+    let mut pos = 22usize;
+    let mut out = Vec::with_capacity(audio.len() * 2);
+    for &byte in audio {
+        let ihigh = (byte >> 6) as usize;
+        let ilow = (byte & 0x3f) as usize;
+        let rlow = g722_clip_intp2(
+            (((bands[0].scale_factor as i32) * G722_LOW_INV_QUANT6[ilow] as i32) >> 10)
+                + bands[0].s_predictor as i32,
+            14,
+        );
+        g722_update_low_predictor(&mut bands[0], ilow >> 2);
+        let dhigh = ((bands[1].scale_factor as i32) * G722_HIGH_INV_QUANT[ihigh] as i32) >> 10;
+        let rhigh = g722_clip_intp2(dhigh + bands[1].s_predictor as i32, 14);
+        g722_update_high_predictor(&mut bands[1], dhigh, ihigh);
+        prev_samples[pos] = (rlow + rhigh) as i16;
+        prev_samples[pos + 1] = (rlow - rhigh) as i16;
+        pos += 2;
+        let xout = g722_qmf(&prev_samples[pos - 24..pos]);
+        out.push(g722_clip_int16(xout[0] >> 11) as f32 / 32768.0);
+        out.push(g722_clip_int16(xout[1] >> 11) as f32 / 32768.0);
+        if pos >= G722_PREV_SAMPLES_LEN {
+            prev_samples.copy_within(pos - 22..pos, 0);
+            pos = 22;
+        }
+    }
+    out
+}
+
 /// Decode IMA ADPCM blocks to interleaved 16-bit PCM, the way ffmpeg's `adpcm_ima_wav`
 /// decodes them (verified against ffmpeg on mono and stereo files). `data` holds whole
 /// `block_align`-byte blocks plus an optional trailing partial block; `samples_per_block` is
@@ -1484,6 +1659,13 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         return Ok(Audio {
             samples,
             channels,
+            sample_rate: rate,
+        });
+    }
+    if &compression == b"g722" {
+        return Ok(Audio {
+            samples: aiff_g722_to_f32(audio),
+            channels: 1,
             sample_rate: rate,
         });
     }
@@ -8322,6 +8504,39 @@ mod aiff_tests {
         assert_eq!(decode_aiff(&bytes).unwrap().frames(), 0);
         let bytes = aiff(true, 3, 1, 8, 8000, Some(b"CBD2"), &[0x80, 0x81, 0x00], &[]);
         assert!(decode_aiff(&bytes).is_err());
+    }
+
+    #[test]
+    fn aiff_g722_decodes_like_ffmpeg() {
+        // Expected samples are ffmpeg 6.1.1's `g722` decode of AIFC G722 files (default
+        // 8-bit codewords). The decoder forces mono regardless of the COMM channel count.
+        let exp = |v: i16| v as f32 / 32768.0;
+        let raw: Vec<u8> = (0..16u8)
+            .map(|i| i.wrapping_mul(37).wrapping_add(11))
+            .collect();
+        let expected = [
+            -1, 0, 0, -1, -1, 1, -1, -3, 0, 6, -6, -28, -13, 4, 14, -13, -18, -17, 14, 7, -33,
+            -105, -40, 76, 61, -103, -92, -3, 73, 2, -86, -169,
+        ]
+        .map(exp);
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"G722"), &raw, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 32));
+        assert_eq!(a.samples, expected);
+        // Stereo (and 3-channel) COMM still decodes mono with the same samples.
+        for channels in [2u16, 3] {
+            let bytes = aiff(true, channels, 0, 16, 8000, Some(b"g722"), &raw, &[]);
+            let a = decode_aiff(&bytes).unwrap();
+            assert_eq!((a.channels, a.frames()), (1, 32));
+            assert_eq!(a.samples, expected);
+        }
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"G722"), &[0x01], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.samples, [0, 0].map(exp));
+        // Empty SSND is zero frames, still mono.
+        let bytes = aiff(true, 2, 0, 16, 16000, Some(b"G722"), &[], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 16000, 0));
     }
 
     #[test]

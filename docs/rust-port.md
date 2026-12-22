@@ -410,7 +410,13 @@ tolerances and version pins in them still hold.
   adaptive factor; a trailing partial group is dropped and refused when nothing remains,
   and more than 2 channels is refused (`aiff_mac3_and_mac6_decode_like_ffmpeg`, checked
   against ffmpeg 6.1.1 on mono/stereo vectors and 80 random payloads up to 300 bytes).
-  Other codec tags (GSM, G722/G726, QDMC/QDM2, QCELP) are unsupported.
+  AIFC `G722` decodes like ffmpeg 6.1.1's `g722` decoder with default 8-bit codewords: the
+  decoder forces mono regardless of COMM channels (COMM rate kept), each byte yields two
+  samples, with the two-band adaptive predictor, quantizer adaptation and 24-tap QMF state
+  persisting across the stream (`aiff_g722_decodes_like_ffmpeg`, checked against ffmpeg
+  6.1.1 on 60 random payloads up to 1200 bytes across 1/2/3 COMM channels, crossing the
+  22-sample history buffer wrap). Other codec tags (GSM, G726, QDMC/QDM2, QCELP) are
+  unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and
