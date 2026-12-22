@@ -205,6 +205,16 @@ fn a_malformed_slice_length_names_the_reason_like_the_script() {
             "--slice length must be a finite whole number of ms, got 'inf' (e.g. --slice 250)",
         ),
         (
+            "capitalized NaN",
+            "NaN",
+            "--slice length must be a finite whole number of ms, got 'NaN' (e.g. --slice 250)",
+        ),
+        (
+            "capitalized Infinity",
+            "Infinity",
+            "--slice length must be a finite whole number of ms, got 'Infinity' (e.g. --slice 250)",
+        ),
+        (
             "fractional",
             "2.5",
             "--slice length must be a whole number of ms, got '2.5' (e.g. --slice 250)",
@@ -228,6 +238,11 @@ fn a_malformed_slice_length_names_the_reason_like_the_script() {
             "negative",
             "-5",
             "--slice length must be above 0, not -5 (e.g. --slice 250)",
+        ),
+        (
+            "negative zero",
+            "-0",
+            "--slice length must be above 0, not -0 (e.g. --slice 250)",
         ),
     ] {
         let run = run_lib(&base, &["--slice", flag]);
