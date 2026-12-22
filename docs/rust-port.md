@@ -255,7 +255,16 @@ tolerances and version pins in them still hold.
   reads). The same fallback accepts layouts hound rejects but soundfile and ffmpeg read: odd-sized chunks with
   their pad byte, RF64 headers (64-bit RIFF/data sizes from `ds64`, as ffmpeg writes; porter
   2026-12-21, rendered bytes equal the same audio as RIFF), 32-bit PCM in an 18/40-byte WAVEFORMATEX `fmt `, and 64-bit float samples (plain or
-  WAVE_FORMAT_EXTENSIBLE, converted to f32; porter 2026-12-18), 8-bit G.711 A-law/μ-law WAV
+  WAVE_FORMAT_EXTENSIBLE, converted to f32; porter 2026-12-18), non-byte PCM widths rounded up to ffmpeg's whole-byte
+  containers (12-bit reads as signed 16-bit, 20-bit as signed 24-bit), 64-bit signed PCM normalised by 2^63 and
+  converted to f32, and WAVE_FORMAT_EXTENSIBLE codec selection from `wValidBitsPerSample` as ffmpeg 6.1.1 does
+  (valid bits 0 falls back to `wBitsPerSample`): a 24-bit PCM layout with a 4-byte frame (plain `wBitsPerSample`
+  24 or 32-bit container with 24 valid bits) is ffmpeg's `pcm_f24le` (Adobe Audition "24.0 float"), decoded as
+  32-bit floats times 2^-23, and other valid-bit widths read that many bits per sample ignoring `wBlockAlign`
+  (porter 2026-12-22; `wav_reader_needs_rebuild` bypasses hound for these layouts, checked against ffmpeg 6.1.1 on
+  mono fixtures; tests `non_byte_and_64_bit_pcm_wavs_decode_like_ffmpeg`,
+  `audition_24_0_float_wavs_decode_like_ffmpeg_pcm_f24le`,
+  `extensible_valid_bits_select_the_codec_like_ffmpeg`), 8-bit G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
   codes checked; porter 2026-12-18), IMA ADPCM WAV (tag 0x0011, expanded to 16-bit linear PCM
   with ffmpeg's block/nibble decode; mono and stereo at 8-48 kHz match ffmpeg sample for sample;

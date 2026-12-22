@@ -4,6 +4,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **WAV PCM widths, extensible valid bits and Audition "24.0 float" decode like ffmpeg:** a WAV with
+  PCM bits that are not a multiple of 8 (12-bit, 20-bit) or 64-bit PCM was refused, though ffmpeg 6.1.1 reads
+  them as whole-byte containers (12-bit as signed 16-bit, 20-bit as signed 24-bit, 64-bit by 2^63). A
+  WAVE_FORMAT_EXTENSIBLE `fmt ` selected bits from `wBitsPerSample` instead of `wValidBitsPerSample` (ffmpeg
+  6.1.1 reads 16 valid bits in a 32-bit container as 2-byte samples, 20 valid bits as 3-byte samples), and
+  24-bit PCM with a 4-byte frame (plain or 24 valid in 32, ffmpeg's `pcm_f24le` / Adobe Audition "24.0 float")
+  decoded as low-byte integers instead of 32-bit floats scaled by 2^23. `rebuild_wav` now follows ffmpeg's
+  codec selection and `wav_reader_needs_rebuild` keeps hound's fast path off those layouts. Checked against
+  ffmpeg 6.1.1 sample-for-sample on mono fixtures; tests
+  `non_byte_and_64_bit_pcm_wavs_decode_like_ffmpeg`,
+  `audition_24_0_float_wavs_decode_like_ffmpeg_pcm_f24le` and
+  `extensible_valid_bits_select_the_codec_like_ffmpeg` (`crates/gk-audio`).
+
 - **M4A edit lists with an inconsistent entry count or duplicate `edts`/`elst` boxes decode like ffmpeg:**
   `mp4_edits` trusted the `elst` entry count, so a box whose count was 0 or smaller than its entries applied
   too few edits, and a count larger than the box made symphonia fail the probe; ffmpeg 6.1.1 ignores the count

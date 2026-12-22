@@ -148,9 +148,103 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
     })
 }
 
+/// True when hound's streaming WAV decode would not match ffmpeg's for the first
+/// `fmt ` chunk: WAVE_FORMATEXTENSIBLE valid bits (ffmpeg 6.1.1 selects the codec
+/// from them), non-byte or 64-bit PCM/float widths, or a block alignment that
+/// disagrees with the codec's sample width (including Audition "24.0 float": PCM
+/// bits 24 in a 4-byte frame, which ffmpeg decodes as scaled float32).
+fn wav_fmt_needs_rebuild(fmt: &[u8]) -> bool {
+    if fmt.len() < 16 {
+        return false;
+    }
+    let rd16 = |o: usize| u16::from_le_bytes([fmt[o], fmt[o + 1]]) as usize;
+    let format_tag = rd16(0);
+    let channels = rd16(2);
+    let block_align = rd16(12);
+    let bits = rd16(14);
+    let (tag, effective) = if format_tag == 0xFFFE {
+        if fmt.len() < 40 {
+            return true;
+        }
+        let subformat = rd16(24);
+        let valid = rd16(18);
+        (subformat, if valid != 0 { valid } else { bits })
+    } else {
+        (format_tag, bits)
+    };
+    if !matches!(tag, 1 | 3) || channels == 0 {
+        return false;
+    }
+    let width = effective.div_ceil(8);
+    effective != bits || effective == 0 || effective > 32 || block_align != channels * width
+}
+
+/// Scan a WAV stream's chunk headers for its first `fmt ` chunk and decide whether
+/// [`rebuild_wav`] is needed instead of hound's decode (see [`wav_fmt_needs_rebuild`]).
+/// Seeks; returns false on any unreadable structure so the normal path reports it.
+fn wav_reader_needs_rebuild<R: Read + Seek>(reader: &mut R) -> bool {
+    use std::io::SeekFrom;
+    let len = match reader.seek(SeekFrom::End(0)) {
+        Ok(n) => n,
+        Err(_) => return false,
+    };
+    if len < 12 {
+        return false;
+    }
+    let mut head = [0u8; 12];
+    if reader.seek(SeekFrom::Start(0)).is_err() || reader.read_exact(&mut head).is_err() {
+        return false;
+    }
+    let rf64 = &head[0..4] == b"RF64";
+    if (!rf64 && &head[0..4] != b"RIFF") || &head[8..12] != b"WAVE" {
+        return false;
+    }
+    let mut at = 12u64;
+    while at.saturating_add(8) <= len {
+        if reader.seek(SeekFrom::Start(at)).is_err() {
+            return false;
+        }
+        let mut ch = [0u8; 8];
+        if reader.read_exact(&mut ch).is_err() {
+            return false;
+        }
+        let raw = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]);
+        let body = at + 8;
+        if &ch[0..4] == b"fmt " {
+            let take = u64::from(raw).min(len.saturating_sub(body)).min(64) as usize;
+            let mut fmt = vec![0u8; take];
+            if take > 0 && reader.read_exact(&mut fmt).is_err() {
+                return false;
+            }
+            return wav_fmt_needs_rebuild(&fmt);
+        }
+        if raw == u32::MAX {
+            return false;
+        }
+        at = body
+            .saturating_add(u64::from(raw))
+            .saturating_add(u64::from(raw & 1));
+    }
+    false
+}
+
 /// Decode a WAV file from disk.
 pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let path = path.as_ref();
+    let mut file = std::fs::File::open(path)?;
+    // hound decodes common WAVs without reading the whole file, but its format rules
+    // differ from ffmpeg's for WAVE_FORMATEXTENSIBLE valid bits, Audition "24.0 float"
+    // and non-byte PCM widths: use the normalizing rebuild when it would disagree.
+    if wav_reader_needs_rebuild(&mut file) {
+        let bytes = std::fs::read(path)?;
+        let body = &bytes[skip_id3v2(&bytes)..];
+        if let Some(fixed) = rebuild_wav(body) {
+            if let Ok(audio) = decode_wav(std::io::Cursor::new(fixed)) {
+                return Ok(audio);
+            }
+        }
+    }
+    drop(file);
     let file = std::fs::File::open(path)?;
     match decode_wav(std::io::BufReader::new(file)) {
         // hound rejects a few valid layouts Python's readers accept: an odd-sized chunk before
@@ -835,12 +929,19 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     let rate = u32::from_le_bytes(fmt[4..8].try_into().ok()?);
     let block_align = u16::from_le_bytes(fmt[12..14].try_into().ok()?) as usize;
     let bits = u16::from_le_bytes(fmt[14..16].try_into().ok()?) as usize;
+    // ffmpeg 6.1.1 selects a WAVE_FORMATEXTENSIBLE codec from wValidBitsPerSample when it
+    // is non-zero (ignoring wBitsPerSample); plain formats use wBitsPerSample.
+    let mut effective_bits = bits;
     if tag == 0xFFFE {
         // WAVEFORMATEXTENSIBLE: the real format tag is the first two bytes of SubFormat at 24.
         if fmt.len() < 40 {
             return None;
         }
         tag = u16::from_le_bytes(fmt[24..26].try_into().ok()?);
+        let valid = u16::from_le_bytes(fmt[18..20].try_into().ok()?) as usize;
+        if valid != 0 {
+            effective_bits = valid;
+        }
     }
     if channels == 0 || rate == 0 {
         return None;
@@ -881,47 +982,99 @@ fn rebuild_wav(bytes: &[u8]) -> Option<Vec<u8>> {
             out.extend_from_slice(&s.to_le_bytes());
         }
         (1u16, 16, out)
-    } else {
-        // 0 = copy, 1 = f64 -> f32, 2 = A-law -> i16, 3 = μ-law -> i16.
-        let (out_tag, out_bits, convert) = match (tag, bits) {
-            (1, 8..=32) if bits.is_multiple_of(8) => (1u16, bits, 0u8),
-            (3, 32) => (3u16, 32, 0),
-            // Valid WAV, supported by soundfile and ffmpeg; f32 is the port's working precision.
-            (3, 64) => (3u16, 32, 1),
-            (6, 8) => (1u16, 16, 2),
-            (7, 8) => (1u16, 16, 3),
+    } else if tag == 1 {
+        // ffmpeg maps PCM bits to a whole-byte container (1..=8 unsigned 8-bit, 9..=16 s16,
+        // 17..=24 s24, 25..=32 s32, 64 s64), ignoring wBlockAlign for the sample layout.
+        if effective_bits == 24 && block_align == 4 * channels {
+            // Adobe Audition "24.0 float" (ffmpeg's pcm_f24le): 32-bit floats scaled by 2^23.
+            let frame = 4usize.checked_mul(channels)?;
+            let data = &data[..data.len() - data.len() % frame];
+            if data.is_empty() {
+                return None;
+            }
+            let mut out = Vec::with_capacity(data.len());
+            for sample in data.chunks_exact(4) {
+                let v = f32::from_le_bytes(sample.try_into().ok()?);
+                out.extend_from_slice(&(v * (1.0 / 8_388_608.0)).to_le_bytes());
+            }
+            (3u16, 32, out)
+        } else {
+            let container = match effective_bits {
+                1..=8 => 8usize,
+                9..=16 => 16,
+                17..=24 => 24,
+                25..=32 => 32,
+                64 => 64,
+                _ => return None,
+            };
+            if container == 64 {
+                let frame = 8usize.checked_mul(channels)?;
+                let data = &data[..data.len() - data.len() % frame];
+                if data.is_empty() {
+                    return None;
+                }
+                let scale = 1.0 / 9_223_372_036_854_775_808.0;
+                let mut out = Vec::with_capacity(data.len() / 2);
+                for sample in data.chunks_exact(8) {
+                    let v = i64::from_le_bytes(sample.try_into().ok()?);
+                    out.extend_from_slice(&((v as f32) * scale).to_le_bytes());
+                }
+                (3u16, 32, out)
+            } else {
+                let block = channels.checked_mul(container / 8)?;
+                // A cut data chunk decodes the whole frames present, as Python's readers do.
+                let data = &data[..data.len() - data.len() % block];
+                if data.is_empty() {
+                    return None;
+                }
+                (1u16, container, data.to_vec())
+            }
+        }
+    } else if tag == 3 {
+        let out_bits = match effective_bits {
+            32 => 32usize,
+            64 => 32,
             _ => return None,
         };
-        let block = channels.checked_mul(bits / 8)?;
-        // A cut data chunk decodes the whole frames present, as Python's readers do.
+        let block = channels.checked_mul(effective_bits / 8)?;
         let data = &data[..data.len() - data.len() % block];
         if data.is_empty() {
             return None;
         }
-        let data: Vec<u8> = match convert {
-            0 => data.to_vec(),
-            1 => {
-                let mut out = Vec::with_capacity(data.len() / 2);
-                for sample in data.chunks_exact(8) {
-                    let v = f64::from_le_bytes(sample.try_into().ok()?);
-                    out.extend_from_slice(&(v as f32).to_le_bytes());
-                }
-                out
+        let data: Vec<u8> = if effective_bits == 32 {
+            data.to_vec()
+        } else {
+            // Valid WAV, supported by soundfile and ffmpeg; f32 is the port's working precision.
+            let mut out = Vec::with_capacity(data.len() / 2);
+            for sample in data.chunks_exact(8) {
+                let v = f64::from_le_bytes(sample.try_into().ok()?);
+                out.extend_from_slice(&(v as f32).to_le_bytes());
             }
-            codec => {
-                let mut out = Vec::with_capacity(data.len() * 2);
-                for &b in data {
-                    let s = if codec == 2 {
-                        alaw_to_i16(b)
-                    } else {
-                        mulaw_to_i16(b)
-                    };
-                    out.extend_from_slice(&s.to_le_bytes());
-                }
-                out
-            }
+            out
         };
-        (out_tag, out_bits, data)
+        (3u16, out_bits, data)
+    } else {
+        // 8-bit G.711 A-law (tag 6) / μ-law (tag 7), expanded to 16-bit PCM.
+        let codec = match tag {
+            6 if bits == 8 => 2u8,
+            7 if bits == 8 => 3,
+            _ => return None,
+        };
+        let block = channels;
+        let data = &data[..data.len() - data.len() % block];
+        if data.is_empty() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(data.len() * 2);
+        for &b in data {
+            let s = if codec == 2 {
+                alaw_to_i16(b)
+            } else {
+                mulaw_to_i16(b)
+            };
+            out.extend_from_slice(&s.to_le_bytes());
+        }
+        (1u16, 16, out)
     };
     let out_block = channels.checked_mul(out_bits / 8)?;
     let byte_rate = rate.checked_mul(u32::try_from(out_block).ok()?)?;
@@ -1197,10 +1350,17 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
     let ext = extension.to_ascii_lowercase();
     match ext.as_str() {
         "wav" => {
-            let data = data[skip_id3v2(&data)..].to_vec();
-            match decode_wav(std::io::Cursor::new(data.clone())) {
+            let data = &data[skip_id3v2(&data)..];
+            if wav_reader_needs_rebuild(&mut std::io::Cursor::new(data)) {
+                if let Some(fixed) = rebuild_wav(data) {
+                    if let Ok(audio) = decode_wav(std::io::Cursor::new(fixed)) {
+                        return Ok(audio);
+                    }
+                }
+            }
+            match decode_wav(std::io::Cursor::new(data)) {
                 Err(e @ (AudioError::Wav(_) | AudioError::Unsupported(_))) => {
-                    match rebuild_wav(&data) {
+                    match rebuild_wav(data) {
                         Some(fixed) => decode_wav(std::io::Cursor::new(fixed)),
                         None => Err(e),
                     }
@@ -3077,6 +3237,138 @@ mod odd_chunk_tests {
             a.frames(),
             20,
             "the partial frame is dropped, not misaligned"
+        );
+    }
+
+    /// A 16-byte base `fmt ` body plus `extra` (WAVEFORMATEX/WAVEFORMATEXTENSIBLE tail).
+    fn fmt_body(
+        tag: u16,
+        channels: u16,
+        rate: u32,
+        block: u16,
+        bits: u16,
+        extra: &[u8],
+    ) -> Vec<u8> {
+        let mut fmt = Vec::new();
+        fmt.extend_from_slice(&tag.to_le_bytes());
+        fmt.extend_from_slice(&channels.to_le_bytes());
+        fmt.extend_from_slice(&rate.to_le_bytes());
+        fmt.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
+        fmt.extend_from_slice(&block.to_le_bytes());
+        fmt.extend_from_slice(&bits.to_le_bytes());
+        fmt.extend_from_slice(extra);
+        fmt
+    }
+
+    /// 40-byte WAVEFORMATEXTENSIBLE `fmt ` body with a PCM SubFormat GUID and `valid` bits.
+    fn ext_pcm_fmt(bits: u16, valid: u16, block: u16) -> Vec<u8> {
+        let mut extra = Vec::new();
+        extra.extend_from_slice(&22u16.to_le_bytes()); // cbSize
+        extra.extend_from_slice(&valid.to_le_bytes());
+        extra.extend_from_slice(&0u32.to_le_bytes()); // channel mask
+        extra.extend_from_slice(&[
+            1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71,
+        ]);
+        fmt_body(0xFFFE, 1, 8000, block, bits, &extra)
+    }
+
+    fn decode_bytes_wav(fmt: &[u8], data: &[u8]) -> Audio {
+        let bytes = wav_with_fmt_data(fmt, data, data.len());
+        read_audio_bytes(bytes, "wav").expect("WAV decodes")
+    }
+
+    #[test]
+    fn non_byte_and_64_bit_pcm_wavs_decode_like_ffmpeg() {
+        // 12-bit PCM in 2-byte samples: ffmpeg picks pcm_s16le and reads the raw container.
+        let fmt12 = fmt_body(1, 1, 8000, 2, 12, &[]);
+        let data12: Vec<u8> = [1000i16, -1000, 2000, -2000]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let a = decode_bytes_wav(&fmt12, &data12);
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(got, vec![0x3cfa0000, 0xbcfa0000, 0x3d7a0000, 0xbd7a0000]);
+        // 20-bit PCM in 3-byte samples: ffmpeg picks pcm_s24le (raw signed 24-bit container).
+        let fmt20 = fmt_body(1, 1, 8000, 3, 20, &[]);
+        let data20: Vec<u8> = [0u32, 1, 0x0F_FFFF, 0x08_0000]
+            .iter()
+            .flat_map(|v| v.to_le_bytes()[..3].to_vec())
+            .collect();
+        let a = decode_bytes_wav(&fmt20, &data20);
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(got, vec![0x0, 0x34000000, 0x3dfffff0, 0x3d800000]);
+        // 64-bit signed PCM: ffmpeg picks pcm_s64le, normalised by 2^63.
+        let fmt64 = fmt_body(1, 1, 8000, 8, 64, &[]);
+        let data64: Vec<u8> = [1i64 << 40, -(1i64 << 40), 0, 1i64 << 62]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let a = decode_bytes_wav(&fmt64, &data64);
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(got, vec![0x34000000, 0xb4000000, 0x0, 0x3f000000]);
+    }
+
+    #[test]
+    fn audition_24_0_float_wavs_decode_like_ffmpeg_pcm_f24le() {
+        // Audition "24.0 float": PCM tag with 24 bits in a 4-byte frame. ffmpeg decodes it
+        // as 32-bit floats scaled by 2^23 (pcm_f24le). Values and bits are ffmpeg 6.1.1's.
+        let data: Vec<u8> = [f32::from_bits(0x40490fdb), -0.125, 8_388_607.5, 0.0]
+            .iter()
+            .flat_map(|f| f.to_le_bytes())
+            .collect();
+        let plain = wav_with_fmt_data(&fmt_body(1, 1, 8000, 4, 24, &[]), &data, data.len());
+        let a = read_audio_bytes(plain.clone(), "wav").expect("Audition 24.0 float decodes");
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(got, vec![0x34c90fdb, 0xb2800000, 0x3f7fffff, 0x0]);
+        // The file path takes the same rebuild branch through the header pre-check.
+        let path = std::env::temp_dir().join(format!("gk-audio-f24le-{}.wav", std::process::id()));
+        std::fs::write(&path, plain).unwrap();
+        let from_file = read_wav(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(from_file.unwrap().samples, a.samples);
+        // ffmpeg 6.1.1 selects the codec from wValidBitsPerSample: a 32-bit PCM container
+        // with 24 valid bits also lands on pcm_f24le.
+        let ext = wav_with_fmt_data(&ext_pcm_fmt(32, 24, 4), &data, data.len());
+        let a = read_audio_bytes(ext, "wav").expect("extensible 24-in-32 decodes like ffmpeg");
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(got, vec![0x34c90fdb, 0xb2800000, 0x3f7fffff, 0x0]);
+    }
+
+    #[test]
+    fn extensible_valid_bits_select_the_codec_like_ffmpeg() {
+        // 16 valid bits in a 32-bit container: ffmpeg reads 2-byte pcm_s16le samples.
+        let data16: Vec<u8> = [1000i16, -1000, 2000, -2000, 3000, -3000, 4000, -4000]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let a = decode_bytes_wav(&ext_pcm_fmt(32, 16, 4), &data16);
+        assert_eq!(a.samples.len(), 8);
+        assert_eq!(a.samples[0].to_bits(), 0x3cfa0000);
+        assert_eq!(a.samples[7].to_bits(), 0xbdfa0000);
+        // 20 valid bits in a 24-bit container: reads 3-byte pcm_s24le samples.
+        let data20: Vec<u8> = [0u32, 1, 0x7F_FFFF, 0x40_0000, 0x80_0000, 0xC0_0000]
+            .iter()
+            .flat_map(|v| v.to_le_bytes()[..3].to_vec())
+            .collect();
+        let a = decode_bytes_wav(&ext_pcm_fmt(24, 20, 4), &data20);
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(
+            got,
+            vec![0x0, 0x34000000, 0x3f7ffffe, 0x3f000000, 0xbf800000, 0xbf000000]
+        );
+        // validBitsPerSample 0 falls back to the container bits (32-bit signed PCM).
+        let data32: Vec<u8> = [0i32, 1 << 20, -(1 << 20), 1 << 30, 1, -1, 2, -2]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let a = decode_bytes_wav(&ext_pcm_fmt(32, 0, 4), &data32);
+        let got: Vec<u32> = a.samples.iter().map(|s| s.to_bits()).collect();
+        assert_eq!(
+            got,
+            vec![
+                0x0, 0x3a000000, 0xba000000, 0x3f000000, 0x30000000, 0xb0000000, 0x30800000,
+                0xb0800000
+            ]
         );
     }
 }
