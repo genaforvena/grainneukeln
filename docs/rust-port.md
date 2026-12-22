@@ -409,8 +409,9 @@ tolerances and version pins in them still hold.
   (a file with exactly one complete frame plus a cut next frame fails symphonia's probe,
   which wants a second header, so the frame is decoded twice and the first half kept, matching
   ffmpeg; `aac_single_complete_frame_plus_cut_next_frame_decodes_like_ffmpeg`);
-  `mp4_trim_truncated_moov` trims a cut final `moov` to its last complete child box so the
-  audio metadata still decodes; `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
+  `mp4_trim_truncated_moov` trims a cut final `moov` to its last complete child box and trims
+  an incomplete container child (`trak`, `mdia`, `minf`, `stbl`, `edts`, `dinf`) the same way,
+  so a cut inside `trak`'s trailing box keeps the track metadata and audio; `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
   which ffmpeg decodes as a full frame (one frame more than symphonia's demuxer would emit);
   `webm_normalize_segment` drops a SeekHead index and trims a cut trailing Cluster to its
   complete blocks (and ignores bytes after a known Segment) so symphonia's EBML iterator
@@ -441,10 +442,9 @@ tolerances and version pins in them still hold.
   emits no packets for an `SSND` after that chunk (0 frames, exit 0); an `SSND` before the odd
   `COMM` decodes in both (AIFF probe, 2026-12-22). A WAV whose odd-size pre-`data` chunk omits
   its RIFF pad byte is rejected by ffmpeg (no `fmt ` tag found) while hound accepts it and gk
-  decodes it (WAV probe, 2026-12-22). An M4A cut a few bytes before the end of `trak` (e.g. the
-  last 2 bytes of a 729-byte `trak` in a file whose `moov` is at the end, 2 s 22050 Hz AAC) is
-  refused by gk as `no decodable track` because `mp4_trim_truncated_moov` drops the incomplete
-  `trak` child, while ffmpeg decodes the full stream (probe, 2026-12-22). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
+  decodes it (WAV probe, 2026-12-22). An ADTS AAC cut with zero complete frames (100 or 495
+  bytes of F1.aac) errors in gk (`not a readable .aac`) while ffmpeg 6.1.1 exits 0 with 0
+  samples (oracle, 2026-12-22). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
   gk while ffmpeg's resync drops different samples (probe20, e.g. 13230 frames vs ffmpeg's 12719
   with a tag after one audio frame, 12078 after four); a tag placed immediately after the first
   MPEG frame makes symphonia's strict first-frame check reject that frame, losing a Xing/LAME
@@ -463,6 +463,7 @@ tolerances and version pins in them still hold.
   `ogg_truncated_page_decodes_complete_pages_and_rejects_junk_prefix_like_ffmpeg`,
   `aac_truncated_adts_decodes_complete_frames_like_ffmpeg`,
   `m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg`,
+  `m4a_cut_inside_trak_trailing_box_keeps_track_like_ffmpeg`,
   `mp3_truncated_frame_pads_like_ffmpeg`,
   `webm_truncated_segment_decodes_complete_blocks_like_ffmpeg`).
   Resampling is dropped (owner 2026-12-07): no rubato usage anywhere.

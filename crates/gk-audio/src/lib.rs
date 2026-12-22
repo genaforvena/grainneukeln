@@ -2889,56 +2889,28 @@ pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// ffmpeg decodes an MP4 whose final `moov` is cut off as long as the boxes it needs are
 /// complete; symphonia's probe rejects the file when `moov`'s declared size runs past EOF.
 /// Trim the trailing incomplete child box(es) of a truncated `moov` and rewrite its size to the
-/// last complete child, leaving the audio metadata intact.
+/// last complete child, leaving the audio metadata intact. An incomplete container child
+/// (`trak`, `mdia`, ...) is trimmed the same way instead of dropped, so a cut inside its
+/// trailing box keeps the track (ffmpeg parses the complete children it needs).
 fn mp4_trim_truncated_moov(buf: &mut Vec<u8>) {
     let mut pos = 0usize;
     while pos + 8 <= buf.len() {
         let size32 = u32::from_be_bytes(buf[pos..pos + 4].try_into().unwrap()) as usize;
         let kind = [buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]];
-        let (header, wide, size) = match size32 {
+        let (header, size) = match size32 {
             1 if pos + 16 <= buf.len() => {
                 let n = u64::from_be_bytes(buf[pos + 8..pos + 16].try_into().unwrap());
-                (16usize, true, n)
+                (16usize, n)
             }
-            0 => (8usize, false, (buf.len() - pos) as u64),
-            n => (8usize, false, n as u64),
+            0 => (8usize, (buf.len() - pos) as u64),
+            n => (8usize, n as u64),
         };
         if size < header as u64 {
             break;
         }
         let end = pos.saturating_add(usize::try_from(size).unwrap_or(usize::MAX));
         if &kind == b"moov" && end > buf.len() {
-            let mut p = pos + header;
-            let mut last = p;
-            while p + 8 <= buf.len() {
-                let csz32 = u32::from_be_bytes(buf[p..p + 4].try_into().unwrap()) as usize;
-                let (chdr, csz) = match csz32 {
-                    1 if p + 16 <= buf.len() => {
-                        let n = u64::from_be_bytes(buf[p + 8..p + 16].try_into().unwrap());
-                        (16usize, n)
-                    }
-                    0 => (8usize, (buf.len() - p) as u64),
-                    n => (8usize, n as u64),
-                };
-                if csz < chdr as u64 {
-                    break;
-                }
-                let cend = p.saturating_add(usize::try_from(csz).unwrap_or(usize::MAX));
-                if cend > buf.len() {
-                    break;
-                }
-                last = cend;
-                p = cend;
-            }
-            if last > pos + header {
-                buf.truncate(last);
-                let new_size = (last - pos) as u64;
-                if wide {
-                    buf[pos + 8..pos + 16].copy_from_slice(&new_size.to_be_bytes());
-                } else if new_size <= u32::MAX as u64 {
-                    buf[pos..pos + 4].copy_from_slice(&(new_size as u32).to_be_bytes());
-                }
-            }
+            mp4_trim_incomplete_box(buf, pos);
             return;
         }
         if end > buf.len() {
@@ -2946,6 +2918,81 @@ fn mp4_trim_truncated_moov(buf: &mut Vec<u8>) {
         }
         pos = end;
     }
+}
+
+/// Box kinds whose body is a sequence of child boxes and which may themselves be cut short
+/// by a truncated download; trimming them to their last complete child keeps a `moov`/`trak`
+/// ffmpeg can still parse.
+fn mp4_is_container(kind: &[u8; 4]) -> bool {
+    matches!(
+        kind,
+        b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"edts" | b"dinf"
+    )
+}
+
+/// Trim the incomplete container box starting at `start` (its declared end runs past EOF) to
+/// the end of its last complete child, recursing when that trailing child is itself an
+/// incomplete container. Rewrites the box's size field (32- or 64-bit) and truncates `buf`
+/// to the new end. Returns the new end, or `None` when the box has no complete child and is
+/// dropped instead.
+fn mp4_trim_incomplete_box(buf: &mut Vec<u8>, start: usize) -> Option<usize> {
+    if start + 8 > buf.len() {
+        return None;
+    }
+    let size32 = u32::from_be_bytes(buf[start..start + 4].try_into().unwrap());
+    let kind = [
+        buf[start + 4],
+        buf[start + 5],
+        buf[start + 6],
+        buf[start + 7],
+    ];
+    if !mp4_is_container(&kind) {
+        return None;
+    }
+    let (header, wide) = match size32 {
+        1 if start + 16 <= buf.len() => (16usize, true),
+        0 => return None,
+        _ => (8usize, false),
+    };
+    let mut p = start + header;
+    let mut last = p;
+    while p + 8 <= buf.len() {
+        let csz32 = u32::from_be_bytes(buf[p..p + 4].try_into().unwrap()) as u64;
+        let (chdr, csz) = match csz32 {
+            1 if p + 16 <= buf.len() => {
+                let n = u64::from_be_bytes(buf[p + 8..p + 16].try_into().unwrap());
+                (16usize, n)
+            }
+            0 => (8usize, (buf.len() - p) as u64),
+            n => (8usize, n),
+        };
+        if csz < chdr as u64 {
+            break;
+        }
+        let cend = match usize::try_from(csz).ok().and_then(|n| p.checked_add(n)) {
+            Some(end) => end,
+            None => break,
+        };
+        if cend > buf.len() {
+            if let Some(new_end) = mp4_trim_incomplete_box(buf, p) {
+                last = new_end;
+            }
+            break;
+        }
+        last = cend;
+        p = cend;
+    }
+    if last <= start + header {
+        return None;
+    }
+    buf.truncate(last);
+    let new_size = (last - start) as u64;
+    if wide {
+        buf[start + 8..start + 16].copy_from_slice(&new_size.to_be_bytes());
+    } else if new_size <= u32::MAX as u64 {
+        buf[start..start + 4].copy_from_slice(&(new_size as u32).to_be_bytes());
+    }
+    Some(last)
 }
 
 /// ffmpeg's MP4 demuxer derives an `elst`'s entries from the box length, ignoring the declared
@@ -8071,6 +8118,27 @@ mod trailing_tag_tests {
         assert_eq!(cut.samples, full_alac.samples);
         // Cutting before the moov atom starts loses the metadata: ffmpeg fails too.
         assert!(read_audio_bytes(base[..base.len() / 2].to_vec(), "m4a").is_err());
+    }
+
+    #[test]
+    fn m4a_cut_inside_trak_trailing_box_keeps_track_like_ffmpeg() {
+        // F1.m4a: moov at 30680..31723 holds mvhd, trak 30796..31625 and udta 31625..31723.
+        // trak's stbl ends with stco ..31571, sgpd ..31597 and sbgp ..31625. A cut from the end
+        // of stco through the end of trak still lets ffmpeg decode the whole 70656-frame track.
+        let base = fixture("F1.m4a");
+        let full = read_audio_bytes(base.clone(), "m4a").expect("base m4a");
+        assert_eq!(full.frames(), 70656);
+        for cut in [31571, 31580, 31605, 31621, 31624, 31625] {
+            let got = read_audio_bytes(base[..cut].to_vec(), "m4a")
+                .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+            assert_eq!(got.frames(), full.frames(), "cut {cut}");
+            assert_eq!(got.samples, full.samples, "cut {cut}");
+            assert_eq!(
+                (got.channels, got.sample_rate),
+                (full.channels, full.sample_rate),
+                "cut {cut}"
+            );
+        }
     }
 
     #[test]

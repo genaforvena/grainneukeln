@@ -134,8 +134,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **A truncated M4A with a cut final `moov` decodes the metadata present:** a cut `.m4a` whose
   trailing `moov` box was incomplete failed symphonia's metadata probe, though ffmpeg 6.1.1 decodes
   the complete boxes it has. `mp4_trim_truncated_moov` trims the cut final `moov` to its last
-  complete child box before decoding; checked on patched F1.m4a and alac.m4a variants
-  (`m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg`, `crates/gk-audio`).
+  complete child box, and trims an incomplete container child (`trak`, `mdia`, `minf`, `stbl`,
+  `edts`, `dinf`) to its last complete child too, so a cut inside `trak`'s trailing box (e.g. 2
+  bytes before its end in an end-`moov` file) keeps the track instead of failing with `no
+  decodable track`. Checked on patched F1.m4a and alac.m4a variants
+  (`m4a_truncated_moov_tail_decodes_complete_metadata_like_ffmpeg`,
+  `m4a_cut_inside_trak_trailing_box_keeps_track_like_ffmpeg`, `crates/gk-audio`).
 
 - **Truncated ADTS AAC (`.aac`) decodes its complete frames:** a cut ADTS stream lost the
   complete frames before the partial tail; `decode_aac_data` walks the ADTS frames and, when
