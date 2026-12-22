@@ -419,8 +419,8 @@ pub fn normalize_url(url: &str) -> Option<String> {
     Some(format!("https://www.youtube.com/watch?v={url}"))
 }
 
-/// Python `_video_id_of` for the URL shapes that reach it (`urlparse` netloc, `parse_qs` first
-/// `v` with blank values dropped, `youtu.be` path). Any other URL is `None`.
+/// The video id of a YouTube URL (`urlparse` netloc, `parse_qs` first `v` with blank values
+/// dropped, `youtu.be` path, or a `/shorts/`, `/embed/` or `/live/` path). Any other URL is `None`.
 pub fn video_id_of(url: &str) -> Option<String> {
     let rest = url.split_once("://").map(|(_, r)| r)?;
     let netloc_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
@@ -432,11 +432,29 @@ pub fn video_id_of(url: &str) -> Option<String> {
         .strip_prefix('?')
         .map(|q| q.split('#').next().unwrap_or(""))
         .unwrap_or("");
-    if netloc.ends_with("youtube.com") {
-        return query_first_value(query, "v");
+    let host = netloc.to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or(&host);
+    let is_youtube = host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "youtube-nocookie.com"
+        || host.ends_with(".youtube-nocookie.com");
+    if is_youtube {
+        if let Some(id) = query_first_value(query, "v") {
+            return Some(id);
+        }
+        let mut segments = path.split('/').filter(|s| !s.is_empty());
+        return match segments.next()? {
+            "shorts" | "embed" | "live" => segments.next().map(str::to_string),
+            _ => None,
+        };
     }
-    if netloc == "youtu.be" {
-        return Some(path.trim_start_matches('/').to_string());
+    if host == "youtu.be" || host == "www.youtu.be" {
+        return Some(
+            path.split('/')
+                .find(|s| !s.is_empty())
+                .unwrap_or("")
+                .to_string(),
+        );
     }
     None
 }
@@ -699,6 +717,23 @@ mod rank_tests {
         assert_eq!(video_id_of("https://www.youtube.com/watch?x=1"), None);
         assert_eq!(video_id_of("https://example.com/watch?v=q"), None);
         assert_eq!(video_id_of(""), None);
+        assert_eq!(
+            video_id_of("https://www.youtube.com/shorts/abc123").as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(
+            video_id_of("https://www.youtube.com/embed/abc123").as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(
+            video_id_of("https://www.youtube.com/live/abc123").as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(
+            video_id_of("https://youtu.be/abc123/").as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(video_id_of("https://notyoutube.com/watch?v=abc123"), None);
         assert_eq!(normalize_url(""), None);
         assert_eq!(
             normalize_url("abc").as_deref(),

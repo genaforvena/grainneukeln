@@ -117,11 +117,18 @@ fn non_empty(s: &str) -> Option<String> {
     }
 }
 
-/// Python `_video_id_of`: the `v` query value of a youtube.com URL, or the path of a youtu.be URL.
+/// The video id of a YouTube URL: the `v` query value or a `/shorts/`, `/embed/` or `/live/` path
+/// on a youtube.com (or youtube-nocookie.com) host, or the first path segment of a youtu.be URL.
 /// Like Python's `parse_qs`, an empty `v` value is dropped and the first non-empty one wins.
 pub fn video_id_of(url: &str) -> Option<String> {
     let (netloc, path, query) = split_url(url)?;
-    if netloc.ends_with("youtube.com") {
+    let host = netloc.to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or(&host);
+    let is_youtube = host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "youtube-nocookie.com"
+        || host.ends_with(".youtube-nocookie.com");
+    if is_youtube {
         for pair in query.split('&') {
             if let Some((k, v)) = pair.split_once('=') {
                 if k == "v" && !v.is_empty() {
@@ -129,10 +136,19 @@ pub fn video_id_of(url: &str) -> Option<String> {
                 }
             }
         }
-        return None;
+        let mut segments = path.split('/').filter(|s| !s.is_empty());
+        return match segments.next()? {
+            "shorts" | "embed" | "live" => segments.next().map(str::to_string),
+            _ => None,
+        };
     }
-    if netloc == "youtu.be" {
-        return Some(path.trim_start_matches('/').to_string());
+    if host == "youtu.be" || host == "www.youtu.be" {
+        return Some(
+            path.split('/')
+                .find(|s| !s.is_empty())
+                .unwrap_or("")
+                .to_string(),
+        );
     }
     None
 }
@@ -289,6 +305,30 @@ mod tests {
             None
         );
         assert_eq!(video_id_of("https://soundcloud.com/a/b"), None);
+    }
+
+    #[test]
+    fn video_id_reads_shorts_embed_live_and_trailing_slash() {
+        for url in [
+            "https://www.youtube.com/shorts/abc123",
+            "https://www.youtube.com/shorts/abc123?feature=share",
+            "https://youtube.com/shorts/abc123/",
+            "https://www.youtube.com/embed/abc123",
+            "https://www.youtube-nocookie.com/embed/abc123",
+            "https://www.youtube.com/live/abc123?si=x",
+            "https://music.youtube.com/shorts/abc123",
+            "https://youtu.be/abc123/",
+            "https://youtu.be/abc123/extra",
+            "https://www.youtu.be/abc123",
+        ] {
+            assert_eq!(video_id_of(url).as_deref(), Some("abc123"), "{url}");
+        }
+        assert_eq!(video_id_of("https://www.youtube.com/shorts/"), None);
+        assert_eq!(video_id_of("https://notyoutube.com/watch?v=abc123"), None);
+        assert_eq!(
+            video_id_of("https://youtube.com.evil.test/watch?v=abc123"),
+            None
+        );
     }
 
     #[test]

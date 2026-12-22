@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **YouTube Shorts, embed and live URLs download like watch links:** `gk <youtube url>` accepted
+  `watch?v=…` and `youtu.be/…` only, so a `youtube.com/shorts/…`, `/embed/…` or `/live/…` link stopped
+  with `not a YouTube video URL`, and a trailing slash on a `youtu.be` link produced an id ending in `/`
+  and failed at the watch page. `video_id_of` in `gk-youtube` and `gk-query` now reads those path shapes,
+  takes the first path segment of a `youtu.be`/`www.youtu.be` link, and matches only YouTube hosts
+  (`youtube.com`/`youtube-nocookie.com` and subdomains) so `notyoutube.com/watch?v=…` is refused.
+  Unit tests `video_id_reads_shorts_embed_live_and_trailing_slash` (`crates/gk-youtube`) and the new
+  cases in `video_id_and_normalize_match_python` (`crates/gk-query`); the Python golden cases are unchanged.
+
 - **The sparser/denser grain counts name their fixture** (docs only, novice DOCS #2885):
   `docs/language.md` quoted 71 -> 48, 24 -> 6 and 24 -> 12 without saying they are counts on
   the committed 120 BPM click fixture, so a reader comparing them on a longer source thought
