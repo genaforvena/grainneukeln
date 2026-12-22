@@ -422,7 +422,10 @@ tolerances and version pins in them still hold.
   followed by trailing junk, tags, or fewer than 10 bytes of a first frame (including a complete
   6-byte header with no payload) decodes as an empty stream like ffmpeg. A raw frame cut shorter
   than 10 bytes fails in both (ffmpeg cannot detect the format).
-  Known open differences on malformed input: on a corrupt byte
+  Known open differences on malformed input: an IMA ADPCM complete block whose second block
+  has an invalid step index (`ima_block4` in probe19: block_align 4 mono, step 0x70 > 88) makes
+  ffmpeg keep the first block's single sample (exit 0, `step_index[0] = 12144` logged) while
+  gk rejects the whole file as unreadable (2026-12-22). On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
   gk while ffmpeg's resync drops different samples (probe20, e.g. 13230 frames vs ffmpeg's 12719
