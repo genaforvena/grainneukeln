@@ -180,6 +180,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `aiff_odd_comm_skips_one_byte_too_many_like_ffmpeg` and
   `aiff_fver_wave_chan_and_zero_tag_follow_ffmpeg_walk` (`crates/gk-audio`).
 
+- **AIFF-C `ima4` (QuickTime IMA4 ADPCM) sources decode like ffmpeg 6.1.1:** 34-byte
+  per-channel packets of 64 frames, with ffmpeg's persistent per-channel predictor/step state
+  across packets (the header only resets state when the step index differs or the predictor
+  moves by more than 0x7f), an invalid step index above 88 dropping that packet while later
+  packets decode, and a trailing partial packet ignored. `aiff_ima4_to_f32` in
+  `crates/gk-audio/src/lib.rs`; test `aiff_ima4_decodes_like_ffmpeg`; docs/rust-port.md,
+  README and docs/language.md say so.
+
 - **G.711 WAV/W64 layouts and RF64/Wave64 chunk-walk edges match ffmpeg 6.1.1:**
   format tags 6/7 now decode one byte per sample regardless of the declared
   `wBitsPerSample`/`wBlockAlign` (ffmpeg picks the codec from the tag alone); tests

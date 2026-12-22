@@ -379,6 +379,84 @@ fn alaw_to_i16(a: u8) -> i16 {
     }
 }
 
+/// IMA ADPCM step table and nibble index adjustments (shared by WAV IMA and AIFF `ima4`).
+const IMA_STEP_TABLE: [i32; 89] = [
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
+    73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449,
+    494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272,
+    2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493,
+    10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+];
+const IMA_INDEX_TABLE: [i32; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
+
+/// Decode AIFF-C `ima4` packets (QuickTime IMA4: 34 bytes per channel and packet, a 2-byte
+/// big-endian header with a 9-bit predictor and 7-bit step index, then 32 bytes of low-nibble-
+/// first samples = 64 frames) into interleaved f32, following ffmpeg 6.1.1's
+/// `adpcm_ima_qt` decoder. Channel packets are concatenated within each packet. Persistent
+/// per-channel state is reset from the header unless the step index matches and the header
+/// predictor is within 0x7f of the running predictor (ffmpeg's staleness heuristic). A packet
+/// whose step index exceeds 88 is dropped without aborting later packets, as ffmpeg's CLI
+/// decoder does; no complete decodable packet in non-empty data is an error.
+fn aiff_ima4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioError> {
+    const PACKET: usize = 34;
+    const FRAMES: usize = 64;
+    let block = PACKET * channels;
+    let mut out: Vec<f32> = Vec::with_capacity((audio.len() / block) * FRAMES * channels);
+    let mut pred = vec![0i32; channels];
+    let mut idx = vec![0u8; channels];
+    let mut packet_out = vec![0i16; FRAMES * channels];
+    for packet in audio.chunks_exact(block) {
+        let mut ok = true;
+        for ch in 0..channels {
+            let p = &packet[ch * PACKET..(ch + 1) * PACKET];
+            let h = i16::from_be_bytes([p[0], p[1]]) as i32;
+            let hdr_idx = (h & 0x7f) as u8;
+            let hdr_pred = h & !0x7f;
+            if idx[ch] != hdr_idx || (hdr_pred - pred[ch]).abs() > 0x7f {
+                idx[ch] = hdr_idx;
+                pred[ch] = hdr_pred;
+            }
+            if idx[ch] > 88 {
+                ok = false;
+                break;
+            }
+            for (bi, &byte) in p[2..].iter().enumerate() {
+                for (k, nib) in [byte & 0x0f, byte >> 4].into_iter().enumerate() {
+                    let nib = nib as usize;
+                    let step = IMA_STEP_TABLE[idx[ch] as usize];
+                    let mut diff = step >> 3;
+                    if nib & 4 != 0 {
+                        diff += step;
+                    }
+                    if nib & 2 != 0 {
+                        diff += step >> 1;
+                    }
+                    if nib & 1 != 0 {
+                        diff += step >> 2;
+                    }
+                    pred[ch] = if nib & 8 != 0 {
+                        pred[ch] - diff
+                    } else {
+                        pred[ch] + diff
+                    }
+                    .clamp(-32768, 32767);
+                    idx[ch] = (i32::from(idx[ch]) + IMA_INDEX_TABLE[nib]).clamp(0, 88) as u8;
+                    packet_out[(bi * 2 + k) * channels + ch] = pred[ch] as i16;
+                }
+            }
+        }
+        if ok {
+            out.extend(packet_out.iter().map(|&s| s as f32 / 32768.0));
+        }
+    }
+    if out.is_empty() && !audio.is_empty() {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: the IMA4 audio data has no valid packet".to_string(),
+        ));
+    }
+    Ok(out)
+}
+
 /// Decode IMA ADPCM blocks to interleaved 16-bit PCM, the way ffmpeg's `adpcm_ima_wav`
 /// decodes them (verified against ffmpeg on mono and stereo files). `data` holds whole
 /// `block_align`-byte blocks plus an optional trailing partial block; `samples_per_block` is
@@ -392,15 +470,6 @@ fn ima_adpcm_to_i16(
     block_align: usize,
     samples_per_block: usize,
 ) -> Option<Vec<i16>> {
-    const STEP: [i32; 89] = [
-        7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60,
-        66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371,
-        408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878,
-        2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845,
-        8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086,
-        29794, 32767,
-    ];
-    const INDEX: [i32; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
     let header = 4 * channels;
     if channels == 0 || block_align < header {
         return None;
@@ -459,11 +528,11 @@ fn ima_adpcm_to_i16(
                         byte >> 4
                     }) as i32;
                     nib_at += 1;
-                    let step = STEP[idx[ch] as usize];
+                    let step = IMA_STEP_TABLE[idx[ch] as usize];
                     let diff = ((2 * (nibble & 7) + 1) * step) / 8;
                     pred[ch] += if nibble & 8 != 0 { -diff } else { diff };
                     pred[ch] = pred[ch].clamp(-32768, 32767);
-                    idx[ch] = (idx[ch] + INDEX[nibble as usize]).clamp(0, 88);
+                    idx[ch] = (idx[ch] + IMA_INDEX_TABLE[nibble as usize]).clamp(0, 88);
                     out[base + (s + j) * channels + ch] = pred[ch] as i16;
                 }
             }
@@ -880,6 +949,14 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         &bytes[s..e.max(s)]
     };
     let channels_usize = channels as usize;
+    if &compression == b"ima4" {
+        let samples = aiff_ima4_to_f32(audio, channels_usize)?;
+        return Ok(Audio {
+            samples,
+            channels,
+            sample_rate: rate,
+        });
+    }
     let is_float = matches!(&compression, b"fl32" | b"fl64");
     let is_companded = matches!(&compression, b"ulaw" | b"alaw");
     let is_unsigned8 = matches!(&compression, b"raw ");
@@ -7549,6 +7626,80 @@ mod aiff_tests {
             decode_aiff(&aifc).unwrap().samples,
             vec![1000.0 / 32768.0, -2000.0 / 32768.0]
         );
+    }
+
+    #[test]
+    fn aiff_ima4_decodes_like_ffmpeg() {
+        // First two 34-byte packets of ffmpeg's own `adpcm_ima_qt` AIFC output
+        // (a 0.5 s 8 kHz mono noise at 4 bits); the second header's predictor is within
+        // 0x7f of the running predictor at the same step index, so ffmpeg keeps the running
+        // state instead of resetting to the header (-640): sample 64 is 3224, not 3139.
+        let mono68: [u8; 68] = [
+            0x00, 0x00, 0x77, 0xff, 0xf7, 0x8e, 0x97, 0xc4, 0x93, 0x4b, 0x4a, 0x02, 0x2a, 0x00,
+            0x0e, 0x12, 0x09, 0x22, 0x0a, 0xc9, 0x93, 0xc2, 0xf1, 0xa9, 0x58, 0xd3, 0x3a, 0x91,
+            0x08, 0x01, 0x3d, 0xe3, 0xb2, 0x0a, 0xfd, 0xbe, 0xb5, 0x40, 0x28, 0xb0, 0x3b, 0x48,
+            0xaa, 0x59, 0x81, 0x81, 0x49, 0x22, 0x0a, 0x01, 0x0f, 0x5b, 0xcb, 0xa2, 0x88, 0x50,
+            0xa8, 0xb9, 0x3a, 0xc2, 0x31, 0x86, 0x3c, 0x38, 0x9b, 0x22, 0xbd, 0x25,
+        ];
+        let exp = |v: i16| v as f32 / 32768.0;
+        let bytes = aiff(true, 1, 128, 4, 8000, Some(b"ima4"), &mono68, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 128));
+        // Reference values from ffmpeg 6.1.1's `adpcm_ima_qt` decode of these packets.
+        for (i, v) in [
+            (0usize, 11i16),
+            (1, 41),
+            (62, -933),
+            (63, -555),
+            (64, 3224),
+            (65, -298),
+            (127, 5596),
+        ] {
+            assert_eq!(a.samples[i], exp(v), "sample {i}");
+        }
+        // A trailing short packet is dropped (64 complete frames), as ffmpeg does.
+        let mut partial = mono68[..34].to_vec();
+        partial.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        let bytes = aiff(true, 1, 64, 4, 8000, Some(b"ima4"), &partial, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 64);
+        assert_eq!(a.samples[63], exp(-555));
+        // A mid-stream packet with step index 127 is dropped; ffmpeg still decodes later
+        // packets, whose header now differs from the invalid stored index and resets the
+        // predictor to -640, so sample 64 is 3139.
+        let mut bad_mid = mono68[..34].to_vec();
+        bad_mid.extend_from_slice(&{
+            let mut p = vec![0u8; 34];
+            p[0..2].copy_from_slice(&127u16.to_be_bytes());
+            p
+        });
+        bad_mid.extend_from_slice(&mono68[34..68]);
+        let bytes = aiff(true, 1, 128, 4, 8000, Some(b"ima4"), &bad_mid, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 128);
+        assert_eq!(a.samples[63], exp(-555));
+        assert_eq!(a.samples[64], exp(3139));
+        assert_eq!(a.samples[127], exp(5511));
+        // Stereo packets hold ch0's 34 bytes then ch1's 34 bytes per packet.
+        let mut stereo = mono68[..34].to_vec();
+        stereo.extend_from_slice(&[0xfd, 0xbe, 0xb5]);
+        stereo.resize(68, 0);
+        let bytes = aiff(true, 2, 64, 4, 8000, Some(b"ima4"), &stereo, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 64);
+        assert_eq!(
+            &a.samples[..8],
+            [11i16, 3139, 41, -383, -22, 74, -158, 489]
+                .iter()
+                .map(|&v| exp(v))
+                .collect::<Vec<_>>()
+                .as_slice()
+        );
+        // No complete packet in non-empty data is unreadable; empty SSND is zero frames.
+        let bytes = aiff(true, 1, 0, 4, 8000, Some(b"ima4"), &[0u8; 12], &[]);
+        assert!(decode_aiff(&bytes).is_err());
+        let bytes = aiff(true, 1, 0, 4, 8000, Some(b"ima4"), &[], &[]);
+        assert_eq!(decode_aiff(&bytes).unwrap().frames(), 0);
     }
 
     #[test]

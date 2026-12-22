@@ -375,14 +375,21 @@ tolerances and version pins in them still hold.
   chunk (17..=25 bytes tested) walks like ffmpeg 6.1.1 too: `get_aiff_header` rounds the size
   up and skips the rounded remainder, then the loop skips the odd-size pad again, so the walk
   lands one byte past the next chunk and an SSND after an odd COMM yields zero frames (not an
-  error; an SSND before the odd COMM still decodes). `ima4` and other codecs (e.g. `ADP4` ADPCM)
-  are unsupported. Checked on patched variants
+  error; an SSND before the odd COMM still decodes). Checked on patched variants
   against ffmpeg 6.1.1 and local libsndfile 1.0.37 (porter 2026-12-22, tests
   `aiff_rate_uses_ffmpeg_integer_rounding_and_32_bit_truncation`,
   `aiff_fixed_width_tags_and_zero_bits_match_ffmpeg`,
   `aiff_form_size_missing_data_and_short_frames_match_ffmpeg`,
   `aiff_odd_comm_skips_one_byte_too_many_like_ffmpeg`,
   `aiff_fver_wave_chan_and_zero_tag_follow_ffmpeg_walk`).
+  AIFC `ima4` (QuickTime IMA4 ADPCM: 34-byte per-channel packets of 64 frames, big-endian
+  header with 9-bit predictor and 7-bit step index, low nibble first) decodes like ffmpeg
+  6.1.1's `adpcm_ima_qt`: per-channel state persists across packets and the header only resets
+  it when the step index differs or the predictor is more than 0x7f away; an invalid step
+  index above 88 drops that packet while later packets still decode (all-invalid non-empty
+  data is unreadable), and a trailing partial packet is dropped
+  (`aiff_ima4_decodes_like_ffmpeg`, checked against ffmpeg 6.1.1 on a mono noise file and
+  crafted mono/stereo packets). Other codecs (e.g. `ADP4` ADPCM) are unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and
