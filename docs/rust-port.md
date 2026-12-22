@@ -415,7 +415,13 @@ tolerances and version pins in them still hold.
   samples, with the two-band adaptive predictor, quantizer adaptation and 24-tap QMF state
   persisting across the stream (`aiff_g722_decodes_like_ffmpeg`, checked against ffmpeg
   6.1.1 on 60 random payloads up to 1200 bytes across 1/2/3 COMM channels, crossing the
-  22-sample history buffer wrap). Other codec tags (GSM, G726, QDMC/QDM2, QCELP) are
+  22-sample history buffer wrap). AIFC `G726` maps to ffmpeg's `g726le` decoder at a fixed
+  5-bit, 40 kbit/s code size: mono only (more than one channel is refused like ffmpeg's
+  decoder init), little-endian bit packing with samples taken in 4096-byte packets (the
+  leftover bits below one 5-bit code are dropped at each packet end), and ffmpeg's G.726
+  predictor/quantizer-adaptation state persisting across packets
+  (`aiff_g726_decodes_like_ffmpeg`, checked against ffmpeg 6.1.1 on 60 random payloads up to
+  20000 bytes, including packet boundaries). Other codec tags (GSM, QDMC/QDM2, QCELP) are
   unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,

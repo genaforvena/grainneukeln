@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFC `G726` decodes like ffmpeg:** AIFF-C files with the `G726` compression tag used to
+  be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's `g726le` decoder (mono
+  only, 5-bit 40 kbit/s little-endian bitstream, 4096-byte packet boundaries, persistent
+  predictor and quantizer-adaptation state). Test `aiff_g726_decodes_like_ffmpeg`
+  (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so.
+
 - **AIFC `G722` decodes like ffmpeg:** AIFF-C files with the `G722` compression tag used to
   be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's `g722` decoder (mono
   regardless of the COMM channel count, two samples per byte, two-band adaptive predictor

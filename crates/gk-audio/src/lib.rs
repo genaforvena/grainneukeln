@@ -1138,6 +1138,225 @@ fn aiff_g722_to_f32(audio: &[u8]) -> Vec<f32> {
     out
 }
 
+// G.726 40 kbit/s tables from ffmpeg 6.1.1 libavcodec/g726.c (`quant_tbl40`/`iquant_tbl40`/
+// `W_tbl40`/`F_tbl40`); AIFF-C `G726` maps to the `g726le` 5-bit decoder in aiffdec.c.
+const G726_IQUANT40: [i32; 32] = [
+    -32768, -66, 28, 104, 169, 224, 274, 318, 358, 395, 429, 459, 488, 514, 539, 566, 566, 539,
+    514, 488, 459, 429, 395, 358, 318, 274, 224, 169, 104, 28, -66, -32768,
+];
+const G726_W40: [i32; 32] = [
+    14, 14, 24, 39, 40, 41, 58, 100, 141, 179, 219, 280, 358, 440, 529, 696, 696, 529, 440, 358,
+    280, 219, 179, 141, 100, 58, 41, 40, 39, 24, 14, 14,
+];
+const G726_F40: [i32; 32] = [
+    0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 3, 4, 5, 6, 6, 6, 6, 5, 4, 3, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+];
+
+/// ffmpeg's 11-bit floating point value (`Float11`).
+#[derive(Clone, Copy, Default)]
+struct G726Float {
+    sign: u8,
+    exp: i32,
+    mant: i32,
+}
+
+fn g726_i2f(i: i32) -> G726Float {
+    let sign = (i < 0) as u8;
+    let v = if sign != 0 { -i } else { i };
+    let exp = if v == 0 {
+        0
+    } else {
+        31 - (v as u32).leading_zeros() as i32 + 1
+    };
+    let mant = if v != 0 { (v << 6) >> exp } else { 1 << 5 };
+    G726Float { sign, exp, mant }
+}
+
+fn g726_mult(f1: G726Float, f2: G726Float) -> i32 {
+    let exp = f1.exp + f2.exp;
+    let res = (f1.mant * f2.mant + 0x30) >> 4;
+    let res = if exp > 19 {
+        res << (exp - 19)
+    } else {
+        res >> (19 - exp)
+    };
+    let v = if f1.sign ^ f2.sign != 0 { -res } else { res };
+    v as i16 as i32
+}
+
+fn g726_sgn(v: i32) -> i32 {
+    if v < 0 {
+        -1
+    } else {
+        1
+    }
+}
+
+/// Persistent G.726 decoder state (ffmpeg `G726Context` after `g726_reset`).
+struct G726Context {
+    sr: [G726Float; 2],
+    dq: [G726Float; 6],
+    a: [i32; 2],
+    b: [i32; 6],
+    pk: [i32; 2],
+    ap: i32,
+    yu: i32,
+    yl: i32,
+    dms: i32,
+    dml: i32,
+    td: i32,
+    se: i32,
+    sez: i32,
+    y: i32,
+}
+
+impl G726Context {
+    fn new() -> Self {
+        let mut c = G726Context {
+            sr: [G726Float::default(); 2],
+            dq: [G726Float::default(); 6],
+            a: [0; 2],
+            b: [0; 6],
+            pk: [1; 2],
+            ap: 0,
+            yu: 544,
+            yl: 34816,
+            dms: 0,
+            dml: 0,
+            td: 0,
+            se: 0,
+            sez: 0,
+            y: 544,
+        };
+        for f in &mut c.sr {
+            f.mant = 1 << 5;
+        }
+        for f in &mut c.dq {
+            f.mant = 1 << 5;
+        }
+        c
+    }
+
+    fn inverse_quant(&self, i: usize) -> i32 {
+        let dql = G726_IQUANT40[i] + (self.y >> 2);
+        let dex = (dql >> 7) & 0xf;
+        let dqt = (1 << 7) + (dql & 0x7f);
+        let v = if dql < 0 { 0 } else { (dqt << dex) >> 7 };
+        v as i16 as i32
+    }
+
+    fn decode(&mut self, i: usize) -> i16 {
+        let i_sig = i >> 4;
+        let mut dq = self.inverse_quant(i);
+        let ylint = self.yl >> 15;
+        let ylfrac = (self.yl >> 10) & 0x1f;
+        let thr2 = if ylint > 9 {
+            0x1f << 10
+        } else {
+            (0x20 + ylfrac) << ylint
+        };
+        let tr = self.td == 1 && dq > ((3 * thr2) >> 2);
+        if i_sig != 0 {
+            dq = -dq;
+        }
+        let re_signal = (self.se + dq) as i16 as i32;
+        let pk0 = if self.sez + dq != 0 {
+            g726_sgn(self.sez + dq)
+        } else {
+            0
+        };
+        let dq0 = if dq != 0 { g726_sgn(dq) } else { 0 };
+        if tr {
+            self.a = [0; 2];
+            self.b = [0; 6];
+        } else {
+            let fa1 = ((-self.a[0] * self.pk[0] * pk0) >> 5).clamp(-256, 255);
+            self.a[1] += 128 * pk0 * self.pk[1] + fa1 - (self.a[1] >> 7);
+            self.a[1] = self.a[1].clamp(-12288, 12288);
+            self.a[0] += 192 * pk0 * self.pk[0] - (self.a[0] >> 8);
+            let lim = 15360 - self.a[1];
+            self.a[0] = self.a[0].clamp(-lim, lim);
+            for k in 0..6 {
+                let sg = if self.dq[k].sign == 0 { 1 } else { -1 };
+                self.b[k] += 128 * dq0 * sg - (self.b[k] >> 8);
+            }
+        }
+        self.pk[1] = self.pk[0];
+        self.pk[0] = if pk0 != 0 { pk0 } else { 1 };
+        self.sr[1] = self.sr[0];
+        self.sr[0] = g726_i2f(re_signal);
+        for k in (1..6).rev() {
+            self.dq[k] = self.dq[k - 1];
+        }
+        let mut f = g726_i2f(dq);
+        f.sign = i_sig as u8;
+        self.dq[0] = f;
+        self.td = (self.a[1] < -11776) as i32;
+
+        let fval = G726_F40[i];
+        self.dms += (fval << 4) + ((-self.dms) >> 5);
+        self.dml += (fval << 4) + ((-self.dml) >> 7);
+        if tr {
+            self.ap = 256;
+        } else {
+            self.ap += (-self.ap) >> 4;
+            if self.y <= 1535
+                || self.td != 0
+                || ((self.dms << 2) - self.dml).abs() >= (self.dml >> 3)
+            {
+                self.ap += 0x20;
+            }
+        }
+        self.yu = (self.y + G726_W40[i] + ((-self.y) >> 5)).clamp(544, 5120);
+        self.yl += self.yu + ((-self.yl) >> 6);
+        let al = if self.ap >= 256 { 1 << 6 } else { self.ap >> 2 };
+        self.y = (self.yl + (self.yu - (self.yl >> 6)) * al) >> 6;
+
+        self.se = 0;
+        for k in 0..6 {
+            self.se += g726_mult(g726_i2f(self.b[k] >> 2), self.dq[k]);
+        }
+        self.sez = self.se >> 1;
+        for k in 0..2 {
+            self.se += g726_mult(g726_i2f(self.a[k] >> 2), self.sr[k]);
+        }
+        self.se >>= 1;
+
+        (re_signal * 4).clamp(-0xffff, 0xffff) as i16
+    }
+}
+
+/// Decode AIFF-C `G726` (ffmpeg maps the tag to `g726le` at a fixed 5-bit, 40 kbit/s code size,
+/// little-endian bit packing) like ffmpeg 6.1.1: only mono is accepted; samples come in 4096-byte
+/// packets whose leftover bits below one code are dropped, with predictor state persisting
+/// across the file.
+fn aiff_g726_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioError> {
+    if channels != 1 {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: G726 supports only mono".to_string(),
+        ));
+    }
+    let mut ctx = G726Context::new();
+    let mut out = Vec::with_capacity(audio.len() * 8 / 5);
+    for packet in audio.chunks(4096) {
+        let n = packet.len() * 8 / 5;
+        for k in 0..n {
+            let bit = k * 5;
+            let byte = bit / 8;
+            let shift = bit % 8;
+            let lo = packet[byte] as u32;
+            let hi = if byte + 1 < packet.len() {
+                packet[byte + 1] as u32
+            } else {
+                0
+            };
+            let code = (((lo | (hi << 8)) >> shift) & 0x1f) as usize;
+            out.push(ctx.decode(code) as f32 / 32768.0);
+        }
+    }
+    Ok(out)
+}
+
 /// Decode IMA ADPCM blocks to interleaved 16-bit PCM, the way ffmpeg's `adpcm_ima_wav`
 /// decodes them (verified against ffmpeg on mono and stereo files). `data` holds whole
 /// `block_align`-byte blocks plus an optional trailing partial block; `samples_per_block` is
@@ -1666,6 +1885,14 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         return Ok(Audio {
             samples: aiff_g722_to_f32(audio),
             channels: 1,
+            sample_rate: rate,
+        });
+    }
+    if &compression == b"g726" {
+        let samples = aiff_g726_to_f32(audio, channels_usize)?;
+        return Ok(Audio {
+            samples,
+            channels,
             sample_rate: rate,
         });
     }
@@ -8537,6 +8764,47 @@ mod aiff_tests {
         let bytes = aiff(true, 2, 0, 16, 16000, Some(b"G722"), &[], &[]);
         let a = decode_aiff(&bytes).unwrap();
         assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 16000, 0));
+    }
+
+    #[test]
+    fn aiff_g726_decodes_like_ffmpeg() {
+        // Expected samples are ffmpeg 6.1.1's `g726le` decode of AIFC `G726` (5-bit, 40 kbit/s,
+        // little-endian bitstream); the tag maps to the LE decoder regardless of case.
+        let exp = |v: i16| v as f32 / 32768.0;
+        let raw16: Vec<u8> = (0..16u8)
+            .map(|i| i.wrapping_mul(37).wrapping_add(11))
+            .collect();
+        let expected16 = [
+            104, 0, 120, 104, 40, 0, -4, -124, 20, 236, -60, -28, -492, -300, -32, 648, 4, -960,
+            528, 2452, 3932, -2620, 1540, 764, -2720,
+        ];
+        for tag in [b"G726", b"g726"] {
+            let bytes = aiff(true, 1, 0, 16, 8000, Some(tag), &raw16, &[]);
+            let a = decode_aiff(&bytes).unwrap();
+            assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 25));
+            assert_eq!(a.samples, expected16.map(exp));
+        }
+        // 4200 bytes crosses ffmpeg's 4096-byte packet: each packet drops the bits left over
+        // below one 5-bit code, while predictor state persists.
+        let raw4200: Vec<u8> = (0..4200usize)
+            .map(|i| (i.wrapping_mul(37).wrapping_add(11) & 0xff) as u8)
+            .collect();
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"G726"), &raw4200, &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 6719);
+        let got: Vec<i16> = a.samples.iter().map(|&s| (s * 32768.0) as i16).collect();
+        assert_eq!(got[0], 104);
+        assert_eq!(got[6551], -22584);
+        assert_eq!(got[6552], 15916);
+        assert_eq!(got[6553], -23856);
+        assert_eq!(got[6718], -28340);
+        // More than one channel is refused like ffmpeg's decoder init.
+        let bytes = aiff(true, 2, 0, 16, 8000, Some(b"G726"), &raw16, &[]);
+        assert!(decode_aiff(&bytes).is_err());
+        // Empty SSND is zero frames, mono.
+        let bytes = aiff(true, 1, 0, 16, 8000, Some(b"G726"), &[], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 0));
     }
 
     #[test]
