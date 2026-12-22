@@ -384,6 +384,18 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                         .to_string()
                 })?;
                 let (lo, hi) = parse_band_words(&low, &high)?;
+                // With SOURCE and OUT already given, a bare word after the two frequencies cannot
+                // be a positional: name it as the band's extra word like the script's `band`,
+                // rather than as a generic word after OUT.
+                if positional.len() >= 2 {
+                    if let Some(extra) = words.get(i + 1) {
+                        if !extra.starts_with('-') || extra == "-" {
+                            return Err(format!(
+                                "--band takes two frequencies in Hz with low < high, got extra word '{extra}' (e.g. --band 200 3000)"
+                            ));
+                        }
+                    }
+                }
                 bands.push((lo, hi));
             }
             "--list-inputs" => {

@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`gk lib --band 200 3000 foo` names the extra word as the band's:** with SOURCE and OUT already
+  given, a stray word after a valid `--band` pair exits 2 with `--band takes two frequencies in Hz
+  with low < high, got extra word 'foo' (e.g. --band 200 3000)` (the script's `band` note) instead
+  of the generic `unexpected extra word after OUT`. Tests `crates/gk-cli/tests/lib_limits.rs`;
+  docs/language.md `gk lib` says so.
+
 - **`gk lib --slice /N` and `*N` require a positive whole number like the script, and `--band` names a missing pair:** `--slice /1e2`, `/1.5`, `*1.5` and `*1e2` used to be accepted as float divisors/multipliers while the script drops them; they now exit 2 with the script's reason (`--slice /N needs N as a positive whole number, not '1e2' (try --slice /4)`), `/0`/`*0`/negatives say `needs N above 0`, `/1e309` says `needs N as a positive finite whole number`, and an overflowing all-digit `/N` says `is shorter than 1 ms` while `*N` clamps like a huge length. `--slice /1000000` exits 2 with `--slice /N is shorter than 1 ms, you wrote /1000000 (try --slice /4); use a larger slice` instead of `rounds to 0 ms`, and `--band 100`/`--band` say `--band takes two frequencies in Hz with low < high (e.g. --band 200 3000)` like the script's `band` note. Helper `parse_relative_slice` in `crates/gk-cli/src/lib_cmd.rs`; tests `relative_slice_forms_require_a_positive_whole_number_like_the_script`, `a_non_finite_slice_form_names_finiteness_and_huge_forms_keep_the_written_text`, `a_tiny_or_non_whole_relative_slice_is_refused_before_rendering` and `a_malformed_band_flag_names_the_bad_word_like_the_script` (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` says so.
 - **`--pick` names a fractional, non-finite or empty word instead of calling it "not a number":**
   `--pick 1.5` and `--pick 1e2` said `--pick takes a number, not "1.5"` though they are numbers;

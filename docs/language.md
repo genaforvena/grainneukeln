@@ -908,7 +908,9 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
 - `--band LOW HIGH` (positive cutoffs, `0 < LOW < HIGH`) may be repeated; each flag adds one band layer, summed onto the same slot exactly as
   the legacy `c a,b;c,d` list. One flag is one band; no flag is raw. A missing or bad pair is named
   with the script's reason (`--band 100` says `--band takes two frequencies in Hz with low < high
-  (e.g. --band 200 3000)`). (Multiple bands fit existing lib
+  (e.g. --band 200 3000)`; with SOURCE and OUT already given, a stray word after a valid pair
+  such as `--band 200 3000 foo` says `--band takes two frequencies in Hz with low < high, got
+  extra word 'foo' (e.g. --band 200 3000)`). (Multiple bands fit existing lib
   goldens, e.g. `band_list_golden.json` and `mq_lib_ss_stereo_golden.json`; this is the standalone tool's
   repeated band, not the script's one render-wide `band` (per-stream band is decided out of v1).)
 - `--backwards P` draws from a separate seeded stream: grain selection draws from the `--seed` stream

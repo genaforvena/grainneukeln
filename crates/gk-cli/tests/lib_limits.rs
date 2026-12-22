@@ -638,6 +638,10 @@ fn a_malformed_band_flag_names_the_bad_word_like_the_script() {
             "--band takes two frequencies in Hz with low < high (e.g. --band 200 3000)",
         ),
         (
+            &["--band", "200", "3000", "foo"],
+            "--band takes two frequencies in Hz with low < high, got extra word 'foo' (e.g. --band 200 3000)",
+        ),
+        (
             &["--band"],
             "--band takes two frequencies in Hz with low < high (e.g. --band 200 3000)",
         ),
