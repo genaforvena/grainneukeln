@@ -457,6 +457,53 @@ fn aiff_ima4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
     Ok(out)
 }
 
+/// Decode AIFF-C `ADP4` (Westwood Studios IMA ADPCM, 4:1) into interleaved f32, following
+/// ffmpeg 6.1.1's `adpcm_ima_ws` decoder as the AIFF demuxer feeds it: one byte per channel
+/// per group, the low nibbles forming the first frame and the high nibbles the second, with
+/// IMA state (predictor 0, step index 0, shift 3) carried across the whole stream. ffmpeg
+/// accepts at most 2 channels; a trailing partial group (one byte for stereo) yields one
+/// zero frame, matching its packet-size sample count.
+fn aiff_adp4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioError> {
+    if channels > 2 {
+        return Err(AudioError::Decode(
+            "not a readable AIFF file: ADP4 supports at most 2 channels".to_string(),
+        ));
+    }
+    let groups = audio.len() / channels;
+    let extra = (audio.len() % channels) * 2 / channels;
+    let mut out = Vec::with_capacity((groups * 2 + extra) * channels);
+    let mut pred = [0i32; 2];
+    let mut idx = [0usize; 2];
+    let mut expand = |ch: usize, nib: u8| -> i16 {
+        let nib = nib as usize;
+        let step = IMA_STEP_TABLE[idx[ch]];
+        idx[ch] = (idx[ch] as i32 + IMA_INDEX_TABLE[nib]).clamp(0, 88) as usize;
+        let delta = (nib & 7) as i32;
+        let diff = ((2 * delta + 1) * step) >> 3;
+        let p = if nib & 8 != 0 {
+            pred[ch] - diff
+        } else {
+            pred[ch] + diff
+        };
+        pred[ch] = p.clamp(-32768, 32767);
+        pred[ch] as i16
+    };
+    for g in 0..groups {
+        let base = g * channels;
+        let start = out.len();
+        out.resize(start + 2 * channels, 0.0);
+        for ch in 0..channels {
+            let byte = audio[base + ch];
+            let low = expand(ch, byte & 0x0f);
+            let high = expand(ch, byte >> 4);
+            out[start + ch] = low as f32 / 32768.0;
+            out[start + channels + ch] = high as f32 / 32768.0;
+        }
+    }
+    out.resize(out.len() + extra * channels, 0.0);
+    Ok(out)
+}
+
 /// Decode IMA ADPCM blocks to interleaved 16-bit PCM, the way ffmpeg's `adpcm_ima_wav`
 /// decodes them (verified against ffmpeg on mono and stereo files). `data` holds whole
 /// `block_align`-byte blocks plus an optional trailing partial block; `samples_per_block` is
@@ -951,6 +998,14 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     let channels_usize = channels as usize;
     if &compression == b"ima4" {
         let samples = aiff_ima4_to_f32(audio, channels_usize)?;
+        return Ok(Audio {
+            samples,
+            channels,
+            sample_rate: rate,
+        });
+    }
+    if &compression == b"adp4" {
+        let samples = aiff_adp4_to_f32(audio, channels_usize)?;
         return Ok(Audio {
             samples,
             channels,
@@ -7700,6 +7755,46 @@ mod aiff_tests {
         assert!(decode_aiff(&bytes).is_err());
         let bytes = aiff(true, 1, 0, 4, 8000, Some(b"ima4"), &[], &[]);
         assert_eq!(decode_aiff(&bytes).unwrap().frames(), 0);
+    }
+
+    #[test]
+    fn aiff_adp4_decodes_like_ffmpeg() {
+        // Expected samples are ffmpeg 6.1.1's `adpcm_ima_ws` decode of AIFC ADP4 files.
+        let exp = |v: i16| v as f32 / 32768.0;
+        // Mono: one byte per group gives two frames (low nibble, then high nibble);
+        // state carries across bytes and uses ffmpeg's (2*delta+1)*step >> 3.
+        let bytes = aiff(true, 1, 2, 4, 8000, Some(b"ADP4"), &[0x11, 0x22], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.sample_rate, a.frames()), (1, 8000, 4));
+        assert_eq!(a.samples, [2, 4, 8, 12].map(exp));
+        let bytes = aiff(true, 1, 4, 4, 8000, Some(b"aDp4"), &[0x14, 0x00], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.samples, [7, 10, 11, 11].map(exp));
+        // Stereo: a group holds one byte per channel; low nibbles make frame 0 and high
+        // nibbles frame 1, interleaved per channel.
+        let bytes = aiff(
+            true,
+            2,
+            4,
+            4,
+            8000,
+            Some(b"adp4"),
+            &[0x11, 0x22, 0x33, 0x44],
+            &[],
+        );
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!((a.channels, a.frames()), (2, 4));
+        assert_eq!(a.samples, [2, 4, 4, 8, 10, 15, 16, 25].map(exp));
+        // A trailing half group (one stereo byte) becomes one zero frame like ffmpeg.
+        let bytes = aiff(true, 2, 3, 4, 8000, Some(b"ADP4"), &[0x11, 0x22, 0x33], &[]);
+        let a = decode_aiff(&bytes).unwrap();
+        assert_eq!(a.frames(), 3);
+        assert_eq!(a.samples, [2, 4, 4, 8, 0, 0].map(exp));
+        // Empty SSND decodes zero frames; ffmpeg's ADPCM decoder refuses more than 2 channels.
+        let bytes = aiff(true, 1, 0, 4, 8000, Some(b"ADP4"), &[], &[]);
+        assert_eq!(decode_aiff(&bytes).unwrap().frames(), 0);
+        let bytes = aiff(true, 3, 1, 4, 8000, Some(b"ADP4"), &[0x11, 0x22, 0x33], &[]);
+        assert!(decode_aiff(&bytes).is_err());
     }
 
     #[test]

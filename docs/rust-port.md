@@ -389,7 +389,15 @@ tolerances and version pins in them still hold.
   index above 88 drops that packet while later packets still decode (all-invalid non-empty
   data is unreadable), and a trailing partial packet is dropped
   (`aiff_ima4_decodes_like_ffmpeg`, checked against ffmpeg 6.1.1 on a mono noise file and
-  crafted mono/stereo packets). Other codecs (e.g. `ADP4` ADPCM) are unsupported.
+  crafted mono/stereo packets). AIFC `ADP4` (Westwood Studios IMA ADPCM, 4:1) decodes like
+  ffmpeg 6.1.1's `adpcm_ima_ws`: no packet header; each group holds one byte per channel,
+  its low nibbles form the first frame and its high nibbles the second, with persistent
+  predictor/step-index state and ffmpeg's `(2*delta+1)*step >> 3` IMA arithmetic from
+  predictor 0 and index 0; more than 2 channels is refused (`aiff_adp4_decodes_like_ffmpeg`,
+  checked against ffmpeg 6.1.1 on mono/stereo vectors up to 5000/9000 bytes). An odd-length
+  stereo payload leaves ffmpeg's last frame unwritten (allocator-dependent, changes with
+  `MALLOC_PERTURB_`); gk emits that frame as silence to keep ffmpeg's frame count. Other
+  codec tags (MACE3/MACE6, GSM, G722/G726, QDMC/QDM2, QCELP, CBD2, SDX2) are unsupported.
   MP3 output sample rate: ffmpeg's libmp3lame export (the Python tool's MP3) resamples an input
   outside the nine MP3 rates (8, 11.025, 12, 16, 22.05, 24, 32, 44.1, 48 kHz) to the nearest rate,
   ties to the higher one (12.345 kHz -> 12 kHz, 37.8 kHz -> 32 kHz, 28 kHz -> 32 kHz, 69 Hz and

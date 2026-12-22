@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **AIFC `ADP4` (Westwood IMA ADPCM) decodes like ffmpeg:** AIFF-C files with the `ADP4`
+  compression tag used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's
+  `adpcm_ima_ws` (low-nibble then high-nibble frames per channel byte, persistent state,
+  at most 2 channels). Test `aiff_adp4_decodes_like_ffmpeg` (`crates/gk-audio/src/lib.rs`);
+  docs/rust-port.md records it and the one ffmpeg quirk (an unwritten last frame for an
+  odd-length stereo payload).
+
 - **A truncated ADTS AAC file with one complete frame decodes that frame like ffmpeg:** a `.aac`
   cut after its first complete ADTS frame (plus part of the next, or exactly the one frame) was
   rejected because symphonia's probe needs a second frame header; gk now decodes the complete
