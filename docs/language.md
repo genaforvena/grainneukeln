@@ -869,11 +869,16 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
 - A `--slice` longer than the source is clamped to the source's end with a `note:` on stderr, as the
   script's `slice` is (a huge value such as `999999999999` used to request an impossible buffer and
   abort); a positive all-digit length too large for i64 (`--slice 999999999999999999999999`, with or
-  without `ms`) is such a huge slice and clamps the same way. A `--slice` form that rounds to 0 ms (`--slice /1000000`, `--slice *1e-300`) exits 2 with
-  `rounds to 0 ms (one beat is N ms); use a larger slice` and writes nothing, matching the script's
-  refusal of a zero-length `slice`. A malformed bare length is named with the script's reason
-  (`--slice 1e400` and `--slice nan` say the length must be a finite whole number of ms,
-  `--slice 2.5` and `--slice abc` a whole number of ms, `--slice 0` must be above 0), then
+  without `ms`) is such a huge slice and clamps the same way, and so does a positive all-digit `*N`
+  (`--slice *999999999999999999999999`). `--slice /N` and `--slice *N` require a positive
+  whole-number word like the script's `slice`: `--slice /1e2`, `/1.5`, `*1.5` and `*1e2` are
+  rejected with `needs N as a positive whole number, not '...'`, `/0`/`*0`/negatives say `needs N
+  above 0`, and `/1e309` says `needs N as a positive finite whole number`. A `/N` whose length is
+  under 1 ms (`--slice /1000000`, or an overflowing all-digit `/N`) exits 2 with `--slice /N is
+  shorter than 1 ms, you wrote ... (try --slice /4); use a larger slice` and writes nothing,
+  matching the script's refusal of a zero-length `slice`. A malformed bare length is named with the
+  script's reason (`--slice 1e400` and `--slice nan` say the length must be a finite whole number of
+  ms, `--slice 2.5` and `--slice abc` a whole number of ms, `--slice 0` must be above 0), then
   exits 2. `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
   grains would pass the script's stretch-work limit or the finished mix would pass its render-frame
   limit (`speed is too small ...` / `tempo is too small ...`), instead of allocating an impossible
@@ -901,7 +906,9 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   new tempo goldens pin the measured residual or declare their tolerance before comparing — do not claim
   <=4 LSB.
 - `--band LOW HIGH` (positive cutoffs, `0 < LOW < HIGH`) may be repeated; each flag adds one band layer, summed onto the same slot exactly as
-  the legacy `c a,b;c,d` list. One flag is one band; no flag is raw. (Multiple bands fit existing lib
+  the legacy `c a,b;c,d` list. One flag is one band; no flag is raw. A missing or bad pair is named
+  with the script's reason (`--band 100` says `--band takes two frequencies in Hz with low < high
+  (e.g. --band 200 3000)`). (Multiple bands fit existing lib
   goldens, e.g. `band_list_golden.json` and `mq_lib_ss_stereo_golden.json`; this is the standalone tool's
   repeated band, not the script's one render-wide `band` (per-stream band is decided out of v1).)
 - `--backwards P` draws from a separate seeded stream: grain selection draws from the `--seed` stream

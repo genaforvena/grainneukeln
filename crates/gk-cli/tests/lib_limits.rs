@@ -107,16 +107,24 @@ fn a_degraded_lib_run_prints_its_note_on_stderr() {
 }
 
 #[test]
-fn a_slice_that_rounds_to_zero_ms_is_refused_before_rendering() {
+fn a_tiny_or_non_whole_relative_slice_is_refused_before_rendering() {
     let base = temp_base("slice-zero");
-    for (tag, flag) in [("divide", "/1000000"), ("times", "*1e-300")] {
+    for (tag, flag, want) in [
+        (
+            "divide",
+            "/1000000",
+            "--slice /N is shorter than 1 ms, you wrote /1000000 (try --slice /4)",
+        ),
+        (
+            "times",
+            "*1e-300",
+            "--slice *N needs N as a positive whole number, not '1e-300' (try --slice *4)",
+        ),
+    ] {
         let run = run_lib(&base, &["--slice", flag]);
         assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
         let stderr = String::from_utf8_lossy(&run.stderr);
-        assert!(
-            stderr.contains("rounds to 0 ms") && stderr.contains("one beat is 500 ms"),
-            "{tag}: {stderr:?}"
-        );
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
         assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
         assert!(!base.join("out.mp3").exists(), "{tag}: nothing written");
     }
@@ -160,12 +168,12 @@ fn a_non_finite_slice_form_names_finiteness_and_huge_forms_keep_the_written_text
         (
             "divisor",
             "/1e309",
-            "divisor must be a finite positive number",
+            "--slice /N needs N as a positive finite whole number, got '1e309' (try --slice /4)",
         ),
         (
             "times",
             "*1e309",
-            "beat count must be a finite positive number",
+            "--slice *N needs N as a positive finite whole number, got '1e309' (try --slice *4)",
         ),
     ] {
         let run = run_lib(&base, &["--slice", flag]);
@@ -174,14 +182,94 @@ fn a_non_finite_slice_form_names_finiteness_and_huge_forms_keep_the_written_text
         assert!(stderr.contains(want), "{tag}: {stderr:?}");
         assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
     }
-    let run = run_lib(&base, &["--slice", "*1e300"]);
+    let huge = "*999999999999999999999999";
+    let run = run_lib(&base, &["--slice", huge]);
     assert!(run.status.success(), "huge slice clamps: {run:?}");
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert!(
-        stderr.contains("note: --slice *1e300 is longer than the source (1000 ms)")
-            && !stderr.contains("9223372036854775807"),
+        stderr.contains(&format!(
+            "note: --slice {huge} is longer than the source (1000 ms)"
+        )) && !stderr.contains("9223372036854775807"),
         "{stderr:?}"
     );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn relative_slice_forms_require_a_positive_whole_number_like_the_script() {
+    let base = temp_base("slice-relative");
+    for (tag, flag, want) in [
+        (
+            "zero divisor",
+            "/0",
+            "--slice /N needs N above 0, not 0 (try --slice /4)",
+        ),
+        (
+            "negative divisor",
+            "/-1",
+            "--slice /N needs N above 0, not -1 (try --slice /4)",
+        ),
+        (
+            "negative zero divisor",
+            "/-0",
+            "--slice /N needs N above 0, not 0 (try --slice /4)",
+        ),
+        (
+            "zero beats",
+            "*0",
+            "--slice *N needs N above 0, not 0 (try --slice *4)",
+        ),
+        (
+            "negative beats",
+            "*-1",
+            "--slice *N needs N above 0, not -1 (try --slice *4)",
+        ),
+        (
+            "exponent divisor",
+            "/1e2",
+            "--slice /N needs N as a positive whole number, not '1e2' (try --slice /4)",
+        ),
+        (
+            "fractional divisor",
+            "/1.5",
+            "--slice /N needs N as a positive whole number, not '1.5' (try --slice /4)",
+        ),
+        (
+            "exponent beats",
+            "*1e2",
+            "--slice *N needs N as a positive whole number, not '1e2' (try --slice *4)",
+        ),
+        (
+            "fractional beats",
+            "*1.5",
+            "--slice *N needs N as a positive whole number, not '1.5' (try --slice *4)",
+        ),
+        (
+            "non-numeric divisor",
+            "/abc",
+            "--slice /N needs N as a positive whole number, not 'abc' (try --slice /4)",
+        ),
+        (
+            "overflowing divisor",
+            "/999999999999999999999999",
+            "--slice /N is shorter than 1 ms, you wrote /999999999999999999999999 (try --slice /4)",
+        ),
+        (
+            "negative overflowing divisor",
+            "/-999999999999999999999999",
+            "--slice /N needs N above 0, not -999999999999999999999999 (try --slice /4)",
+        ),
+    ] {
+        let run = run_lib(&base, &["--slice", flag]);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
+        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+    }
+    let run = run_lib(&base, &["--slice", "/2"]);
+    assert!(run.status.success(), "valid divisor still runs: {run:?}");
+    let run = run_lib(&base, &["--slice", "*2"]);
+    assert!(run.status.success(), "valid beats still runs: {run:?}");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -547,7 +635,11 @@ fn a_malformed_band_flag_names_the_bad_word_like_the_script() {
         ),
         (
             &["--band", "100"],
-            "--band needs LOW HIGH (e.g. --band 200 3000)",
+            "--band takes two frequencies in Hz with low < high (e.g. --band 200 3000)",
+        ),
+        (
+            &["--band"],
+            "--band takes two frequencies in Hz with low < high (e.g. --band 200 3000)",
         ),
     ];
     for (flags, expected) in cases {

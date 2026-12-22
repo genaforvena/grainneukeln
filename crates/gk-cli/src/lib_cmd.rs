@@ -217,31 +217,9 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 }
                 let v = value(&mut i, name, inline)?;
                 let parsed = if let Some(d) = v.strip_prefix('/') {
-                    let n: f64 = d
-                        .parse()
-                        .map_err(|_| format!("--slice form {v:?} is not /N"))?;
-                    if !n.is_finite() {
-                        return Err(format!(
-                            "--slice {v:?}: divisor must be a finite positive number"
-                        ));
-                    }
-                    if n <= 0.0 {
-                        return Err(format!("--slice {v:?}: divisor must be positive"));
-                    }
-                    Slice::Divide(n)
+                    parse_relative_slice(d, '/')?
                 } else if let Some(m) = v.strip_prefix('*') {
-                    let n: f64 = m
-                        .parse()
-                        .map_err(|_| format!("--slice form {v:?} is not *N"))?;
-                    if !n.is_finite() {
-                        return Err(format!(
-                            "--slice {v:?}: beat count must be a finite positive number"
-                        ));
-                    }
-                    if n <= 0.0 {
-                        return Err(format!("--slice {v:?}: beat count must be positive"));
-                    }
-                    Slice::Times(n)
+                    parse_relative_slice(m, '*')?
                 } else {
                     let core = v.strip_suffix("ms").unwrap_or(&v);
                     let n: i64 = match core.parse() {
@@ -396,12 +374,15 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 backwards = Some((p, v));
             }
             "--band" => {
-                let low = value(&mut i, "--band", inline)?;
+                let low = value(&mut i, "--band", inline).map_err(|_| {
+                    "--band takes two frequencies in Hz with low < high (e.g. --band 200 3000)"
+                        .to_string()
+                })?;
                 i += 1;
-                let high = words
-                    .get(i)
-                    .cloned()
-                    .ok_or_else(|| "--band needs LOW HIGH (e.g. --band 200 3000)".to_string())?;
+                let high = words.get(i).cloned().ok_or_else(|| {
+                    "--band takes two frequencies in Hz with low < high (e.g. --band 200 3000)"
+                        .to_string()
+                })?;
                 let (lo, hi) = parse_band_words(&low, &high)?;
                 bands.push((lo, hi));
             }
@@ -509,6 +490,53 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         dump,
         pick: pick.map(|p| p.0),
         list_inputs,
+    })
+}
+
+/// Parse the N of `--slice /N` or `--slice *N` the way the script's `slice` does: a positive
+/// whole-number word (an i64 above 0, or a positive all-digit word too large for i64, which for
+/// `*N` is a huge slice and for `/N` is shorter than 1 ms). Names the offending word with the
+/// script's reason instead of accepting a fractional or exponent word.
+fn parse_relative_slice(word: &str, op: char) -> Result<Slice, String> {
+    let form = format!("--slice {op}N");
+    let example = format!("--slice {op}4");
+    let n = match word.parse::<i64>() {
+        Ok(n) if n > 0 => n,
+        Ok(n) => {
+            return Err(format!("{form} needs N above 0, not {n} (try {example})"));
+        }
+        Err(_) => {
+            if let Ok(f) = word.parse::<f64>() {
+                if !f.is_finite() {
+                    return Err(format!(
+                        "{form} needs N as a positive finite whole number, got '{word}' (try {example})"
+                    ));
+                }
+            }
+            match crate::integer_word_negative(word) {
+                Some(true) => {
+                    return Err(format!(
+                        "{form} needs N above 0, not {word} (try {example})"
+                    ));
+                }
+                Some(false) if op == '/' => {
+                    return Err(format!(
+                        "{form} is shorter than 1 ms, you wrote /{word} (try {example}); use a larger slice"
+                    ));
+                }
+                Some(false) => i64::MAX,
+                None => {
+                    return Err(format!(
+                        "{form} needs N as a positive whole number, not '{word}' (try {example})"
+                    ));
+                }
+            }
+        }
+    };
+    Ok(if op == '/' {
+        Slice::Divide(n as f64)
+    } else {
+        Slice::Times(n as f64)
     })
 }
 
@@ -796,8 +824,13 @@ pub fn run(words: &[String]) -> ExitCode {
     };
     let requested_len_ms = args.slice.length_ms(beat_ms);
     if requested_len_ms <= 0 {
+        let op = if args.slice_written.starts_with('/') {
+            '/'
+        } else {
+            '*'
+        };
         eprintln!(
-            "--slice {} rounds to 0 ms (one beat is {beat_ms} ms); use a larger slice",
+            "--slice {op}N is shorter than 1 ms, you wrote {} (try --slice {op}4); use a larger slice",
             args.slice_written
         );
         return ExitCode::from(2);
