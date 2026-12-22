@@ -408,7 +408,11 @@ tolerances and version pins in them still hold.
   frames and retries the prefix ending at the last complete frame when symphonia hits EOF
   (a file with exactly one complete frame plus a cut next frame fails symphonia's probe,
   which wants a second header, so the frame is decoded twice and the first half kept, matching
-  ffmpeg; `aac_single_complete_frame_plus_cut_next_frame_decodes_like_ffmpeg`);
+  ffmpeg; `aac_single_complete_frame_plus_cut_next_frame_decodes_like_ffmpeg`); a cut with zero
+  complete frames (100 or 495 bytes of F1.aac, one byte short of its 496-byte first frame) is
+  refused by gk (`not a readable .aac`) and by ffmpeg 6.1.1 too (`-i cut -f wav/f32le/null -`
+  exits 69 with no packets; ffprobe shows a stream at sample_rate 0; a shell pipeline ending in
+  `wc -c` reports 0 bytes and the pipeline's exit status 0, masking ffmpeg's failure);
   `mp4_trim_truncated_moov` trims a cut final `moov` to its last complete child box and trims
   an incomplete container child (`trak`, `mdia`, `minf`, `stbl`, `edts`, `dinf`) the same way,
   so a cut inside `trak`'s trailing box keeps the track metadata and audio; `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
@@ -442,9 +446,7 @@ tolerances and version pins in them still hold.
   emits no packets for an `SSND` after that chunk (0 frames, exit 0); an `SSND` before the odd
   `COMM` decodes in both (AIFF probe, 2026-12-22). A WAV whose odd-size pre-`data` chunk omits
   its RIFF pad byte is rejected by ffmpeg (no `fmt ` tag found) while hound accepts it and gk
-  decodes it (WAV probe, 2026-12-22). An ADTS AAC cut with zero complete frames (100 or 495
-  bytes of F1.aac) errors in gk (`not a readable .aac`) while ffmpeg 6.1.1 exits 0 with 0
-  samples (oracle, 2026-12-22). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
+  decodes it (WAV probe, 2026-12-22). Mid-stream ID3v2 tags between MP3 frames are skipped cleanly by
   gk while ffmpeg's resync drops different samples (probe20, e.g. 13230 frames vs ffmpeg's 12719
   with a tag after one audio frame, 12078 after four); a tag placed immediately after the first
   MPEG frame makes symphonia's strict first-frame check reject that frame, losing a Xing/LAME
