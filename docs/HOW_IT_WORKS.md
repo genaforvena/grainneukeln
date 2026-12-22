@@ -44,7 +44,8 @@ against the beat period by **integer ratios** — so the grains stay metrically 
 pulse it imagined. A grain of `T/3` still lands on the grid every third grain; the *felt* rhythm of
 the original (real or invented) is preserved while the texture changes completely. That's why `/3`
 sounds like a new reading of the same groove rather than a different tempo: you're re-reading the
-grid, not moving it. Change `speed` or `stretch` if you want to actually move it.
+grid, not moving it. Change `stretch` if you want to move the hits; `speed` changes each grain's
+playback without moving them.
 
 > Practical upshot: **beatless input is not a failure mode, it's a use case**. Noise gets a confident
 > 500 ms grid; only a source too short for a beat grid stops (exit code 2, nothing written). Anything
@@ -61,28 +62,29 @@ What happens when you run a script (`gk -e`, `gk run` or `gk repl`):
    downstream is anchored to these beats: the rhythm of the source becomes the skeleton of the output.
    Fewer than 4 beats are replaced by an even 500 ms grid (`beat_grid_floor`), so noise still gets a
    confident grid (see [rhythm-seeking maniac](#what-it-is-a-rhythm-seeking-maniac)).
-2. **Evaluate the script into one edit list.** Statements run left to right. Placements (`grid`,
-   `euclid`, `pat`, `poly`, or `mix` inside them) put grains on a timeline; transforms (`slice`,
-   `pick`, `backwards`, `mirror`, `speed`, `snap`, `mute`, `band`, `gain`) shape those grains; `stretch`
-   moves every grain's start. The result is a list of edits: output time, source time, reverse flag,
-   grain length and taper, speed, gain.
+2. **Evaluate the script into one edit list.** Statements run left to right. Settings (`seed`, `slice`)
+   affect the statements after them; placements (`grid`, `euclid`, `pat`, `poly`, or `mix` inside
+   them) put grains on a timeline; transforms (`pick`, `backwards`, `mirror`, `speed`, `snap`,
+   `mute`, `band`, `gain`) shape those grains; `stretch` moves every grain's start. The result is a
+   list of edits: output time, source time, reverse flag, grain length and taper, speed, gain.
 3. **Cut and render the grains.** The renderer reads each edit from the source, reverses it when asked,
    applies per-grain speed and the band filter, and places it at its output time. All channels read
    the same source position; `mix` layers add their grains to the same timeline.
-4. **Normalize and export.** The finished mix is loudness-normalized and written as a 16-bit WAV and a
-   320 kbps MP3.
+4. **Normalize and export.** The finished mix is loudness-normalized and written as a 16-bit WAV and an
+   MP3 with the same name (320 kbps at 44.1 kHz; a lower sample rate gets the highest rate the format
+   allows for it).
 
 ```
 source audio
   │  decode → detect beats (500 ms floor below 4 beats)
-  │  script → edit list: out_ms, src_ms, reversed, slice, speed, gain
+  │  script → edit list: out_ms, src_ms, reversed, length, env, speed, gain
   │  render: cut grain │ reverse │ speed │ band │ place at out_ms
   │  mix layers onto one timeline → whole-mix stretch
   ▼
 new track = WAV + MP3 (loudness-normalized)
 ```
 
-> Every export is loudness-normalized (RMS to −16 dBFS, capped at a −1 dBFS true peak so the encode
+> Every export is loudness-normalized (RMS to −16 dBFS, capped at a −1 dBFS sample peak so the encode
 > never clips) — raw mixes are near-inaudible otherwise. Tunable via `GRAINNEUKELN_TARGET_DBFS` /
 > `GRAINNEUKELN_PEAK_DBFS` (finite numbers; missing or invalid values keep the defaults). When the peak
 > ceiling stops an explicit target being reached, gk prints a `note:` on stderr naming the achieved RMS
