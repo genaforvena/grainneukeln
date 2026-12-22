@@ -16,7 +16,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   and a raw cut after complete frames); the decoded audio is identical to the full decode. A FLAC
   cut inside its first frame has no complete frame and now fails as unreadable (`not a readable
   .flac file`) like ffmpeg 6.1.1 (exit 69, invalid residual) instead of returning a valid empty
-  stream (`flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, `crates/gk-audio`).
+  stream; a frame-less FLAC whose STREAMINFO declares zero samples still decodes as empty like
+  ffmpeg, and metadata that declares samples with no frame is refused
+  (`flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, `crates/gk-audio`).
 
 - **Truncated WebM and MP3 downloads decode the complete blocks/frames like ffmpeg 6.1.1:**
   a cut or zero-padded `.webm` used to fail symphonia's EBML segment probe; `webm_normalize_segment`

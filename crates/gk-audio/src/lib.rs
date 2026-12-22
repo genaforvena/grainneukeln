@@ -2100,16 +2100,50 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
     let tagged = flac_strip_trailing_tags(&data);
     if let Some(metadata_end) = flac_metadata_end(&data[..tagged]) {
         if metadata_end < tagged && flac_frames_last_end(&data[..tagged], metadata_end).is_none() {
-            return Err(AudioError::Decode(
-                "not a readable .flac file: it is cut inside or damaged in its first FLAC frame (no complete frame is present); the file is truncated or damaged"
-                    .to_string(),
-            ));
+            return Err(flac_no_complete_frame());
+        }
+        if metadata_end == tagged {
+            if let Some((sample_rate, channels, 0)) = flac_streaminfo(&data[..tagged]) {
+                return Ok(Audio {
+                    samples: Vec::new(),
+                    channels,
+                    sample_rate,
+                });
+            }
+            if let Some((_, _, total_samples)) = flac_streaminfo(&data[..tagged]) {
+                if total_samples > 0 {
+                    return Err(flac_no_complete_frame());
+                }
+            }
         }
     }
     match decode_flac_standard(&data) {
         Ok(audio) => Ok(audio),
         Err(err) => decode_flac_raw_frames(&data).map_err(|_| err),
     }
+}
+
+fn flac_no_complete_frame() -> AudioError {
+    AudioError::Decode(
+        "not a readable .flac file: it has no complete FLAC frame (cut inside or before its first frame); the file is truncated or damaged"
+            .to_string(),
+    )
+}
+
+/// Sample rate, channels and total sample count from the first STREAMINFO block.
+fn flac_streaminfo(data: &[u8]) -> Option<(u32, u16, u64)> {
+    let base = skip_id3v2(data);
+    let marker = base + data[base..].windows(4).position(|w| w == b"fLaC")?;
+    let p = marker + 4;
+    if p + 4 + 34 > data.len() || data[p] & 0x7f != 0 {
+        return None;
+    }
+    let body = &data[p + 4..p + 4 + 34];
+    let packed = u64::from_be_bytes(body[10..18].try_into().ok()?);
+    let sample_rate = ((packed >> 44) & 0xF_FFFF) as u32;
+    let channels = (((packed >> 41) & 0x7) + 1) as u16;
+    let total_samples = packed & 0xF_FFFF_FFFF;
+    (sample_rate > 0 && channels > 0).then_some((sample_rate, channels, total_samples))
 }
 
 fn decode_flac_standard(data: &[u8]) -> Result<Audio, AudioError> {
@@ -6553,6 +6587,15 @@ mod trailing_tag_tests {
                 "{name}: unexpected error: {err}"
             );
         }
+        // A valid FLAC whose STREAMINFO declares zero samples and carries no frames is an
+        // empty stream like ffmpeg; metadata that declares samples but has no frame is cut.
+        let empty = flac_synthetic_header(16, 22050, 1, 16);
+        let got = read_flac_bytes(&empty).expect("empty FLAC");
+        assert_eq!((got.frames(), got.channels, got.sample_rate), (0, 1, 22050));
+        let err = read_flac_bytes(&base[..first])
+            .err()
+            .unwrap_or_else(|| panic!("metadata-only F1 decoded as valid audio"));
+        assert!(err.plain().contains("not a readable .flac file"), "{err}");
     }
 
     #[test]
