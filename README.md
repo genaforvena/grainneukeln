@@ -125,7 +125,7 @@ Statements fall into four kinds, and they run left to right:
   was placed before.
 - **Transforms** change each grain after it is placed: `pick`, `backwards`, `mirror`, `speed`, `snap`,
   `mute`, `mix`, `band`, `gain`.
-- **Whole mix**: `stretch` moves every grain's start, so the whole take gets slower or faster.
+- **Whole mix**: `stretch R` moves every grain's start: `R > 1` is faster and shorter, `R < 1` is slower and longer (`stretch 2` does not make the file twice as long).
 
 | operator | what it does | example |
 |---|---|---|
@@ -143,7 +143,7 @@ Statements fall into four kinds, and they run left to right:
 | `speed R` | speed of every grain, pitch kept (`ss R` is the old name, still accepted) | `speed 0.9` |
 | `gain R` | scale the amplitude of the grains already placed (`0.5` is half, `2` doubles; last wins; inside `mix "..."` it scales only that layer) | `grid 1 \| pat tresillo \| gain 0.5` |
 | `snap` | stretch each grain so it fills its slot | `snap` |
-| `stretch R` | whole-mix speed: `0.5` is half speed, the output grows to fit | `stretch 0.5` |
+| `stretch R` | whole-mix speed factor: `R > 1` faster and shorter, `R < 1` slower and longer (`0.5` is half speed, output grows to fit) | `stretch 0.5` |
 | `band LOW HIGH` | keep only frequencies between LOW and HIGH Hz; `band raw` turns it off | `band 300 4000` |
 
 Export loudness-normalizes the whole mix to -16 dBFS RMS (peak-capped at -1 dBFS), so `gain` changes balance between layers or grains inside a mix (`mix "pat bembe | gain 0.5"`); a `gain` alone on the whole mix is normalized back.

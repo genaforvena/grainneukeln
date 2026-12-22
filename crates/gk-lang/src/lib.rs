@@ -3232,7 +3232,7 @@ fn bad_arguments(op: &str, args: &[String]) -> Option<String> {
         "stretch" if parse_factor(args).is_none() => Some(positive_factor_argument_note(
             "stretch",
             args,
-            "e.g. stretch 0.5 or stretch 2",
+            "stretch 0.5 is slower/longer, stretch 2 is faster/shorter",
             "ratio",
             "the length is unchanged",
         )),
@@ -6803,7 +6803,7 @@ mod tests {
             ),
             (
                 "stretch -1",
-                "'stretch -1' (statement 1): stretch must be above 0, got -1 (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+                "'stretch -1' (statement 1): stretch must be above 0, got -1 (stretch 0.5 is slower/longer, stretch 2 is faster/shorter); the length is unchanged (dropped)",
             ),
             (
                 "speed 0",
@@ -6815,7 +6815,7 @@ mod tests {
             ),
             (
                 "stretch 0.5 2",
-                "'stretch 0.5 2' (statement 1): stretch takes one positive ratio, got extra word '2' (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+                "'stretch 0.5 2' (statement 1): stretch takes one positive ratio, got extra word '2' (stretch 0.5 is slower/longer, stretch 2 is faster/shorter); the length is unchanged (dropped)",
             ),
             (
                 "speed 0.9 2",
@@ -6827,7 +6827,7 @@ mod tests {
             ),
             (
                 "stretch abc",
-                "'stretch abc' (statement 1): stretch takes one positive ratio, got 'abc' (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+                "'stretch abc' (statement 1): stretch takes one positive ratio, got 'abc' (stretch 0.5 is slower/longer, stretch 2 is faster/shorter); the length is unchanged (dropped)",
             ),
             (
                 "speed abc",
@@ -6898,7 +6898,7 @@ mod tests {
             s.notes,
             [
                 "'gain 1e400' (statement 2): gain must be a finite value > 0, got '1e400' (e.g. gain 0.5 or gain 2); the gains are unchanged (dropped)",
-                "'stretch nan' (statement 3): stretch must be a finite value > 0, got 'nan' (e.g. stretch 0.5 or stretch 2); the length is unchanged (dropped)",
+                "'stretch nan' (statement 3): stretch must be a finite value > 0, got 'nan' (stretch 0.5 is slower/longer, stretch 2 is faster/shorter); the length is unchanged (dropped)",
                 "'speed inf' (statement 4): speed must be a finite value > 0, got 'inf' (e.g. speed 0.9); the speeds are unchanged (dropped)",
                 "'backwards 1e400' (statement 5): backwards must be a finite probability 0..1, got '1e400' (e.g. backwards 0.5); the grains are unchanged (dropped)",
                 "'band 1e400 3000' (statement 6): band must be two finite frequencies in Hz with low < high, got '1e400' (band 200 3000), or raw to turn it off; the band is unchanged (dropped)",

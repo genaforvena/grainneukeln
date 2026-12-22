@@ -35,7 +35,9 @@ longer called by any mode; the removed 2026-12-16 `rw` mode was its only user.
 
 What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
 
-- **Slower** (hits further apart, longer output): `stretch 0.5` is half speed, `stretch 2` twice as fast.
+- **Slower** (hits further apart, longer output): `stretch` below 1 (`stretch 0.5` is half speed).
+  `stretch R` is the speed factor, not a length factor: **R > 1 is faster and shorter, R < 1 is slower
+  and longer** (`stretch 2` is twice as fast).
   `speed 0.5` changes only each grain's playback (pitch kept), not the hit times: `speed 0.5` makes grains
   sound longer, `stretch 0.5` makes the mix slower. For slower *and* longer grains, use both.
 - **Faster**: `stretch 2` (whole mix) or `speed 2` (per grain).
@@ -143,7 +145,8 @@ and the bytes stay the earlier placement's. The position note names the placemen
 `pat tresillo | grid 2 | slice 250` after `grid`. A zero-hit `euclid 0 8` is a real placement that empties the
 list: it prints the position note and the run stops with "the script placed no grains: 'euclid 0 8' has 0
 hits (a rest; write hits > 0 for grains); nothing written".
-`stretch` takes a plain factor (`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
+`stretch R` takes a plain speed factor: R > 1 is faster and shorter, R < 1 is slower and longer
+(`stretch 0.5` is half speed, 0..1 and above), and `backwards` takes a plain
 probability (`backwards 0.2` is 20 %, 0..1): neither is ms or %. The operator table says this for each row.
 `stretch` moves grains later but never shortens them: the output is as long as the source or the last
 grain, whichever ends later, so nothing placed past the source's end is silently lost (space is padded
@@ -493,7 +496,7 @@ Example: `slice 250 | grid 1 | snap` plays each 250 ms grain at speed 0.5. Statu
 speed = grain length divided by the list's slot (for `grid N` that slot is the whole N-beat window; an unfilled grid
 grain keeps its `slice` length, not the gap to the next grain). An argument leaves the list alone. With a `mix` layer as the only placement there is no window, so `snap` says so and leaves the list alone (put a placement outside the quotes or write `snap` inside them).
 
-**`stretch R`** moves when grains start: each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower.
+**`stretch R`** moves when grains start: R is the speed factor, **R > 1 is faster and shorter, R < 1 is slower and longer** (not a length factor: `stretch 2` does not double the length). Each start time is divided by R, so the grains spread out (R < 1) or bunch up (R > 1). It does not change how long a grain sounds. The whole mix's speed (`s`) is the same thing: R < 1 is slower (novice LANGUAGE #2904).
 Example: `stretch 0.5` gives the worked example's times 0, 376, 750 ms. The output keeps the source's
 length or grows to the last grain's end, whichever is later, so grains moved past the end are heard
 (a list made only of filled slots is exactly the filled timeline: the fills are divided too).
@@ -605,7 +608,8 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   no argument, got '2' (write pick random)` (and `pick onset 3` the same for `onset`). Extra
   words after a valid `gain`/`stretch`/`speed` factor or `band` setting name the first extra
   word: `gain 0.5 foo` says `gain takes one positive number, got extra word 'foo' (e.g. gain 0.5
-  or gain 2)`, `stretch 0.5 2` and `speed 0.9 2` the same with their noun, `band 200 3000 foo`
+  or gain 2)`, `stretch 0.5 2` and `speed 0.9 2` the same with their noun (`stretch`'s example spells
+  out the direction: `stretch 0.5 is slower/longer, stretch 2 is faster/shorter`), `band 200 3000 foo`
   says `band ... got extra word 'foo'`, and `band raw foo` says `band raw takes no argument, got
   'foo' (write band raw)`. The same holds for `backwards 0.5 foo` (`backwards takes a probability
   0..1, got extra word 'foo'`), `seed 7 foo` (`seed takes one whole number, got extra word
