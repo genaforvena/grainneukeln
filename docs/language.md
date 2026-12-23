@@ -250,7 +250,10 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   grid's grains are discarded silently; a long-window note is rewritten to say the later `pat`, `euclid` or `poly` replaces its list, so the huge window is not left looking accepted (novice PROGRAM #2868), while another `grid` drops it silently like any grid replacing a grid (novice PROGRAM #2784)). `N` is optional: a `grid` with no number is `grid 2` (two beats per window) and says so in a note ("'grid' with no number is 'grid 2'…; write 'grid 1' for one grain per beat"); `grid fill` with no number is `grid 2 fill` (a filled two-beat window, not `grid 2`) and says so in its own note ("'grid fill' with no number is 'grid 2 fill'…; write 'grid 1 fill' for one window per beat"). When a later placement replaces that list, the note is rewritten to name the replacement ("…; a later pat replaces its list, so this grid has no effect"), keeping the fill wording for `grid fill`, instead of advising `grid 1` (novice PROGRAM #2793). When the grain is shorter than the window, the remaining time is a rest.
   Add `fill` after the number to fit grains across the whole window: `fill` is an argument of `grid`, not a
   statement of its own (`grid 1 fill` works; a bare `fill` is dropped with "unknown operator 'fill'"). A script with `slice` and no placement uses a
-  filled two-beat grid.
+  filled two-beat grid. The implicit grid belongs to `slice`: a script whose only statement is dropped
+  (`env 8`, `bogus 3`) has no `slice` and places nothing, so it exits 2 with `the script placed no
+  grains`; write `slice 250 env 8` (or `slice 250 | env 8`) instead. A dropped statement beside a
+  surviving `slice` keeps the implicit grid (`slice 250 | env 8` renders as `slice 250`).
   A `grid` after another placement replaces its grains and reports that in a note that starts with
   `your pattern was dropped` when the list it replaces is non-empty. A placement that leaves the
   list empty (`euclid 0 8`, a `pat` whose hits fall past the source, a `mute` that took every
