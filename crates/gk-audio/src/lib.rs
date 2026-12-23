@@ -5672,8 +5672,11 @@ fn ogg_last_granule(data: &[u8]) -> Option<u64> {
 /// OpusHead pre-skip nor trims the final page to its granule position. Apply both here to the
 /// selected logical stream's pages (`ogg_select_audio_stream` filters them in `decode_ogg_link`)
 /// so an `.ogg` Opus source has the same frame count as ffmpeg/pydub (the Python reference), as
-/// `read_webm` already does for WebM Opus.
+/// `read_webm` already does for WebM Opus. ffmpeg's Ogg demuxer clamps the pre-skip to
+/// 24000 samples (0.5 s at 48 kHz; Ogg only, not WebM/Matroska): a 65535 pre-skip on
+/// `opus_trim.ogg` leaves 312 samples, not an empty stream.
 fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
+    const FFMPEG_OGG_OPUS_MAX_PRE_SKIP: usize = 24000;
     let Some(head) = ogg_opus_head(data) else {
         return;
     };
@@ -5687,7 +5690,8 @@ fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
     let pre_skip = head
         .get(10..12)
         .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .min(FFMPEG_OGG_OPUS_MAX_PRE_SKIP);
     let total = audio.samples.len() / channels;
     let keep_from = pre_skip.min(total);
     let end = usize::try_from(granule).unwrap_or(usize::MAX);
@@ -8360,6 +8364,26 @@ mod ogg_opus_tests {
         ]);
         t.extend(vec![0u8; size]);
         t
+    }
+
+    #[test]
+    fn ogg_opus_preskip_is_clamped_to_24000_like_ffmpeg() {
+        // ffmpeg 6.1.1 on opus_trim.ogg with patched OpusHead pre-skip: 24000/24001/48000/65535
+        // all leave 312 samples, while WebM/Matroska keeps the full pre-skip.
+        let mut data = ogg_page(0, &opus_head(65535));
+        data.extend(ogg_page(0, b"packet"));
+        data.extend(ogg_page(30000, b"packet"));
+        assert_eq!(ogg_last_granule(&data), Some(30000));
+        let mut audio = Audio {
+            samples: (0..24005).map(|i| i as f32).collect(),
+            channels: 1,
+            sample_rate: 48000,
+        };
+        trim_ogg_opus(&data, &mut audio);
+        assert_eq!(
+            audio.samples,
+            (24000..24005).map(|i| i as f32).collect::<Vec<f32>>()
+        );
     }
 
     #[test]

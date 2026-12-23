@@ -258,7 +258,8 @@ tolerances and version pins in them still hold.
   and Opus Ogg (ffmpeg's own single-link Vorbis 128-sample-per-channel delta is unchanged;
   porter 2026-12-22; test `multiplexed_ogg_selects_most_channel_audio_stream_like_ffmpeg`),
   ogg Opus by the OpusHead
-  pre-skip (only when the selected logical stream's first page starts with `OpusHead`) and the last Ogg granule
+  pre-skip (only when the selected logical stream's first page starts with `OpusHead`; clamped
+  to 24000 samples like ffmpeg's Ogg demuxer, not WebM) and the last Ogg granule
   position of the selected logical stream (the serial `ogg_select_audio_stream` picks above; the
   only audio stream when a link has one; gk-audio, since symphonia's Ogg reader leaves both to the
   caller; page walkers skip a leading ID3v2 tag, and a Vorbis comment containing "OpusHead" does
@@ -572,11 +573,12 @@ tolerances and version pins in them still hold.
   as comment are refused by both). ffmpeg accepts any payload after an `OpusTags` signature,
   even an 8-byte comment packet, absurd vendor/comment lengths and junk; gk now rewrites the
   second Opus packet to a minimal 16-byte `OpusTags` comment header before symphonia decodes
-  (`ogg_opus_tags_payload_is_ignored_like_ffmpeg`). Two Opus shapes still differ: a duplicate
-  `OpusTags` packet after the comment header (ffmpeg logs a decoder error and keeps the audio,
-  gk refuses), and an OpusHead pre-skip above ffmpeg's 24000-sample clamp where gk trims to
-  zero samples and the CLI refuses the empty source while ffmpeg emits the short tail (312
-  samples on `opus_trim.ogg` with pre-skip 65535).
+  (`ogg_opus_tags_payload_is_ignored_like_ffmpeg`). ffmpeg's Ogg demuxer clamps the OpusHead
+  pre-skip to 24000 samples (Ogg only; WebM/Matroska keeps the full u16, checked against
+  ffmpeg 6.1.1 with pre-skip 65535: Ogg leaves 312 samples on `opus_trim.ogg`, WebM keeps
+  153912-65535 = 88377); gk clamps the same way (`ogg_opus_preskip_is_clamped_to_24000_like_ffmpeg`,
+  porter 2026-12-23). One Opus shape still differs: a duplicate `OpusTags` packet after the
+  comment header (ffmpeg logs a decoder error and keeps the audio, gk refuses).
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `
