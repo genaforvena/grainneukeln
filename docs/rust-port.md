@@ -535,11 +535,16 @@ tolerances and version pins in them still hold.
   (`webm_missing_timestamp_grows_narrow_cluster_size_vint`, porter 2026-12-23). Other
   malformed WebM shapes probed against ffmpeg 6.1.1 on 2026-12-23
   (`/var/tmp/gkwavprobe/webm_probe_new.py`) still differ only on malformed input: gk refuses a
-  block naming an absent track (ffmpeg logs the invalid track and writes an empty stream), and
-  accepts a junk prefix before the EBML header that ffmpeg refuses; Cluster splitting,
-  BlockGroup/Block, DiscardPadding 0, missing keyframe flag, empty leading Cluster, no Cues and
-  no SeekHead all decode in gk (reconstructed block shapes came out 24 samples longer than
-  ffmpeg's in that probe's rebuilt segments). When the `fLaC` magic or its metadata is missing,
+  block naming an absent track (ffmpeg logs the invalid track and writes an empty stream);
+  a junk prefix before the EBML header is refused like ffmpeg 6.1.1 (both skip a leading
+  ID3v2 tag; `webm_refuses_junk_before_ebml_header_like_ffmpeg`, porter 2026-12-23). Cluster
+  splitting, BlockGroup/Block, DiscardPadding 0, missing keyframe flag, empty leading Cluster,
+  no Cues and no SeekHead all decode in gk (reconstructed block shapes came out 24 samples
+  longer than ffmpeg's in that probe's rebuilt segments). The probe's `ebml_laced` shape writes
+  an extra frame-size VINT for a two-frame lace (the second size is the block remainder), so
+  gk refuses its malformed Opus payload while ffmpeg decodes garbage; with the single stored
+  size both decode the same blocks (`/var/tmp/gkwavprobe/laced_fixed_probe.py`). When the `fLaC` magic or its metadata is
+  missing,
   `decode_flac_raw_frames` finds the first valid frame header, trims trailing tags and stops at
   the last complete frame (`flac_frames_last_end`, shared with the magic path), and wraps the
   frames in a synthetic STREAMINFO from the header's rate, channels and sample size, so raw FLAC

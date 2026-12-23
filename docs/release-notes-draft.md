@@ -238,6 +238,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (the third frame header) still decodes. Checked against ffmpeg 6.1.1 on
   patched F1.mp3/F1.webm cut at 4096..52690 bytes and trailing zero/junk variants.
 
+- **Malformed WebM shapes match ffmpeg 6.1.1:** an unknown-size EBML Segment (streaming/live) runs
+  to EOF and is rewritten with a known size; a Cluster with no Timestamp gets an explicit 0
+  Timestamp (symphonia previously emitted no audio), and when that 3-byte Timestamp outgrows a
+  narrow Cluster size VINT the size widens one byte (a 1-byte VINT holds at most 126; all-ones is
+  the unknown-size marker). A junk prefix before the EBML header is now refused like ffmpeg (a
+  leading ID3v2 tag is still skipped). Tests `webm_unknown_size_segment_decodes_like_ffmpeg`,
+  `webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`,
+  `webm_missing_timestamp_grows_narrow_cluster_size_vint`,
+  `webm_refuses_junk_before_ebml_header_like_ffmpeg` (`crates/gk-audio`). Remaining probe
+  difference: a block naming an absent track is refused while ffmpeg logs it and writes an empty
+  stream.
+
 - **A truncated M4A with a cut final `moov` decodes the metadata present:** a cut `.m4a` whose
   trailing `moov` box was incomplete failed symphonia's metadata probe, though ffmpeg 6.1.1 decodes
   the complete boxes it has. `mp4_trim_truncated_moov` trims the cut final `moov` to its last
@@ -433,7 +445,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   with `cannot read source …: unexpected end of file`; trailing tags are stripped and trailing junk
   is cut at the last frame found by its CRCs. A WebM/Opus file with a leading ID3v2 tag lost its
   OpusHead pre-skip and DiscardPadding trim (wrong frame count and beat grid); the EBML walkers now
-  skip the tag as symphonia's probe does (ffmpeg 6.1.1 rejects a tagged WebM). Tests
+  skip the tag as symphonia's probe does (and ffmpeg 6.1.1 does too). Tests
   `flac_ignores_trailing_tags_and_junk_like_ffmpeg`, `webm_ignores_a_leading_id3v2_tag` and
   `id3_prefixed_aiff_decodes_like_ffmpeg`
   (`crates/gk-audio`); an AIFF/AIFC file with a leading ID3v2 tag also decodes now.

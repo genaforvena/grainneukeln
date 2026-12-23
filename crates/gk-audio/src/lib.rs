@@ -5495,6 +5495,29 @@ pub fn read_webm(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// track when none is selected; a DiscardPadding on another track is not applied), with
 /// DiscardPadding converted at the decoded sample rate.
 fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
+    // ffmpeg's Matroska demuxer requires the EBML header right after any leading ID3v2 tag;
+    // junk there is refused (with an ID3v2 tag it decodes like gk). Symphonia alone would skip
+    // the junk as if it were top-level elements.
+    let start = skip_id3v2(&data);
+    let has_ebml_header = (|| {
+        let (id, _, id_len) = ebml_vint(&data[start..], true)?;
+        if id != 0x1A45_DFA3 || start + id_len + 1 > data.len() {
+            return None;
+        }
+        let (size, unknown, size_len) = ebml_vint(&data[start + id_len..], false)?;
+        let body = start + id_len + size_len;
+        if unknown || (body as u64).checked_add(size)? > data.len() as u64 {
+            return None;
+        }
+        Some(())
+    })()
+    .is_some();
+    if !has_ebml_header {
+        return Err(AudioError::Decode(
+            "not a readable .webm file: it must start with the EBML header (only a leading ID3v2 tag is skipped)"
+                .to_string(),
+        ));
+    }
     webm_normalize_segment(&mut data);
     let selected = webm_default_audio_track(&data);
     let pre_skip = match &selected {
@@ -5793,9 +5816,8 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
 }
 
 /// Bytes in leading ID3v2 tag(s) before a stream (Ogg, WebM, AIFF). Some taggers prepend one and
-/// symphonia's probe skips to the container marker; ffmpeg reads a tagged Ogg through but fails
-/// on a tagged WebM, so this follows symphonia only. The page and EBML walkers must start at
-/// the same place.
+/// symphonia's probe skips to the container marker; ffmpeg 6.1.1 skips a tagged Ogg or WebM
+/// too. The page and EBML walkers must start at the same place.
 fn skip_id3v2(data: &[u8]) -> usize {
     let mut pos = 0usize;
     loop {
@@ -12333,6 +12355,27 @@ mod trailing_tag_tests {
             (expected.channels, expected.sample_rate)
         );
     }
+
+    #[test]
+    fn webm_refuses_junk_before_ebml_header_like_ffmpeg() {
+        let base = fixture("F1.webm");
+        // ffmpeg 6.1.1 skips a leading ID3v2 tag but refuses any other bytes before the EBML
+        // header; gk used to walk the junk as top-level elements and decode it.
+        for junk in [b"J".as_slice(), b"JUNK", b"JUNKJUNKJUNK", &[0u8; 4]] {
+            let mut data = junk.to_vec();
+            data.extend_from_slice(&base);
+            let err = read_audio_bytes(data, "webm").expect_err("junk prefix must be refused");
+            assert!(
+                err.to_string().contains("must start with the EBML header"),
+                "junk {junk:?}: {err}"
+            );
+        }
+        // A second EBML header in place of the declared header size is refused too.
+        let mut doubled = base[..4].to_vec();
+        doubled.extend_from_slice(&base);
+        assert!(read_audio_bytes(doubled, "webm").is_err());
+    }
+
     #[test]
     fn ogg_bos_flags_are_ignored_like_ffmpeg() {
         let path =
