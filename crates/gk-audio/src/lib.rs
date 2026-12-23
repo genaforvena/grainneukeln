@@ -5571,7 +5571,7 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
     const CLUSTER: u64 = 0x1F43_B675;
     const SEEK_HEAD: u64 = 0x114D_9B74;
     let mut pos = skip_id3v2(data);
-    let (seg_pos, seg_id_len, seg_size_len, seg_data_pos, seg_size) = loop {
+    let (seg_pos, seg_id_len, seg_size_len, seg_data_pos, seg_size, seg_unknown) = loop {
         if pos + 2 > data.len() {
             return;
         }
@@ -5587,9 +5587,19 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         let body = pos + id_len + size_len;
         if id == SEGMENT {
             if unknown {
-                return;
+                // An EBML "unknown size" Segment runs to EOF (streaming/live WebM). ffmpeg
+                // decodes it; symphonia cannot, so treat the rest of the file as the Segment
+                // and rewrite the size below.
+                break (
+                    pos,
+                    id_len,
+                    size_len,
+                    body,
+                    (data.len() - body) as u64,
+                    true,
+                );
             }
-            break (pos, id_len, size_len, body, size);
+            break (pos, id_len, size_len, body, size, false);
         }
         if unknown || (body as u64).saturating_add(size) > data.len() as u64 {
             return;
@@ -5597,7 +5607,7 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         pos = body + size as usize;
     };
     let seg_end = seg_data_pos as u64 + seg_size;
-    if seg_end == data.len() as u64 {
+    if !seg_unknown && seg_end == data.len() as u64 {
         return;
     }
     if seg_end < data.len() as u64 {
@@ -12057,6 +12067,25 @@ mod trailing_tag_tests {
                 .frames(),
             72000
         );
+    }
+
+    #[test]
+    fn webm_unknown_size_segment_decodes_like_ffmpeg() {
+        let base = fixture("F1.webm");
+        let full = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        assert_eq!(full.frames(), 153600);
+        let seg = base
+            .windows(4)
+            .position(|w| w == [0x18, 0x53, 0x80, 0x67])
+            .expect("segment id");
+        // An EBML unknown-size Segment (all size bits 1, 8-byte VINT) runs to EOF. A live or
+        // streaming WebM is written this way; ffmpeg 6.1.1 decodes F1.webm with this header.
+        let mut data = base[..seg + 4].to_vec();
+        data.extend_from_slice(&[0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        data.extend_from_slice(&base[seg + 4 + 8..]);
+        let got = read_audio_bytes(data, "webm").expect("unknown-size segment");
+        assert_eq!(got.frames(), full.frames());
+        assert_eq!(got.samples, full.samples);
     }
 
     #[test]
