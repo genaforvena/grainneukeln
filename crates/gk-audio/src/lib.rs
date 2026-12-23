@@ -198,11 +198,13 @@ enum WavReadPlan {
     /// The RIFF/WAVE walk never found a `fmt ` chunk, as when an odd-sized chunk omits
     /// its RIFF pad byte and shifts every later chunk header: ffmpeg rejects it (no
     /// `fmt ` tag found) instead of letting hound's more forgiving reader decode it.
-    MissingFmt,
+    /// Carries the first non-`data` chunk whose declared size overruns the file, if any.
+    MissingFmt(Option<String>),
     /// The walk found `fmt ` but no nonzero `data` chunk, as when an unpadded odd-sized
     /// chunk between them shifts the `data` header: ffmpeg rejects it (no `data` tag
     /// found) and Python's `wave` fails, so do not let hound's forgiving reader decode it.
-    MissingData,
+    /// Carries the first non-`data` chunk whose declared size overruns the file, if any.
+    MissingData(Option<String>),
 }
 
 /// Scan a WAV stream's chunk headers and pick the decode path. Seeks; any unreadable
@@ -227,6 +229,7 @@ fn wav_read_plan<R: Read + Seek>(reader: &mut R) -> WavReadPlan {
     }
     let mut saw_fmt = false;
     let mut saw_data = false;
+    let mut overrun: Option<String> = None;
     let mut at = 12u64;
     while at.saturating_add(8) <= len {
         if reader.seek(SeekFrom::Start(at)).is_err() {
@@ -260,6 +263,12 @@ fn wav_read_plan<R: Read + Seek>(reader: &mut R) -> WavReadPlan {
         let next = body
             .saturating_add(u64::from(raw))
             .saturating_add(u64::from(raw & 1));
+        if body.saturating_add(u64::from(raw)) > len && &ch[0..4] != b"data" && overrun.is_none() {
+            overrun = Some(format!(
+                "chunk '{}' at byte {at} declares {raw} bytes but the file is only {len} bytes",
+                String::from_utf8_lossy(&ch[0..4])
+            ));
+        }
         if next >= len {
             break;
         }
@@ -267,8 +276,18 @@ fn wav_read_plan<R: Read + Seek>(reader: &mut R) -> WavReadPlan {
     }
     match (saw_fmt, saw_data) {
         (true, true) => WavReadPlan::Hound,
-        (true, false) => WavReadPlan::MissingData,
-        (false, _) => WavReadPlan::MissingFmt,
+        (true, false) => WavReadPlan::MissingData(overrun),
+        (false, _) => WavReadPlan::MissingFmt(overrun),
+    }
+}
+
+/// The error for a WAV whose chunk walk found no `fmt ` or nonzero `data` chunk, naming an
+/// overrunning chunk when the walk stopped at one.
+fn incomplete_wav_error(detail: Option<String>) -> AudioError {
+    let base = "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)";
+    match detail {
+        Some(d) => AudioError::Decode(format!("{base}; {d}")),
+        None => AudioError::Decode(base.to_string()),
     }
 }
 
@@ -284,10 +303,8 @@ fn decode_wav_body(data: &[u8]) -> Result<Audio, AudioError> {
                 }
             }
         }
-        WavReadPlan::MissingFmt | WavReadPlan::MissingData => {
-            return Err(AudioError::Decode(
-                "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)".to_string(),
-            ));
+        WavReadPlan::MissingFmt(detail) | WavReadPlan::MissingData(detail) => {
+            return Err(incomplete_wav_error(detail));
         }
         WavReadPlan::Hound => {}
     }
@@ -317,10 +334,8 @@ pub fn read_wav(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
                 }
             }
         }
-        WavReadPlan::MissingFmt | WavReadPlan::MissingData => {
-            return Err(AudioError::Decode(
-                "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete)".to_string(),
-            ));
+        WavReadPlan::MissingFmt(detail) | WavReadPlan::MissingData(detail) => {
+            return Err(incomplete_wav_error(detail));
         }
         WavReadPlan::Hound => {}
     }
@@ -5926,6 +5941,22 @@ mod odd_chunk_tests {
             err.plain().contains("not a readable WAV"),
             "{}",
             err.plain()
+        );
+    }
+
+    #[test]
+    fn incomplete_wav_names_a_chunk_that_declares_more_bytes_than_the_file() {
+        let mut body = b"WAVE".to_vec();
+        body.extend_from_slice(b"LIST");
+        body.extend_from_slice(&9999u32.to_le_bytes());
+        body.extend_from_slice(b"xx");
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        let err = read_audio_bytes(out, "wav").expect_err("no fmt chunk and an overrunning LIST");
+        assert_eq!(
+            err.plain(),
+            "not a readable WAV (its content is not WAV audio, or it is truncated or damaged; the header or audio data is incomplete); chunk 'LIST' at byte 12 declares 9999 bytes but the file is only 22 bytes"
         );
     }
 
