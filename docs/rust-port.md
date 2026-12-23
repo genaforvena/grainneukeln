@@ -549,6 +549,18 @@ tolerances and version pins in them still hold.
   (version, channels, rate, blocksize nibbles, framing bit, truncated/extra headers, wrong
   serial, page version, junk prefix, cut file) already match ffmpeg. A 1 Hz Vorbis stream
   decodes in both, but gk's output encoder then refuses the absurd duration.
+  Malformed Ogg/Opus shapes checked against ffmpeg 6.1.1 (probes
+  `/var/tmp/gkwavprobe/oggprobe4.py`, `oggprobe5.py`, 2026-12-23): OpusHead version 0-15,
+  channels, mapping family and truncated/missing headers match ffmpeg (version 255, 0 or 8+
+  channels, a truncated head, missing tags, a wrong `OpusTags` prefix or a second `OpusHead`
+  as comment are refused by both). ffmpeg accepts any payload after an `OpusTags` signature,
+  even an 8-byte comment packet, absurd vendor/comment lengths and junk; gk now rewrites the
+  second Opus packet to a minimal 16-byte `OpusTags` comment header before symphonia decodes
+  (`ogg_opus_tags_payload_is_ignored_like_ffmpeg`). Two Opus shapes still differ: a duplicate
+  `OpusTags` packet after the comment header (ffmpeg logs a decoder error and keeps the audio,
+  gk refuses), and an OpusHead pre-skip above ffmpeg's 24000-sample clamp where gk trims to
+  zero samples and the CLI refuses the empty source while ffmpeg emits the short tail (312
+  samples on `opus_trim.ogg` with pre-skip 65535).
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `

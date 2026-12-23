@@ -3777,6 +3777,8 @@ fn decode_ogg_link(link: &[u8]) -> Result<Audio, AudioError> {
     }
     let normalized = ogg_normalize_bos(link);
     let link = normalized.as_deref().unwrap_or(link);
+    let tags = ogg_normalize_opus_tags(link);
+    let link = tags.as_deref().unwrap_or(link);
     match decode_symphonia(Box::new(std::io::Cursor::new(link.to_vec())), Some("ogg")) {
         Ok(mut audio) => {
             trim_ogg_opus(link, &mut audio);
@@ -3886,6 +3888,136 @@ fn ogg_vorbis_header_error(data: &[u8]) -> Option<String> {
         }
         if h.packets.get(2).is_none_or(|p| &p[..7] != b"\x05vorbis") {
             return Some("malformed Vorbis stream: missing setup header (\x05vorbis)".to_string());
+        }
+    }
+    None
+}
+
+/// ffmpeg accepts an Opus comment header as long as the second packet starts with
+/// `OpusTags`; it ignores the Vorbis-comment payload after it (truncated vendor length,
+/// absurd comment counts, junk). symphonia parses that payload and rejects the whole stream
+/// when it is malformed. Rewrite the OpusTags packet to a minimal valid comment header
+/// (`OpusTags`, zero vendor length, zero comments) when it starts with the signature, growing
+/// a packet shorter than 16 bytes to 16 and fixing the page CRC. A packet without the
+/// signature is left alone so symphonia rejects it, matching ffmpeg.
+fn ogg_normalize_opus_tags(data: &[u8]) -> Option<Vec<u8>> {
+    struct Page {
+        start: usize,
+        end: usize,
+        serial: u32,
+        segs: Vec<u8>,
+        body_start: usize,
+    }
+    let mut pages: Vec<Page> = Vec::new();
+    let mut pos = skip_id3v2(data);
+    while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
+        let segments = data[pos + 26] as usize;
+        let table_end = pos + 27 + segments;
+        if table_end > data.len() {
+            break;
+        }
+        let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
+        let end = table_end + body;
+        if end > data.len() {
+            break;
+        }
+        pages.push(Page {
+            start: pos,
+            end,
+            serial: u32::from_le_bytes(data[pos + 14..pos + 18].try_into().unwrap()),
+            segs: data[pos + 27..table_end].to_vec(),
+            body_start: table_end,
+        });
+        pos = end;
+    }
+    let first = pages.first()?;
+    if first.body_start + 8 > first.end
+        || &data[first.body_start..first.body_start + 8] != b"OpusHead"
+    {
+        return None;
+    }
+    let serial = first.serial;
+    let mut pkt_idx = 0usize;
+    let mut pkt_len = 0usize;
+    let mut pkt_sig = [0u8; 8];
+    let mut pkt_sig_len = 0usize;
+    let mut pkt_first_page = 0usize;
+    let mut pkt_first_seg = 0usize;
+    let mut pkt_first_off = 0usize;
+    let mut in_packet = false;
+    for (pi, page) in pages.iter().enumerate() {
+        if page.serial != serial {
+            continue;
+        }
+        let mut off = 0usize;
+        for (si, &seg) in page.segs.iter().enumerate() {
+            let seg = seg as usize;
+            if !in_packet {
+                in_packet = true;
+                pkt_first_page = pi;
+                pkt_first_seg = si;
+                pkt_first_off = off;
+            }
+            let take_sig = (8 - pkt_sig_len).min(seg);
+            if take_sig > 0 {
+                let from = page.body_start + off;
+                pkt_sig[pkt_sig_len..pkt_sig_len + take_sig]
+                    .copy_from_slice(&data[from..from + take_sig]);
+                pkt_sig_len += take_sig;
+            }
+            pkt_len += seg;
+            off += seg;
+            if seg < 255 {
+                if pkt_idx == 1 {
+                    if pkt_sig_len < 8 || pkt_sig != *b"OpusTags" {
+                        return None;
+                    }
+                    let page = &pages[pkt_first_page];
+                    if pkt_len >= 16 {
+                        let abs = page.body_start + pkt_first_off + 8;
+                        if abs + 8 > page.end {
+                            return None;
+                        }
+                        let mut out = data.to_vec();
+                        out[abs..abs + 8].fill(0);
+                        ogg_set_crc(&mut out[page.start..page.end]);
+                        return Some(out);
+                    }
+                    // A packet shorter than 16 bytes is one segment on one page.
+                    if page.segs[pkt_first_seg] as usize != pkt_len {
+                        return None;
+                    }
+                    let abs_start = page.body_start + pkt_first_off;
+                    let abs_end = abs_start + pkt_len;
+                    if abs_end > page.end {
+                        return None;
+                    }
+                    let mut segs = page.segs.clone();
+                    segs[pkt_first_seg] = 16;
+                    let mut raw = Vec::with_capacity(page.end - page.start + 16 - pkt_len);
+                    raw.extend_from_slice(&data[page.start..page.start + 27]);
+                    raw[22..26].fill(0);
+                    raw.extend_from_slice(&segs);
+                    raw.extend_from_slice(&data[page.body_start..abs_start]);
+                    raw.extend_from_slice(b"OpusTags\0\0\0\0\0\0\0\0");
+                    raw.extend_from_slice(&data[abs_end..page.end]);
+                    let crc = ogg_crc32(&raw);
+                    raw[22..26].copy_from_slice(&crc.to_le_bytes());
+                    let mut out = Vec::with_capacity(data.len() + 8);
+                    out.extend_from_slice(&data[..page.start]);
+                    out.extend_from_slice(&raw);
+                    out.extend_from_slice(&data[page.end..]);
+                    return Some(out);
+                }
+                pkt_idx += 1;
+                pkt_len = 0;
+                pkt_sig = [0u8; 8];
+                pkt_sig_len = 0;
+                in_packet = false;
+                if pkt_idx > 1 {
+                    break;
+                }
+            }
         }
     }
     None
@@ -11714,6 +11846,50 @@ mod trailing_tag_tests {
         ogg_set_crc(&mut swapped[p1s..new_end]);
         let err = read_audio_bytes(swapped, "ogg").expect_err("swapped headers");
         assert!(err.to_string().contains("comment header"), "{err}");
+    }
+
+    #[test]
+    fn ogg_opus_tags_payload_is_ignored_like_ffmpeg() {
+        let data = fixture("opus_trim.ogg");
+        let base = read_audio_bytes(data.clone(), "ogg").expect("base opus");
+        let pages = ogg_page_spans(&data);
+        let (tags_start, tags_end) = pages[1];
+        assert_eq!(data[tags_start + 26], 1);
+        let body = tags_start + 28;
+        // Absurd vendor length: ffmpeg ignores the Vorbis comment payload after OpusTags.
+        let mut huge = data.clone();
+        huge[body + 8..body + 12].copy_from_slice(&[0xff; 4]);
+        ogg_set_crc(&mut huge[tags_start..tags_end]);
+        let got = read_audio_bytes(huge, "ogg").expect("huge vendor length");
+        assert_eq!(got.samples, base.samples);
+        // Changed vendor-length byte (0x58) still starts with OpusTags: accepted.
+        let mut changed = data.clone();
+        changed[body + 8] = 0x58;
+        ogg_set_crc(&mut changed[tags_start..tags_end]);
+        let got = read_audio_bytes(changed, "ogg").expect("changed vendor length");
+        assert_eq!(got.samples, base.samples);
+        // Truncated tags packets (10 bytes, and exactly the 8-byte signature) are grown to a
+        // minimal valid comment header. ffmpeg accepts both and decodes the same audio.
+        let shrink = |keep: usize| {
+            let mut out = data[..tags_start].to_vec();
+            let mut page = data[tags_start..tags_end].to_vec();
+            page.truncate(28 + keep);
+            page[27] = keep as u8;
+            ogg_set_crc(&mut page);
+            out.extend_from_slice(&page);
+            out.extend_from_slice(&data[tags_end..]);
+            out
+        };
+        for keep in [10usize, 8] {
+            let got = read_audio_bytes(shrink(keep), "ogg")
+                .unwrap_or_else(|e| panic!("tags len {keep}: {e}"));
+            assert_eq!(got.samples, base.samples, "tags len {keep}");
+        }
+        // Missing signature is still refused, as ffmpeg refuses the file.
+        let mut bad = data.clone();
+        bad[body..body + 8].copy_from_slice(b"OpusHeaX");
+        ogg_set_crc(&mut bad[tags_start..tags_end]);
+        assert!(read_audio_bytes(bad, "ogg").is_err());
     }
 
     fn p1seglen(data: &[u8], page_start: usize, segs: usize, packet: usize) -> usize {
