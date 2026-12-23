@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A tiny sub-16 Hz source no longer balloons in memory for its MP3:** `encode_mp3` linear-resamples
+  inputs below 16 Hz to 8 kHz; it used to build the whole expanded f32 stream and then a whole i16
+  PCM copy, so a 49 KB 1 Hz AIFC source expanded 8000-fold took 1.2 GiB RSS (~15 s) and a file
+  near the 2^29-frame ceiling would allocate GiB and abort. The resample and quantization now run
+  per LAME chunk (byte-identical MP3 output, same RSS ~107 MB, ~12 s for that source); test
+  `low_sample_rate_input_resamples_up_into_a_sized_buffer` now also crosses the encode chunk
+  boundary (60 s at 1 Hz -> 480000 frames). docs/rust-port.md says so.
+
 - **A mistyped `--record` length before `-e`/`run` names the length, not extra words:**
   `gk --record 15s -e 'grid 1' out.wav` and `gk --record 15s run FILE out.wav` used to say
   `unexpected extra words after OUT: ...` because `15s` did not parse as seconds and was read as

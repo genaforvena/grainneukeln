@@ -5692,7 +5692,8 @@ fn mp3_output_rate(input: u32) -> u32 {
         .unwrap_or(48000)
 }
 
-/// Frames LAME outputs at `out_rate` for `frames` input frames at `in_rate` (rounded up).
+/// Frames a linear resample at `out_rate` produces for `frames` input frames at `in_rate`
+/// (rounded up). Used for the sub-audible resample and the frame-count checks below.
 #[cfg(feature = "mp3-encode")]
 fn resampled_frames(frames: usize, in_rate: u32, out_rate: u32) -> Option<usize> {
     if in_rate == 0 {
@@ -5700,45 +5701,6 @@ fn resampled_frames(frames: usize, in_rate: u32, out_rate: u32) -> Option<usize>
     }
     let out = (frames as u128 * out_rate as u128).div_ceil(in_rate as u128);
     usize::try_from(out).ok()
-}
-
-/// Linear resample of interleaved audio to `out_rate`, for the sub-audible input rates LAME's
-/// own resampler gets wrong. Output frames round up, so the last output frame is `frames / in_rate`.
-#[cfg(feature = "mp3-encode")]
-fn resample_linear(audio: &Audio, out_rate: u32) -> Result<Audio, AudioError> {
-    let channels = audio.channels as usize;
-    let frames = audio.samples.len() / channels;
-    let out_frames = (frames as u128 * out_rate as u128).div_ceil(audio.sample_rate as u128);
-    if out_frames > MP3_MAX_OUTPUT_FRAMES as u128 {
-        return Err(AudioError::Unsupported(format!(
-            "mp3 encode: the {out_rate} Hz MP3 would have {out_frames} frames, past the {MP3_MAX_OUTPUT_FRAMES}-frame limit"
-        )));
-    }
-    let out_frames = out_frames as usize;
-    let mut samples = Vec::with_capacity(out_frames * channels);
-    let last = frames.saturating_sub(1);
-    let in_rate = audio.sample_rate as u128;
-    let rate = out_rate as u128;
-    for j in 0..out_frames {
-        let num = j as u128 * in_rate;
-        let i = (num / rate) as usize;
-        let frac = (num % rate) as f32 / out_rate as f32;
-        if i >= last {
-            // The final partial frame (or beyond it) holds the last source frame.
-            samples.extend_from_slice(&audio.samples[last * channels..(last + 1) * channels]);
-            continue;
-        }
-        for c in 0..channels {
-            let a = audio.samples[i * channels + c];
-            let b = audio.samples[(i + 1) * channels + c];
-            samples.push(a + (b - a) * frac);
-        }
-    }
-    Ok(Audio {
-        samples,
-        channels: audio.channels,
-        sample_rate: out_rate,
-    })
 }
 
 #[cfg(feature = "mp3-encode")]
@@ -5766,16 +5728,22 @@ pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
     } else {
         audio
     };
-    let resampled;
-    let audio = if audio.sample_rate < MP3_MIN_LAME_IN_RATE {
-        resampled = resample_linear(audio, 8000)?;
-        &resampled
-    } else {
-        audio
-    };
-    let in_rate = audio.sample_rate;
+    // Below 16 Hz the audio is linearly resampled to 8 kHz first (LAME's own resampler leaves a
+    // startup transient there). That resample and the i16 quantization happen per LAME chunk:
+    // a tiny 1 Hz source expands 8000-fold, and materialising the whole expanded stream (f32
+    // then i16) took 1.2 GiB for a 49 KB source, approaching an allocation abort at the frame
+    // ceiling.
+    let sub_audible = audio.sample_rate < MP3_MIN_LAME_IN_RATE;
+    let in_rate = if sub_audible { 8000 } else { audio.sample_rate };
     let out_rate = mp3_output_rate(in_rate);
-    let frames = audio.samples.len() / audio.channels as usize;
+    let ch = audio.channels as usize;
+    let src_frames = audio.samples.len() / ch;
+    let frames = if sub_audible {
+        resampled_frames(src_frames, audio.sample_rate, in_rate)
+            .ok_or_else(|| bad("resampled output is too long"))?
+    } else {
+        src_frames
+    };
     let total_out = resampled_frames(frames, in_rate, out_rate)
         .ok_or_else(|| bad("resampled output is too long"))?;
     if total_out > MP3_MAX_OUTPUT_FRAMES {
@@ -5803,15 +5771,11 @@ pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
     b.set_to_write_vbr_tag(true)
         .map_err(|e| bad(&format!("lame tag: {e:?}")))?;
     let mut enc = b.build().map_err(|e| bad(&format!("build: {e:?}")))?;
-    let pcm: Vec<i16> = audio
-        .samples
-        .iter()
-        .map(|&s| {
-            (s.clamp(-1.0, 1.0) * 32768.0)
-                .floor()
-                .clamp(-32768.0, 32767.0) as i16
-        })
-        .collect();
+    let quantize = |s: f32| -> i16 {
+        (s.clamp(-1.0, 1.0) * 32768.0)
+            .floor()
+            .clamp(-32768.0, 32767.0) as i16
+    };
     // LAME is fed in chunks of MP3_ENCODE_CHUNK_FRAMES frames. One call over a whole 20-minute mix took
     // superlinear time (2026-12-09 gnawa stall: 15-20 min excerpts encoded in 6-9 s, the 20.8 min clip
     // in 78 s to over 400 s); LAME keeps its state across calls, so the bitstream is the same.
@@ -5820,29 +5784,74 @@ pub fn encode_mp3(audio: &Audio) -> Result<Vec<u8>, AudioError> {
     // At a rate below the MP3 minimum, LAME resamples up, so each chunk is chosen to produce about
     // MP3_ENCODE_CHUNK_FRAMES output frames and both reservations use the expanded frame count.
     let mut out = Vec::with_capacity(mp3lame_encoder::max_required_buffer_size(total_out));
-    let chunk_frames = if in_rate >= out_rate {
-        MP3_ENCODE_CHUNK_FRAMES
-    } else {
-        // Below 8 kHz LAME resamples up to 8 kHz, so pick an input chunk that produces about
-        // MP3_ENCODE_CHUNK_FRAMES output frames (at 16 Hz that is 882 input frames).
-        (MP3_ENCODE_CHUNK_FRAMES as u128 * in_rate as u128 / out_rate as u128) as usize
-    };
-    let step = chunk_frames * audio.channels as usize;
-    for chunk in pcm.chunks(step) {
-        let chunk_frames = chunk.len() / audio.channels as usize;
+    let encode_chunk = |enc: &mut mp3lame_encoder::Encoder,
+                        pcm: &[i16],
+                        chunk_frames: usize,
+                        out: &mut Vec<u8>|
+     -> Result<(), AudioError> {
         let chunk_out = resampled_frames(chunk_frames, in_rate, out_rate)
             .ok_or_else(|| bad("resampled output is too long"))?;
         out.reserve(mp3lame_encoder::max_required_buffer_size(chunk_out));
         match audio.channels {
             1 => {
-                enc.encode_to_vec(MonoPcm(chunk), &mut out)
+                enc.encode_to_vec(MonoPcm(pcm), out)
                     .map_err(|e| bad(&format!("encode: {e:?}")))?;
             }
             2 => {
-                enc.encode_to_vec(InterleavedPcm(chunk), &mut out)
+                enc.encode_to_vec(InterleavedPcm(pcm), out)
                     .map_err(|e| bad(&format!("encode: {e:?}")))?;
             }
             n => return Err(bad(&format!("{n} channels"))),
+        }
+        Ok(())
+    };
+    if sub_audible {
+        // Same linear interpolation as before, evaluated per output frame of the whole stream:
+        // output frame j reads source position j * src_rate / 8000. Output frames round up, so
+        // the tail holds the last source frame.
+        let last = src_frames.saturating_sub(1);
+        let src_rate = audio.sample_rate as u128;
+        let mut j0 = 0usize;
+        while j0 < frames {
+            let j1 = (j0 + MP3_ENCODE_CHUNK_FRAMES).min(frames);
+            let mut pcm = Vec::with_capacity((j1 - j0) * ch);
+            for j in j0..j1 {
+                let num = j as u128 * src_rate;
+                let i = (num / 8000) as usize;
+                let frac = (num % 8000) as f32 / 8000.0;
+                if i >= last {
+                    for c in 0..ch {
+                        pcm.push(quantize(audio.samples[last * ch + c]));
+                    }
+                } else {
+                    for c in 0..ch {
+                        let a = audio.samples[i * ch + c];
+                        let b = audio.samples[(i + 1) * ch + c];
+                        pcm.push(quantize(a + (b - a) * frac));
+                    }
+                }
+            }
+            encode_chunk(&mut enc, &pcm, j1 - j0, &mut out)?;
+            j0 = j1;
+        }
+    } else {
+        let chunk_frames = if in_rate >= out_rate {
+            MP3_ENCODE_CHUNK_FRAMES
+        } else {
+            // Below 8 kHz LAME resamples up to 8 kHz, so pick an input chunk that produces about
+            // MP3_ENCODE_CHUNK_FRAMES output frames (at 16 Hz that is 882 input frames).
+            (MP3_ENCODE_CHUNK_FRAMES as u128 * in_rate as u128 / out_rate as u128) as usize
+        };
+        let chunk_frames = chunk_frames.max(1);
+        let mut s0 = 0usize;
+        while s0 < src_frames {
+            let s1 = (s0 + chunk_frames).min(src_frames);
+            let pcm: Vec<i16> = audio.samples[s0 * ch..s1 * ch]
+                .iter()
+                .map(|&s| quantize(s))
+                .collect();
+            encode_chunk(&mut enc, &pcm, s1 - s0, &mut out)?;
+            s0 = s1;
         }
     }
     // FlushGap pads the last frame, so the decoded length is the input length plus the LAME tag's trim.
@@ -7366,6 +7375,17 @@ mod mp3_encode_tests {
                 "{rate} Hz: decoded {frames} frames, want 8000"
             );
         }
+        // A source whose expanded 8 kHz stream crosses the 441000-frame encode chunk boundary
+        // still decodes to the full expanded length (60 s at 1 Hz = 480000 frames): the
+        // resample is streamed per chunk, not held as one expanded buffer.
+        let bytes = encode_mp3(&tone(1, 1, 60)).expect("encode 1 Hz 60 s");
+        let back = decode_symphonia(Box::new(std::io::Cursor::new(bytes)), Some("mp3"))
+            .expect("decode 1 Hz 60 s");
+        let frames = back.samples.len();
+        assert!(
+            (frames as i64 - 480_000).abs() <= 8,
+            "1 Hz 60 s: decoded {frames} frames, want 480000"
+        );
     }
 
     #[test]

@@ -467,6 +467,9 @@ tolerances and version pins in them still hold.
   16 Hz to 8 kHz before LAME (LAME's own resampler leaves an untrimmed startup transient there:
   12 Hz 1 s decoded 1.333 s, 3 Hz 2 s decoded 5.4 s; 16 Hz up keeps the source length, 100 Hz and
   4 kHz checked). Refuses an MP3 past 2^29 output frames with a message instead of growing a buffer.
+  The sub-16 Hz resample and i16 quantization run per LAME chunk instead of materializing the
+  whole expanded stream; a 49 KB 1 Hz source expands 8000-fold and previously took 1.2 GiB RSS
+  and ~15 s, now ~107 MB and ~12 s with byte-identical MP3 output (2026-12-23).
   Native-rate MP3 bytes are byte-identical (8000, 11025, 22050, 44100, 48000, 96000 checked
   2026-12-18). Tests `low_sample_rate_input_resamples_up_into_a_sized_buffer` (`gk-audio`) and
   `a_low_sample_rate_wav_renders_to_wav_and_mp3` (`crates/gk-cli/tests/source_formats.rs`).
