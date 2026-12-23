@@ -24,8 +24,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   folds its following `elst` back inside, and an `elst` version other than 0/1 is read as 0.
   Tests `m4a_top_level_size_zero_extends_to_eof_like_ffmpeg`,
   `m4a_nested_size_zero_and_oversized_boxes_decode_like_ffmpeg`,
-  `m4a_size4_and_8_and_odd_elst_versions_decode_like_ffmpeg`; the only remaining difference is an
-  edit list that leaves no audio samples (ffmpeg writes an empty stream, gk reports no beat).
+  `m4a_size4_and_8_and_odd_elst_versions_decode_like_ffmpeg`; an edit list that leaves no audio
+  samples decodes to a zero-sample stream like ffmpeg, and the gk CLI then refuses a 0.0 s
+  source (`no beat was found in a 0.0 s source; nothing written`, exit 2) where ffmpeg writes
+  an empty stream (`/var/tmp/gkwavprobe/m4a_empty_elst.py`, 2026-12-23).
 
 - **Malformed FLAC metadata and frames match ffmpeg:** a CRC-16 zero inside a frame payload no
   longer ends the frame walk early (a valid encoder stream lost the rest of its audio); a second

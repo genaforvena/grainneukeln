@@ -529,8 +529,14 @@ tolerances and version pins in them still hold.
   matching ffmpeg 6.1.1
   (`m4a_size4_and_8_and_odd_elst_versions_decode_like_ffmpeg`, porter 2026-12-23).
   Malformed M4A box shapes probed against ffmpeg 6.1.1 on 2026-12-23
-  (`/var/tmp/gkwavprobe/m4a_probe_e58.py`) still differ only for an edit list that leaves no
-  audio samples (ffmpeg writes an empty stream; gk CLI reports no beat); `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
+  (`/var/tmp/gkwavprobe/m4a_probe_e58.py`) differ only at the CLI for an edit list that leaves
+  no audio samples. Both decoders produce a zero-sample stream (F1.m4a patched with one or two
+  leading empty `elst` entries in v0 or v1, or a zero-duration edit:
+  `/var/tmp/gkwavprobe/m4a_empty_elst.py`, porter 2026-12-23; ffmpeg writes a 0-byte raw
+  stream, exit 0; gk decodes 0 samples and the CLI refuses a 0.0 s source like any empty source,
+  `no beat was found in a 0.0 s source; nothing written`, exit 2, `docs/language.md`). A body
+  with one entry and a declared count of 0 decodes the base audio in both (the count is taken
+  from the box length); `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
   which ffmpeg decodes as a full frame (one frame more than symphonia's demuxer would emit);
   `webm_normalize_segment` drops a SeekHead index and trims a cut trailing Cluster to its
   complete blocks (and ignores bytes after a known Segment) so symphonia's EBML iterator
