@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A long Unicode title or URL segment no longer fails to save after downloading:** YouTube titles
+  and direct-URL file names are capped at 150 UTF-8 bytes on a character boundary instead of 150
+  characters, so a 150-emoji path (600 bytes) no longer fails with `File name too long` on a
+  255-byte filesystem name limit. ASCII names are unchanged. Test
+  `long_unicode_download_names_stay_under_the_filesystem_name_limit` in `crates/gk-youtube`, and a
+  localhost 150-emoji URL now saves and renders.
+
 - **An aborted `gk --record` take no longer leaves an unexplained partial WAV in `recordings/`:**
   Ctrl-C/SIGTERM/SIGHUP stops the recorder child and deletes the partial take (`record stopped by
   signal N; partial take discarded`); if the file cannot be removed, gk names its path and the

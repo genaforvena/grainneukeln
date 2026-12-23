@@ -883,7 +883,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      `download_native` writes `<dest>/downloads/<title>.m4a|.webm` (the stream's own container, not Python's mp3;
      the decoder reads both). Any other `http(s)://` URL (not a YouTube host, or a YouTube host without a video id
      is refused) is fetched directly into `<dest>/downloads/`, named from the URL's last path segment when it
-     carries an audio extension else from the body's magic bytes; an HTML page or unrecognised body is refused
+     carries an audio extension else from the body's magic bytes; the saved name (YouTube title or URL
+     segment) is capped at 150 UTF-8 bytes on a character boundary so a long Unicode name no longer fails
+     with `File name too long` (`long_unicode_download_names_stay_under_the_filesystem_name_limit`);
+     an HTML page or unrecognised body is refused
      without saving anything (landed 2026-12-23, commits 3bc22b4/35105cc/5064138; verified end to end by oracle
      against a localhost HTTP server at HEAD 5064138). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
      `live_audio_download_fetches_a_whole_stream` (13.5 s) and `gk <jNQXAC9IVRw> ... amc m rw` pass.

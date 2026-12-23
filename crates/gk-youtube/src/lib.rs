@@ -57,19 +57,7 @@ fn download_youtube(id: &str, output_dir: &std::path::Path) -> Result<std::path:
     } else {
         "m4a"
     };
-    let stem: String = audio
-        .title
-        .unwrap_or_else(|| id.to_string())
-        .chars()
-        .map(|c| {
-            if "/\\:*?\"<>|".contains(c) || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .take(150)
-        .collect();
+    let stem = clean_download_stem(&audio.title.unwrap_or_else(|| id.to_string()));
     let dl_dir = output_dir.join("downloads");
     std::fs::create_dir_all(&dl_dir)
         .map_err(|e| format!("cannot create {}: {e}", dl_dir.display()))?;
@@ -115,6 +103,35 @@ fn decode_path(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The longest prefix of `s` that is at most `max_bytes` UTF-8 bytes, never splitting a character.
+/// File names must stay under the 255-byte limit on Linux/macOS even when every char is 4 bytes.
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+/// The YouTube title stem used for the saved file: host-unsafe and control characters become `_`,
+/// the name is bounded to 150 UTF-8 bytes, and outer whitespace is trimmed.
+fn clean_download_stem(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|c| {
+            if "/\\:*?\"<>|".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    truncate_utf8_bytes(cleaned.trim(), 150).trim().to_string()
+}
+
 /// The file name for a direct URL download: the URL's last path segment (percent-decoded, host
 /// separators and control characters replaced) when it carries an audio extension, otherwise that
 /// stem plus the extension sniffed from the body's magic bytes. An HTML body is refused whatever
@@ -158,13 +175,10 @@ fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
             })?
             .to_string(),
     };
-    let stem = clean(stem.trim());
-    let stem = if stem.is_empty() { "download" } else { &stem };
-    Ok(format!(
-        "{}.{}",
-        stem.chars().take(150).collect::<String>(),
-        extension
-    ))
+    let cleaned = clean(stem.trim());
+    let stem = truncate_utf8_bytes(cleaned.trim(), 150);
+    let stem = if stem.is_empty() { "download" } else { stem };
+    Ok(format!("{}.{}", stem, extension))
 }
 
 fn sniff_audio_ext(body: &[u8]) -> Option<&'static str> {
@@ -524,6 +538,20 @@ mod tests {
         assert!(html_at_ext.contains("HTML page"), "{html_at_ext}");
         let junk = direct_file_name("https://example.com/song", b"not audio").unwrap_err();
         assert!(junk.contains("no recognised audio"), "{junk}");
+    }
+
+    #[test]
+    fn long_unicode_download_names_stay_under_the_filesystem_name_limit() {
+        let url = format!("https://example.com/{}.wav", "%F0%9F%8E%B5".repeat(150));
+        let name = direct_file_name(&url, b"RIFF\x24\x00\x00\x00WAVEfmt ").unwrap();
+        assert_eq!(name.len(), 152, "148 stem bytes plus .wav: {name}");
+        assert!(name.ends_with(".wav") && name.is_char_boundary(name.len() - 4));
+
+        let title = "\u{1F3B5}".repeat(150);
+        let stem = clean_download_stem(&title);
+        assert_eq!(stem.len(), 148, "truncated to a whole char under 150 bytes");
+        assert!(stem.chars().all(|c| c == '\u{1F3B5}'));
+        assert_eq!(clean_download_stem("  a/b:c  "), "a_b_c");
     }
 
     #[test]
