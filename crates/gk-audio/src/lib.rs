@@ -5602,14 +5602,17 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
     // while symphonia rejects it. A known size that ends on a clean child boundary before the
     // Segment (0 and 16 before the DocType, 23 and 27 after it in the probes) leaves remaining
     // header children at level 0; ffmpeg logs a missing doctype when it is absent and decodes,
-    // symphonia refuses. Rewrite the header size to the bytes before the Segment in both cases;
-    // sizes that cut a child or cover the Segment stay refused.
+    // while symphonia refuses both that and a header with no DocType at all. Rewrite the header
+    // size to the bytes before the Segment in both cases, injecting a "webm" DocType when none is
+    // present in the header or the trailing level-0 elements; sizes that cut a child or cover the
+    // Segment stay refused.
+    const DOCTYPE_WEBM: [u8; 7] = [0x42, 0x82, 0x84, b'w', b'e', b'b', b'm'];
     if let Some((id, _, id_len)) = ebml_vint(&data[pos..], true) {
         if id == EBML_HEADER {
             if let Some((size, unknown, size_len)) = ebml_vint(&data[pos + id_len..], false) {
                 let body = pos + id_len + size_len;
                 let scan_from = if unknown {
-                    Some((body, true))
+                    Some((body, false))
                 } else {
                     usize::try_from(size)
                         .ok()
@@ -5704,11 +5707,20 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                         }
                         q = cend;
                     }
-                    if found_segment && found_doctype {
-                        let content = (q - body) as u64;
+                    if found_segment {
+                        let insert_doctype = !found_doctype;
+                        let extra = if insert_doctype {
+                            DOCTYPE_WEBM.len()
+                        } else {
+                            0
+                        };
+                        let content = (q - body + extra) as u64;
                         if let Some((len, enc)) = (size_len..=8)
                             .find_map(|len| ebml_size_bytes(content, len).map(|enc| (len, enc)))
                         {
+                            if insert_doctype {
+                                data.splice(q..q, DOCTYPE_WEBM);
+                            }
                             if len == size_len {
                                 data[pos + id_len..body].copy_from_slice(&enc);
                             } else {
@@ -12395,6 +12407,37 @@ mod trailing_tag_tests {
         // A size that cuts a child (20, 24, 28, 30) or runs into the Segment (32) is still refused.
         for size_byte in [0x94u8, 0x98, 0x9c, 0x9e, 0xa0] {
             let mut data = base.clone();
+            data[4] = size_byte;
+            assert!(read_audio_bytes(data, "webm").is_err(), "{size_byte:#x}");
+        }
+    }
+
+    #[test]
+    fn webm_missing_ebml_doctype_decodes_like_ffmpeg() {
+        let base = fixture("F1.webm");
+        let full = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        const DOCTYPE: [u8; 7] = [0x42, 0x82, 0x84, b'w', b'e', b'b', b'm'];
+        assert_eq!(&base[0x15..0x1c], &DOCTYPE, "base header DocType");
+        let mut nodt = base[..0x15].to_vec();
+        nodt.extend_from_slice(&base[0x1c..]);
+        // Remove the DocType child so the header holds 24 bytes instead of 31. ffmpeg logs the
+        // missing DocType and decodes the same blocks; gk widens a clean header and injects one.
+        for size_byte in [0x80u8, 0x84, 0x88, 0x8c, 0x90, 0x94, 0x98] {
+            let mut data = nodt.clone();
+            data[4] = size_byte;
+            let got = read_audio_bytes(data, "webm")
+                .unwrap_or_else(|e| panic!("missing DocType size {size_byte:#x}: {e}"));
+            assert_eq!(got.frames(), full.frames(), "{size_byte:#x}");
+            assert_eq!(got.samples, full.samples, "{size_byte:#x}");
+        }
+        let mut unknown = nodt.clone();
+        unknown[4] = 0xff;
+        let got = read_audio_bytes(unknown, "webm").expect("unknown-size header, no DocType");
+        assert_eq!(got.frames(), full.frames());
+        assert_eq!(got.samples, full.samples);
+        // Sizes that cut a child (2..22) or run into the Segment (28) still stay refused.
+        for size_byte in [0x82u8, 0x86, 0x8a, 0x8e, 0x92, 0x96, 0x9c] {
+            let mut data = nodt.clone();
             data[4] = size_byte;
             assert!(read_audio_bytes(data, "webm").is_err(), "{size_byte:#x}");
         }

@@ -257,13 +257,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   ffmpeg, again widening the header size field to any VINT length up to 8 bytes (a header child
   over 16382 bytes needs a 3-byte size; 20 KB Void before Segment checked). An EBML header size
   that ends on a clean child boundary (0 or 16 before the DocType, 23 or 27 after it) is widened
-  to reach the Segment, decoding like ffmpeg; sizes that cut a child or cover the Segment
-  (20, 24, 28, 30, 32, 95, 127) stay refused. A junk prefix before
+  to reach the Segment, decoding like ffmpeg; a header with no DocType at all (clean known
+  size or unknown size) is widened and given a `webm` DocType, again decoding like ffmpeg;
+  sizes that cut a child or cover the Segment (20, 24, 28, 30, 32, 95, 127) stay refused. A
+  junk prefix before
   the EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
   `webm_unknown_size_segment_decodes_like_ffmpeg`,
   `webm_unknown_size_ebml_header_decodes_like_ffmpeg`,
   `webm_unknown_size_ebml_header_grows_size_past_two_bytes`,
   `webm_early_ebml_header_size_decodes_like_ffmpeg`,
+  `webm_missing_ebml_doctype_decodes_like_ffmpeg`,
   `webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`,
   `webm_missing_timestamp_grows_narrow_cluster_size_vint`,
   `webm_refuses_junk_before_ebml_header_like_ffmpeg` (`crates/gk-audio`). Remaining probe
