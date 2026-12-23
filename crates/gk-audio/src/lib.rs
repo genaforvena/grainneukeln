@@ -2438,13 +2438,17 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
         let body_start = pos + 24;
         let bs = body_start as usize;
         if guid == W64_FMT {
-            let body_size = size - 24;
+            // ffmpeg passes `size - 24` to ff_get_wav_header's `int size`, so the declared
+            // body size is truncated to 32 bits: a file with high bits set (or a body beyond
+            // 2 GiB) reads the low word, and a negative/under-14 value rejects the file.
+            let body_size = (size - 24) as u32 as i32;
             // ff_get_wav_header: sizes below 14 reject the file; 14 reads 14 bytes (bits
             // default to 8); 15..=17 read a 16-bit bits field (crossing the pad byte for 15,
             // ignoring the extra body byte for 17); larger bodies are consumed in full.
             if body_size < 14 {
                 return None;
             }
+            let body_size = body_size as u64;
             let consumed: u64 = match body_size {
                 14 => 14,
                 15..=17 => 16,
@@ -2459,8 +2463,14 @@ fn rebuild_w64(bytes: &[u8]) -> Option<Vec<u8>> {
             } else {
                 usize::try_from(body_size).ok()?
             };
-            let mut f = Vec::with_capacity(want);
             let avail = bytes.len().saturating_sub(bs).min(want);
+            // ffmpeg zero-fills the fixed header reads past EOF, but a body that declares
+            // extradata past the file's end fails with "Failed to read extradata" instead of
+            // allocating the declared size (a corrupted chunk could ask for GiB).
+            if want > 16 && avail < want {
+                return None;
+            }
+            let mut f = Vec::with_capacity(avail);
             if avail > 0 {
                 f.extend_from_slice(&bytes[bs..bs + avail]);
             }
@@ -10344,6 +10354,36 @@ mod w64_tests {
             );
             assert!(decode_w64(&file).is_err(), "fmt body {n} must be refused");
         }
+    }
+
+    #[test]
+    fn w64_fmt_body_size_uses_the_low_32_bits_and_never_allocates_it_like_ffmpeg() {
+        let fmt = w64_fmt(1, 22050, 16);
+        let pcm: [i16; 4] = [10, 20, 30, 40];
+        let data: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        // ffmpeg passes `size - 24` as an int: high bits are dropped, so this reads as a
+        // 16-byte fmt body and decodes the intact fmt chunk, as ffmpeg 6.1.1 does.
+        let high = w64_raw_chunk(&W64_FMT, (1u64 << 32) + 24 + fmt.len() as u64, &fmt);
+        let file = w64_join(
+            40 + (high.len() + w64_chunk(&W64_DATA, &data).len()) as u64,
+            &[high, w64_chunk(&W64_DATA, &data)],
+        );
+        assert_eq!(decode_w64(&file).unwrap().frames(), 4);
+        // A huge declared body whose low word is also large is refused, not allocated
+        // (0xd6_0000_0028 asked for ~919 GB before this check).
+        let huge = w64_raw_chunk(&W64_FMT, 0xd6_0000_0400, &fmt);
+        let refused = w64_join(
+            40 + (huge.len() + w64_chunk(&W64_DATA, &data).len()) as u64,
+            &[huge, w64_chunk(&W64_DATA, &data)],
+        );
+        assert!(decode_w64(&refused).is_err());
+        // Low word below 24 becomes a negative int size and rejects.
+        let negative = w64_raw_chunk(&W64_FMT, (1u64 << 32) + 24, &fmt);
+        let refused = w64_join(
+            40 + (negative.len() + w64_chunk(&W64_DATA, &data).len()) as u64,
+            &[negative, w64_chunk(&W64_DATA, &data)],
+        );
+        assert!(decode_w64(&refused).is_err());
     }
 }
 
