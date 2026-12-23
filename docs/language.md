@@ -221,7 +221,8 @@ after the video title or id); any other `http://` or `https://` URL is fetched d
 file into `downloads/` beside OUT, named from the URL's last path segment (percent-decoded and
 sanitised) or, when that has no audio extension, from the container's magic bytes (WAV, FLAC,
 Ogg/Opus, MP3, M4A, WebM, AIFF); a URL returning an HTML page or unrecognised content stops with
-`download from HOST failed: …` without saving anything. A YouTube host URL that is not a video URL
+`download from HOST failed: …` without saving anything (an HTML page is refused even when the URL
+path ends in an audio extension). A YouTube host URL that is not a video URL
 still stops with `not a YouTube video URL: …`. Accepted source
 formats are WAV (8- to 32-bit PCM, 32/64-bit float, G.711 A-law/μ-law (tags 6/7, one byte per sample regardless of declared width), IMA ADPCM or mono/stereo MS ADPCM, RF64 with a `ds64` chunk, one or more channels; a leading ID3v2 tag is skipped), Wave64 (`.w64`, same layouts as WAV; a leading ID3v2 tag is skipped; a malformed `fmt ` chunk reads its body size from the low 32 bits like ffmpeg and is refused when that body extends past the file), AIFF/AIFC (`NONE`/`twos`/`sowt`/`in24`/`in32` PCM, 8-bit unsigned `raw `, `fl32`/`fl64` float, 8-bit μ-law/A-law, `ima4` IMA4 ADPCM, `ADP4` Westwood IMA ADPCM, `CBD2`/`SDX2` DPCM, `MAC3`/`MAC6` MACE, `G722` G.722 (mono), `G726` G.726 (mono), `GSM ` GSM 06.10 13 kbit/s (mono), `Qclp` QCELP (mono), `QDMC` QDesign Music 1 and `QDM2` QDesign Music 2 (mono or stereo from its `wave` chunk); `.aiff`, `.aif`, `.aifc`), MP3, OGG (Vorbis or Opus; `.ogg`, `.oga` or `.opus`; a chained Ogg file's links are decoded and joined in order),
 FLAC, M4A, AAC (ADTS, `.aac`) and WebM; the WAV render keeps the source's sample rate and the MP3 uses the nearest MP3

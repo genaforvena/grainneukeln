@@ -117,9 +117,13 @@ fn decode_path(s: &str) -> String {
 
 /// The file name for a direct URL download: the URL's last path segment (percent-decoded, host
 /// separators and control characters replaced) when it carries an audio extension, otherwise that
-/// stem plus the extension sniffed from the body's magic bytes. A body that is neither (an HTML
-/// page, say) is an error naming what was found; it is never saved under a misleading name.
+/// stem plus the extension sniffed from the body's magic bytes. An HTML body is refused whatever
+/// the URL path says, and a body with no audio extension and no recognised magic bytes is an error
+/// naming what was found; it is never saved under a misleading name.
 fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
+    if looks_like_html(body) {
+        return Err("the URL returned an HTML page, not an audio file".to_string());
+    }
     let path = split_url(url).map(|(_, p, _)| p).unwrap_or("");
     let raw = path.rsplit('/').find(|s| !s.is_empty()).unwrap_or("");
     let decoded = decode_path(raw);
@@ -149,12 +153,8 @@ fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
         Some(e) => e,
         None => sniff_audio_ext(body)
             .ok_or_else(|| {
-                if looks_like_html(body) {
-                    "the URL returned an HTML page, not an audio file".to_string()
-                } else {
-                    "the URL returned no recognised audio (save it with an audio extension, or give a direct audio URL)"
-                        .to_string()
-                }
+                "the URL returned no recognised audio (save it with an audio extension, or give a direct audio URL)"
+                    .to_string()
             })?
             .to_string(),
     };
@@ -516,6 +516,12 @@ mod tests {
         let html = direct_file_name("https://example.com/song", b"<!DOCTYPE html><html></html>")
             .unwrap_err();
         assert!(html.contains("HTML page"), "{html}");
+        let html_at_ext = direct_file_name(
+            "https://example.com/song.wav",
+            b"<!DOCTYPE html><html></html>",
+        )
+        .unwrap_err();
+        assert!(html_at_ext.contains("HTML page"), "{html_at_ext}");
         let junk = direct_file_name("https://example.com/song", b"not audio").unwrap_err();
         assert!(junk.contains("no recognised audio"), "{junk}");
     }

@@ -13,7 +13,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `downloads/` beside OUT (named from the URL path, or sniffed from the container's magic bytes
   when the path has no audio extension), matching what the reference's generic yt-dlp extractor
   did for direct media links; an HTML page or unrecognised body is refused with `download from HOST
-  failed: …` without saving anything. README and docs/language.md state both paths.
+  failed: …` without saving anything, even when the URL path ends in an audio extension. README and docs/language.md state both paths.
 
 - **Malformed Ogg/Opus and Ogg/Vorbis streams decode like ffmpeg 6.1.1 and no longer break valid
   audio:** a zero-segment page (e.g. a trailing header-only page) used to panic; gk now ignores it.
