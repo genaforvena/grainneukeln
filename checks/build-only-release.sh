@@ -32,7 +32,7 @@ TARGET_DIR=${CARGO_TARGET_DIR-/mnt/mishe-scratch/grainneukeln/target}
 BUILD_TIMEOUT=600
 RATE=44100
 RUN_TIMEOUT=240
-RENDER_SCRIPT='seed 1 | grid 1 | pat gnawa | snap | speed 0.95 | env 12'
+RENDER_SCRIPT='slice 250 env 12 | seed 1 | grid 1 | pat gnawa | snap | speed 0.95'
 
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/gk-release-checklist.XXXXXX" 2>/dev/null) || {
   echo "UNKNOWN release-checklist: cannot create a temporary directory"
