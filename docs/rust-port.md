@@ -495,7 +495,13 @@ tolerances and version pins in them still hold.
   complete frames (100 or 495 bytes of F1.aac, one byte short of its 496-byte first frame) is
   refused by gk (`not a readable .aac`) and by ffmpeg 6.1.1 too (`-i cut -f wav/f32le/null -`
   exits 69 with no packets; ffprobe shows a stream at sample_rate 0; a shell pipeline ending in
-  `wc -c` reports 0 bytes and the pipeline's exit status 0, masking ffmpeg's failure);
+  `wc -c` reports 0 bytes and the pipeline's exit status 0, masking ffmpeg's failure).
+  Malformed leading ADTS bytes are decoded more tolerantly than ffmpeg 6.1.1
+  (`/var/tmp/gkwavprobe/adts_probe_new.py`, 2026-12-23): junk holding a fake 7-byte sync
+  header before the stream, a header whose frame length runs past its frame or is zero, and
+  an ID3v2 footer flag cut to 3 bytes still decode the full following frames in gk, while
+  ffmpeg exits 234 or drops a frame; base, ID3v2.3/v2.4/footer/stacked tags, trailing junk
+  or ID3 and two concatenated streams match;
   `mp4_trim_truncated_moov` trims a cut final `moov` to its last complete child box and trims
   an incomplete container child (`trak`, `mdia`, `minf`, `stbl`, `edts`, `dinf`) the same way,
   so a cut inside `trak`'s trailing box keeps the track metadata and audio, and rewrites a
