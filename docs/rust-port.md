@@ -542,10 +542,11 @@ tolerances and version pins in them still hold.
   Segment (widening the size VINT up to 8 bytes when header children exceed 16382 bytes) and
   decodes like ffmpeg (`webm_unknown_size_ebml_header_decodes_like_ffmpeg`,
   `webm_unknown_size_ebml_header_grows_size_past_two_bytes`, porter 2026-12-23). An EBML
-  header declaring size 0 or 16 (its complete children but no DocType) is still refused by
-  symphonia while ffmpeg logs `Unknown EBML doctype '(none)'` and decodes; sizes that cut a
-  child or extend past it (30, 32, 95, 127) are refused by both
-  (`/var/tmp/gkwavprobe/ebml_hdr_probe.py`). Cluster
+  header whose known size ends on a clean child boundary before its DocType (0 or 16) leaves the
+  DocType at level 0; ffmpeg logs `Unknown EBML doctype '(none)'` and decodes, so the header
+  size is widened to cover the DocType through the Segment (`webm_early_ebml_header_size_decodes_like_ffmpeg`,
+  porter 2026-12-23); sizes that cut a child or extend past it (30, 32, 95, 127) are refused by
+  both (`/var/tmp/gkwavprobe/ebml_hdr_probe.py`). Cluster
   splitting, BlockGroup/Block, DiscardPadding 0, missing keyframe flag, empty leading Cluster,
   no Cues and no SeekHead all decode in gk (reconstructed block shapes came out 24 samples
   longer than ffmpeg's in that probe's rebuilt segments). The probe's `ebml_laced` shape writes
