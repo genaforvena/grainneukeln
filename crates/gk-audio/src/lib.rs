@@ -4986,18 +4986,31 @@ fn mp4_normalize_nested_sizes(buf: &mut [u8]) {
             break;
         }
         if &kind == b"moov" {
-            mp4_normalize_child_sizes(buf, pos + header, pos + size);
+            mp4_normalize_child_sizes(buf, pos + header, pos + size, false);
         }
         pos += size;
     }
 }
 
 /// Recursive worker for [`mp4_normalize_nested_sizes`]: normalize the boxes in `buf[start..end]`.
-fn mp4_normalize_child_sizes(buf: &mut [u8], start: usize, end: usize) {
+fn mp4_normalize_child_sizes(buf: &mut [u8], start: usize, end: usize, in_edts: bool) {
     let mut p = start;
     while p + 8 <= end {
         let size32 = u32::from_be_bytes(buf[p..p + 4].try_into().unwrap());
         let kind = [buf[p + 4], buf[p + 5], buf[p + 6], buf[p + 7]];
+        // ffmpeg tolerates a malformed `elst` box whose size is 4 or 8 (no usable body) by
+        // dropping the edit list and reading the rest of `edts`; symphonia rejects the box.
+        // Replace it with a `free` box spanning the rest of `edts` (its only child normally).
+        if in_edts && &kind == b"elst" && (size32 == 4 || size32 == 8) {
+            let remaining = end - p;
+            if remaining <= u32::MAX as usize {
+                buf[p..p + 4].copy_from_slice(&(remaining as u32).to_be_bytes());
+                buf[p + 4..p + 8].copy_from_slice(b"free");
+                p = end;
+                continue;
+            }
+            break;
+        }
         let (header, size) = match size32 {
             1 if p + 16 <= end => {
                 let n = u64::from_be_bytes(buf[p + 8..p + 16].try_into().unwrap());
@@ -5009,7 +5022,32 @@ fn mp4_normalize_child_sizes(buf: &mut [u8], start: usize, end: usize) {
         if size < header {
             break;
         }
-        let declared_end = p.saturating_add(size);
+        let mut declared_end = p.saturating_add(size);
+        // An empty `edts` header (size 8) followed by its `elst` as a sibling: ffmpeg's flat
+        // atom reader still applies that edit list; fold the elst back into `edts`.
+        if &kind == b"edts" && size32 == 8 {
+            let mut q = p + 8;
+            while q + 8 <= end && &buf[q + 4..q + 8] == b"elst" {
+                let esz = u32::from_be_bytes(buf[q..q + 4].try_into().unwrap()) as usize;
+                if esz < 8 || q + esz > end {
+                    break;
+                }
+                q += esz;
+            }
+            if q > p + 8 && q - p <= u32::MAX as usize {
+                buf[p..p + 4].copy_from_slice(&((q - p) as u32).to_be_bytes());
+                declared_end = q;
+            }
+        }
+        // An empty `mdia` header (size 8) whose children follow as `trak` siblings: ffmpeg's
+        // flat reader still parses mdhd/hdlr/minf; restore them inside `mdia`.
+        if &kind == b"mdia" && size32 == 8 && end - p > 8 {
+            let new_size = end - p;
+            if new_size <= u32::MAX as usize {
+                buf[p..p + 4].copy_from_slice(&(new_size as u32).to_be_bytes());
+                declared_end = end;
+            }
+        }
         let cend = declared_end.min(end);
         let rewrite = size32 == 0 || declared_end > end;
         if rewrite {
@@ -5022,7 +5060,7 @@ fn mp4_normalize_child_sizes(buf: &mut [u8], start: usize, end: usize) {
             }
         }
         if mp4_is_container(&kind) {
-            mp4_normalize_child_sizes(buf, p + header, cend);
+            mp4_normalize_child_sizes(buf, p + header, cend, &kind == b"edts");
         }
         // ffmpeg reads the boxes a malformed `edts` swallows while still treating them as
         // children of the track; symphonia looks for them directly under `trak`. Shrink `edts`
@@ -5076,6 +5114,11 @@ fn mp4_normalize_elst_counts(buf: &mut [u8]) {
         match &kind {
             b"moov" | b"trak" | b"edts" => mp4_normalize_elst_counts(body),
             b"elst" if body.len() >= 8 => {
+                // ffmpeg reads any version other than 1 with 32-bit entries; symphonia
+                // rejects unknown versions, so normalize them to 0.
+                if body[0] > 1 {
+                    body[0] = 0;
+                }
                 let entry_size = if body[0] == 1 { 20 } else { 12 };
                 let actual = ((body.len() - 8) / entry_size).min(u32::MAX as usize) as u32;
                 let declared = u32::from_be_bytes(body[4..8].try_into().unwrap());
@@ -11648,6 +11691,39 @@ mod trailing_tag_tests {
                     "{name} {label}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn m4a_size4_and_8_and_odd_elst_versions_decode_like_ffmpeg() {
+        let base = fixture("F1.m4a");
+        let full = read_audio_bytes(base.clone(), "m4a").expect("base m4a");
+        // ffmpeg's flat reader ignores a size-4/8 `elst` (no edit list) but keeps applying a
+        // sibling `elst` when `edts` itself is size 8, parses the trailing `mdia` children as
+        // siblings when `mdia` is size 8, and treats any `elst` version other than 1 as 32-bit.
+        let decode = |shaped: Vec<u8>| read_audio_bytes(shaped, "m4a").expect("decode");
+        for (start, expected) in [(30896usize, full.frames()), (30932, full.frames())] {
+            let mut shaped = base.clone();
+            shaped[start..start + 4].copy_from_slice(&8u32.to_be_bytes());
+            assert_eq!(decode(shaped).frames(), expected, "size 8 at {start}");
+        }
+        // A malformed `elst` drops the edit list; F1 has 71680 decoded frames without it.
+        for size in [4u8, 8] {
+            let shaped = {
+                let mut s = base.clone();
+                s[30904..30908].copy_from_slice(&u32::from(size).to_be_bytes());
+                s
+            };
+            assert_eq!(decode(shaped).frames(), 71680, "elst size {size}");
+        }
+        for version in [2u8, 255] {
+            let mut shaped = base.clone();
+            shaped[30912] = version;
+            assert_eq!(
+                decode(shaped).frames(),
+                full.frames(),
+                "elst version {version}"
+            );
         }
     }
 
