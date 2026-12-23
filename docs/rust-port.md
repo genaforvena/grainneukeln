@@ -930,7 +930,9 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    `jNQXAC9IVRw`, `aqz-KE-bpKQ`, `9bZkp7q19f0`, `kJQP7kiw5Fk`, `RgKAFK5djSk`, `JGwWNGJdvx8`,
    `OPf0YbXqDm0`, `fRh_vgS2dFE`, `09R8_2nJtjg`, `hT_nvWreIhg`, `CevxZvSJLk8` and `pRpeEdMmmQ0` returned
    `LOGIN_REQUIRED: Sign in to confirm you're not a bot` on both clients (`XqZsoesa55w` was UNPLAYABLE on
-   ANDROID_VR and LOGIN_REQUIRED on IOS). No code regression: the current clients still work where
+   ANDROID_VR and LOGIN_REQUIRED on IOS). A 12-23 20:10Z repeat of the same 10-video sample
+   (`spread2.py`: ANDROID_VR + IOS) refused 9 of 10 identically; only `dQw4w9WgXcQ` returned
+   plain-url audio (ANDROID_VR 4, IOS 5). No code regression: the current clients still work where
    YouTube returns streamingData (dQw4w9WgXcQ); practically YouTube now refuses almost every video from
    this host with a bot check, so the 12-22 working `jNQXAC9IVRw` is a host/client-side refusal, not a gk
    bug; the PO token stays out of scope per the 12-08 ruling.
