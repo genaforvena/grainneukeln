@@ -931,14 +931,17 @@ pub fn preflight_record_dir(dir: &Path) -> Result<(), String> {
 /// Pick the take file under `recordings/` for `stamp`: `rec-<stamp>.wav`, then
 /// `rec-<stamp>-2.wav`, `-3`, ... while an earlier take started in the same second is still
 /// there. A take is saved, not silently replaced, when two recordings start in one second.
+/// `symlink_metadata` also sees a broken symlink, so a dangling link at a take name is skipped
+/// rather than written through to its target.
 pub fn unique_take_path(dir: &Path, stamp: &str) -> PathBuf {
+    let taken = |p: &Path| fs::symlink_metadata(p).is_ok();
     let first = dir.join(format!("rec-{stamp}.wav"));
-    if !first.exists() {
+    if !taken(&first) {
         return first;
     }
     (2u32..)
         .map(|n| dir.join(format!("rec-{stamp}-{n}.wav")))
-        .find(|p| !p.exists())
+        .find(|p| !taken(p))
         .unwrap_or(first)
 }
 
@@ -1845,6 +1848,31 @@ mod tests {
         assert_eq!(third, dir.join("rec-20261223-012149-3.wav"));
         assert_eq!(fs::read(&first).unwrap(), b"first take");
         assert_eq!(fs::read(&second).unwrap(), b"second take");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_occupied_take_name_is_skipped_even_as_a_folder_or_dangling_link() {
+        let dir = temp_dir("take-names-occupied");
+        let first = dir.join("rec-20261223-012149.wav");
+        fs::create_dir(&first).unwrap();
+        assert_eq!(
+            unique_take_path(&dir, "20261223-012149"),
+            dir.join("rec-20261223-012149-2.wav")
+        );
+        #[cfg(unix)]
+        {
+            let target = dir.join("outside.wav");
+            std::os::unix::fs::symlink(&target, dir.join("rec-20261223-012149-2.wav")).unwrap();
+            assert_eq!(
+                unique_take_path(&dir, "20261223-012149"),
+                dir.join("rec-20261223-012149-3.wav")
+            );
+            assert!(
+                !target.exists(),
+                "the dangling link's target must not be chosen"
+            );
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
