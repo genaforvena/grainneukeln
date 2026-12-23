@@ -4067,8 +4067,7 @@ fn ogg_normalize_opus_tags(data: &[u8]) -> Option<Vec<u8>> {
             if orig_flags & 0x04 != 0 && Some(pi) == last_serial_page {
                 if let Some((s, e)) = prev_serial_out {
                     out[s + 5] |= 0x04;
-                    let crc = ogg_crc32(&out[s..e]);
-                    out[s + 22..s + 26].copy_from_slice(&crc.to_le_bytes());
+                    ogg_set_crc(&mut out[s..e]);
                 }
             }
             continue;
@@ -12331,6 +12330,26 @@ mod trailing_tag_tests {
         let mut after_eos = data.clone();
         after_eos.extend_from_slice(&rebuild_page(&tags_page[..27], 0, 3, tags_segs, tags_body));
         let got = read_audio_bytes(after_eos, "ogg").expect("tags page after EOS");
+        assert_eq!(got.samples, base.samples);
+        // A dropped duplicate tags page that is the stream's last page and carries EOS hands
+        // the flag to the previous output page; that page's CRC must cover the new header.
+        let audio_seq = u32::from_le_bytes(audio_header[18..22].try_into().unwrap());
+        let mut eos_carry = data[..audio_start].to_vec();
+        eos_carry.extend_from_slice(&rebuild_page(
+            audio_header,
+            audio_header[5] & !0x04,
+            audio_seq,
+            audio_segs,
+            audio_body,
+        ));
+        eos_carry.extend_from_slice(&rebuild_page(
+            &tags_page[..27],
+            0x04,
+            audio_seq + 1,
+            tags_segs,
+            tags_body,
+        ));
+        let got = read_audio_bytes(eos_carry, "ogg").expect("EOS-carry duplicate tags page");
         assert_eq!(got.samples, base.samples);
     }
 

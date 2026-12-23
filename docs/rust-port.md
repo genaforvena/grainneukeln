@@ -581,10 +581,14 @@ tolerances and version pins in them still hold.
   the comment header (logging a decoder error and keeping the rest), whether it is a separate
   page, repeated pages, appended to the audio page or after the EOS page; gk drops such packets
   in `ogg_normalize_opus_tags` before symphonia decodes, renumbering later pages of the stream
+  and handing a dropped last page's EOS flag to the previous output page with its CRC recomputed
   (`ogg_duplicate_opus_tags_packets_are_dropped_like_ffmpeg`, probe
-  `/var/tmp/gkwavprobe/ogg_dup_probe.py`; ffmpeg's CLI aborts with a decode-error-rate error
-  when the bad packet shares a page with the first audio packets before any frame decoded,
-  which gk does not model as gk has no error-rate cutoff).
+  `/var/tmp/gkwavprobe/ogg_dup_probe.py`; oracle review #3000/#3001 found and fixed the EOS
+  carry CRC). Caveat: a duplicate `OpusTags` packet placed mid-page on the stream's EOS page
+  makes ffmpeg's CLI stop output at the bad packet while gk keeps decoding the rest; on a
+  non-EOS page or appended at page end ffmpeg logs the error and keeps all audio, and ffmpeg's
+  CLI aborts with a decode-error-rate error when the bad packet shares a page with the first
+  audio packets before any frame decoded, which gk does not model (gk has no error-rate cutoff).
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `
