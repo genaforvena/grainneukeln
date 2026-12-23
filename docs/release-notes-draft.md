@@ -1340,15 +1340,20 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## What does not work yet
 
-- **YouTube download** stopped working from this host on 2026-12-23 (18:29Z, debug gk from 153a11b):
+- **YouTube download is refused per video** (2026-12-23 18:29Z, debug gk from 153a11b):
   `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 2 in 4.9 s with
   `LOGIN_REQUIRED: Sign in to confirm you're not a bot` from ANDROID, IOS and ANDROID_VR. A direct
-  innertube probe from the same host got the same answer from WEB and ANDROID_TESTSUITE, MWEB once
-  answered OK with 12 ciphered audio formats (no plain url), and an immediate repeat returned no
-  streamingData; TVHTML5_SIMPLY_EMBEDDED_PLAYER answered 403. It may be this host's IP being flagged or
-  YouTube now requiring a PO token/deciphered signature; re-test on another IP before calling it a
-  code regression; the PO token stays out of scope per the 12-08 ruling. Before that it worked on a
-  live re-test of 2026-12-22 (00:49Z, release gk from 07274fb):
+  innertube probe from this host got the same answer for that video from every client tried (ANDROID
+  and IOS old and new versions, ANDROID_VR, VISIONOS, IOS_PRODUCER, WEB, MWEB, TVHTML5,
+  ANDROID_TESTSUITE, ANDROID_MUSIC, ANDROID_CREATOR), the watch page's own player response also says
+  LOGIN_REQUIRED, and yt-dlp 2026.12.12 fails on it the same way, so that video returns no
+  streamingData for any client today. It is not host-wide: the same probe and release gk on
+  `dQw4w9WgXcQ` got plain-url audio from the existing ANDROID/IOS/ANDROID_VR clients and downloaded
+  the 3433755-byte webm (the stream was throttled to ~108 s for 3.4 MB); release gk rendered it
+  locally (`-e 'grid 1'`: 408 grains, 10242432 frames at 48 kHz). No code regression; `jNQXAC9IVRw`
+  joins the per-video refusals like the two 403 videos below and should be re-tested later; the PO
+  token stays out of scope per the 12-08 ruling. Earlier, on a live re-test of 2026-12-22 (00:49Z,
+  release gk from 07274fb):
   `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 13.5 s and writes both
   `out.wav` (843412 frames at 44.1 kHz, 3373692 bytes, sha256 `92262f15…`) and `out.mp3` (767999 bytes,
   sha256 `f13ad01e…`), the same bytes as 2026-12-21 (14:41Z, release gk at 6433e0b, 14 s; 09:28Z), 2026-12-20

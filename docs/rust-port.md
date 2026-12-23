@@ -908,15 +908,22 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    command exited 0 in 13.2 s with the same bytes (both sha256 equal).
    12-23 18:29Z live re-test (debug gk from 153a11b): `jNQXAC9IVRw` now exits 2 in 4.9 s with
    `ANDROID: YouTube says LOGIN_REQUIRED: Sign in to confirm you're not a bot; IOS: …; ANDROID_VR: …`
-   on all three clients. A direct innertube probe from the same host (2026-12-23, `/var/tmp/gkwavprobe`)
-   got the same `LOGIN_REQUIRED` from ANDROID, IOS, ANDROID_VR, WEB and ANDROID_TESTSUITE; MWEB answered OK
-   once with 12 audio formats, none carrying a plain `url` (signature cipher), and an immediate repeat
-   returned no `streamingData`; WEB_EMBEDDED_PLAYER answered `ERROR: This video is unavailable`;
-   TVHTML5_SIMPLY_EMBEDDED_PLAYER answered HTTP 403. So on this host every tried client is refused today:
-   either the host IP is flagged or YouTube now wants a PO token/deciphered signature for all of them.
-   Not fixed: pure-Rust `sig`/`n` deciphering needs a JS engine or a port of the player's function, and
-   the PO token is out of scope per the 12-08 ruling; re-test on another IP before treating this as a
-   code regression.
+   on all three clients. A direct innertube probe from the same host (2026-12-23, `/var/tmp/gkwavprobe/yt`)
+   got the same `LOGIN_REQUIRED` for that video from ANDROID (20.10.38 and 21.05.33), IOS (20.10.4 and
+   21.26.4), ANDROID_VR, VISIONOS, IOS_PRODUCER, WEB, MWEB (four further tries), TVHTML5,
+   ANDROID_TESTSUITE, ANDROID_MUSIC and ANDROID_CREATOR; the watch page's own `ytInitialPlayerResponse`
+   also says LOGIN_REQUIRED; WEB_EMBEDDED_PLAYER says unavailable and TVHTML5_SIMPLY_EMBEDDED_PLAYER
+   returns 403. On the 18:22 probe MWEB answered OK once with 12 audio formats, none carrying a plain
+   `url` (signature cipher), then returned `LOGIN_REQUIRED` on every repeat. yt-dlp 2026.12.12 fails on
+   `jNQXAC9IVRw` with the same bot check. So this video itself is refused today (no `streamingData` at
+   all; not a cipher problem). It is not host-wide: the same probe against `dQw4w9WgXcQ` on 12-23 18:38Z
+   got status OK with plain-url audio from the three `PLAYER_CLIENTS` (ANDROID 6, IOS 5, ANDROID_VR 4
+   audio formats; range GET 206), and VISIONOS and IOS_PRODUCER also answered OK there. Release gk
+   downloaded that 3433755-byte webm (the ANDROID stream throttled to ~108 s for 3.4 MB) and rendered it
+   locally (`-e 'grid 1'`: 408 grains, 10242432 frames at 48 kHz, 12 s). No code regression: the current
+   clients still work on videos YouTube does not require sign-in for; `jNQXAC9IVRw` and the two 403
+   videos remain refused. More videos will tell whether the refusals are spreading; the PO token stays
+   out of scope per the 12-08 ruling.
    The earlier 12-17/12-19 commands wrote `pick 1`, which is not a valid pick form and is dropped with a note;
    `grid 1` alone gives the same bytes. A bare 11-character id is search text (as in the
    reference): `jNQXAC9IVRw` searched and downloaded hit #1, an unrelated 19 s video, so always pass the full URL.
