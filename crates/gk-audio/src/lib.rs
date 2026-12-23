@@ -4233,14 +4233,23 @@ fn flac_frames_last_end(data: &[u8], mut p: usize) -> Option<usize> {
         }
         let mut crc = 0u16;
         let mut end = None;
+        let mut last_zero = None;
         for (j, &b) in data[p..].iter().enumerate() {
             crc = flac_crc16(crc, b);
             if crc == 0 && j >= 6 {
-                end = Some(p + j + 1);
-                break;
+                let e = p + j + 1;
+                // A CRC-16 hits zero about once per 64 KiB of payload; only a boundary
+                // followed by another valid frame header or the end of the stream is the
+                // frame end. Otherwise keep scanning and remember the last candidate for a
+                // final frame followed by trailing junk.
+                if e == data.len() || flac_frame_header_len(data, e).is_some() {
+                    end = Some(e);
+                    break;
+                }
+                last_zero = Some(e);
             }
         }
-        match end {
+        match end.or(last_zero) {
             Some(e) => {
                 best = Some(e);
                 p = e;
@@ -10736,6 +10745,78 @@ mod trailing_tag_tests {
             );
             assert_eq!(got.samples, full.samples, "{name}");
         }
+    }
+
+    #[test]
+    fn flac_frame_walk_ignores_early_crc16_zero_in_payload() {
+        fn crc8(bytes: &[u8]) -> u8 {
+            let mut crc = 0u8;
+            for &b in bytes {
+                crc ^= b;
+                for _ in 0..8 {
+                    crc = if crc & 0x80 != 0 {
+                        (crc << 1) ^ 0x07
+                    } else {
+                        crc << 1
+                    };
+                }
+            }
+            crc
+        }
+        // 16-sample mono 16-bit fixed-blocksize VERBATIM frame at 44100 Hz (blocksize code 6,
+        // sample-rate code 9 in the header, 16 as the extra blocksize byte).
+        fn frame(number: u8, samples: &[i16; 16]) -> Vec<u8> {
+            let mut f = vec![0xFF, 0xF8, 0x69, 0x08, number, 15];
+            f.push(crc8(&f));
+            f.push(0x02);
+            for &s in samples {
+                f.extend_from_slice(&s.to_be_bytes());
+            }
+            let mut crc = 0u16;
+            for &b in &f {
+                crc = flac_crc16(crc, b);
+            }
+            f.extend_from_slice(&crc.to_be_bytes());
+            f
+        }
+        // The CRC-16 hits zero about once per 64 KiB of payload. Find a first sample value whose
+        // frame reaches zero before its footer; the walker must keep scanning to the real end.
+        let mut samples = [0i16; 16];
+        let mut early = None;
+        for v in 0u16..=u16::MAX {
+            samples[0] = v as i16;
+            let f = frame(0, &samples);
+            let mut crc = 0u16;
+            for (j, &b) in f.iter().enumerate() {
+                crc = flac_crc16(crc, b);
+                if crc == 0 && j >= 6 && j + 1 < f.len() - 1 {
+                    early = Some((v as i16, j + 1));
+                    break;
+                }
+            }
+            if early.is_some() {
+                break;
+            }
+        }
+        let (first_sample, early_end) = early.expect("no early CRC-16 zero found");
+        samples[0] = first_sample;
+        let f1 = frame(0, &samples);
+        assert!(flac_frame_header_len(&f1, early_end).is_none());
+        let f2 = frame(1, &[100; 16]);
+        let raw = [f1.as_slice(), f2.as_slice()].concat();
+        assert_eq!(flac_frames_last_end(&raw, 0), Some(raw.len()));
+        let got = read_flac_bytes(&raw).expect("raw frames with an early CRC zero");
+        assert_eq!(
+            (got.frames(), got.channels, got.sample_rate),
+            (32, 1, 44100)
+        );
+        // Trailing junk after the last frame still leaves both frames intact.
+        let raw_len = raw.len();
+        let mut junked = raw;
+        junked.extend_from_slice(b"junk");
+        assert_eq!(flac_frames_last_end(&junked, 0), Some(raw_len));
+        let got = read_flac_bytes(&junked).expect("raw frames plus trailing junk");
+        assert_eq!(got.frames(), 32);
     }
 
     #[test]

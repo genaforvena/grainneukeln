@@ -507,7 +507,12 @@ tolerances and version pins in them still hold.
   frames in a synthetic STREAMINFO from the header's rate, channels and sample size, so raw FLAC
   frames decode like ffmpeg including trailing junk and a cut trailing frame
   (`flac_raw_frames_without_a_magic_decode_like_ffmpeg`,
-  `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, porter 2026-12-22). A file
+  `flac_raw_frames_ignore_trailing_junk_and_truncation_like_ffmpeg`, porter 2026-12-22). A
+  CRC-16 hits zero about once per 64 KiB of frame payload; `flac_frames_last_end` only accepts a
+  zero as a frame boundary when the next bytes start a valid frame header or end the stream, so
+  a valid encoder stream (e.g. ffmpeg's 4608-sample frames) no longer trims at an early zero and
+  loses the rest of the audio (`flac_frame_walk_ignores_early_crc16_zero_in_payload`, porter
+  2026-12-23). A file
   cut inside its first frame has no complete FLAC frame: ffmpeg starts a frame and fails (exit 69)
   only when at least 10 bytes after the metadata (or, raw, at the first frame) parse as a frame
   header, e.g. 300 bytes; gk refuses that as unreadable instead of decoding it as a valid empty
@@ -521,7 +526,12 @@ tolerances and version pins in them still hold.
   step bytes 0x70 0x2f = 12144) keeps the first block's single sample as ffmpeg does; a bad first
   block decodes nothing and is refused (`ima_invalid_step_index_keeps_earlier_blocks_like_ffmpeg`,
   porter 2026-12-22).
-  Known open differences on malformed input: on a corrupt byte
+  Known open differences on malformed input: probe `flacprobe.py` (2026-12-23) shows ffmpeg
+  rejects or limits FLAC whose STREAMINFO sample size disagrees with the frame header (1/4/12/20/24/32
+  bits), declares blocksize 0 or min > max (ffmpeg caps frames at max), carries a second
+  STREAMINFO block, or has a metadata block with no last flag or a size past EOF, while gk
+  decodes the frame audio anyway; mismatched rate and channels already match ffmpeg (both use
+  the frame header). On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `
   or between `fmt ` and `data` omits its RIFF pad byte is rejected by gk and ffmpeg 6.1.1
