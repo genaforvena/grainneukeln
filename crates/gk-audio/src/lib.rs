@@ -5637,10 +5637,14 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                 }
                 if found_segment {
                     let content = (q - body) as u64;
-                    if let Some(enc) = ebml_size_bytes(content, size_len) {
-                        data[pos + id_len..body].copy_from_slice(&enc);
-                    } else if let Some(enc) = ebml_size_bytes(content, size_len + 1) {
-                        data.splice(pos + id_len..body, enc);
+                    if let Some((len, enc)) = (size_len..=8)
+                        .find_map(|len| ebml_size_bytes(content, len).map(|enc| (len, enc)))
+                    {
+                        if len == size_len {
+                            data[pos + id_len..body].copy_from_slice(&enc);
+                        } else {
+                            data.splice(pos + id_len..body, enc);
+                        }
                     }
                 }
             }
@@ -12260,6 +12264,26 @@ mod trailing_tag_tests {
         let mut data = base.clone();
         data[4] = 0xff;
         let got = read_audio_bytes(data, "webm").expect("unknown-size EBML header");
+        assert_eq!(got.frames(), full.frames());
+        assert_eq!(got.samples, full.samples);
+    }
+
+    #[test]
+    fn webm_unknown_size_ebml_header_grows_size_past_two_bytes() {
+        let base = fixture("F1.webm");
+        let full = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        let seg = base
+            .windows(4)
+            .position(|w| w == [0x18, 0x53, 0x80, 0x67])
+            .expect("segment id");
+        // A 20000-byte Void between the EBML header children and the Segment makes the
+        // rewritten header size exceed the 2-byte VINT limit (16382), so it needs 3 bytes.
+        let mut data = base[..seg].to_vec();
+        data.extend_from_slice(&[0xec, 0x20, 0x4e, 0x20]);
+        data.extend(std::iter::repeat_n(0u8, 20_000));
+        data.extend_from_slice(&base[seg..]);
+        data[4] = 0xff;
+        let got = read_audio_bytes(data, "webm").expect("wide unknown-size EBML header");
         assert_eq!(got.frames(), full.frames());
         assert_eq!(got.samples, full.samples);
     }
