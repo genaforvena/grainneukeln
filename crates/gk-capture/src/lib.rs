@@ -369,7 +369,9 @@ pub fn measure_wav(bytes: &[u8]) -> Result<Measurement, CaptureError> {
                 too_short: duration < MIN_USEFUL_SECONDS,
             });
         }
-        if csize == 0 || csize > bytes.len() {
+        // A bogus chunk size would walk off the file; stop rather than loop. A zero-size unknown
+        // chunk (an empty JUNK or LIST) is legal and advances by its 8-byte header.
+        if csize > bytes.len() {
             break;
         }
         pos += 8 + csize + (csize & 1);
@@ -740,6 +742,20 @@ mod tests {
     }
 
     #[test]
+    fn measure_skips_a_zero_length_unknown_chunk_before_fmt() {
+        // A legal empty JUNK/LIST chunk is 8 header bytes; it must not stop the chunk walk before fmt.
+        let base = wav(8000, 1, &[1000i16; 100], 0);
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&base[..12]);
+        bytes.extend_from_slice(b"JUNK");
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&base[12..]);
+        let m = measure_wav(&bytes).unwrap();
+        assert_eq!((m.frames, m.rate, m.channels), (100, 8000, 1));
+        assert_eq!((m.rms, m.peak), (1000, 1000));
+    }
+
+    #[test]
     fn measure_marks_silence_and_short_takes() {
         let quiet = vec![2i16; 44100];
         let m = measure_wav(&wav(44100, 1, &quiet, 0)).unwrap();
@@ -839,8 +855,9 @@ pub fn repair_wav_header(bytes: &mut [u8]) -> bool {
             }
             return false;
         }
-        // A bogus chunk size would walk off the file; stop rather than loop.
-        if csize == 0 || csize > size {
+        // A bogus chunk size would walk off the file; stop rather than loop. A zero-size unknown
+        // chunk is legal and advances by its 8-byte header.
+        if csize > size {
             break;
         }
         pos += 8 + csize + (csize & 1);
@@ -1001,15 +1018,22 @@ impl Take {
                 format!(" — {last}")
             } else if let Some(code) = exit_status.and_then(|s| s.code()).filter(|c| *c != 0) {
                 format!(" (exited with status {code}, and said nothing)")
-            } else {
+            } else if bytes.is_empty() {
                 " (and said nothing)".to_string()
+            } else {
+                String::new()
             };
-            return Err(CaptureError(format!(
-                "{} wrote no audio to {}{}",
-                self.backend,
-                self.path.display(),
-                tail
-            )));
+            let wrote = if bytes.is_empty() {
+                format!("{} wrote no audio to {}", self.backend, self.path.display())
+            } else {
+                format!(
+                    "{} wrote only {} bytes to {} (too short for a WAV header)",
+                    self.backend,
+                    bytes.len(),
+                    self.path.display()
+                )
+            };
+            return Err(CaptureError(format!("{wrote}{tail}")));
         }
         if repair_wav_header(&mut bytes) {
             std::fs::write(&self.path, &bytes).map_err(|e| {
@@ -1744,6 +1768,21 @@ mod stub_take_tests {
             out.exists(),
             "the bad file is kept and named, not silently deleted"
         );
+    }
+
+    #[test]
+    fn record_take_names_a_partial_take_shorter_than_a_wav_header() {
+        let dir = stub_dir("short");
+        let out = dir.path().join("short.wav");
+        let argv = sh("printf '%040d' 0 > \"$0\"", &[out.to_str().unwrap()]);
+        let err = record_take("stub", &argv, out.clone(), 0.1, 16000, 1, &NEVER).unwrap_err();
+        let shown = out.to_string_lossy().into_owned();
+        assert!(
+            err.0.contains("wrote only 40 bytes to") && err.0.contains(&shown),
+            "{}",
+            err.0
+        );
+        assert!(err.0.contains("too short for a WAV header"), "{}", err.0);
     }
 
     #[test]
