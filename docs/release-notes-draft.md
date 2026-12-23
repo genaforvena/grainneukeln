@@ -1340,20 +1340,25 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## What does not work yet
 
-- **YouTube download is refused per video** (2026-12-23 18:29Z, debug gk from 153a11b):
+- **YouTube download is refused by a bot check for almost every video from this host** (2026-12-23
+  18:29Z, debug gk from 153a11b):
   `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 2 in 4.9 s with
   `LOGIN_REQUIRED: Sign in to confirm you're not a bot` from ANDROID, IOS and ANDROID_VR. A direct
   innertube probe from this host got the same answer for that video from every client tried (ANDROID
   and IOS old and new versions, ANDROID_VR, VISIONOS, IOS_PRODUCER, WEB, MWEB, TVHTML5,
   ANDROID_TESTSUITE, ANDROID_MUSIC, ANDROID_CREATOR), the watch page's own player response also says
   LOGIN_REQUIRED, and yt-dlp 2026.12.12 fails on it the same way, so that video returns no
-  streamingData for any client today. It is not host-wide: the same probe and release gk on
+  streamingData for any client today. Not literally host-wide: the same probe and release gk on
   `dQw4w9WgXcQ` got plain-url audio from the existing ANDROID/IOS/ANDROID_VR clients and downloaded
   the 3433755-byte webm (the stream was throttled to ~108 s for 3.4 MB); release gk rendered it
-  locally (`-e 'grid 1'`: 408 grains, 10242432 frames at 48 kHz). No code regression; `jNQXAC9IVRw`
-  joins the per-video refusals like the two 403 videos below and should be re-tested later; the PO
-  token stays out of scope per the 12-08 ruling. Earlier, on a live re-test of 2026-12-22 (00:49Z,
-  release gk from 07274fb):
+  locally (`-e 'grid 1'`: 408 grains, 10242432 frames at 48 kHz). A 12-23 18:58Z sample of 14 public
+  videos (ANDROID_VR 1.65.10 and IOS 20.10.4, fresh watch-page visitor data each) refused 13 of 14:
+  only `dQw4w9WgXcQ` played; `jNQXAC9IVRw`, `aqz-KE-bpKQ`, `9bZkp7q19f0`, `kJQP7kiw5Fk`,
+  `RgKAFK5djSk`, `JGwWNGJdvx8`, `OPf0YbXqDm0`, `fRh_vgS2dFE`, `09R8_2nJtjg`, `hT_nvWreIhg`,
+  `CevxZvSJLk8` and `pRpeEdMmmQ0` got `LOGIN_REQUIRED` on both clients (`XqZsoesa55w`: UNPLAYABLE on
+  ANDROID_VR, LOGIN_REQUIRED on IOS). No code regression; practically YouTube now refuses almost every
+  video from this host with a bot check, and the PO token stays out of scope per the 12-08 ruling.
+  Earlier, on a live re-test of 2026-12-22 (00:49Z, release gk from 07274fb):
   `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 13.5 s and writes both
   `out.wav` (843412 frames at 44.1 kHz, 3373692 bytes, sha256 `92262f15…`) and `out.mp3` (767999 bytes,
   sha256 `f13ad01e…`), the same bytes as 2026-12-21 (14:41Z, release gk at 6433e0b, 14 s; 09:28Z), 2026-12-20

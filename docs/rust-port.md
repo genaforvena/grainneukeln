@@ -916,14 +916,20 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    returns 403. On the 18:22 probe MWEB answered OK once with 12 audio formats, none carrying a plain
    `url` (signature cipher), then returned `LOGIN_REQUIRED` on every repeat. yt-dlp 2026.12.12 fails on
    `jNQXAC9IVRw` with the same bot check. So this video itself is refused today (no `streamingData` at
-   all; not a cipher problem). It is not host-wide: the same probe against `dQw4w9WgXcQ` on 12-23 18:38Z
-   got status OK with plain-url audio from the three `PLAYER_CLIENTS` (ANDROID 6, IOS 5, ANDROID_VR 4
-   audio formats; range GET 206), and VISIONOS and IOS_PRODUCER also answered OK there. Release gk
-   downloaded that 3433755-byte webm (the ANDROID stream throttled to ~108 s for 3.4 MB) and rendered it
-   locally (`-e 'grid 1'`: 408 grains, 10242432 frames at 48 kHz, 12 s). No code regression: the current
-   clients still work on videos YouTube does not require sign-in for; `jNQXAC9IVRw` and the two 403
-   videos remain refused. More videos will tell whether the refusals are spreading; the PO token stays
-   out of scope per the 12-08 ruling.
+   all; not a cipher problem). Not literally host-wide, but refusals are widespread: the `dQw4w9WgXcQ`
+   probe on 12-23 18:38Z got status OK with plain-url audio from the three `PLAYER_CLIENTS` (ANDROID 6,
+   IOS 5, ANDROID_VR 4 audio formats; range GET 206), VISIONOS and IOS_PRODUCER also answered OK there,
+   and release gk downloaded its 3433755-byte webm (throttled to ~108 s for 3.4 MB) and rendered it
+   locally (`-e 'grid 1'`: 408 grains, 10242432 frames at 48 kHz, 12 s). But a 12-23 18:58Z sample of 14
+   public videos with ANDROID_VR 1.65.10 and IOS 20.10.4, each with its own watch-page `visitorData`
+   (`/var/tmp/gkwavprobe/yt/spread.py`, `spread2.py`), refused 13 of 14: only `dQw4w9WgXcQ` played;
+   `jNQXAC9IVRw`, `aqz-KE-bpKQ`, `9bZkp7q19f0`, `kJQP7kiw5Fk`, `RgKAFK5djSk`, `JGwWNGJdvx8`,
+   `OPf0YbXqDm0`, `fRh_vgS2dFE`, `09R8_2nJtjg`, `hT_nvWreIhg`, `CevxZvSJLk8` and `pRpeEdMmmQ0` returned
+   `LOGIN_REQUIRED: Sign in to confirm you're not a bot` on both clients (`XqZsoesa55w` was UNPLAYABLE on
+   ANDROID_VR and LOGIN_REQUIRED on IOS). No code regression: the current clients still work where
+   YouTube returns streamingData (dQw4w9WgXcQ); practically YouTube now refuses almost every video from
+   this host with a bot check, so the 12-22 working `jNQXAC9IVRw` is a host/client-side refusal, not a gk
+   bug; the PO token stays out of scope per the 12-08 ruling.
    The earlier 12-17/12-19 commands wrote `pick 1`, which is not a valid pick form and is dropped with a note;
    `grid 1` alone gives the same bytes. A bare 11-character id is search text (as in the
    reference): `jNQXAC9IVRw` searched and downloaded hit #1, an unrelated 19 s video, so always pass the full URL.
