@@ -3844,6 +3844,9 @@ pub fn read_flac(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
 /// frame's fragment into trailing bytes, fails its CRC, and reports an unexpected end of file.
 fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
     let tagged = flac_strip_trailing_tags(&data);
+    if let Some(err) = flac_metadata_error(&data[..tagged]) {
+        return Err(err);
+    }
     if let Some(metadata_end) = flac_metadata_end(&data[..tagged]) {
         if metadata_end == tagged {
             // Metadata with no bytes after it: ffmpeg decodes zero samples whatever
@@ -3900,6 +3903,47 @@ fn flac_streaminfo(data: &[u8]) -> Option<(u32, u16, u64)> {
     let channels = (((packed >> 41) & 0x7) + 1) as u16;
     let total_samples = packed & 0xF_FFFF_FFFF;
     (sample_rate > 0 && channels > 0).then_some((sample_rate, channels, total_samples))
+}
+
+/// Metadata shapes ffmpeg 6.1.1 refuses at open: a second STREAMINFO block (the FLAC format
+/// allows only one, as the first block) and a STREAMINFO whose max_blocksize is zero. The raw
+/// frame fallback must not decode frames from such a file: ffmpeg opens none of them.
+fn flac_metadata_error(data: &[u8]) -> Option<AudioError> {
+    let base = skip_id3v2(data);
+    let marker = base + data[base..].windows(4).position(|w| w == b"fLaC")?;
+    let mut p = marker + 4;
+    let mut saw_streaminfo = false;
+    loop {
+        if p + 4 > data.len() {
+            return None;
+        }
+        let last = data[p] & 0x80 != 0;
+        let len =
+            ((data[p + 1] as usize) << 16) | ((data[p + 2] as usize) << 8) | data[p + 3] as usize;
+        let body = p + 4;
+        if data[p] & 0x7f == 0 {
+            if saw_streaminfo {
+                return Some(AudioError::Decode(
+                    "not a readable .flac file: it has a second STREAMINFO metadata block (FLAC allows only one); ffmpeg refuses it"
+                        .to_string(),
+                ));
+            }
+            saw_streaminfo = true;
+            if len >= 34 && body + 4 <= data.len() {
+                let max_blocksize = u16::from_be_bytes([data[body + 2], data[body + 3]]);
+                if max_blocksize == 0 {
+                    return Some(AudioError::Decode(
+                        "not a readable .flac file: STREAMINFO declares max_blocksize 0; ffmpeg refuses it"
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+        p = body.checked_add(len)?;
+        if p > data.len() || last {
+            return None;
+        }
+    }
 }
 
 fn decode_flac_standard(data: &[u8]) -> Result<Audio, AudioError> {
@@ -10745,6 +10789,32 @@ mod trailing_tag_tests {
             );
             assert_eq!(got.samples, full.samples, "{name}");
         }
+    }
+
+    #[test]
+    fn flac_second_streaminfo_and_zero_max_blocksize_are_refused_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        // base layout: STREAMINFO (4..42), comment (42..92), padding (92.. first frame 8288).
+        let first = flac_first_frame(&base);
+        assert_eq!(first, 8288);
+        // Valid baseline still decodes.
+        let full = read_flac_bytes(&base).expect("base");
+        assert_eq!(full.frames(), 70560);
+        // A second STREAMINFO block (last) after the original metadata: ffmpeg refuses the file
+        // at open instead of decoding the frames after it.
+        let mut extra = Vec::new();
+        extra.extend_from_slice(b"fLaC");
+        extra.extend_from_slice(&base[4..92]);
+        extra.extend_from_slice(&[0x80, 0x00, 0x00, 34]);
+        extra.extend_from_slice(&base[8..42]);
+        extra.extend_from_slice(&base[first..]);
+        let err = read_flac_bytes(&extra).expect_err("second STREAMINFO decoded as audio");
+        assert!(err.plain().contains("second STREAMINFO"), "{err}");
+        // STREAMINFO max_blocksize = 0: ffmpeg refuses the decoder at open.
+        let mut zero_max = base.clone();
+        zero_max[10..12].copy_from_slice(&0u16.to_be_bytes());
+        let err = read_flac_bytes(&zero_max).expect_err("zero max_blocksize decoded as audio");
+        assert!(err.plain().contains("max_blocksize 0"), "{err}");
     }
 
     #[test]
