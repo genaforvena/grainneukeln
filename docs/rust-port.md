@@ -497,7 +497,13 @@ tolerances and version pins in them still hold.
   `wc -c` reports 0 bytes and the pipeline's exit status 0, masking ffmpeg's failure);
   `mp4_trim_truncated_moov` trims a cut final `moov` to its last complete child box and trims
   an incomplete container child (`trak`, `mdia`, `minf`, `stbl`, `edts`, `dinf`) the same way,
-  so a cut inside `trak`'s trailing box keeps the track metadata and audio; `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
+  so a cut inside `trak`'s trailing box keeps the track metadata and audio, and rewrites a
+  top-level box whose size field is 0 (ISO BMFF "runs to EOF") to its remaining length, so a
+  final size-0 `moov` decodes like ffmpeg
+  (`m4a_top_level_size_zero_extends_to_eof_like_ffmpeg`, porter 2026-12-23). Malformed M4A box
+  shapes probed against ffmpeg 6.1.1 on 2026-12-23 (`/var/tmp/gkwavprobe/m4aprobe.py`) still
+  differ for nested size-0 boxes inside a container (`edts`/`mdia`/`trak`/`elst`) and `elst`
+  version bytes other than 0/1 (ffmpeg accepts them, symphonia rejects); `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
   which ffmpeg decodes as a full frame (one frame more than symphonia's demuxer would emit);
   `webm_normalize_segment` drops a SeekHead index and trims a cut trailing Cluster to its
   complete blocks (and ignores bytes after a known Segment) so symphonia's EBML iterator

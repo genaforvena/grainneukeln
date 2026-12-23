@@ -4860,7 +4860,15 @@ fn mp4_trim_truncated_moov(buf: &mut Vec<u8>) {
                 let n = u64::from_be_bytes(buf[pos + 8..pos + 16].try_into().unwrap());
                 (16usize, n)
             }
-            0 => (8usize, (buf.len() - pos) as u64),
+            0 => {
+                // ISO BMFF: size 0 means the box runs to the end of the file (ffmpeg accepts
+                // a final `moov` written this way; symphonia rejects the size as EOF).
+                let remaining = buf.len() - pos;
+                if remaining <= u32::MAX as usize {
+                    buf[pos..pos + 4].copy_from_slice(&(remaining as u32).to_be_bytes());
+                }
+                (8usize, remaining as u64)
+            }
             n => (8usize, n as u64),
         };
         if size < header as u64 {
@@ -11501,6 +11509,26 @@ mod trailing_tag_tests {
                 "cut {cut}"
             );
         }
+    }
+
+    #[test]
+    fn m4a_top_level_size_zero_extends_to_eof_like_ffmpeg() {
+        let base = fixture("F1.m4a");
+        let full = read_audio_bytes(base.clone(), "m4a").expect("base m4a");
+        // F1.m4a ends with moov at byte 30680. A box size of 0 runs to EOF (ISO BMFF), which
+        // ffmpeg accepts; symphonia refuses the declared size without rewriting it.
+        let mut zero_moov = base.clone();
+        assert_eq!(&zero_moov[30684..30688], b"moov");
+        zero_moov[30680..30684].copy_from_slice(&0u32.to_be_bytes());
+        let got = read_audio_bytes(zero_moov, "m4a").expect("zero-size moov");
+        assert_eq!(got.frames(), full.frames());
+        assert_eq!(got.samples, full.samples);
+        // A zero-size mdat before moov runs through the rest of the file, so moov is lost:
+        // ffmpeg fails the same way.
+        let mdat = base.windows(4).position(|w| w == b"mdat").expect("mdat") - 4;
+        let mut zero_mdat = base.clone();
+        zero_mdat[mdat..mdat + 4].copy_from_slice(&0u32.to_be_bytes());
+        assert!(read_audio_bytes(zero_mdat, "m4a").is_err());
     }
 
     #[test]
