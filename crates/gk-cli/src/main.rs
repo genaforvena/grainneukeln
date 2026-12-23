@@ -928,7 +928,7 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
         return Err(ExitCode::from(1));
     }
     let stamp = gk_cli::lang::player::stamp(SystemTime::now());
-    let path = rec_dir.join(format!("rec-{stamp}.wav"));
+    let path = gk_cli::lang::unique_take_path(&rec_dir, &stamp);
     println!("● Recording {secs}s… (ctrl-c to abort)");
     let (rate, channels) = (44100, 1);
     let plan = gk_capture::plan_take(

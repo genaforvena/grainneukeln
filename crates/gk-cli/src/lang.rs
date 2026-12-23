@@ -928,6 +928,20 @@ pub fn preflight_record_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Pick the take file under `recordings/` for `stamp`: `rec-<stamp>.wav`, then
+/// `rec-<stamp>-2.wav`, `-3`, ... while an earlier take started in the same second is still
+/// there. A take is saved, not silently replaced, when two recordings start in one second.
+pub fn unique_take_path(dir: &Path, stamp: &str) -> PathBuf {
+    let first = dir.join(format!("rec-{stamp}.wav"));
+    if !first.exists() {
+        return first;
+    }
+    (2u32..)
+        .map(|n| dir.join(format!("rec-{stamp}-{n}.wav")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
+}
+
 /// Refuse an OUT written with a trailing folder separator that names an existing file
 /// (`victim.wav/`). `output_paths` trims the separator for a missing folder name, so without
 /// this check the trimmed name would replace the existing file instead of refusing like any
@@ -1816,6 +1830,22 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("temp dir");
         dir
+    }
+
+    #[test]
+    fn same_second_takes_get_distinct_files() {
+        let dir = temp_dir("take-names");
+        let first = unique_take_path(&dir, "20261223-012149");
+        assert_eq!(first, dir.join("rec-20261223-012149.wav"));
+        fs::write(&first, b"first take").unwrap();
+        let second = unique_take_path(&dir, "20261223-012149");
+        assert_eq!(second, dir.join("rec-20261223-012149-2.wav"));
+        fs::write(&second, b"second take").unwrap();
+        let third = unique_take_path(&dir, "20261223-012149");
+        assert_eq!(third, dir.join("rec-20261223-012149-3.wav"));
+        assert_eq!(fs::read(&first).unwrap(), b"first take");
+        assert_eq!(fs::read(&second).unwrap(), b"second take");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn leftovers(dir: &Path) -> Vec<String> {
