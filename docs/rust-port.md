@@ -906,6 +906,17 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    12-22 00:49Z live re-test (release gk from 07274fb): same command exited 0 in 13.5 s with the same bytes
    (sha256 92262f15… wav, f13ad01e… mp3). 12-22 10:38Z live re-test (release gk from 3fcf7cc): same
    command exited 0 in 13.2 s with the same bytes (both sha256 equal).
+   12-23 18:29Z live re-test (debug gk from 153a11b): `jNQXAC9IVRw` now exits 2 in 4.9 s with
+   `ANDROID: YouTube says LOGIN_REQUIRED: Sign in to confirm you're not a bot; IOS: …; ANDROID_VR: …`
+   on all three clients. A direct innertube probe from the same host (2026-12-23, `/var/tmp/gkwavprobe`)
+   got the same `LOGIN_REQUIRED` from ANDROID, IOS, ANDROID_VR, WEB and ANDROID_TESTSUITE; MWEB answered OK
+   once with 12 audio formats, none carrying a plain `url` (signature cipher), and an immediate repeat
+   returned no `streamingData`; WEB_EMBEDDED_PLAYER answered `ERROR: This video is unavailable`;
+   TVHTML5_SIMPLY_EMBEDDED_PLAYER answered HTTP 403. So on this host every tried client is refused today:
+   either the host IP is flagged or YouTube now wants a PO token/deciphered signature for all of them.
+   Not fixed: pure-Rust `sig`/`n` deciphering needs a JS engine or a port of the player's function, and
+   the PO token is out of scope per the 12-08 ruling; re-test on another IP before treating this as a
+   code regression.
    The earlier 12-17/12-19 commands wrote `pick 1`, which is not a valid pick form and is dropped with a note;
    `grid 1` alone gives the same bytes. A bare 11-character id is search text (as in the
    reference): `jNQXAC9IVRw` searched and downloaded hit #1, an unrelated 19 s video, so always pass the full URL.

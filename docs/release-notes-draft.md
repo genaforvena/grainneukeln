@@ -1340,7 +1340,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## What does not work yet
 
-- **YouTube download** works on a live re-test of 2026-12-22 (00:49Z, release gk from 07274fb):
+- **YouTube download** stopped working from this host on 2026-12-23 (18:29Z, debug gk from 153a11b):
+  `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 2 in 4.9 s with
+  `LOGIN_REQUIRED: Sign in to confirm you're not a bot` from ANDROID, IOS and ANDROID_VR. A direct
+  innertube probe from the same host got the same answer from WEB and ANDROID_TESTSUITE, MWEB once
+  answered OK with 12 ciphered audio formats (no plain url), and an immediate repeat returned no
+  streamingData; TVHTML5_SIMPLY_EMBEDDED_PLAYER answered 403. It may be this host's IP being flagged or
+  YouTube now requiring a PO token/deciphered signature; re-test on another IP before calling it a
+  code regression; the PO token stays out of scope per the 12-08 ruling. Before that it worked on a
+  live re-test of 2026-12-22 (00:49Z, release gk from 07274fb):
   `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 0 in 13.5 s and writes both
   `out.wav` (843412 frames at 44.1 kHz, 3373692 bytes, sha256 `92262f15…`) and `out.mp3` (767999 bytes,
   sha256 `f13ad01e…`), the same bytes as 2026-12-21 (14:41Z, release gk at 6433e0b, 14 s; 09:28Z), 2026-12-20
