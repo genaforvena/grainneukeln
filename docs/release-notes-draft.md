@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A downloaded source no longer lands in a doubled `downloads/downloads/` folder:** the CLI
+  passed `<out dir>/downloads` to `gk_youtube::download_native`, which appends `downloads/` itself,
+  so a YouTube URL or picked search hit was saved at `<out dir>/downloads/downloads/<title>.m4a`
+  instead of the documented `<out dir>/downloads/<title>.m4a`. The resolver now passes the output
+  directory; test `a_url_downloads_into_downloads_beside_the_output` in `crates/gk-cli/src/source.rs`.
+  README and docs/language.md also now say only YouTube `http(s)://` URLs are downloaded; other
+  URLs stop with `not a YouTube video URL` instead of claiming every URL is fetched.
+
 - **Malformed Ogg/Opus and Ogg/Vorbis streams decode like ffmpeg 6.1.1 and no longer break valid
   audio:** a zero-segment page (e.g. a trailing header-only page) used to panic; gk now ignores it.
   Ogg Vorbis comment and setup headers must carry their `\x03vorbis`/`\x05vorbis` prefixes, Ogg

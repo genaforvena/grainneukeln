@@ -13,7 +13,8 @@ const SEARCH_N: usize = 12;
 
 /// A YouTube search: the query and the number of hits, as ranked results (native HTTPS).
 type SearchFn<'a> = dyn Fn(&str, usize) -> Result<Vec<gk_youtube::score::Ranked>, String> + 'a;
-/// Downloads a URL into a folder and returns the file.
+/// Downloads a URL into `<dest>/downloads/` (gk_youtube::download_native appends the subfolder) and
+/// returns the file.
 type DownloadFn<'a> = dyn Fn(&str, &Path) -> Result<PathBuf, String> + 'a;
 
 /// Resolve SOURCE into a local audio file, downloading beside `dest` when it is a URL or search text.
@@ -36,14 +37,15 @@ fn resolve_with(
     pick: Option<usize>,
 ) -> Result<PathBuf, String> {
     let text = source.trim();
-    let downloads = dest
+    // The downloader itself creates `<dest dir>/downloads/`; passing the already-joined subfolder
+    // would double it (`downloads/downloads/`).
+    let dest_dir = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-        .join("downloads");
+        .unwrap_or_else(|| Path::new("."));
     if gk_youtube::is_url(text) {
         println!("Downloading {text}…");
-        return download(text, &downloads);
+        return download(text, dest_dir);
     }
     // An existing directory is never an audio file or search text: refuse it before the path and search rules.
     if Path::new(text).is_dir() {
@@ -84,7 +86,7 @@ fn resolve_with(
     }
     let chosen = &results[pick];
     println!("Loading #{}: {}", pick + 1, chosen.title);
-    download(&chosen.url, &downloads)
+    download(&chosen.url, dest_dir)
 }
 
 /// True when SOURCE names a local file rather than `artist - track` search text. Beyond the reference's
@@ -188,7 +190,9 @@ mod tests {
     #[test]
     fn a_search_downloads_the_picked_hit_into_downloads_beside_the_output() {
         let download = |url: &str, dir: &Path| {
-            Ok(dir.join(format!("{}.wav", url.rsplit('=').next().unwrap())))
+            Ok(dir
+                .join("downloads")
+                .join(format!("{}.wav", url.rsplit('=').next().unwrap())))
         };
         let got = resolve_with(
             &|q, n| {
@@ -201,6 +205,29 @@ mod tests {
             Some(2),
         );
         assert_eq!(got, Ok(PathBuf::from("takes/downloads/b.wav")));
+    }
+
+    #[test]
+    fn a_url_downloads_into_downloads_beside_the_output() {
+        // Mirrors gk_youtube::download_native, which appends `downloads/` itself: passing it the
+        // already-joined folder used to write `takes/downloads/downloads/<title>`.
+        let download = |url: &str, dir: &Path| {
+            assert_eq!(url, "https://www.youtube.com/watch?v=abc");
+            Ok(dir.join("downloads").join("title.m4a"))
+        };
+        for (out, want) in [
+            ("takes/out.wav", "takes/downloads/title.m4a"),
+            ("out.wav", "./downloads/title.m4a"),
+        ] {
+            let got = resolve_with(
+                &|_, _| panic!("a URL must not search"),
+                &download,
+                "https://www.youtube.com/watch?v=abc",
+                Path::new(out),
+                None,
+            );
+            assert_eq!(got, Ok(PathBuf::from(want)), "{out}");
+        }
     }
 
     #[test]
