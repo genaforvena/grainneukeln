@@ -670,7 +670,9 @@ tolerances and version pins in them still hold.
   Resampling is dropped (owner 2026-12-07): no rubato usage anywhere.
 - Seam 2 (onset, tempo, beats): `crates/gk-onset`, librosa 0.11 defaults (median onset envelope,
   120 BPM prior, DP tightness 100, trim). Golden tests on the seam-2 click clip and the 25
-  hallucination fixtures (`tests/reference/hallucination/`).
+  hallucination fixtures (`tests/reference/hallucination/`). The tempogram autocorrelation uses a
+  zero-padded FFT per frame (like librosa), so a huge sample rate (1 MHz makes the 8 s window
+  15625 frames) no longer costs O(win^2) per frame (a 2 ms 1 MHz QDM2 clip used to take ~9 s).
 - Seam 3 (beat grid): `crates/gk-grid`, pure Rust with no dependencies. `beat_grid_floor`
   (500 ms floor grid below 4 beats) with exact unit tests. Matches `beat_grid_floor_ms` in the
   hallucination golden on all 25 fixtures (H6, checked through the dump harness). Integer

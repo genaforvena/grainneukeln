@@ -48,18 +48,32 @@ pub fn tempo_bpm(env: &[f32], sr: u32) -> f64 {
         .map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / win as f64).cos())
         .collect();
     let mut tg = vec![0.0f64; win];
-    let mut frame = vec![0.0f64; win];
     let mut r = vec![0.0f64; win];
+    // Autocorrelation of each windowed frame via zero-padded FFT (length >= 2*win), as
+    // librosa's autocorrelate does; the direct sum is O(win^2) per frame and hangs on audio
+    // with a huge sample rate (win = 8 s * sr / hop).
+    let fft_len = (2 * win).next_power_of_two();
+    let mut re = vec![0.0f64; fft_len];
+    let mut im = vec![0.0f64; fft_len];
+    let mut power = vec![0.0f64; fft_len];
     for t in 0..n {
-        for i in 0..win {
-            frame[i] = p[t + i] * hann[i];
+        re[..win]
+            .iter_mut()
+            .zip(&hann)
+            .enumerate()
+            .for_each(|(i, (dst, h))| *dst = p[t + i] * h);
+        re[win..].fill(0.0);
+        im.fill(0.0);
+        crate::fft(&mut re, &mut im);
+        for (dst, (&x, &y)) in power.iter_mut().zip(re.iter().zip(&im)) {
+            *dst = x * x + y * y;
         }
-        for (k, rk) in r.iter_mut().enumerate() {
-            *rk = frame[..win - k]
-                .iter()
-                .zip(&frame[k..])
-                .map(|(a, b)| a * b)
-                .sum();
+        re.copy_from_slice(&power);
+        im.fill(0.0);
+        crate::fft(&mut re, &mut im);
+        let scale = 1.0 / fft_len as f64;
+        for (rk, &v) in r.iter_mut().zip(&re) {
+            *rk = v * scale;
         }
         // util.normalize(norm=inf) per frame: divide by max |r|, with tiny -> 1.
         let mx = r.iter().fold(0.0f64, |m, v| m.max(v.abs()));
@@ -290,6 +304,21 @@ pub fn beat_onset_envelope(mono: &[f32], sample_rate: u32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn huge_sample_rate_tempo_is_fast() {
+        // 1 MHz makes the tempogram window 15625 frames; the old O(win^2) per-frame
+        // autocorrelation took ~9 s in debug on a 2 ms clip.
+        let env = vec![1.0f32, 0.0, 0.5, 0.0, 0.25, 0.0];
+        let start = std::time::Instant::now();
+        let bpm = tempo_bpm(&env, 1_000_000);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "tempo_bpm at 1 MHz took {:?}",
+            start.elapsed()
+        );
+        assert!(bpm.is_finite() && bpm > 0.0, "tempo {bpm}");
+    }
 
     #[test]
     fn silence_has_no_beats_and_floors_to_grid() {

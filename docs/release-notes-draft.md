@@ -65,6 +65,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   message as ffmpeg 6.1.1 (`Failed to read extradata of size N`). Test
   `aiff_qdm2_truncated_wave_extradata_is_refused_like_ffmpeg`; docs/rust-port.md says so.
 
+- **Audio with a huge sample rate no longer stalls tempo detection:** the onset tempogram
+  computed each frame's autocorrelation as an O(win^2) sum, so a 1 MHz clip (8 s window = 15625
+  frames) took ~9 s even on 2 ms of audio; it now uses a zero-padded FFT per frame like
+  librosa (same output bytes). Test `huge_sample_rate_tempo_is_fast` (`crates/gk-onset/src/beat.rs`).
+
 - **AIFC `QDMC` (QDesign Music 1) decodes like ffmpeg:** AIFF-C files with the `QDMC`
   compression tag used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's
   `qdmc` decoder (channels/rate/frame size from the `wave` chunk, 1-2 channels, int16 output
