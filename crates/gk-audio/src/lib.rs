@@ -3291,12 +3291,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "w64" => decode_w64(&data),
         "aiff" | "aif" | "aifc" => decode_aiff(&data),
         "flac" => decode_flac_data(data),
-        "mp3" => {
-            mp3_readable(&data)?;
-            let mut data = data;
-            mp3_pad_truncated_frame(&mut data);
-            decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3"))
-        }
+        "mp3" => decode_mp3_bytes(data),
         "aac" => decode_aac_data(data),
         "ogg" | "oga" | "opus" => decode_ogg_data(&data),
         "m4a" => {
@@ -3319,10 +3314,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
 
 /// Decode an mp3 file from disk.
 pub fn read_mp3(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
-    let mut data = std::fs::read(path)?;
-    mp3_readable(&data)?;
-    mp3_pad_truncated_frame(&mut data);
-    decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3"))
+    decode_mp3_bytes(std::fs::read(path)?)
 }
 
 /// Length in bytes of the MPEG audio frame whose header starts at `buf[0..4]`, when it is a
@@ -3516,6 +3508,66 @@ fn mp3_pad_truncated_frame(data: &mut Vec<u8>) {
         saw_frame = true;
         last_header = Some(header);
         pos += len;
+    }
+}
+
+/// Decode MP3 bytes: skip leading ID3v2 tags, check the header pair ffmpeg's probe requires,
+/// pad a cut trailing frame, and decode with symphonia.
+fn decode_mp3_bytes(mut data: Vec<u8>) -> Result<Audio, AudioError> {
+    let start = skip_id3v2(&data);
+    data.drain(..start);
+    mp3_readable(&data)?;
+    mp3_pad_truncated_frame(&mut data);
+    mp3_clear_lame_trim_after_junk_prefix(&mut data);
+    decode_symphonia(Box::new(std::io::Cursor::new(data)), Some("mp3"))
+}
+
+/// ffmpeg applies an MP3 Xing/LAME gapless trim (encoder delay and padding) only when the
+/// first MPEG frame sits exactly where the ID3v2 skip ended. Junk in front of the first frame
+/// makes ffmpeg resync and decode every frame untrimmed; symphonia still reads the LAME tag
+/// of the first frame it finds. When `data` does not start with an MPEG frame header, clear
+/// the first byte of the LAME encoder string in that frame so symphonia's LAME branch reads
+/// delay 0 and padding 0 (the Xing/Info frame is still skipped, as ffmpeg does).
+fn mp3_clear_lame_trim_after_junk_prefix(data: &mut [u8]) {
+    if mp3_header(data).is_some() {
+        return;
+    }
+    let mut pos = 0usize;
+    while pos + 4 <= data.len() {
+        let Some(h) = mp3_header(&data[pos..]) else {
+            pos += 1;
+            continue;
+        };
+        let side = match (h.lsf, h.mono) {
+            (false, true) => 17,
+            (false, false) => 32,
+            (true, true) => 9,
+            (true, false) => 17,
+        };
+        let tag = pos + 4 + side;
+        if !matches!(data.get(tag..tag + 4), Some(b"Xing" | b"Info")) {
+            return;
+        }
+        let Some(flags) = read_u32_be(data, tag + 4) else {
+            return;
+        };
+        let mut lame = tag + 8;
+        if flags & 0x01 != 0 {
+            lame += 4;
+        }
+        if flags & 0x02 != 0 {
+            lame += 4;
+        }
+        if flags & 0x04 != 0 {
+            lame += 100;
+        }
+        if flags & 0x08 != 0 {
+            lame += 4;
+        }
+        if matches!(data.get(lame..lame + 4), Some(b"LAME" | b"Lavf" | b"Lavc")) {
+            data[lame] = b'X';
+        }
+        return;
     }
 }
 
@@ -4944,10 +4996,15 @@ fn skip_id3v2(data: &[u8]) -> usize {
             | ((s[2] as usize) << 7)
             | s[3] as usize;
         let mut end = pos + 10 + size;
-        if flags & 0x10 != 0 {
-            end += 10; // ID3v2.4 footer
+        if flags & 0x10 != 0 && data[pos + 3] == 4 {
+            end += 10; // ID3v2.4 footer (v2.3 has no footer flag, as ffmpeg reads it)
         }
-        if end > data.len() || end <= pos {
+        if end > data.len() {
+            // ffmpeg skips the declared tag size without checking the file length, so a tag
+            // running past EOF consumes the rest of the file and leaves no audio.
+            return data.len();
+        }
+        if end <= pos {
             return pos;
         }
         pos = end;
@@ -10867,6 +10924,104 @@ mod trailing_tag_tests {
         let raw_two = read_audio_bytes(base[462..1297].to_vec(), "mp3").expect("two raw frames");
         assert_eq!(raw_two.frames(), 1152);
         assert!(read_audio_bytes(base[462..879].to_vec(), "mp3").is_err());
+    }
+
+    #[test]
+    fn mp3_id3_tags_and_junk_prefix_follow_ffmpeg_header_rules() {
+        let base = fixture("F1.mp3");
+        let full = read_audio_bytes(base.clone(), "mp3").expect("base mp3");
+        assert_eq!(full.frames(), 70560);
+        let audio = &base[45..];
+        let id3 = |size: usize, payload: &[u8]| {
+            let mut t = b"ID3\x04\x00\x00".to_vec();
+            t.extend_from_slice(&[
+                ((size >> 21) & 0x7f) as u8,
+                ((size >> 14) & 0x7f) as u8,
+                ((size >> 7) & 0x7f) as u8,
+                (size & 0x7f) as u8,
+            ]);
+            t.extend_from_slice(payload);
+            t
+        };
+        // Junk before the first frame makes ffmpeg resync and decode untrimmed (no LAME
+        // delay/padding trim): 72000 = 70560 + 1440; gk must not trim either.
+        let mut junk = b"JUNK".to_vec();
+        junk.extend_from_slice(audio);
+        let got = read_audio_bytes(junk, "mp3").expect("junk prefix");
+        assert_eq!(got.frames(), 72000);
+        assert_eq!(
+            (got.channels, got.sample_rate),
+            (full.channels, full.sample_rate)
+        );
+        // A tag whose declared size lands mid-audio: ffmpeg skips the declared bytes and
+        // decodes the rest untrimmed (65664 frames). gk skips the same bytes.
+        let mut skipped = id3(5000, &[]);
+        skipped.extend_from_slice(audio);
+        let got = read_audio_bytes(skipped, "mp3").expect("declared tag into audio");
+        assert_eq!(got.frames(), 65664);
+        // Junk between a valid tag and the first frame: same untrimmed decode (72000).
+        let mut after_junk = id3(4, &[0; 4]);
+        after_junk.extend_from_slice(b"abcd");
+        after_junk.extend_from_slice(audio);
+        let got = read_audio_bytes(after_junk, "mp3").expect("junk after tag");
+        assert_eq!(got.frames(), 72000);
+        // A tag declaring a size past EOF leaves no audio, as ffmpeg's failed seek rejects it.
+        for size in [base.len() + 50, 0x0fff_ffff] {
+            let mut past = id3(size, &[]);
+            past.extend_from_slice(audio);
+            let err = read_audio_bytes(past, "mp3").expect_err("oversize tag must be refused");
+            assert!(
+                err.plain().contains("not a readable .mp3 file"),
+                "size {size}: {err}"
+            );
+        }
+        // The 0x10 footer flag adds 10 bytes to the skip only on ID3v2.4 (v2.3 has no
+        // footer): v2.3 with the flag leaves the appended footer as junk before the frames
+        // (untrimmed 72000), while v2.4 skips it exactly (trimmed 70560). A v2.4 footer
+        // flag with no footer skips 10 bytes into the audio (72000), like ffmpeg.
+        let footer = b"3DI\x04\x00\x10\x00\x00\x00\x04";
+        let tag = |ver: u8, flags: u8| {
+            let mut t = b"ID3\x04\x00\x00".to_vec();
+            t[3] = ver;
+            t[5] = flags;
+            t.extend_from_slice(&[0, 0, 0, 4]);
+            t.extend_from_slice(&[0; 4]);
+            t
+        };
+        let mut v3_footer = tag(3, 0x10);
+        v3_footer.extend_from_slice(footer);
+        v3_footer.extend_from_slice(audio);
+        assert_eq!(
+            read_audio_bytes(v3_footer, "mp3")
+                .expect("v3 footer junk")
+                .frames(),
+            72000
+        );
+        let mut v4_footer = tag(4, 0x10);
+        v4_footer.extend_from_slice(footer);
+        v4_footer.extend_from_slice(audio);
+        assert_eq!(
+            read_audio_bytes(v4_footer, "mp3")
+                .expect("v4 footer")
+                .frames(),
+            70560
+        );
+        let mut v3_no_footer = tag(3, 0x10);
+        v3_no_footer.extend_from_slice(audio);
+        assert_eq!(
+            read_audio_bytes(v3_no_footer, "mp3")
+                .expect("v3 no footer")
+                .frames(),
+            70560
+        );
+        let mut v4_no_footer = tag(4, 0x10);
+        v4_no_footer.extend_from_slice(audio);
+        assert_eq!(
+            read_audio_bytes(v4_no_footer, "mp3")
+                .expect("v4 no footer")
+                .frames(),
+            72000
+        );
     }
 
     #[test]

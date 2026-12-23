@@ -541,6 +541,14 @@ tolerances and version pins in them still hold.
   500..882 bytes (one or two frames after the Info frame) is refused like ffmpeg instead of
   decoding as empty audio, while 883 bytes (the third header's 4 bytes) still decodes (probe15,
   2026-12-22; `mp3_truncated_frame_pads_like_ffmpeg`).
+  An ID3v2 tag declaring a size past EOF consumes the rest of the file and the MP3 is refused
+  like ffmpeg's failed seek; a tag whose declared size lands mid-audio is skipped (the rest is
+  decoded untrimmed, like ffmpeg); the 0x10 footer flag adds 10 bytes to the skip only on
+  ID3v2.4 (v2.3 has no footer); and junk between the tag and the first MPEG frame suppresses
+  the Xing/LAME gapless trim as ffmpeg's resync does (gk clears the LAME encoder string of
+  that first frame so symphonia reads delay 0 and padding 0; porter 2026-12-23, test
+  `mp3_id3_tags_and_junk_prefix_follow_ffmpeg_header_rules`). Junk between MPEG frames still
+  differs as noted above.
   Checked against ffmpeg 6.1.1 on
   patched F1.flac/F1.ogg/opus_trim.ogg/F1.aac/F1.m4a/alac.m4a/F1.mp3/F1.webm variants (porter 2026-12-22,
   tests `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg`,
