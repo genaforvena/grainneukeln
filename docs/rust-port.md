@@ -536,6 +536,19 @@ tolerances and version pins in them still hold.
   never terminates (missing last flag or a block size past EOF) decodes as empty audio instead
   of raw-frame salvage (`flac_streaminfo_max_blocksize_drops_oversized_frames_like_ffmpeg`,
   `flac_broken_metadata_chain_with_frames_decodes_empty_like_ffmpeg`, porter 2026-12-23).
+  Malformed Ogg/Vorbis header shapes checked against ffmpeg 6.1.1 (probe
+  `/var/tmp/gkwavprobe/oggprobe.py`, 2026-12-23): the identification packet must be followed by
+  a comment packet starting `\x03vorbis` and a setup packet starting `\x05vorbis`; ffmpeg
+  accepts an empty/short body after those prefixes but refuses a missing or wrong type prefix
+  (including a second identification packet), and gk now does the same before symphonia
+  (`ogg_vorbis_comment_and_setup_prefixes_are_checked_like_ffmpeg`). ffmpeg ignores Ogg BOS
+  flags (a first page without BOS, a later page marked BOS, or no BOS anywhere still decodes),
+  while symphonia requires BOS on page 0 and rejects it later; gk normalizes the flags before
+  decoding and only splits chained links at a BOS page that carries a Vorbis/Opus identification
+  header (`ogg_bos_flags_are_ignored_like_ffmpeg`). All other probed header shapes
+  (version, channels, rate, blocksize nibbles, framing bit, truncated/extra headers, wrong
+  serial, page version, junk prefix, cut file) already match ffmpeg. A 1 Hz Vorbis stream
+  decodes in both, but gk's output encoder then refuses the absurd duration.
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `

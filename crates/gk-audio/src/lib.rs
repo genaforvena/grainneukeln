@@ -3617,8 +3617,13 @@ fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
         }
         let bos = flags & 0x02 != 0;
         // Multiplexed logical streams open with consecutive BOS pages before any data page;
-        // a BOS page after data has started opens the next link of a chained file.
-        if bos && seen_data {
+        // a BOS page after data has started opens the next link of a chained file when it
+        // carries a Vorbis/Opus identification header. ffmpeg ignores a stray BOS flag on a
+        // continuing page, so a comment/setup page marked BOS stays in the current link.
+        let first_len = (data[pos + 27] as usize).min(body);
+        let payload = &data[table_end..table_end + first_len.min(8)];
+        let ident = payload.starts_with(b"\x01vorbis") || payload.starts_with(b"OpusHead");
+        if bos && seen_data && ident {
             links.push(link_start..tag_start);
             link_start = tag_start;
             seen_data = false;
@@ -3762,6 +3767,11 @@ fn ogg_select_audio_stream(data: &[u8]) -> std::borrow::Cow<'_, [u8]> {
 fn decode_ogg_link(link: &[u8]) -> Result<Audio, AudioError> {
     let selected = ogg_select_audio_stream(link);
     let link = selected.as_ref();
+    if let Some(err) = ogg_vorbis_header_error(link) {
+        return Err(AudioError::Decode(err));
+    }
+    let normalized = ogg_normalize_bos(link);
+    let link = normalized.as_deref().unwrap_or(link);
     match decode_symphonia(Box::new(std::io::Cursor::new(link.to_vec())), Some("ogg")) {
         Ok(mut audio) => {
             trim_ogg_opus(link, &mut audio);
@@ -3779,6 +3789,127 @@ fn decode_ogg_link(link: &[u8]) -> Result<Audio, AudioError> {
             Err(err)
         }
     }
+}
+
+/// (start, end) of every complete Ogg page in `data`, after any leading ID3v2 tag.
+fn ogg_page_spans(data: &[u8]) -> Vec<(usize, usize)> {
+    let mut pages = Vec::new();
+    let mut pos = skip_id3v2(data);
+    while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
+        let segments = data[pos + 26] as usize;
+        let table_end = pos + 27 + segments;
+        if table_end > data.len() {
+            break;
+        }
+        let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
+        let end = table_end + body;
+        if end > data.len() {
+            break;
+        }
+        pages.push((pos, end));
+        pos = end;
+    }
+    pages
+}
+
+fn ogg_set_crc(page: &mut [u8]) {
+    page[22..26].copy_from_slice(&[0u8; 4]);
+    let crc = ogg_crc32(page);
+    page[22..26].copy_from_slice(&crc.to_le_bytes());
+}
+
+/// ffmpeg's Ogg/Vorbis parser requires the identification packet to be followed by a comment
+/// packet (`\x03vorbis`) and a setup packet (`\x05vorbis`); it accepts almost any body after
+/// those prefixes (even an empty/short comment) but refuses a missing or wrong type prefix or
+/// a second identification packet. symphonia ignores those prefixes and decodes audio anyway.
+fn ogg_vorbis_header_error(data: &[u8]) -> Option<String> {
+    struct Headers {
+        serial: u32,
+        packets: Vec<[u8; 7]>,
+        current: [u8; 7],
+        have: usize,
+    }
+    let mut streams: Vec<Headers> = Vec::new();
+    'pages: for (start, _) in ogg_page_spans(data) {
+        let serial = u32::from_le_bytes(data[start + 14..start + 18].try_into().unwrap());
+        let segments = data[start + 26] as usize;
+        let table = &data[start + 27..start + 27 + segments];
+        let mut body = start + 27 + segments;
+        let idx = match streams.iter().position(|h| h.serial == serial) {
+            Some(i) => i,
+            None => {
+                streams.push(Headers {
+                    serial,
+                    packets: Vec::new(),
+                    current: [0u8; 7],
+                    have: 0,
+                });
+                streams.len() - 1
+            }
+        };
+        let h = &mut streams[idx];
+        if h.packets.len() >= 3 {
+            continue;
+        }
+        for &seg in table {
+            let seg = seg as usize;
+            let take = seg.min(7 - h.have);
+            h.current[h.have..h.have + take].copy_from_slice(&data[body..body + take]);
+            h.have += take;
+            body += seg;
+            if seg < 255 {
+                h.packets.push(h.current);
+                h.current = [0u8; 7];
+                h.have = 0;
+                if h.packets.len() == 3 {
+                    if streams.iter().all(|s| s.packets.len() >= 3) {
+                        break 'pages;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    for h in &streams {
+        if h.packets.first().is_none_or(|p| &p[..] != b"\x01vorbis") {
+            continue;
+        }
+        if h.packets.get(1).is_none_or(|p| &p[..7] != b"\x03vorbis") {
+            return Some(
+                "malformed Vorbis stream: missing comment header (\x03vorbis)".to_string(),
+            );
+        }
+        if h.packets.get(2).is_none_or(|p| &p[..7] != b"\x05vorbis") {
+            return Some("malformed Vorbis stream: missing setup header (\x05vorbis)".to_string());
+        }
+    }
+    None
+}
+
+/// symphonia's Ogg reader requires the first page to carry the BOS flag and rejects a BOS flag
+/// on later pages, while ffmpeg ignores those flags (it decodes a first page without BOS and a
+/// later page with BOS). Set BOS on the first page and clear it on every later page, fixing the
+/// CRC of each changed page.
+fn ogg_normalize_bos(data: &[u8]) -> Option<Vec<u8>> {
+    let pages = ogg_page_spans(data);
+    let changed = pages
+        .iter()
+        .enumerate()
+        .any(|(i, &(start, _))| (data[start + 5] & 0x02 != 0) != (i == 0));
+    if !changed {
+        return None;
+    }
+    let mut out = data.to_vec();
+    for (i, &(start, end)) in pages.iter().enumerate() {
+        let flag = 0x02;
+        let old = out[start + 5];
+        let new = if i == 0 { old | flag } else { old & !flag };
+        if new != old {
+            out[start + 5] = new;
+            ogg_set_crc(&mut out[start..end]);
+        }
+    }
+    Some(out)
 }
 
 /// The Ogg CRC-32 (poly 0x04c11db7, init 0, no reflection, no final xor).
@@ -11486,5 +11617,99 @@ mod trailing_tag_tests {
             (got.channels, got.sample_rate),
             (expected.channels, expected.sample_rate)
         );
+    }
+    #[test]
+    fn ogg_bos_flags_are_ignored_like_ffmpeg() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.ogg");
+        let data = std::fs::read(&path).expect("read F1.ogg");
+        let base = read_audio_bytes(data.clone(), "ogg").expect("base");
+        let pages = ogg_page_spans(&data);
+        assert_eq!(pages.len(), 6);
+        // Page 0 without BOS and page 1 marked BOS: ffmpeg decodes the whole stream.
+        let mut patched = data.clone();
+        for (i, &(start, end)) in pages.iter().enumerate() {
+            let old = patched[start + 5];
+            let new = if i == 1 { old | 0x02 } else { old & !0x02 };
+            if new != old {
+                patched[start + 5] = new;
+                ogg_set_crc(&mut patched[start..end]);
+            }
+        }
+        let got = read_audio_bytes(patched, "ogg").expect("BOS flags ignored");
+        assert_eq!(got.samples, base.samples);
+        // No BOS flag anywhere also decodes like ffmpeg.
+        let mut nobos = data.clone();
+        for &(start, end) in &pages {
+            if nobos[start + 5] & 0x02 != 0 {
+                nobos[start + 5] &= !0x02;
+                ogg_set_crc(&mut nobos[start..end]);
+            }
+        }
+        let got = read_audio_bytes(nobos, "ogg").expect("no BOS");
+        assert_eq!(got.samples, base.samples);
+    }
+
+    #[test]
+    fn ogg_vorbis_comment_and_setup_prefixes_are_checked_like_ffmpeg() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.ogg");
+        let data = std::fs::read(&path).expect("read F1.ogg");
+        let pages = ogg_page_spans(&data);
+        let (p1s, p1e) = pages[1];
+        let segs = data[p1s + 26] as usize;
+        let body = p1s + 27 + segs;
+        // Comment packet type byte 0x02 instead of 0x03: ffmpeg refuses the file at open.
+        let mut bad_type = data.clone();
+        bad_type[body] = 0x02;
+        ogg_set_crc(&mut bad_type[p1s..p1e]);
+        let err = read_audio_bytes(bad_type, "ogg").expect_err("wrong comment type");
+        assert!(err.to_string().contains("comment header"), "{err}");
+        // Empty comment packet (lacing entry 0): ffmpeg refuses at open.
+        let comment_len = data[p1s + 27];
+        assert_eq!(comment_len, 64);
+        let mut empty = Vec::with_capacity(data.len() - comment_len as usize);
+        empty.extend_from_slice(&data[..p1s]);
+        let mut hdr = data[p1s..p1s + 27 + segs].to_vec();
+        hdr[27] = 0; // first packet (comment) has zero length
+        empty.extend_from_slice(&hdr);
+        empty.extend_from_slice(&data[body + comment_len as usize..p1e]);
+        let page_len = empty.len() - p1s;
+        ogg_set_crc(&mut empty[p1s..p1s + page_len]);
+        empty.extend_from_slice(&data[p1e..]);
+        let err = read_audio_bytes(empty, "ogg").expect_err("empty comment");
+        assert!(err.to_string().contains("comment header"), "{err}");
+        // Setup and comment packets swapped: the second packet is not a comment header.
+        let setup_len = p1seglen(&data, p1s, segs, 1);
+        let mut swapped = data.clone();
+        let p1body = &data[body..p1e];
+        let setup = &p1body[comment_len as usize..comment_len as usize + setup_len];
+        let comment = &p1body[..comment_len as usize];
+        let mut newbody = setup.to_vec();
+        newbody.extend_from_slice(comment);
+        swapped.splice(body..p1e, newbody);
+        let new_end = body + setup_len + comment_len as usize;
+        ogg_set_crc(&mut swapped[p1s..new_end]);
+        let err = read_audio_bytes(swapped, "ogg").expect_err("swapped headers");
+        assert!(err.to_string().contains("comment header"), "{err}");
+    }
+
+    fn p1seglen(data: &[u8], page_start: usize, segs: usize, packet: usize) -> usize {
+        let table = &data[page_start + 27..page_start + 27 + segs];
+        let mut idx = 0usize;
+        let mut len = 0usize;
+        for &seg in table {
+            if idx == packet {
+                len += seg as usize;
+            }
+            if seg < 255 {
+                if idx == packet {
+                    return len;
+                }
+                idx += 1;
+                len = 0;
+            }
+        }
+        len
     }
 }
