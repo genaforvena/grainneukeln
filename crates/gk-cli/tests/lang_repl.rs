@@ -83,7 +83,7 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
         &[],
         &src,
         &outdir,
-        b":help\n:frob\n:qu\n:h\n:he\n:stop\ngrid 2\n:q\ngrid 1\n",
+        b":help\n:frob\n:qu\n:h\n:he\n:zz\n:98\n:\xe4\xb8\xad\xe6\x96\x87\n:stop\ngrid 2\n:q\ngrid 1\n",
     );
     let rendered_first = outdir.join("001.wav").exists();
     let rendered_second = outdir.join("002.wav").exists();
@@ -106,6 +106,14 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
         stderr.contains("':frob' is not a REPL command; the REPL commands are"),
         "{stderr}"
     );
+    for bad in [":zz", ":98", ":中文"] {
+        assert!(
+            stderr.contains(&format!(
+                "'{bad}' is not a REPL command; the REPL commands are"
+            )),
+            "a short unrelated command gets no did-you-mean hint: {stderr}"
+        );
+    }
     assert!(
         stderr.contains(":q or :quit (quit)"),
         "the unknown-command list names :quit like :help does: {stderr}"

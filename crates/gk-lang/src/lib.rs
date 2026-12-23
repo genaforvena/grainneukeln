@@ -3702,8 +3702,8 @@ fn nearest_pattern(word: &str) -> Option<&'static str> {
 /// Whether an edit distance is small enough to suggest `cand` for the unknown `word`. Two edits
 /// rewrite a name of at most three characters completely (`zz`, `98` or `中文` is not a typo of
 /// `ss`), so two edits need the longer of the two names to be at least four characters; one
-/// edit stays a suggestion at any length (`pik` -> `pick`).
-fn close_enough_to_suggest(word: &str, cand: &str, d: usize) -> bool {
+/// edit stays a suggestion at any length (`pik` -> `pick`). Shared with the REPL command hints.
+pub fn close_enough_to_suggest(word: &str, cand: &str, d: usize) -> bool {
     d <= 1 || (d == 2 && word.chars().count().max(cand.chars().count()) >= 4)
 }
 

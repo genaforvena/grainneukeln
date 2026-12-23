@@ -216,7 +216,7 @@ fn unknown_repl_command(text: &str) -> String {
                 NAMES
                     .iter()
                     .map(|name| (*name, edit_distance(cmd, name)))
-                    .filter(|(_, d)| *d <= 2)
+                    .filter(|(name, d)| gk_lang::close_enough_to_suggest(cmd, name, *d))
                     .min_by_key(|(name, d)| (*d, std::cmp::Reverse(common_prefix_len(cmd, name))))
                     .map(|(name, _)| name)
             });
