@@ -881,7 +881,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      `/player` as the clients in `PLAYER_CLIENTS` (ANDROID 20.10.38, IOS 20.10.4, ANDROID_VR 1.65.10), tries
      plain-url audio streams highest-bitrate first (`audio_candidates`) and fetches the whole file. CLI
      `download_native` writes `<dest>/downloads/<title>.m4a|.webm` (the stream's own container, not Python's mp3;
-     the decoder reads both). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
+     the decoder reads both). Any other `http(s)://` URL (not a YouTube host, or a YouTube host without a video id
+     is refused) is fetched directly into `<dest>/downloads/`, named from the URL's last path segment when it
+     carries an audio extension else from the body's magic bytes; an HTML page or unrecognised body is refused
+     without saving anything (landed 2026-12-23, commits 3bc22b4/35105cc/5064138; verified end to end by oracle
+     against a localhost HTTP server at HEAD 5064138). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
      `live_audio_download_fetches_a_whole_stream` (13.5 s) and `gk <jNQXAC9IVRw> ... amc m rw` pass.
    Known limit (owner ruling 2026-12-08 #705): some videos are refused by YouTube with 403 on every candidate url;
    a proof-of-origin token (BotGuard PO token) is needed and is out of pure-Rust scope for this release. The block
