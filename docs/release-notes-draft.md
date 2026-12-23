@@ -4,6 +4,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A mistyped `--record` length before `-e`/`run` names the length, not extra words:**
+  `gk --record 15s -e 'grid 1' out.wav` and `gk --record 15s run FILE out.wav` used to say
+  `unexpected extra words after OUT: ...` because `15s` did not parse as seconds and was read as
+  the shorthand SCRIPT. The record branch now refuses it with `--record takes seconds, not
+  "15s"` (exit 2, before the mic opens or `recordings/` is created). Test
+  `record_seconds_that_is_not_a_number_before_the_script_command_is_refused_as_seconds`
+  (`crates/gk-cli/tests/lang_flag_position.rs`); docs/language.md says so.
+
 - **AIFC `QDM2` (QDesign Music 2) decodes like ffmpeg:** AIFF-C files with the `QDM2`
   compression tag used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's
   `qdm2` decoder (channels/rate from the `wave` chunk, 1-2 channels, float MPEG synthesis

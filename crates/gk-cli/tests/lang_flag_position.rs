@@ -1662,3 +1662,50 @@ fn lib_reports_out_of_range_integer_flags_as_too_large() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn record_seconds_that_is_not_a_number_before_the_script_command_is_refused_as_seconds() {
+    // `gk --record 15s -e 'grid 1' out.wav` and the `run` spelling: `15s` did not parse as
+    // seconds, so the option parser left it positional and the record branch used to report
+    // "extra words after OUT: 'grid 1', 'out.wav'" instead of naming the bad seconds value.
+    let dir = std::env::temp_dir().join(format!("gk-record-badsecs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("take.wav");
+    let out = out.to_string_lossy().into_owned();
+    let cases: &[(&str, &[&str], &str)] = &[
+        (
+            "suffix-e",
+            &["--record", "15s", "-e", "grid 1"],
+            "--record takes seconds, not \"15s\"",
+        ),
+        (
+            "word-e",
+            &["--record", "abc", "-e", "grid 1"],
+            "--record takes seconds, not \"abc\"",
+        ),
+        (
+            "suffix-run",
+            &["--record", "15s", "run", "missing.gk"],
+            "--record takes seconds, not \"15s\"",
+        ),
+    ];
+    for (tag, prefix, want) in cases {
+        let mut args: Vec<String> = prefix.iter().map(|w| (*w).to_string()).collect();
+        args.push(out.clone());
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .args(&args)
+            .output()
+            .expect("run the CLI");
+        assert_eq!(run.status.code(), Some(2), "{tag}");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(want), "{tag}: {err}");
+        assert!(!err.contains("unexpected extra"), "{tag}: {err}");
+    }
+    assert!(
+        !dir.join("recordings").exists(),
+        "bad seconds must not open the mic or create a take directory"
+    );
+    assert!(!std::path::Path::new(&out).exists(), "no output written");
+    let _ = std::fs::remove_dir_all(&dir);
+}

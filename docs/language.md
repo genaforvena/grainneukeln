@@ -741,7 +741,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
 - `gk --record SECONDS` accepts only `0 < SECONDS <= 3600` (a take longer than one hour is
   refused with exit 2 before a recorder is spawned, e.g. `--record 1e12` prints
   `--record takes at most 3600 seconds (one hour), not "1e12"`); zero, negative and non-finite
-  values are refused the same way. An empty or whitespace-only `--record-device` and an unknown
+  values are refused the same way; a word before `-e`/`run` that is not a number at all
+  (`--record 15s -e 'grid 1' out.wav`, `--record abc run FILE out.wav`) says
+  `--record takes seconds, not "15s"` instead of calling the script and OUT extra words.
+  An empty or whitespace-only `--record-device` and an unknown
   `--record-backend` are refused at parse with exit 2 (`--record-device takes a capture source
   name (see gk --list-inputs), not ""`, `--record-backend takes one of ..., not "bogus"`) before
   any take directory is created or the mic opens.

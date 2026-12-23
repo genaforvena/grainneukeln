@@ -371,6 +371,20 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 (mode, script.as_str(), out.as_str())
             }
             _ => {
+                // `gk --record 15s -e 'SCRIPT' OUT.wav`: a word before `-e`/`run` is the SECONDS
+                // value (the shorthand form takes only SCRIPT OUT). When it did not parse as a
+                // number the option parser left it positional; refuse it as bad seconds rather
+                // than calling the script and OUT trailing garbage.
+                if !command_after_dash
+                    && pos.len() >= 2
+                    && matches!(pos[1].as_str(), "-e" | "run")
+                    && pos[0].parse::<f64>().is_err()
+                {
+                    if let Err(msg) = parse_seconds(&pos[0]) {
+                        eprintln!("{msg}");
+                        return ExitCode::from(2);
+                    }
+                }
                 // Name trailing words instead of printing the bare usage line: both the `-e`/`run`
                 // form (words after OUT) and the shorthand form (`SCRIPT OUT extra`).
                 let script_form = !command_after_dash
