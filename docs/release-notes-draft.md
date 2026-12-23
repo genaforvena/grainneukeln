@@ -242,13 +242,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   to EOF and is rewritten with a known size; a Cluster with no Timestamp gets an explicit 0
   Timestamp (symphonia previously emitted no audio), and when that 3-byte Timestamp outgrows a
   narrow Cluster size VINT the size widens one byte (a 1-byte VINT holds at most 126; all-ones is
-  the unknown-size marker). A junk prefix before the EBML header is now refused like ffmpeg (a
-  leading ID3v2 tag is still skipped). Tests `webm_unknown_size_segment_decodes_like_ffmpeg`,
+  the unknown-size marker). An EBML header whose own size is the unknown-size VINT runs to the
+  level-0 Segment and is rewritten with a known size like ffmpeg. A junk prefix before the
+  EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
+  `webm_unknown_size_segment_decodes_like_ffmpeg`,
+  `webm_unknown_size_ebml_header_decodes_like_ffmpeg`,
   `webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`,
   `webm_missing_timestamp_grows_narrow_cluster_size_vint`,
   `webm_refuses_junk_before_ebml_header_like_ffmpeg` (`crates/gk-audio`). Remaining probe
-  difference: a block naming an absent track is refused while ffmpeg logs it and writes an empty
-  stream.
+  differences: a block naming an absent track is refused while ffmpeg logs it and writes an
+  empty stream; an EBML header size 0 or 16 (no DocType) is refused while ffmpeg warns and
+  decodes.
 
 - **A truncated M4A with a cut final `moov` decodes the metadata present:** a cut `.m4a` whose
   trailing `moov` box was incomplete failed symphonia's metadata probe, though ffmpeg 6.1.1 decodes

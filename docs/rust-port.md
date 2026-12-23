@@ -537,7 +537,13 @@ tolerances and version pins in them still hold.
   (`/var/tmp/gkwavprobe/webm_probe_new.py`) still differ only on malformed input: gk refuses a
   block naming an absent track (ffmpeg logs the invalid track and writes an empty stream);
   a junk prefix before the EBML header is refused like ffmpeg 6.1.1 (both skip a leading
-  ID3v2 tag; `webm_refuses_junk_before_ebml_header_like_ffmpeg`, porter 2026-12-23). Cluster
+  ID3v2 tag; `webm_refuses_junk_before_ebml_header_like_ffmpeg`, porter 2026-12-23). An EBML
+  header whose own size is the unknown-size VINT is rewritten to end before the level-0
+  Segment and decodes like ffmpeg (`webm_unknown_size_ebml_header_decodes_like_ffmpeg`,
+  porter 2026-12-23). An EBML header declaring size 0 or 16 (its complete children but no
+  DocType) is still refused by symphonia while ffmpeg logs `Unknown EBML doctype '(none)'`
+  and decodes; sizes that cut a child or extend past it (30, 32, 95, 127) are refused by
+  both (`/var/tmp/gkwavprobe/ebml_hdr_probe.py`). Cluster
   splitting, BlockGroup/Block, DiscardPadding 0, missing keyframe flag, empty leading Cluster,
   no Cues and no SeekHead all decode in gk (reconstructed block shapes came out 24 samples
   longer than ffmpeg's in that probe's rebuilt segments). The probe's `ebml_laced` shape writes
