@@ -106,6 +106,10 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
         stderr.contains("':frob' is not a REPL command; the REPL commands are"),
         "{stderr}"
     );
+    assert!(
+        stderr.contains(":q or :quit (quit)"),
+        "the unknown-command list names :quit like :help does: {stderr}"
+    );
     assert!(!stderr.contains("unknown operator"), "{stderr}");
     assert!(!stderr.contains("placed no grains"), "{stderr}");
     assert!(rendered_first, "grid 2 still renders as 001.wav: {stderr}");

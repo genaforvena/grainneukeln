@@ -3684,7 +3684,7 @@ fn nearest(op: &str) -> Option<&'static str> {
         .iter()
         .chain(SETTINGS.iter())
         .map(|cand| (*cand, edit_distance(op, cand)))
-        .filter(|(_, d)| *d <= 2)
+        .filter(|(cand, d)| close_enough_to_suggest(op, cand, *d))
         .min_by_key(|(_, d)| *d)
         .map(|(c, _)| c)
 }
@@ -3694,9 +3694,17 @@ fn nearest_pattern(word: &str) -> Option<&'static str> {
     crate::pattern::NAMED_PATTERNS
         .iter()
         .map(|p| (p.name, edit_distance(word, p.name)))
-        .filter(|(_, d)| *d <= 2)
+        .filter(|(name, d)| close_enough_to_suggest(word, name, *d))
         .min_by_key(|(_, d)| *d)
         .map(|(n, _)| n)
+}
+
+/// Whether an edit distance is small enough to suggest `cand` for the unknown `word`. Two edits
+/// rewrite a name of at most three characters completely (`zz`, `98` or `中文` is not a typo of
+/// `ss`), so two edits need the longer of the two names to be at least four characters; one
+/// edit stays a suggestion at any length (`pik` -> `pick`).
+fn close_enough_to_suggest(word: &str, cand: &str, d: usize) -> bool {
+    d <= 1 || (d == 2 && word.chars().count().max(cand.chars().count()) >= 4)
 }
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -7617,6 +7625,30 @@ mod tests {
                 "'slower 2' (statement 2): unknown operator 'slower' (dropped); did you mean 'stretch'?",
                 "'reverse 0.5' (statement 3): unknown operator 'reverse' (dropped); did you mean 'backwards'?",
                 "'flip' (statement 4): unknown operator 'flip' (dropped); did you mean 'mirror'?",
+            ]
+        );
+    }
+
+    #[test]
+    fn two_edits_do_not_suggest_a_unrelated_two_letter_operator() {
+        // A whole-word rewrite of a short name is not a typo; `zz`/`98`/`中文` are two edits from `ss`.
+        for op in ["x", "zz", "98", "中文", "аа"] {
+            let s = parse(&format!("grid 1 | {op}"));
+            assert_eq!(s.notes.len(), 1, "{op}: {:?}", s.notes);
+            assert!(
+                !s.notes[0].contains("did you mean"),
+                "{op} should get no suggestion: {:?}",
+                s.notes
+            );
+        }
+        // One edit still suggests at any length, and two edits when a name is long enough.
+        let s = parse("grid 1 | pik | sli | gridd");
+        assert_eq!(
+            s.notes,
+            [
+                "'pik' (statement 2): unknown operator 'pik' (dropped); did you mean 'pick'?",
+                "'sli' (statement 3): unknown operator 'sli' (dropped); did you mean 'slice'?",
+                "'gridd' (statement 4): unknown operator 'gridd' (dropped); did you mean 'grid'?",
             ]
         );
     }

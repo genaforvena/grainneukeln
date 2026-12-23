@@ -224,7 +224,7 @@ fn unknown_repl_command(text: &str) -> String {
     } else {
         None
     };
-    let tail = "the REPL commands are :help (this list), :patterns (pattern names), :q (quit) and :stop (silence the preview)";
+    let tail = "the REPL commands are :help (this list), :patterns (pattern names), :q or :quit (quit) and :stop (silence the preview)";
     match hint {
         Some(hint) => {
             format!("'{text}' is not a REPL command; {hint} {tail}")

@@ -560,6 +560,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?
   ```
 
+  A suggestion needs a close name: one edit at any length (`pik` -> `pick`, `mut` -> `mute`) or two
+  edits only when the longer of the two names has at least four characters (`sli` -> `slice`,
+  `gridd` -> `grid`). Short unrelated words (`x`, `zz`, `98`, `中文`) get no `did you mean` hint.
+
   A `pat` that does not resolve says so, and when the trouble is a missing `|` it says that instead of
   blaming the pattern name: `pat tresillo mute 2` gives `pat takes one pattern: did you mean
   'pat tresillo | mute 2'?`, and `pat tresillo 3` suggests `pat tresillo | euclid 3`. A real typo
