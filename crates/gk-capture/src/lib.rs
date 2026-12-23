@@ -1016,6 +1016,33 @@ impl Take {
     }
 }
 
+/// A test directory removed when the test returns (or panics), so a test run leaves no
+/// `gk-capture-*` dirs behind in the temp dir.
+#[cfg(all(test, unix))]
+struct TestDir(std::path::PathBuf);
+
+#[cfg(all(test, unix))]
+impl TestDir {
+    fn new(kind: &str, name: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("gk-capture-{kind}-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+#[cfg(all(test, unix))]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[cfg(all(test, unix))]
 mod take_tests {
     use super::*;
@@ -1040,11 +1067,10 @@ mod take_tests {
         out
     }
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("gk-capture-test-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("take.wav")
+    fn scratch(name: &str) -> (TestDir, std::path::PathBuf) {
+        let dir = TestDir::new("test", name);
+        let path = dir.path().join("take.wav");
+        (dir, path)
     }
 
     #[test]
@@ -1060,7 +1086,7 @@ mod take_tests {
 
     #[test]
     fn stop_measures_the_file_the_recorder_left() {
-        let path = scratch("stop");
+        let (_dir, path) = scratch("stop");
         std::fs::write(&path, wav_placeholder(&[1000; 44100])).unwrap();
         // `sleep` stands in for a recorder that is still writing; SIGINT ends it.
         let take = spawn("arecord", &["sleep".into(), "30".into()], path.clone()).unwrap();
@@ -1074,7 +1100,7 @@ mod take_tests {
 
     #[test]
     fn stop_with_no_audio_is_an_error_not_a_measurement() {
-        let path = scratch("empty");
+        let (_dir, path) = scratch("empty");
         let _ = std::fs::remove_file(&path);
         let take = spawn("ffmpeg", &["sleep".into(), "30".into()], path.clone()).unwrap();
         let err = take.stop(std::time::Duration::from_secs(5)).unwrap_err();
@@ -1083,7 +1109,7 @@ mod take_tests {
 
     #[test]
     fn cancel_deletes_the_partial_file() {
-        let path = scratch("cancel");
+        let (_dir, path) = scratch("cancel");
         std::fs::write(&path, wav_placeholder(&[1; 10])).unwrap();
         let take = spawn("parecord", &["sleep".into(), "30".into()], path.clone()).unwrap();
         take.cancel();
@@ -1563,11 +1589,8 @@ mod stub_take_tests {
     static NEVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     use super::*;
 
-    fn stub_dir(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("gk-capture-stub-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn stub_dir(name: &str) -> TestDir {
+        TestDir::new("stub", name)
     }
 
     /// A 16-bit mono WAV of `frames` frames at `rate` Hz, a square wave so the take is not silent.
@@ -1604,8 +1627,16 @@ mod stub_take_tests {
         let dir = stub_dir("bad-seconds");
         let never = std::sync::atomic::AtomicBool::new(false);
         for secs in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e12, 1e300] {
-            let err = record_take("stub", &[], dir.join("take.wav"), secs, 16000, 1, &never)
-                .expect_err("invalid seconds refused");
+            let err = record_take(
+                "stub",
+                &[],
+                dir.path().join("take.wav"),
+                secs,
+                16000,
+                1,
+                &never,
+            )
+            .expect_err("invalid seconds refused");
             assert!(
                 err.0.contains("record seconds must be") || err.0.contains("record length"),
                 "{secs}: {}",
@@ -1617,8 +1648,8 @@ mod stub_take_tests {
     #[test]
     fn record_take_finishes_on_sigint_and_measures_the_file() {
         let dir = stub_dir("measured");
-        let src = dir.join("src.wav");
-        let out = dir.join("take.wav");
+        let src = dir.path().join("src.wav");
+        let out = dir.path().join("take.wav");
         std::fs::write(&src, square_wav(16000, 16000)).unwrap();
         // The stub has the audio on disk at once (so the byte wait ends), rewrites it on SIGINT, then exits.
         let argv = sh(
@@ -1644,7 +1675,7 @@ mod stub_take_tests {
     #[test]
     fn record_take_ends_early_when_the_stop_flag_is_set() {
         let dir = stub_dir("stopped");
-        let out = dir.join("never.wav");
+        let out = dir.path().join("never.wav");
         let argv = sh("exec sleep 30", &[]);
         let stop = std::sync::atomic::AtomicBool::new(false);
         let started = std::time::Instant::now();
@@ -1666,7 +1697,7 @@ mod stub_take_tests {
     #[test]
     fn record_take_names_the_backend_when_the_recorder_writes_nothing() {
         let dir = stub_dir("empty");
-        let out = dir.join("none.wav");
+        let out = dir.path().join("none.wav");
         let argv = sh("echo 'no device' >&2; exit 1", &[]);
         let err = record_take("stub", &argv, out, 0.1, 16000, 1, &NEVER).unwrap_err();
         assert!(err.0.starts_with("stub wrote no audio to "), "{}", err.0);
@@ -1676,7 +1707,7 @@ mod stub_take_tests {
     #[test]
     fn record_take_reports_a_silent_nonzero_exit_status() {
         let dir = stub_dir("silent-exit");
-        let out = dir.join("none.wav");
+        let out = dir.path().join("none.wav");
         let argv = sh("exit 7", &[]);
         let err = record_take("stub", &argv, out, 0.1, 16000, 1, &NEVER).unwrap_err();
         assert!(err.0.starts_with("stub wrote no audio to "), "{}", err.0);
