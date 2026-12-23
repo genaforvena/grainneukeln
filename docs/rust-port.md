@@ -529,7 +529,10 @@ tolerances and version pins in them still hold.
   ffmpeg (`webm_unknown_size_segment_decodes_like_ffmpeg`, porter 2026-12-23). A Cluster with
   no Timestamp element is rewritten with an explicit 0 Timestamp (ffmpeg defaults it to 0;
   symphonia previously emitted no audio), decoding the same samples as the base file
-  (`webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`, porter 2026-12-23). Other
+  (`webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`, porter 2026-12-23); when
+  adding the 3-byte Timestamp outgrows a narrow Cluster size VINT (1 byte holds at most 126),
+  the rewritten size widens one byte in both the full and appended-Cluster paths
+  (`webm_missing_timestamp_grows_narrow_cluster_size_vint`, porter 2026-12-23). Other
   malformed WebM shapes probed against ffmpeg 6.1.1 on 2026-12-23
   (`/var/tmp/gkwavprobe/webm_probe_new.py`) still differ only on malformed input: gk refuses a
   block naming an absent track (ffmpeg logs the invalid track and writes an empty stream), and

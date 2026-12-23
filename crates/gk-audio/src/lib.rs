@@ -5546,9 +5546,10 @@ fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
     Ok(audio)
 }
 
-/// Encode an EBML element size in exactly `len` bytes (marker bit set, value below 2^(7 len)).
+/// Encode an EBML element size in exactly `len` bytes (marker bit set; the all-ones value is the
+/// unknown-size marker and is not a valid known size, so 1 byte holds at most 126).
 fn ebml_size_bytes(mut value: u64, len: usize) -> Option<Vec<u8>> {
-    if len == 0 || len > 8 || value >= (1u64 << (7 * len)) {
+    if len == 0 || len > 8 || value >= (1u64 << (7 * len)) - 1 {
         return None;
     }
     value |= 1u64 << (7 * len);
@@ -5719,7 +5720,11 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         if !seen_ts {
             payload.splice(0..0, TIMESTAMP_ZERO);
         }
-        let Some(encoded) = ebml_size_bytes(payload.len() as u64, size_len) else {
+        // Adding the 3-byte Timestamp can outgrow a narrow Cluster size VINT (e.g. 1 byte
+        // holds at most 126, so 124..126 needs a 2-byte size after insertion).
+        let Some(encoded) = ebml_size_bytes(payload.len() as u64, size_len)
+            .or_else(|| ebml_size_bytes(payload.len() as u64, size_len + 1))
+        else {
             return;
         };
         out.extend_from_slice(&data[elem..elem + id_len]);
@@ -5754,7 +5759,9 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
             let end = end as usize;
             if id != SEEK_HEAD {
                 let stamped = if id == CLUSTER && !has_timestamp(data, body, end) {
-                    ebml_size_bytes(size + TIMESTAMP_ZERO.len() as u64, size_len)
+                    let grown = size + TIMESTAMP_ZERO.len() as u64;
+                    ebml_size_bytes(grown, size_len)
+                        .or_else(|| ebml_size_bytes(grown, size_len + 1))
                 } else {
                     None
                 };
@@ -12181,7 +12188,7 @@ mod trailing_tag_tests {
         let (cluster_size, _, size_len) =
             ebml_vint(&base[cluster_at + id_len..], false).expect("cluster size");
         let body = cluster_at + id_len + size_len;
-        // The base cluster's first child is Timestamp (0xE7, 6.5 ms = 66); drop it and
+        // The base cluster's first child is Timestamp (0xE7, 0 ms = 0); drop it and
         // shrink the cluster size so the Cluster has no Timestamp at all.
         let (ts_id, _, ts_id_len) = ebml_vint(&base[body..], true).expect("timestamp id");
         assert_eq!(ts_id, 0xe7);
@@ -12199,6 +12206,41 @@ mod trailing_tag_tests {
         let got = read_audio_bytes(data, "webm").expect("cluster without timestamp");
         assert_eq!(got.frames(), full.frames());
         assert_eq!(got.samples, full.samples);
+    }
+
+    #[test]
+    fn webm_missing_timestamp_grows_narrow_cluster_size_vint() {
+        let base = fixture("F1.webm");
+        let cluster_at = base
+            .windows(4)
+            .position(|w| w == [0x1f, 0x43, 0xb6, 0x75])
+            .expect("cluster id");
+        // One Opus block of silence (track 1, relative timestamp 0), padded with a Void so a
+        // 1-byte Cluster size VINT holds bodies of 123..126 bytes. Adding the 3-byte Timestamp
+        // pushes 124..126 past the 1-byte limit (all-ones is the unknown-size marker), so the
+        // rewritten Cluster size must widen to 2 bytes like ffmpeg's reader accepts.
+        let block = [0xA3, 0x87, 0x81, 0x00, 0x00, 0x00, 0xF8, 0xFF, 0xFE];
+        let mut expected = None;
+        for body_len in 123..=126usize {
+            let pad = body_len - block.len();
+            let mut body = block.to_vec();
+            body.push(0xEC);
+            body.push(0x80 | (pad - 2) as u8);
+            body.resize(body_len, 0);
+            let mut data = base[..cluster_at].to_vec();
+            data.extend_from_slice(&[0x1f, 0x43, 0xb6, 0x75, 0x80 | body_len as u8]);
+            data.extend_from_slice(&body);
+            let got =
+                read_audio_bytes(data, "webm").unwrap_or_else(|e| panic!("body {body_len}: {e}"));
+            match &expected {
+                Some(samples) => assert_eq!(&got.samples, samples, "body {body_len}"),
+                None => {
+                    // 960 decoded samples minus the 312-sample Opus pre-skip.
+                    assert_eq!(got.frames(), 648);
+                    expected = Some(got.samples.clone());
+                }
+            }
+        }
     }
 
     #[test]
