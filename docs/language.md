@@ -730,7 +730,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   dangling symlink sits there), the later take is saved as `rec-<stamp>-2.wav`, then `-3`, ...
   instead of overwriting it or writing through a link. A backend that writes a file that is not a
   RIFF/WAVE file (or a truncated WAV) fails with `Record failed: capture is not a RIFF/WAVE file —
-  bad take left at PATH` (the file is kept, not silently deleted, and named so it can be found). A non-empty script whose surviving statements cannot
+  bad take left at PATH` (the file is kept, not silently deleted, and named so it can be found). A
+  chunk before `data` that declares more bytes than the take holds names the chunk instead of only
+  `capture has no data chunk` (`chunk 'LIST' at byte 12 declares 9999 bytes but the capture is only
+  48 bytes — bad take left at PATH`). A non-empty script whose surviving statements cannot
   place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`,
   a placement that empties itself like `pat x... | mute 1` or `grid 2 | mute 1`, or a `slice`
   after such a placement — a `slice` fills the implicit grid only when no placement statement

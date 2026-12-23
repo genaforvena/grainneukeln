@@ -369,10 +369,15 @@ pub fn measure_wav(bytes: &[u8]) -> Result<Measurement, CaptureError> {
                 too_short: duration < MIN_USEFUL_SECONDS,
             });
         }
-        // A bogus chunk size would walk off the file; stop rather than loop. A zero-size unknown
-        // chunk (an empty JUNK or LIST) is legal and advances by its 8-byte header.
-        if csize > bytes.len() {
-            break;
+        // A bogus chunk size would walk off the file; name the chunk rather than stopping with
+        // only "no data chunk", so a take cut mid-header says which chunk was cut. A zero-size
+        // unknown chunk (an empty JUNK or LIST) is legal and advances by its 8-byte header.
+        if csize > bytes.len() - (pos + 8) {
+            return Err(CaptureError(format!(
+                "chunk '{}' at byte {pos} declares {csize} bytes but the capture is only {} bytes",
+                String::from_utf8_lossy(cid),
+                bytes.len()
+            )));
         }
         pos += 8 + csize + (csize & 1);
     }
@@ -755,6 +760,30 @@ mod tests {
         bytes.extend_from_slice(&0u32.to_le_bytes());
         bytes.extend_from_slice(&base[12..]);
         let m = measure_wav(&bytes).unwrap();
+        assert_eq!((m.frames, m.rate, m.channels), (100, 8000, 1));
+        assert_eq!((m.rms, m.peak), (1000, 1000));
+    }
+
+    #[test]
+    fn measure_names_a_chunk_that_declares_more_bytes_than_the_capture_holds() {
+        // A LIST chunk cut mid-body used to end the walk with only "capture has no data chunk";
+        // the take's damaged chunk is named instead.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF\0\0\0\0WAVE");
+        bytes.extend_from_slice(b"LIST");
+        bytes.extend_from_slice(&9999u32.to_le_bytes());
+        bytes.extend_from_slice(b"short");
+        bytes.resize(48, 0);
+        assert_eq!(
+            measure_wav(&bytes).unwrap_err().0,
+            "chunk 'LIST' at byte 12 declares 9999 bytes but the capture is only 48 bytes"
+        );
+    }
+
+    #[test]
+    fn measure_ignores_a_data_chunk_that_declares_more_bytes_than_present() {
+        // A streaming writer's 0xFFFFFFFF placeholder is measured from the bytes actually there.
+        let m = measure_wav(&wav(8000, 1, &[1000i16; 100], u32::MAX)).unwrap();
         assert_eq!((m.frames, m.rate, m.channels), (100, 8000, 1));
         assert_eq!((m.rms, m.peak), (1000, 1000));
     }
