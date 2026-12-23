@@ -4,6 +4,40 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Malformed Ogg/Opus and Ogg/Vorbis streams decode like ffmpeg 6.1.1 and no longer break valid
+  audio:** a zero-segment page (e.g. a trailing header-only page) used to panic; gk now ignores it.
+  Ogg Vorbis comment and setup headers must carry their `\x03vorbis`/`\x05vorbis` prefixes, Ogg
+  BOS flags are ignored like ffmpeg, an arbitrary `OpusTags` payload is rewritten to a minimal
+  comment header, Ogg Opus pre-skip is clamped to 24000 samples (WebM keeps the full u16), and a
+  repeated `OpusTags` packet is dropped (carrying its EOS flag to the previous page with the CRC
+  recomputed). The Opus granule scan stops at the stream's EOS page, so a trailing empty page
+  (granule 0) no longer resets the trim to 0 samples. Tests in `crates/gk-audio`:
+  `ogg_vorbis_comment_and_setup_prefixes_are_checked_like_ffmpeg`,
+  `ogg_bos_flags_are_ignored_like_ffmpeg`, `ogg_opus_tags_payload_is_ignored_like_ffmpeg`,
+  `ogg_opus_preskip_is_clamped_to_24000_like_ffmpeg`,
+  `ogg_duplicate_opus_tags_packets_are_dropped_like_ffmpeg`,
+  `ogg_opus_granule_stops_at_eos_page`; docs/rust-port.md records the probes.
+
+- **Malformed M4A box shapes decode like ffmpeg:** a top-level box with size 0 extends to EOF, a
+  nested box with size 0 or past its parent's end is clamped, an `edts` that swallows `mdia` is
+  shrunk to its leading `elst`, a size-4/8 `elst` is replaced by a `free` box, a size-8 `edts`
+  folds its following `elst` back inside, and an `elst` version other than 0/1 is read as 0.
+  Tests `m4a_top_level_size_zero_extends_to_eof_like_ffmpeg`,
+  `m4a_nested_size_zero_and_oversized_boxes_decode_like_ffmpeg`,
+  `m4a_size4_and_8_and_odd_elst_versions_decode_like_ffmpeg`; the only remaining difference is an
+  edit list that leaves no audio samples (ffmpeg writes an empty stream, gk reports no beat).
+
+- **Malformed FLAC metadata and frames match ffmpeg:** a CRC-16 zero inside a frame payload no
+  longer ends the frame walk early (a valid encoder stream lost the rest of its audio); a second
+  STREAMINFO, `max_blocksize` 0 or below 16, and a STREAMINFO sample size disagreeing with the
+  frame header are refused; frames whose block size exceeds `max_blocksize` are dropped; and a
+  `fLaC` metadata chain that never terminates decodes as empty audio instead of raw-frame salvage.
+  Tests `flac_frame_walk_ignores_early_crc16_zero_in_payload`,
+  `flac_second_streaminfo_and_zero_max_blocksize_are_refused_like_ffmpeg`,
+  `flac_streaminfo_sample_size_mismatch_refused_like_ffmpeg`,
+  `flac_streaminfo_max_blocksize_drops_oversized_frames_like_ffmpeg`,
+  `flac_broken_metadata_chain_with_frames_decodes_empty_like_ffmpeg`.
+
 - **A tiny sub-16 Hz source no longer balloons in memory for its MP3:** `encode_mp3` linear-resamples
   inputs below 16 Hz to 8 kHz; it used to build the whole expanded f32 stream and then a whole i16
   PCM copy, so a 49 KB 1 Hz AIFC source expanded 8000-fold took 1.2 GiB RSS (~15 s) and a file
@@ -1269,7 +1303,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   at 6433e0b; `9bZkp7q19f0` still answers `403 Forbidden` on every candidate url
   (exit 2), so a blocked video can still fail, and this remains a sample, not a clean-machine proof. Standing
   commitment (docs/rust-port.md).
-- **Parity:** all 141 rows in `docs/parity-matrix.md` are verified or dispositioned (oracle `d9dcfc6`,
+- **Parity:** all 143 rows in `docs/parity-matrix.md` are verified or dispositioned (oracle `d9dcfc6`,
   2026-12-20). The Uxn panel (65), pattern-run output file name (88) and the Sasha Vnov / Obscura / Gong / yyCZ /
   YouTube / World / Ethnic grind batches (236, 238-243) are marked dropped, citing the 2026-12-16 owner removal of
   amc, the TUI, cutter, pult, Uxn and series; release binaries per target (255) is verified with host
