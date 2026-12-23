@@ -18,7 +18,7 @@ fn stops_recorder_on(tag: &str, signal: &str, exit_code: i32) {
     std::fs::write(
         &fake,
         format!(
-            "#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n",
+            "#!/bin/sh\nfor last; do :; done\nprintf 'a partial take' > \"$last\"\necho $$ > '{}'\nexec sleep 30\n",
             pidfile.display()
         ),
     )
@@ -43,7 +43,7 @@ fn stops_recorder_on(tag: &str, signal: &str, exit_code: i32) {
         ])
         .arg(&out)
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .expect("spawn gk");
     let start = Instant::now();
@@ -91,10 +91,24 @@ fn stops_recorder_on(tag: &str, signal: &str, exit_code: i32) {
             .args(["-KILL", &recorder_pid.to_string()])
             .status();
     }
+    let mut stderr = String::new();
+    if let Some(mut err) = gk.stderr.take() {
+        use std::io::Read;
+        let _ = err.read_to_string(&mut stderr);
+    }
+    // An aborted take is discarded, not left unexplained in recordings/.
+    let take_left = std::fs::read_dir(dir.join("recordings"))
+        .map(|mut entries| entries.next().is_some())
+        .unwrap_or(false);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(status.code(), Some(exit_code), "exit status: {status:?}");
     assert!(!alive, "recorder child {recorder_pid} outlived gk");
     assert!(!out.exists(), "an aborted take must not be rendered");
+    assert!(!take_left, "the partial take is deleted: {stderr}");
+    assert!(
+        stderr.contains("partial take discarded"),
+        "gk says the partial take was discarded: {stderr}"
+    );
 }
 
 #[test]

@@ -736,7 +736,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `● Recording` or any capture. A take is saved as `recordings/rec-<YYYYMMDD-HHMMSS>.wav`;
   when that name is already occupied (two takes started in the same second, or a folder or
   dangling symlink sits there), the later take is saved as `rec-<stamp>-2.wav`, then `-3`, ...
-  instead of overwriting it or writing through a link. A backend that writes a file that is not a
+  instead of overwriting it or writing through a link. An aborted take (Ctrl-C/SIGINT, SIGTERM or
+  SIGHUP) stops the recorder child, deletes the partial file and prints `record stopped by signal
+  N; partial take discarded`; if the file cannot be removed the message names its path and the
+  error instead. A backend that writes a file that is not a
   RIFF/WAVE file (or a truncated WAV) fails with `Record failed: capture is not a RIFF/WAVE file —
   bad take left at PATH` (the file is kept, not silently deleted, and named so it can be found). A
   chunk before `data` that declares more bytes than the take holds names the chunk instead of only

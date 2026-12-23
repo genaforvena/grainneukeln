@@ -206,7 +206,8 @@ video can be cut with the same timing as the sound.
 `parecord`, `ffmpeg` or `arecord` (Linux), or the built-in input through CoreAudio/WASAPI (macOS,
 Windows, no external tool needed); `--record-backend` pins one, including `native` on macOS and
 Windows. Ctrl-C (or SIGTERM/SIGHUP, or SIGINT sent to gk alone) stops the recorder child before gk
-exits (130/143/129), so the microphone is not left held. YouTube links and `artist - track`
+exits (130/143/129), so the microphone is not left held; the partial take is deleted (`partial
+take discarded`), and if it cannot be removed gk names the path and the error instead. YouTube links and `artist - track`
 searches are fetched by gk itself, though YouTube refuses some videos.
 
 ## More

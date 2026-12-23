@@ -954,7 +954,19 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
     });
     gk_capture::restore_abort_handlers();
     if let Some(sig) = gk_capture::abort_signal() {
-        eprintln!("record stopped by signal {sig}");
+        // An aborted recording is not a take: delete the partial file like `Take::cancel`, and
+        // say so. If it cannot be removed, name it (never leave an unexplained file behind).
+        let mut msg = format!("record stopped by signal {sig}");
+        match fs::remove_file(&path) {
+            Ok(()) => msg.push_str("; partial take discarded"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => msg.push_str(&format!(
+                "; could not remove partial take {}: {}",
+                path.display(),
+                gk_audio::plain_io(&e)
+            )),
+        }
+        eprintln!("{msg}");
         return Err(ExitCode::from((128 + sig).min(255) as u8));
     }
     let m = match m {

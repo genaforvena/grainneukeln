@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An aborted `gk --record` take no longer leaves an unexplained partial WAV in `recordings/`:**
+  Ctrl-C/SIGTERM/SIGHUP stops the recorder child and deletes the partial take (`record stopped by
+  signal N; partial take discarded`); if the file cannot be removed, gk names its path and the
+  error. Test `record_signal_cleanup` in `crates/gk-cli/tests/record_signal_cleanup.rs`; README and
+  docs/language.md updated.
+
 - **A downloaded source no longer lands in a doubled `downloads/downloads/` folder:** the CLI
   passed `<out dir>/downloads` to `gk_youtube::download_native`, which appends `downloads/` itself,
   so a YouTube URL or picked search hit was saved at `<out dir>/downloads/downloads/<title>.m4a`
