@@ -1303,8 +1303,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   at 6433e0b; `9bZkp7q19f0` still answers `403 Forbidden` on every candidate url
   (exit 2), so a blocked video can still fail, and this remains a sample, not a clean-machine proof. Standing
   commitment (docs/rust-port.md).
-- **Parity:** all 143 rows in `docs/parity-matrix.md` are verified or dispositioned (oracle `d9dcfc6`,
-  2026-12-20). The Uxn panel (65), pattern-run output file name (88) and the Sasha Vnov / Obscura / Gong / yyCZ /
+- **Parity:** all 143 rows in `docs/parity-matrix.md` are verified or dispositioned (oracle `0179636`,
+  2026-12-22). The Uxn panel (65), pattern-run output file name (88) and the Sasha Vnov / Obscura / Gong / yyCZ /
   YouTube / World / Ethnic grind batches (236, 238-243) are marked dropped, citing the 2026-12-16 owner removal of
   amc, the TUI, cutter, pult, Uxn and series; release binaries per target (255) is verified with host
   `release_smoke` evidence plus CI runs, with macOS/Windows execution left to CI/cross-target.
