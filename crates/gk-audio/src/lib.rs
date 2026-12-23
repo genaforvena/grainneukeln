@@ -12366,6 +12366,26 @@ mod trailing_tag_tests {
     }
 
     #[test]
+    fn mp3_junk_between_frames_is_skipped_cleanly() {
+        let base = fixture("F1.mp3");
+        let full = read_audio_bytes(base.clone(), "mp3").expect("base mp3");
+        assert_eq!(full.frames(), 70560);
+        // F1's first MPEG frame is the Xing/Info frame at 45..462; frames after it end at
+        // 879 and 1297. Junk between complete frames is skipped and every frame still
+        // decodes, matching the clean file sample for sample. This is a deliberate
+        // divergence from ffmpeg 6.1.1, whose demuxer resync loses one frame after junk
+        // on a corrupt stream (docs/rust-port.md, "junk between MPEG frames").
+        for at in [879usize, 1297] {
+            let mut data = base[..at].to_vec();
+            data.extend_from_slice(b"JUNKJUNK");
+            data.extend_from_slice(&base[at..]);
+            let got = read_audio_bytes(data, "mp3").unwrap_or_else(|e| panic!("junk at {at}: {e}"));
+            assert_eq!(got.frames(), full.frames(), "junk at {at}");
+            assert_eq!(got.samples, full.samples, "junk at {at}");
+        }
+    }
+
+    #[test]
     fn mp3_id3_tags_and_junk_prefix_follow_ffmpeg_header_rules() {
         let base = fixture("F1.mp3");
         let full = read_audio_bytes(base.clone(), "mp3").expect("base mp3");

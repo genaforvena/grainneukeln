@@ -687,8 +687,14 @@ tolerances and version pins in them still hold.
   ID3v2.4 (v2.3 has no footer); and junk between the tag and the first MPEG frame suppresses
   the Xing/LAME gapless trim as ffmpeg's resync does (gk clears the LAME encoder string of
   that first frame so symphonia reads delay 0 and padding 0; porter 2026-12-23, test
-  `mp3_id3_tags_and_junk_prefix_follow_ffmpeg_header_rules`). Junk between MPEG frames still
-  differs as noted above.
+  `mp3_id3_tags_and_junk_prefix_follow_ffmpeg_header_rules`). Junk between MPEG frames is skipped
+  cleanly by gk and all frames decode sample-identical to the clean file
+  (`mp3_junk_between_frames_is_skipped_cleanly`), while ffmpeg 6.1.1's resync drops one frame
+  after the junk (fresh probe 2026-12-23: 2 s 44.1 kHz 128k MP3 with junk after 2 or 4 frames, gk
+  88200 samples vs ffmpeg 87048, independent of 1..256 junk bytes; 20 bytes of `0xff 0xfb` junk
+  after 10 frames decode 85896 in ffmpeg and are refused by gk). Accepted divergence (porter,
+  2026-12-23): ffmpeg's loss is a version-specific resync heuristic on a corrupt stream, so gk
+  keeps symphonia's clean skip instead of emulating it.
   Checked against ffmpeg 6.1.1 on
   patched F1.flac/F1.ogg/opus_trim.ogg/F1.aac/F1.m4a/alac.m4a/F1.mp3/F1.webm variants (porter 2026-12-22,
   tests `flac_cut_inside_a_frame_decodes_complete_frames_like_ffmpeg`,

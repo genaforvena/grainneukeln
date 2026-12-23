@@ -405,8 +405,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `webm_default_audio_track_follows_flag_default_and_channels`,
   `multiplexed_ogg_selects_most_channel_audio_stream_like_ffmpeg`, `crates/gk-audio`).
   Stacked ID3v2 tags before MP3 start and tags before/between/after chained Ogg links decode like
-  ffmpeg; an ID3v2 tag between MP3 frames remains a known difference in ffmpeg's resync frame
-  loss (`docs/rust-port.md`).
+  ffmpeg. Junk or an ID3v2 tag between MP3 frames is skipped cleanly by gk with every frame kept;
+  ffmpeg 6.1.1's resync drops a frame there, an accepted divergence recorded in
+  `docs/rust-port.md`.
 
 - **M4A edit lists with an inconsistent entry count or duplicate `edts`/`elst` boxes decode like ffmpeg:**
   `mp4_edits` trusted the `elst` entry count, so a box whose count was 0 or smaller than its entries applied
