@@ -1992,9 +1992,16 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     // seen after COMM and the codec's block_align is still 0, bytes 44..48 set block_align.
     let mut qdmc_extradata: Option<Vec<u8>> = None;
     let mut qdmc_block_align = 0usize;
+    let mut ssnd_even_skip_past_eof = false;
     let mut at = 12usize;
     while remaining > 0 {
         if at + 8 > bytes.len() {
+            // ffmpeg's avio_skip past EOF leaves eof_reached set; an even chunk skips no
+            // padding byte to clear it, so the next get_tag returns EIO instead of the
+            // zero-tag got_sound path. An odd chunk's pad skip rewinds into the buffer.
+            if ssnd_even_skip_past_eof {
+                return Err(not_aiff());
+            }
             // ffmpeg's get_tag hits EOF here; it keeps the sound it has only when SSND was
             // already seen and COMM supplied a block align, otherwise the file is unreadable.
             if ssnd.is_some() && comm_ok {
@@ -2124,6 +2131,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 let end = body as i64 + size as i64;
                 let start = body as i64 + 8 + offset;
                 ssnd = Some((start, end));
+                ssnd_even_skip_past_eof = size & 1 == 0 && end > bytes.len() as i64;
             }
             // ffmpeg stops its chunk walk at a zero tag once SSND and COMM have both supplied
             // a sound offset and a block align; otherwise the default skip applies.
@@ -8983,6 +8991,45 @@ mod aiff_tests {
             decode_aiff(&aifc).unwrap().samples,
             vec![1000.0 / 32768.0, -2000.0 / 32768.0]
         );
+    }
+
+    #[test]
+    fn aiff_even_ssnd_overrun_past_eof_with_form_pending_is_refused_like_ffmpeg() {
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&1u16.to_be_bytes());
+        comm.extend_from_slice(&2u32.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes());
+        comm.extend_from_slice(&ext80(8000));
+        let comm = chunk(b"COMM", &comm);
+        let pcm = [0x03u8, 0xe8, 0xf8, 0x30];
+        let data_len = pcm.len();
+        let make = |form_size: u32, declared_extra: u32| -> Vec<u8> {
+            let mut ssnd = b"SSND".to_vec();
+            ssnd.extend_from_slice(&((8 + data_len as u32) + declared_extra).to_be_bytes());
+            ssnd.extend_from_slice(&[0u8; 8]);
+            ssnd.extend_from_slice(&pcm);
+            let mut body = b"AIFF".to_vec();
+            body.extend_from_slice(&comm);
+            body.extend_from_slice(&ssnd);
+            let mut out = b"FORM".to_vec();
+            let size = if form_size == 0 {
+                body.len() as u32
+            } else {
+                form_size
+            };
+            out.extend_from_slice(&size.to_be_bytes());
+            out.extend_from_slice(&body);
+            out
+        };
+        // FORM still claims more chunks while an even SSND size skips two bytes past EOF:
+        // ffmpeg's avio_skip leaves eof_reached set and the next get_tag returns EIO.
+        assert!(decode_aiff(&make(0x7fff_ffff, 2)).is_err());
+        // An odd SSND size skips a pad byte, clearing eof_reached; ffmpeg decodes the sound.
+        assert_eq!(decode_aiff(&make(0x7fff_ffff, 3)).unwrap().frames(), 2);
+        // An SSND that ends exactly at EOF reaches the zero-tag got_sound path.
+        assert_eq!(decode_aiff(&make(0x7fff_ffff, 0)).unwrap().frames(), 2);
+        // A FORM size that ends the walk before another get_tag is read succeeds.
+        assert_eq!(decode_aiff(&make(0, 2)).unwrap().frames(), 2);
     }
 
     #[test]

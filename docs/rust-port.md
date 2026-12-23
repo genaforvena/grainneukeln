@@ -359,7 +359,10 @@ tolerances and version pins in them still hold.
   (at least 4) bounds the chunk walk, reads past the physical end are zero-filled, an SSND chunk
   under 8 bytes is invalid, and a valid COMM with no usable SSND data decodes zero frames. Frame
   count comes from the SSND length and offset, not the COMM frame field (a smaller stale COMM
-  count does not truncate), and the 80-bit rate uses ffmpeg's 64-bit wrapping round-half-up then
+  count does not truncate), and a FORM size still pending after an even-sized SSND chunk that
+  runs past EOF is refused (ffmpeg's `avio_skip` leaves `eof_reached` set and the next
+  `get_tag` returns EIO; an odd SSND size's pad skip clears it, so that case still decodes); the
+  80-bit rate uses ffmpeg's 64-bit wrapping round-half-up then
   positive 32-bit truncation (1.5 and rates at or above 2^31 are refused, 2^32+2^17 wraps to
   2^17); a single stray byte shorter than a frame is a decode error. Integer widths 0..=32 bits
   (0 maps to 8-bit PCM_S8) use the ceil(bits/8)-byte MSB-justified container (12-bit reads like
