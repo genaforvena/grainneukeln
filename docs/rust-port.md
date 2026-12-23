@@ -550,8 +550,10 @@ tolerances and version pins in them still hold.
   (`webm_early_ebml_header_size_decodes_like_ffmpeg`, porter 2026-12-23). A header with no
   DocType at all (clean known size or unknown size) is widened the same way and a `webm`
   DocType is injected, since symphonia requires one while ffmpeg logs it missing and decodes
-  (`webm_missing_ebml_doctype_decodes_like_ffmpeg`, porter 2026-12-23); sizes that cut a
-  child or extend past it (20, 24, 28, 30, 32, 95, 127) are refused by both
+  (`webm_missing_ebml_doctype_decodes_like_ffmpeg`, porter 2026-12-23); with a DocType
+  present, sizes that cut a child or extend past it (20, 24, 28, 30, 32, 95, 127) are refused
+  by both, while with no DocType the clean boundaries 0, 4, 8, 12, 16, 20 and 24 are accepted
+  (0..29 ladder) and the rest refused by both
   (`/var/tmp/gkwavprobe/ebml_hdr_probe.py`, `/var/tmp/gkwavprobe/early_hdr_edges/`,
   `/var/tmp/gkwavprobe/early_hdr_edges2/nodt_*.webm`). Cluster
   splitting, BlockGroup/Block, DiscardPadding 0, missing keyframe flag, empty leading Cluster,

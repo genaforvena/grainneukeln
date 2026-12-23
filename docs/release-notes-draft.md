@@ -259,7 +259,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   that ends on a clean child boundary (0 or 16 before the DocType, 23 or 27 after it) is widened
   to reach the Segment, decoding like ffmpeg; a header with no DocType at all (clean known
   size or unknown size) is widened and given a `webm` DocType, again decoding like ffmpeg;
-  sizes that cut a child or cover the Segment (20, 24, 28, 30, 32, 95, 127) stay refused. A
+  with a DocType present, sizes that cut a child or cover the Segment (20, 24, 28, 30, 32,
+  95, 127) stay refused; with no DocType the clean boundaries 0, 4, 8, 12, 16, 20 and 24 are
+  accepted (0..29 ladder) and the rest refused. A
   junk prefix before
   the EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
   `webm_unknown_size_segment_decodes_like_ffmpeg`,
