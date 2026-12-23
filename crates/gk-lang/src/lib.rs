@@ -2619,9 +2619,9 @@ pub fn parse(src: &str) -> Script {
     script
 }
 
-/// Words for operators that were considered and cut from v1 (docs/language.md): say what to
-/// write instead, instead of a bare drop. `seed` is the only shuffle the language offers;
-/// `shuffle` on its own randomizes nothing.
+/// Words that look like operators but are not (cut from v1, or settings that belong to another
+/// statement): say what to write instead, instead of a bare drop. `seed` is the only shuffle the
+/// language offers; `shuffle` on its own randomizes nothing.
 fn cut_hint(op: &str) -> Option<String> {
     let hint = match op {
         "layer" => "use 'mix \"...\"' to layer a second script",
@@ -2640,6 +2640,7 @@ fn cut_hint(op: &str) -> Option<String> {
         "cyc" => "cyc is a pat option: pat tresillo cyc 2",
         "rot" => "rot is a pat option: pat tresillo rot 1",
         "acc" => "acc is a pat option: pat tresillo acc 3,-3",
+        "env" => "env is not a setting of its own: write it after slice, e.g. 'slice 250 env 8', before the placement",
         _ => return None,
     };
     Some(hint.into())
@@ -7665,6 +7666,18 @@ mod tests {
             ]
         );
         assert_eq!(s.statements.len(), 2, "the two grids run");
+    }
+
+    #[test]
+    fn env_after_a_placement_points_at_slice() {
+        let s = parse("grid 2 | env 8");
+        assert_eq!(s.statements.len(), 1, "the grid still runs");
+        assert_eq!(
+            s.notes,
+            [
+                "'env 8' (statement 2): unknown operator 'env' (dropped); env is not a setting of its own: write it after slice, e.g. 'slice 250 env 8', before the placement"
+            ]
+        );
     }
 
     #[test]
