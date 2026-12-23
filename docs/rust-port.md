@@ -556,7 +556,18 @@ tolerances and version pins in them still hold.
   gk rewrites that element to `webm` and recomputes the header size when the payload length
   changes (`webm_unknown_ebml_doctype_is_ignored_like_ffmpeg`, porter 2026-12-23; probes
   `/var/tmp/gkwavprobe/ebml_misc_probe.py`, `/var/tmp/gkwavprobe/ebml_dt_more.py`; an
-  unknown-size DocType child is refused by both). With a DocType
+  unknown-size DocType child is refused by both). ffmpeg's numeric EBML header limits differ
+  from symphonia's: ffmpeg accepts EBMLReadVersion 0, MaxIdLength 0..=4, MaxSizeLength 0..=8,
+  DocTypeVersion any value and DocTypeReadVersion 0..=3 (refusing higher with PATCHWELCOME),
+  while symphonia wants EBMLVersion >= 1, EBMLReadVersion == 1, MaxIdLength >= 4,
+  MaxSizeLength >= 1, DocTypeVersion >= 2 and >= DocTypeReadVersion, DocTypeReadVersion
+  1..=4, and a present DocTypeVersion; both take the last occurrence. gk refuses what ffmpeg
+  refuses (read version > 1, max ID length > 4, max size length > 8, DocTypeReadVersion > 3)
+  and rewrites the last occurrence of the other out-of-range fields to a value both accept
+  (injecting DocTypeVersion `max(2, DocTypeReadVersion)` when absent), recomputing the header
+  size (`webm_ebml_header_fields_match_ffmpeg`, porter 2026-12-23; probes
+  `/var/tmp/gkwavprobe/ebml_field_probe.py`, `/var/tmp/gkwavprobe/ebml_range_probe.py`,
+  `/var/tmp/gkwavprobe/ebml_missing_probe.py`). With a DocType
   present, sizes that cut a child or extend past it (20, 24, 28, 30, 32, 95, 127) are refused
   by both, while with no DocType the clean boundaries 0, 4, 8, 12, 16, 20 and 24 are accepted
   (0..29 ladder) and the rest refused by both

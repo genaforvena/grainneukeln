@@ -265,7 +265,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `matroska` (empty, `WebM`, `matroskaX`, a long string, the last of several) is logged as
   unknown by ffmpeg and decoded anyway while symphonia refuses it; gk rewrites that element to
   `webm` (the header size is recomputed when the payload length changes) and decodes the same
-  blocks. A
+  blocks. Numeric EBML header fields follow ffmpeg's limits: gk refuses read version > 1,
+  max ID length > 4, max size length > 8 and DocTypeReadVersion > 3 (ffmpeg's PATCHWELCOME
+  bounds) and rewrites the lower/ordering shapes symphonia rejects but ffmpeg accepts
+  (EBMLVersion 0, read version 0, MaxIdLength < 4, MaxSizeLength 0, DocTypeReadVersion 0,
+  DocTypeVersion 0/1 or below DocTypeReadVersion, missing DocTypeVersion), taking the last
+  occurrence like both demuxers and recomputing the header size. A
   junk prefix before
   the EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
   `webm_unknown_size_segment_decodes_like_ffmpeg`,
@@ -274,6 +279,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `webm_early_ebml_header_size_decodes_like_ffmpeg`,
   `webm_missing_ebml_doctype_decodes_like_ffmpeg`,
   `webm_unknown_ebml_doctype_is_ignored_like_ffmpeg`,
+  `webm_ebml_header_fields_match_ffmpeg`,
   `webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`,
   `webm_missing_timestamp_grows_narrow_cluster_size_vint`,
   `webm_refuses_junk_before_ebml_header_like_ffmpeg` (`crates/gk-audio`). Remaining probe

@@ -5518,7 +5518,7 @@ fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
                 .to_string(),
         ));
     }
-    webm_normalize_segment(&mut data);
+    webm_normalize_segment(&mut data)?;
     let selected = webm_default_audio_track(&data);
     let pre_skip = match &selected {
         Some(track) => track.pre_skip.unwrap_or(0),
@@ -5584,18 +5584,42 @@ fn ebml_size_bytes(mut value: u64, len: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Record one EBML header child seen while scanning between the header body and the Segment:
+/// the last `DocType` span and whether its NUL-terminated name is one symphonia accepts, and
+/// the last span and value of the six numeric header fields (ffmpeg keeps the last).
+fn record_ebml_header_child(
+    data: &[u8],
+    cid: u64,
+    elem: usize,
+    pay: usize,
+    end: usize,
+    last_doctype: &mut Option<(usize, usize, bool)>,
+    fields: &mut [Option<(usize, usize, u64)>; 6],
+) {
+    const DOC_TYPE: u64 = 0x4282;
+    const FIELD_IDS: [u64; 6] = [0x4286, 0x42F7, 0x42F2, 0x42F3, 0x4287, 0x4285];
+    if cid == DOC_TYPE {
+        let name = data[pay..end].split(|&b| b == 0).next().unwrap_or(&[]);
+        *last_doctype = Some((elem, end, name == b"webm" || name == b"matroska"));
+    } else if let Some(i) = FIELD_IDS.iter().position(|&f| f == cid) {
+        let value = data[pay..end]
+            .iter()
+            .fold(0u64, |v, &b| v.saturating_mul(256).saturating_add(b as u64));
+        fields[i] = Some((elem, end, value));
+    }
+}
+
 /// FFmpeg ignores trailing bytes after the Segment and decodes complete blocks of a cut
 /// Segment; symphonia's EBML iterator rejects a Segment whose declared end is past EOF
 /// ("missing segment element"), follows SeekHead offsets into a cut tail, and trips on
 /// trailing bytes after a known-size Segment. Trim trailing bytes, drop the SeekHead (it is
 /// only an index), and rewrite a truncated trailing Cluster to its complete children so
 /// symphonia sees a well-formed file and decodes exactly the complete blocks.
-fn webm_normalize_segment(data: &mut Vec<u8>) {
+fn webm_normalize_segment(data: &mut Vec<u8>) -> Result<(), AudioError> {
     const SEGMENT: u64 = 0x1853_8067;
     const CLUSTER: u64 = 0x1F43_B675;
     const SEEK_HEAD: u64 = 0x114D_9B74;
     const EBML_HEADER: u64 = 0x1A45_DFA3;
-    const DOCTYPE: u64 = 0x4282;
     let mut pos = skip_id3v2(data);
     // An EBML header with unknown size (the all-ones VINT) runs until the level-0 Segment, just
     // like an unknown-size Segment runs to EOF; ffmpeg accepts it and decodes the same blocks,
@@ -5615,7 +5639,16 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                 // logs an unknown DocType and still decodes, while symphonia refuses anything
                 // other than exactly "webm" or "matroska" (and a missing one), so it is
                 // replaced (or inserted when absent) by a canonical "webm" DocType.
-                let mut last_doctype: Option<(usize, usize, usize)> = None;
+                //
+                // The numeric header fields likewise differ: ffmpeg accepts an EBML read
+                // version <= 1, max id length <= 4, max size length <= 8 and
+                // DocTypeReadVersion <= 3 (PATCHWELCOME above) while symphonia wants
+                // EBMLVersion >= 1, read version == 1, max id length >= 4, max size length
+                // >= 1, DocTypeVersion >= 2 and >= DocTypeReadVersion, and
+                // DocTypeReadVersion in 1..=4. Refuse what ffmpeg refuses; rewrite only the
+                // last occurrence (both take the last) to a value both accept.
+                let mut last_doctype: Option<(usize, usize, bool)> = None;
+                let mut header_fields: [Option<(usize, usize, u64)>; 6] = [None; 6];
                 let scan_from = if unknown {
                     Some(body)
                 } else {
@@ -5666,9 +5699,15 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                                     clean = false;
                                     break;
                                 }
-                                if cid == DOCTYPE {
-                                    last_doctype = Some((q, q + cid_len + csize_len, cend));
-                                }
+                                record_ebml_header_child(
+                                    data,
+                                    cid,
+                                    q,
+                                    q + cid_len + csize_len,
+                                    cend,
+                                    &mut last_doctype,
+                                    &mut header_fields,
+                                );
                                 q = cend;
                             }
                             (clean && q == hdr_end).then_some(hdr_end)
@@ -5705,28 +5744,112 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                         if cend > data.len() {
                             break;
                         }
-                        if cid == DOCTYPE {
-                            last_doctype = Some((q, cbody, cend));
-                        }
+                        record_ebml_header_child(
+                            data,
+                            cid,
+                            q,
+                            cbody,
+                            cend,
+                            &mut last_doctype,
+                            &mut header_fields,
+                        );
                         q = cend;
                     }
                     if found_segment {
-                        match last_doctype {
-                            Some((dt_start, dt_pay, dt_end)) => {
-                                let payload = &data[dt_pay..dt_end];
-                                let name = payload.split(|&b| b == 0).next().unwrap_or(&[]);
-                                if name != b"webm" && name != b"matroska" {
-                                    let removed = dt_end - dt_start;
-                                    data.splice(dt_start..dt_end, DOCTYPE_WEBM.iter().copied());
-                                    q = q - removed + DOCTYPE_WEBM.len();
-                                }
-                            }
-                            None => {
-                                data.splice(q..q, DOCTYPE_WEBM.iter().copied());
-                                q += DOCTYPE_WEBM.len();
+                        const EBML_VERSION: u64 = 0x4286;
+                        const EBML_READ_VERSION: u64 = 0x42F7;
+                        const EBML_MAX_ID_LENGTH: u64 = 0x42F2;
+                        const EBML_MAX_SIZE_LENGTH: u64 = 0x42F3;
+                        const DOC_TYPE_VERSION: u64 = 0x4287;
+                        const DOC_TYPE_READ_VERSION: u64 = 0x4285;
+                        let field = |i: usize| header_fields[i].map(|(_, _, v)| v);
+                        let refuse = |what: &str, v: u64| {
+                            Err(AudioError::Decode(format!(
+                                "not a readable .webm file: EBML {what} {v} is not supported"
+                            )))
+                        };
+                        if let Some(v) = field(1) {
+                            if v > 1 {
+                                return refuse("read version", v);
                             }
                         }
-                        let content = (q - body) as u64;
+                        if let Some(v) = field(2) {
+                            if v > 4 {
+                                return refuse("maximum ID length", v);
+                            }
+                        }
+                        if let Some(v) = field(3) {
+                            if v > 8 {
+                                return refuse("maximum size length", v);
+                            }
+                        }
+                        if let Some(v) = field(5) {
+                            if v > 3 {
+                                return refuse("document type read version", v);
+                            }
+                        }
+                        let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+                        let mut rewrite = |i: usize, fid: u64, new: u64| {
+                            let Some((start, end, v)) = header_fields[i] else {
+                                return;
+                            };
+                            if v != new {
+                                edits.push((
+                                    start,
+                                    end,
+                                    vec![(fid >> 8) as u8, fid as u8, 0x81, new as u8],
+                                ));
+                            }
+                        };
+                        if field(0) == Some(0) {
+                            rewrite(0, EBML_VERSION, 1);
+                        }
+                        if field(1) == Some(0) {
+                            rewrite(1, EBML_READ_VERSION, 1);
+                        }
+                        if matches!(field(2), Some(v) if v < 4) {
+                            rewrite(2, EBML_MAX_ID_LENGTH, 4);
+                        }
+                        if field(3) == Some(0) {
+                            rewrite(3, EBML_MAX_SIZE_LENGTH, 8);
+                        }
+                        if field(5) == Some(0) {
+                            rewrite(5, DOC_TYPE_READ_VERSION, 1);
+                        }
+                        let dtread = match field(5) {
+                            Some(0) | None => 1,
+                            Some(v) => v,
+                        };
+                        let dtver_min = dtread.max(2);
+                        match header_fields[4] {
+                            Some((_, _, v)) if v >= dtver_min => {}
+                            Some(_) => rewrite(4, DOC_TYPE_VERSION, dtver_min),
+                            None => edits.push((
+                                q,
+                                q,
+                                vec![
+                                    (DOC_TYPE_VERSION >> 8) as u8,
+                                    DOC_TYPE_VERSION as u8,
+                                    0x81,
+                                    dtver_min as u8,
+                                ],
+                            )),
+                        }
+                        match last_doctype {
+                            Some((start, end, ok)) => {
+                                if !ok {
+                                    edits.push((start, end, DOCTYPE_WEBM.to_vec()));
+                                }
+                            }
+                            None => edits.push((q, q, DOCTYPE_WEBM.to_vec())),
+                        }
+                        edits.sort_by_key(|edit| std::cmp::Reverse(edit.0));
+                        let mut content_end = q as isize;
+                        for (start, end, repl) in edits {
+                            content_end += repl.len() as isize - (end - start) as isize;
+                            data.splice(start..end, repl);
+                        }
+                        let content = (content_end - body as isize) as u64;
                         if let Some((len, enc)) = (size_len..=8)
                             .find_map(|len| ebml_size_bytes(content, len).map(|enc| (len, enc)))
                         {
@@ -5743,16 +5866,16 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
     }
     let (seg_pos, seg_id_len, seg_size_len, seg_data_pos, seg_size, seg_unknown) = loop {
         if pos + 2 > data.len() {
-            return;
+            return Ok(());
         }
         let Some((id, _, id_len)) = ebml_vint(&data[pos..], true) else {
-            return;
+            return Ok(());
         };
         if pos + id_len + 1 > data.len() {
-            return;
+            return Ok(());
         }
         let Some((size, unknown, size_len)) = ebml_vint(&data[pos + id_len..], false) else {
-            return;
+            return Ok(());
         };
         let body = pos + id_len + size_len;
         if id == SEGMENT {
@@ -5772,7 +5895,7 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
             break (pos, id_len, size_len, body, size, false);
         }
         if unknown || (body as u64).saturating_add(size) > data.len() as u64 {
-            return;
+            return Ok(());
         }
         pos = body + size as usize;
     };
@@ -5844,7 +5967,7 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         if seg_end <= data.len() as u64
             && !cluster_without_timestamp(data, seg_data_pos, data.len())
         {
-            return;
+            return Ok(());
         }
     }
     fn append_cluster(
@@ -5952,13 +6075,14 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         break;
     }
     let Some(encoded_size) = ebml_size_bytes(out.len() as u64, seg_size_len) else {
-        return;
+        return Ok(());
     };
     let mut rewritten = Vec::with_capacity(seg_pos + seg_id_len + seg_size_len + out.len());
     rewritten.extend_from_slice(&data[..seg_pos + seg_id_len]);
     rewritten.extend_from_slice(&encoded_size);
     rewritten.extend_from_slice(&out);
     *data = rewritten;
+    Ok(())
 }
 
 /// Bytes in leading ID3v2 tag(s) before a stream (Ogg, WebM, AIFF). Some taggers prepend one and
@@ -12487,6 +12611,67 @@ mod trailing_tag_tests {
         let got = read_audio_bytes(matroska, "webm").expect("matroska DocType");
         assert_eq!(got.frames(), full.frames());
         assert_eq!(got.samples, full.samples);
+    }
+
+    #[test]
+    fn webm_ebml_header_fields_match_ffmpeg() {
+        let base = fixture("F1.webm");
+        let full = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        // Byte offsets of the value in the seven one-byte EBML header children:
+        // EBMLVersion, EBMLReadVersion, MaxIdLength, MaxSizeLength, DocTypeVersion,
+        // DocTypeReadVersion (the DocType child spans 0x15..0x1c).
+        let set = |offset: usize, value: u8| {
+            let mut data = base.clone();
+            data[offset] = value;
+            data
+        };
+        // ffmpeg accepts these where symphonia rejects them; gk rewrites the header fields.
+        for data in [
+            set(0x08, 0), // EBMLVersion 0 (symphonia wants >= 1)
+            set(0x0c, 0), // EBMLReadVersion 0 (symphonia wants 1)
+            set(0x10, 0), // MaxIdLength 0 (symphonia wants >= 4)
+            set(0x10, 3), // MaxIdLength 3
+            set(0x14, 0), // MaxSizeLength 0 (symphonia wants >= 1)
+            set(0x1f, 0), // DocTypeVersion 0 (symphonia wants >= 2)
+            set(0x1f, 1), // DocTypeVersion 1
+            set(0x23, 0), // DocTypeReadVersion 0 (symphonia wants 1..=4)
+        ] {
+            let got = read_audio_bytes(data, "webm").expect("accepted header field");
+            assert_eq!(got.frames(), full.frames());
+            assert_eq!(got.samples, full.samples);
+        }
+        // DocTypeVersion 1 with DocTypeReadVersion 2: ffmpeg ignores the ordering, symphonia
+        // requires DocTypeVersion >= DocTypeReadVersion.
+        let mut dtver1 = set(0x1f, 1);
+        dtver1[0x23] = 2;
+        let got = read_audio_bytes(dtver1, "webm").expect("dtver 1 readver 2");
+        assert_eq!(got.samples, full.samples);
+        // A missing DocTypeVersion is accepted by ffmpeg; gk injects one.
+        let mut missing = base.clone();
+        missing.drain(0x1c..0x20);
+        missing[4] = 0x80 | 27;
+        let got = read_audio_bytes(missing, "webm").expect("missing DocTypeVersion");
+        assert_eq!(got.samples, full.samples);
+        // Last child wins, as in ffmpeg: DocTypeVersion 4 then 1 still decodes.
+        let mut last_wins = base.clone();
+        last_wins.splice(0x1c..0x20, [0x42, 0x87, 0x81, 4, 0x42, 0x87, 0x81, 1]);
+        last_wins[4] = 0x80 | 35;
+        let got = read_audio_bytes(last_wins, "webm").expect("last DocTypeVersion wins");
+        assert_eq!(got.samples, full.samples);
+        // Above ffmpeg's header limits, refused by both.
+        for data in [
+            set(0x0c, 2), // EBMLReadVersion > 1
+            set(0x10, 5), // MaxIdLength > 4
+            set(0x14, 9), // MaxSizeLength > 8
+            set(0x23, 4), // DocTypeReadVersion > 3
+        ] {
+            assert!(read_audio_bytes(data, "webm").is_err());
+        }
+        // A later invalid MaxIdLength after a valid one is refused (last wins).
+        let mut bad_last = base.clone();
+        bad_last.splice(0x0d..0x11, [0x42, 0xf2, 0x81, 4, 0x42, 0xf2, 0x81, 5]);
+        bad_last[4] = 0x80 | 35;
+        assert!(read_audio_bytes(bad_last, "webm").is_err());
     }
 
     #[test]
