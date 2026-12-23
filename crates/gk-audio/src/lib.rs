@@ -5611,8 +5611,13 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         if id == EBML_HEADER {
             if let Some((size, unknown, size_len)) = ebml_vint(&data[pos + id_len..], false) {
                 let body = pos + id_len + size_len;
+                // The last DocType element between the header body and the Segment: ffmpeg
+                // logs an unknown DocType and still decodes, while symphonia refuses anything
+                // other than exactly "webm" or "matroska" (and a missing one), so it is
+                // replaced (or inserted when absent) by a canonical "webm" DocType.
+                let mut last_doctype: Option<(usize, usize, usize)> = None;
                 let scan_from = if unknown {
-                    Some((body, false))
+                    Some(body)
                 } else {
                     usize::try_from(size)
                         .ok()
@@ -5621,7 +5626,6 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                         .and_then(|hdr_end| {
                             let mut q = body;
                             let mut clean = true;
-                            let mut has_doctype = false;
                             while q < hdr_end {
                                 let Some((cid, _, cid_len)) = ebml_vint(&data[q..hdr_end], true)
                                 else {
@@ -5631,9 +5635,6 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                                 if cid == SEGMENT {
                                     clean = false;
                                     break;
-                                }
-                                if cid == DOCTYPE {
-                                    has_doctype = true;
                                 }
                                 if q + cid_len + 1 > hdr_end {
                                     clean = false;
@@ -5665,14 +5666,16 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                                     clean = false;
                                     break;
                                 }
+                                if cid == DOCTYPE {
+                                    last_doctype = Some((q, q + cid_len + csize_len, cend));
+                                }
                                 q = cend;
                             }
-                            (clean && q == hdr_end).then_some((hdr_end, has_doctype))
+                            (clean && q == hdr_end).then_some(hdr_end)
                         })
                 };
-                if let Some((mut q, hdr_has_doctype)) = scan_from {
+                if let Some(mut q) = scan_from {
                     let mut found_segment = false;
-                    let mut found_doctype = hdr_has_doctype;
                     while q + 2 <= data.len() {
                         let Some((cid, _, cid_len)) = ebml_vint(&data[q..], true) else {
                             break;
@@ -5680,9 +5683,6 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                         if cid == SEGMENT {
                             found_segment = true;
                             break;
-                        }
-                        if cid == DOCTYPE {
-                            found_doctype = true;
                         }
                         if q + cid_len + 1 > data.len() {
                             break;
@@ -5705,22 +5705,31 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
                         if cend > data.len() {
                             break;
                         }
+                        if cid == DOCTYPE {
+                            last_doctype = Some((q, cbody, cend));
+                        }
                         q = cend;
                     }
                     if found_segment {
-                        let insert_doctype = !found_doctype;
-                        let extra = if insert_doctype {
-                            DOCTYPE_WEBM.len()
-                        } else {
-                            0
-                        };
-                        let content = (q - body + extra) as u64;
+                        match last_doctype {
+                            Some((dt_start, dt_pay, dt_end)) => {
+                                let payload = &data[dt_pay..dt_end];
+                                let name = payload.split(|&b| b == 0).next().unwrap_or(&[]);
+                                if name != b"webm" && name != b"matroska" {
+                                    let removed = dt_end - dt_start;
+                                    data.splice(dt_start..dt_end, DOCTYPE_WEBM.iter().copied());
+                                    q = q - removed + DOCTYPE_WEBM.len();
+                                }
+                            }
+                            None => {
+                                data.splice(q..q, DOCTYPE_WEBM.iter().copied());
+                                q += DOCTYPE_WEBM.len();
+                            }
+                        }
+                        let content = (q - body) as u64;
                         if let Some((len, enc)) = (size_len..=8)
                             .find_map(|len| ebml_size_bytes(content, len).map(|enc| (len, enc)))
                         {
-                            if insert_doctype {
-                                data.splice(q..q, DOCTYPE_WEBM);
-                            }
                             if len == size_len {
                                 data[pos + id_len..body].copy_from_slice(&enc);
                             } else {
@@ -12441,6 +12450,43 @@ mod trailing_tag_tests {
             data[4] = size_byte;
             assert!(read_audio_bytes(data, "webm").is_err(), "{size_byte:#x}");
         }
+    }
+
+    #[test]
+    fn webm_unknown_ebml_doctype_is_ignored_like_ffmpeg() {
+        let base = fixture("F1.webm");
+        let full = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        assert_eq!(
+            &base[0x15..0x1c],
+            &[0x42, 0x82, 0x84, b'w', b'e', b'b', b'm']
+        );
+        // ffmpeg 6.1.1 logs "Unknown EBML doctype" and decodes the same blocks; symphonia
+        // refuses any DocType other than exactly "webm" or "matroska". gk rewrites it to "webm".
+        for payload in [&b""[..], b"WebM", b"matroskaX", b"a much longer doctype"] {
+            let mut data = base.clone();
+            let encoded: Vec<u8> = [0x42, 0x82, 0x80 | payload.len() as u8]
+                .into_iter()
+                .chain(payload.iter().copied())
+                .collect();
+            data.splice(0x15..0x1c, encoded);
+            data[4] = 0x80 | (27 + payload.len() as u8);
+            let got = read_audio_bytes(data, "webm")
+                .unwrap_or_else(|e| panic!("DocType {:?}: {e}", String::from_utf8_lossy(payload)));
+            assert_eq!(got.frames(), full.frames());
+            assert_eq!(got.samples, full.samples);
+        }
+        // A valid "matroska" DocType is left alone (and accepted by both).
+        let mut matroska = base.clone();
+        let payload = b"matroska";
+        let encoded: Vec<u8> = [0x42, 0x82, 0x80 | payload.len() as u8]
+            .into_iter()
+            .chain(payload.iter().copied())
+            .collect();
+        matroska.splice(0x15..0x1c, encoded);
+        matroska[4] = 0x80 | (27 + payload.len() as u8);
+        let got = read_audio_bytes(matroska, "webm").expect("matroska DocType");
+        assert_eq!(got.frames(), full.frames());
+        assert_eq!(got.samples, full.samples);
     }
 
     #[test]

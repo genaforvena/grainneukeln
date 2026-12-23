@@ -261,7 +261,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   size or unknown size) is widened and given a `webm` DocType, again decoding like ffmpeg;
   with a DocType present, sizes that cut a child or cover the Segment (20, 24, 28, 30, 32,
   95, 127) stay refused; with no DocType the clean boundaries 0, 4, 8, 12, 16, 20 and 24 are
-  accepted (0..29 ladder) and the rest refused. A
+  accepted (0..29 ladder) and the rest refused. A DocType element whose value is not `webm` or
+  `matroska` (empty, `WebM`, `matroskaX`, a long string, the last of several) is logged as
+  unknown by ffmpeg and decoded anyway while symphonia refuses it; gk rewrites that element to
+  `webm` (the header size is recomputed when the payload length changes) and decodes the same
+  blocks. A
   junk prefix before
   the EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
   `webm_unknown_size_segment_decodes_like_ffmpeg`,
@@ -269,6 +273,7 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `webm_unknown_size_ebml_header_grows_size_past_two_bytes`,
   `webm_early_ebml_header_size_decodes_like_ffmpeg`,
   `webm_missing_ebml_doctype_decodes_like_ffmpeg`,
+  `webm_unknown_ebml_doctype_is_ignored_like_ffmpeg`,
   `webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`,
   `webm_missing_timestamp_grows_narrow_cluster_size_vint`,
   `webm_refuses_junk_before_ebml_header_like_ffmpeg` (`crates/gk-audio`). Remaining probe

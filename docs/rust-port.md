@@ -550,7 +550,13 @@ tolerances and version pins in them still hold.
   (`webm_early_ebml_header_size_decodes_like_ffmpeg`, porter 2026-12-23). A header with no
   DocType at all (clean known size or unknown size) is widened the same way and a `webm`
   DocType is injected, since symphonia requires one while ffmpeg logs it missing and decodes
-  (`webm_missing_ebml_doctype_decodes_like_ffmpeg`, porter 2026-12-23); with a DocType
+  (`webm_missing_ebml_doctype_decodes_like_ffmpeg`, porter 2026-12-23). A DocType element
+  whose value is not `webm` or `matroska` (empty, `WebM`, `matroskaX`, a long string, or the
+  last of several) is logged as unknown by ffmpeg and still decoded; symphonia refuses it, so
+  gk rewrites that element to `webm` and recomputes the header size when the payload length
+  changes (`webm_unknown_ebml_doctype_is_ignored_like_ffmpeg`, porter 2026-12-23; probes
+  `/var/tmp/gkwavprobe/ebml_misc_probe.py`, `/var/tmp/gkwavprobe/ebml_dt_more.py`; an
+  unknown-size DocType child is refused by both). With a DocType
   present, sizes that cut a child or extend past it (20, 24, 28, 30, 32, 95, 127) are refused
   by both, while with no DocType the clean boundaries 0, 4, 8, 12, 16, 20 and 24 are accepted
   (0..29 ladder) and the rest refused by both
