@@ -500,10 +500,18 @@ tolerances and version pins in them still hold.
   so a cut inside `trak`'s trailing box keeps the track metadata and audio, and rewrites a
   top-level box whose size field is 0 (ISO BMFF "runs to EOF") to its remaining length, so a
   final size-0 `moov` decodes like ffmpeg
-  (`m4a_top_level_size_zero_extends_to_eof_like_ffmpeg`, porter 2026-12-23). Malformed M4A box
-  shapes probed against ffmpeg 6.1.1 on 2026-12-23 (`/var/tmp/gkwavprobe/m4aprobe.py`) still
-  differ for nested size-0 boxes inside a container (`edts`/`mdia`/`trak`/`elst`) and `elst`
-  version bytes other than 0/1 (ffmpeg accepts them, symphonia rejects); `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
+  (`m4a_top_level_size_zero_extends_to_eof_like_ffmpeg`, porter 2026-12-23). A nested box
+  whose size is 0 or runs past its parent's end is clamped to that end, and a malformed
+  `edts` that swallows `mdia` is shrunk to its leading `elst` so the swallowed boxes stay
+  track siblings like ffmpeg's flat atom reader
+  (`m4a_nested_size_zero_and_oversized_boxes_decode_like_ffmpeg`, porter 2026-12-23).
+  Malformed M4A box shapes probed against ffmpeg 6.1.1 on 2026-12-23
+  (`/var/tmp/gkwavprobe/m4aprobe.py`) still differ for boxes sized 4 or 8
+  (`trak`/`edts`/`elst`/`mdia`; ffmpeg sometimes skips the bad box and decodes the rest where
+  gk refuses),
+  `elst` version bytes other than
+  0/1 (ffmpeg accepts them, symphonia rejects), and an edit list that leaves no audio samples
+  (ffmpeg writes an empty stream; gk CLI reports no beat); `mp3_pad_truncated_frame` zero-pads a cut trailing MP3 frame,
   which ffmpeg decodes as a full frame (one frame more than symphonia's demuxer would emit);
   `webm_normalize_segment` drops a SeekHead index and trims a cut trailing Cluster to its
   complete blocks (and ignores bytes after a known Segment) so symphonia's EBML iterator

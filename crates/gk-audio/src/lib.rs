@@ -3297,6 +3297,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         "m4a" => {
             let mut data = data;
             mp4_trim_truncated_moov(&mut data);
+            mp4_normalize_nested_sizes(&mut data);
             mp4_normalize_elst_counts(&mut data);
             let track_id = mp4_default_audio_track_id(&data);
             let edits = mp4_edits_for_track(&data, track_id);
@@ -4833,6 +4834,7 @@ pub fn read_m4a(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let data = std::fs::read(path)?;
     let mut data = data;
     mp4_trim_truncated_moov(&mut data);
+    mp4_normalize_nested_sizes(&mut data);
     mp4_normalize_elst_counts(&mut data);
     let track_id = mp4_default_audio_track_id(&data);
     let edits = mp4_edits_for_track(&data, track_id);
@@ -4959,6 +4961,94 @@ fn mp4_trim_incomplete_box(buf: &mut Vec<u8>, start: usize) -> Option<usize> {
         buf[start..start + 4].copy_from_slice(&(new_size as u32).to_be_bytes());
     }
     Some(last)
+}
+
+/// ffmpeg's ISO-BMFF reader treats a child box whose size runs past its parent (a size-0 box
+/// inside a container, or a declared size larger than the parent's remaining bytes) as ending
+/// at the parent's end, and still reads the boxes it swallows at their original nesting level;
+/// symphonia refuses both shapes. Rewrite such child sizes in place to the bytes left in their
+/// parent and shrink `edts` to its leading `elst`, so swallowed boxes (`mdia`, ...) stay
+/// siblings where symphonia needs them.
+fn mp4_normalize_nested_sizes(buf: &mut [u8]) {
+    let mut pos = 0usize;
+    while pos + 8 <= buf.len() {
+        let size32 = u32::from_be_bytes(buf[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind = [buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]];
+        let (header, size) = match size32 {
+            1 if pos + 16 <= buf.len() => {
+                let n = u64::from_be_bytes(buf[pos + 8..pos + 16].try_into().unwrap());
+                (16usize, usize::try_from(n).unwrap_or(usize::MAX))
+            }
+            0 => (8usize, buf.len() - pos),
+            n => (8usize, n),
+        };
+        if size < header || size > buf.len() - pos {
+            break;
+        }
+        if &kind == b"moov" {
+            mp4_normalize_child_sizes(buf, pos + header, pos + size);
+        }
+        pos += size;
+    }
+}
+
+/// Recursive worker for [`mp4_normalize_nested_sizes`]: normalize the boxes in `buf[start..end]`.
+fn mp4_normalize_child_sizes(buf: &mut [u8], start: usize, end: usize) {
+    let mut p = start;
+    while p + 8 <= end {
+        let size32 = u32::from_be_bytes(buf[p..p + 4].try_into().unwrap());
+        let kind = [buf[p + 4], buf[p + 5], buf[p + 6], buf[p + 7]];
+        let (header, size) = match size32 {
+            1 if p + 16 <= end => {
+                let n = u64::from_be_bytes(buf[p + 8..p + 16].try_into().unwrap());
+                (16usize, usize::try_from(n).unwrap_or(usize::MAX))
+            }
+            0 => (8usize, end - p),
+            n => (8usize, n as usize),
+        };
+        if size < header {
+            break;
+        }
+        let declared_end = p.saturating_add(size);
+        let cend = declared_end.min(end);
+        let rewrite = size32 == 0 || declared_end > end;
+        if rewrite {
+            if header == 16 {
+                buf[p + 8..p + 16].copy_from_slice(&((cend - p) as u64).to_be_bytes());
+            } else if cend - p <= u32::MAX as usize {
+                buf[p..p + 4].copy_from_slice(&((cend - p) as u32).to_be_bytes());
+            } else {
+                break;
+            }
+        }
+        if mp4_is_container(&kind) {
+            mp4_normalize_child_sizes(buf, p + header, cend);
+        }
+        // ffmpeg reads the boxes a malformed `edts` swallows while still treating them as
+        // children of the track; symphonia looks for them directly under `trak`. Shrink `edts`
+        // to its leading `elst` box(es) so the swallowed boxes become those direct siblings
+        // again.
+        if &kind == b"edts" && p + header + 8 <= cend {
+            let mut q = p + header;
+            while q + 8 <= cend && &buf[q + 4..q + 8] == b"elst" {
+                let esz = u32::from_be_bytes(buf[q..q + 4].try_into().unwrap()) as usize;
+                if esz < 8 || q + esz > cend {
+                    break;
+                }
+                q += esz;
+            }
+            if q > p + header && q < cend {
+                if header == 16 {
+                    buf[p + 8..p + 16].copy_from_slice(&((q - p) as u64).to_be_bytes());
+                } else if q - p <= u32::MAX as usize {
+                    buf[p..p + 4].copy_from_slice(&((q - p) as u32).to_be_bytes());
+                }
+                p = q;
+                continue;
+            }
+        }
+        p = cend;
+    }
 }
 
 /// ffmpeg's MP4 demuxer derives an `elst`'s entries from the box length, ignoring the declared
@@ -11529,6 +11619,36 @@ mod trailing_tag_tests {
         let mut zero_mdat = base.clone();
         zero_mdat[mdat..mdat + 4].copy_from_slice(&0u32.to_be_bytes());
         assert!(read_audio_bytes(zero_mdat, "m4a").is_err());
+    }
+
+    #[test]
+    fn m4a_nested_size_zero_and_oversized_boxes_decode_like_ffmpeg() {
+        let base = fixture("F1.m4a");
+        let full = read_audio_bytes(base.clone(), "m4a").expect("base m4a");
+        // F1.m4a boxes: trak 30796..31625, edts 30896..30932, elst 30904..30932,
+        // mdia 30932..31625. A nested size of 0 or one past its parent makes ffmpeg clamp
+        // the box to its parent end and keep reading the swallowed boxes as siblings;
+        // symphonia refuses both shapes.
+        for (name, start) in [
+            ("trak", 30796),
+            ("edts", 30896),
+            ("mdia", 30932),
+            ("elst", 30904),
+        ] {
+            for (label, size) in [("zero", 0u32), ("huge", u32::MAX)] {
+                let mut shaped = base.clone();
+                shaped[start..start + 4].copy_from_slice(&size.to_be_bytes());
+                let got = read_audio_bytes(shaped, "m4a")
+                    .unwrap_or_else(|e| panic!("{name} {label}: {e}"));
+                assert_eq!(got.frames(), full.frames(), "{name} {label}");
+                assert_eq!(got.samples, full.samples, "{name} {label}");
+                assert_eq!(
+                    (got.channels, got.sample_rate),
+                    (full.channels, full.sample_rate),
+                    "{name} {label}"
+                );
+            }
+        }
     }
 
     #[test]
