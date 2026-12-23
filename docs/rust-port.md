@@ -526,14 +526,16 @@ tolerances and version pins in them still hold.
   step bytes 0x70 0x2f = 12144) keeps the first block's single sample as ffmpeg does; a bad first
   block decodes nothing and is refused (`ima_invalid_step_index_keeps_earlier_blocks_like_ffmpeg`,
   porter 2026-12-22).
-  Known open differences on malformed input: probe `flacprobe.py` (2026-12-23) shows ffmpeg
-  rejects or limits FLAC that declares min > max (ffmpeg caps frames at max) or has a metadata
-  block with no last flag or a size past EOF, while gk decodes the frame audio anyway;
-  mismatched rate and channels already match ffmpeg (both use the frame header). A second
-  STREAMINFO block, a zero max_blocksize, and a STREAMINFO sample size that disagrees with the
-  frame header are refused like ffmpeg
-  (`flac_second_streaminfo_and_zero_max_blocksize_are_refused_like_ffmpeg` and
-  `flac_streaminfo_sample_size_mismatch_refused_like_ffmpeg`, porter 2026-12-23).
+  Malformed-FLAC shapes checked against ffmpeg 6.1.1 (probe `flacprobe_new.py`, 2026-12-23):
+  mismatched rate and channels match ffmpeg (both use the frame header); a second STREAMINFO
+  block, max_blocksize 0 or below 16, and a STREAMINFO sample size disagreeing with the frame
+  header are refused like ffmpeg (`flac_second_streaminfo_and_zero_max_blocksize_are_refused_like_ffmpeg`,
+  `flac_streaminfo_sample_size_mismatch_refused_like_ffmpeg`); frames whose block size exceeds
+  STREAMINFO max_blocksize are dropped as ffmpeg's "blocksize N > M" does (min > max alone is
+  ignored; if no frame remains gk errors like ffmpeg), and a `fLaC` stream whose metadata chain
+  never terminates (missing last flag or a block size past EOF) decodes as empty audio instead
+  of raw-frame salvage (`flac_streaminfo_max_blocksize_drops_oversized_frames_like_ffmpeg`,
+  `flac_broken_metadata_chain_with_frames_decodes_empty_like_ffmpeg`, porter 2026-12-23).
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `

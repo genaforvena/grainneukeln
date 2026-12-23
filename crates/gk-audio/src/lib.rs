@@ -3864,6 +3864,20 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
                 }
             }
         }
+        if let Some(max_blocksize) = flac_streaminfo_max_blocksize(&data[..tagged]) {
+            if metadata_end < tagged {
+                if let Some(filtered) =
+                    flac_drop_over_max_blocksize(&data[..tagged], metadata_end, max_blocksize)
+                {
+                    if flac_frame_spans(&filtered, metadata_end).is_empty() {
+                        return Err(AudioError::Decode(format!(
+                            "not a readable .flac file: every FLAC frame exceeds STREAMINFO max_blocksize {max_blocksize}; ffmpeg decodes no audio"
+                        )));
+                    }
+                    return decode_flac_data(filtered);
+                }
+            }
+        }
         if metadata_end == tagged {
             // Metadata with no bytes after it: ffmpeg decodes zero samples whatever
             // STREAMINFO's total samples field claims.
@@ -3892,10 +3906,54 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
             }
         }
     }
+    if flac_metadata_end(&data[..tagged]).is_none()
+        && flac_marker_at_start(&data[..tagged])
+        && flac_has_complete_frame(&data[..tagged])
+    {
+        // A stream that starts with `fLaC` and a valid STREAMINFO but whose metadata chain
+        // never terminates before EOF (missing last flag, padding size past EOF): ffmpeg's
+        // demuxer yields no packets and does not scan for raw frames. Only files with complete
+        // frames behind the broken metadata would otherwise be salvaged, so return empty audio
+        // with STREAMINFO's layout like ffmpeg. Raw frames whose bytes happen to contain
+        // `fLaC` later start without the marker and still take the raw-frame fallback.
+        if let Some((sample_rate, channels, _)) = flac_streaminfo(&data[..tagged]) {
+            return Ok(Audio {
+                samples: Vec::new(),
+                channels,
+                sample_rate,
+            });
+        }
+    }
     match decode_flac_standard(&data) {
         Ok(audio) => Ok(audio),
         Err(err) => decode_flac_raw_frames(&data).map_err(|_| err),
     }
+}
+
+/// True when the FLAC marker sits at the start of the stream after any leading ID3v2 tag.
+fn flac_marker_at_start(data: &[u8]) -> bool {
+    let base = skip_id3v2(data);
+    data[base..].starts_with(b"fLaC")
+}
+
+/// True when any valid complete FLAC frame exists in `data` (the raw-frame fallback's scan).
+fn flac_has_complete_frame(data: &[u8]) -> bool {
+    let mut pos = 0usize;
+    while pos + 6 <= data.len() {
+        if data[pos] == 0xFF && (data[pos + 1] & 0xFE) == 0xF8 {
+            if let Some(info) = flac_frame_info(data, pos) {
+                if let (Some(sample_rate), Some(bits), 1..=8) =
+                    (info.sample_rate, info.bits, info.channels)
+                {
+                    if sample_rate > 0 && bits > 0 && flac_frames_last_end(data, pos).is_some() {
+                        return true;
+                    }
+                }
+            }
+        }
+        pos += 1;
+    }
+    false
 }
 
 fn flac_no_complete_frame() -> AudioError {
@@ -3953,6 +4011,11 @@ fn flac_metadata_error(data: &[u8]) -> Option<AudioError> {
                             .to_string(),
                     ));
                 }
+                if max_blocksize < 16 {
+                    return Some(AudioError::Decode(format!(
+                        "not a readable .flac file: STREAMINFO declares max_blocksize {max_blocksize} (< 16); ffmpeg refuses it"
+                    )));
+                }
             }
         }
         p = body.checked_add(len)?;
@@ -3960,6 +4023,50 @@ fn flac_metadata_error(data: &[u8]) -> Option<AudioError> {
             return None;
         }
     }
+}
+
+/// STREAMINFO max_blocksize field of the first metadata block.
+fn flac_streaminfo_max_blocksize(data: &[u8]) -> Option<u16> {
+    let base = skip_id3v2(data);
+    let marker = base + data[base..].windows(4).position(|w| w == b"fLaC")?;
+    let p = marker + 4;
+    if p + 4 + 34 > data.len() || data[p] & 0x7f != 0 {
+        return None;
+    }
+    let body = &data[p + 4..p + 4 + 34];
+    Some(u16::from_be_bytes([body[2], body[3]]))
+}
+
+/// Drop complete frames whose block size exceeds STREAMINFO's max_blocksize, as ffmpeg 6.1.1
+/// does ("blocksize N > M", decode_frame() failed): the remaining frames still decode. Returns
+/// `None` when no frame needs dropping. Trailing incomplete bytes are dropped when filtering,
+/// since only complete frame spans are rebuilt.
+fn flac_drop_over_max_blocksize(
+    data: &[u8],
+    metadata_end: usize,
+    max_blocksize: u16,
+) -> Option<Vec<u8>> {
+    let spans = flac_frame_spans(data, metadata_end);
+    let mut over = false;
+    for &(start, _) in &spans {
+        if flac_frame_info(data, start).is_some_and(|info| info.block_size > max_blocksize) {
+            over = true;
+            break;
+        }
+    }
+    if !over {
+        return None;
+    }
+    let mut out = data[..metadata_end].to_vec();
+    for (start, end) in spans {
+        if let Some(info) = flac_frame_info(data, start) {
+            if info.block_size <= max_blocksize {
+                out.extend_from_slice(&data[start..end]);
+            }
+        }
+    }
+    flac_clear_total_samples(&mut out);
+    Some(out)
 }
 
 /// Sample size in bits declared by the first STREAMINFO block.
@@ -4298,8 +4405,13 @@ fn flac_metadata_end(data: &[u8]) -> Option<usize> {
 /// footer (CRC over the whole frame including the footer is zero). Stops at the first incomplete
 /// frame or trailing junk. Used by both the magic path (after metadata) and the raw-frame
 /// fallback (from the first valid frame header).
-fn flac_frames_last_end(data: &[u8], mut p: usize) -> Option<usize> {
-    let mut best = None;
+fn flac_frames_last_end(data: &[u8], p: usize) -> Option<usize> {
+    flac_frame_spans(data, p).last().map(|&(_, end)| end)
+}
+
+/// Complete frame byte spans starting contiguously at `p` (see [`flac_frames_last_end`]).
+fn flac_frame_spans(data: &[u8], mut p: usize) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
     while p < data.len() {
         if flac_frame_header_len(data, p).is_none() {
             break;
@@ -4324,13 +4436,13 @@ fn flac_frames_last_end(data: &[u8], mut p: usize) -> Option<usize> {
         }
         match end.or(last_zero) {
             Some(e) => {
-                best = Some(e);
+                spans.push((p, e));
                 p = e;
             }
             None => break,
         }
     }
-    best
+    spans
 }
 
 /// Decode an ADTS AAC (`.aac`) file from disk.
@@ -10858,6 +10970,73 @@ mod trailing_tag_tests {
         assert!(err.plain().contains("sample size 24"), "{err}");
         // Matching sample sizes still decode.
         assert_eq!(read_flac_bytes(&base).expect("base").frames(), 70560);
+    }
+
+    #[test]
+    fn flac_broken_metadata_chain_with_frames_decodes_empty_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        let full = read_flac_bytes(&base).expect("base");
+        assert_eq!(full.frames(), 70560);
+        // Padding block with its last flag cleared: the metadata walk reads the first frame
+        // bytes as a metadata header whose declared size runs past EOF.
+        let mut missing_last = Vec::new();
+        missing_last.extend_from_slice(b"fLaC");
+        missing_last.extend_from_slice(&base[4..92]);
+        missing_last.push(0x01);
+        missing_last.extend_from_slice(&base[93..]);
+        // Padding block declaring 100000 bytes (header at 92..96), keeping its last flag.
+        let mut pad_huge = base.clone();
+        pad_huge[93..96].copy_from_slice(&[0x01, 0x86, 0xa0]);
+        for (name, data) in [
+            ("missing last flag", missing_last),
+            ("pad size huge", pad_huge),
+        ] {
+            let got = read_flac_bytes(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(got.frames(), 0, "{name}");
+            assert_eq!(
+                (got.channels, got.sample_rate),
+                (full.channels, full.sample_rate),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn flac_streaminfo_max_blocksize_drops_oversized_frames_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        let full = read_flac_bytes(&base).expect("base");
+        assert_eq!(full.frames(), 70560);
+        // F1 has thirty 2304-sample frames and a final 1440-sample frame. STREAMINFO body
+        // offsets 0..2 min_blocksize, 2..4 max_blocksize (bytes 10..12).
+        // max 1440 < 2304: ffmpeg rejects the 2304-sample frames ("blocksize 2304 > 1440")
+        // and hands the decoder only the final 1440-sample frame.
+        let mut capped = base.clone();
+        capped[8..10].copy_from_slice(&8192u16.to_be_bytes());
+        capped[10..12].copy_from_slice(&1440u16.to_be_bytes());
+        let got = read_flac_bytes(&capped).expect("capped flac");
+        assert_eq!(got.frames(), 1440);
+        assert_eq!(
+            (got.channels, got.sample_rate),
+            (full.channels, full.sample_rate)
+        );
+        let tail = &full.samples[full.samples.len() - 1440 * full.channels as usize..];
+        assert_eq!(got.samples, tail);
+        // A max equal to the frame size keeps every frame.
+        let mut ok = base.clone();
+        ok[10..12].copy_from_slice(&2304u16.to_be_bytes());
+        let got = read_flac_bytes(&ok).expect("max 2304");
+        assert_eq!(got.frames(), 70560);
+        assert_eq!(got.samples, full.samples);
+        // A max below the shortest frame (1440) leaves nothing to decode, and ffmpeg fails.
+        let mut none = base.clone();
+        none[10..12].copy_from_slice(&1439u16.to_be_bytes());
+        let err = read_flac_bytes(&none).expect_err("all frames over max decoded as audio");
+        assert!(err.plain().contains("max_blocksize 1439"), "{err}");
+        // max_blocksize 1..=15 is refused at decoder open like ffmpeg (minimum 16).
+        let mut tiny = base.clone();
+        tiny[10..12].copy_from_slice(&15u16.to_be_bytes());
+        let err = read_flac_bytes(&tiny).expect_err("max_blocksize 15 decoded as audio");
+        assert!(err.plain().contains("max_blocksize 15"), "{err}");
     }
 
     #[test]
