@@ -1689,6 +1689,11 @@ fn record_seconds_that_is_not_a_number_before_the_script_command_is_refused_as_s
             &["--record", "15s", "run", "missing.gk"],
             "--record takes seconds, not \"15s\"",
         ),
+        (
+            "suffix-shorthand",
+            &["--record", "5s", "grid 1"],
+            "--record takes seconds, not \"5s\"",
+        ),
     ];
     for (tag, prefix, want) in cases {
         let mut args: Vec<String> = prefix.iter().map(|w| (*w).to_string()).collect();

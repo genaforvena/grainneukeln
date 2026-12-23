@@ -374,12 +374,15 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 // `gk --record 15s -e 'SCRIPT' OUT.wav`: a word before `-e`/`run` is the SECONDS
                 // value (the shorthand form takes only SCRIPT OUT). When it did not parse as a
                 // number the option parser left it positional; refuse it as bad seconds rather
-                // than calling the script and OUT trailing garbage.
-                if !command_after_dash
-                    && pos.len() >= 2
-                    && matches!(pos[1].as_str(), "-e" | "run")
-                    && pos[0].parse::<f64>().is_err()
-                {
+                // than calling the script and OUT trailing garbage. The shorthand spelling
+                // (`gk --record 5s SCRIPT OUT.wav`) is recognized by a duration-like leading
+                // word so `5s` is named as bad seconds rather than SCRIPT.
+                let leading_seconds = !command_after_dash
+                    && ((pos.len() >= 2 && matches!(pos[1].as_str(), "-e" | "run"))
+                        || (pos.len() >= 3
+                            && !matches!(pos[1].as_str(), "-e" | "run")
+                            && looks_like_seconds(&pos[0])));
+                if leading_seconds && pos[0].parse::<f64>().is_err() {
                     if let Err(msg) = parse_seconds(&pos[0]) {
                         eprintln!("{msg}");
                         return ExitCode::from(2);
@@ -881,6 +884,15 @@ fn script_words_without(words: &[String], skip: usize) -> Vec<String> {
         .map(|(_, w)| w.clone())
         .collect();
     script_words(&kept)
+}
+
+/// A token that reads as a duration misspelling (`5s`, `0.5s`, `2m`): starts with an ASCII
+/// digit and holds only alphanumerics, `.` and `_`, so a script word (`grid 2`, `pat x...`)
+/// never qualifies. Used only to pick the bad-seconds hint for the `--record` shorthand.
+fn looks_like_seconds(v: &str) -> bool {
+    v.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
 }
 
 fn parse_seconds(v: &str) -> Result<f64, String> {

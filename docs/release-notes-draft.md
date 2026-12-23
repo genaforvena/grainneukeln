@@ -65,11 +65,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `low_sample_rate_input_resamples_up_into_a_sized_buffer` now also crosses the encode chunk
   boundary (60 s at 1 Hz -> 480000 frames). docs/rust-port.md says so.
 
-- **A mistyped `--record` length before `-e`/`run` names the length, not extra words:**
-  `gk --record 15s -e 'grid 1' out.wav` and `gk --record 15s run FILE out.wav` used to say
-  `unexpected extra words after OUT: ...` because `15s` did not parse as seconds and was read as
-  the shorthand SCRIPT. The record branch now refuses it with `--record takes seconds, not
-  "15s"` (exit 2, before the mic opens or `recordings/` is created). Test
+- **A mistyped `--record` length names the length, not extra words:**
+  `gk --record 15s -e 'grid 1' out.wav`, `gk --record 15s run FILE out.wav` and the shorthand
+  `gk --record 5s 'grid 1' out.wav` used to say `unexpected extra words after OUT: ...` because
+  `15s`/`5s` did not parse as seconds and was read as the SCRIPT. The record branch now refuses
+  it with `--record takes seconds, not "15s"` (exit 2, before the mic opens or `recordings/` is
+  created) for a duration-like leading word; a genuine extra word after OUT still gets the
+  extra-word error. Test
   `record_seconds_that_is_not_a_number_before_the_script_command_is_refused_as_seconds`
   (`crates/gk-cli/tests/lang_flag_position.rs`); docs/language.md says so.
 
