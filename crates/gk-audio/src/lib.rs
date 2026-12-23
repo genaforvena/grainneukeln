@@ -3901,6 +3901,11 @@ fn ogg_vorbis_header_error(data: &[u8]) -> Option<String> {
 /// (`OpusTags`, zero vendor length, zero comments) when it starts with the signature, growing
 /// a packet shorter than 16 bytes to 16 and fixing the page CRC. A packet without the
 /// signature is left alone so symphonia rejects it, matching ffmpeg.
+///
+/// ffmpeg's Opus decoder also rejects a repeated `OpusTags` packet after the comment header
+/// as an invalid audio packet and keeps decoding the rest; symphonia stops the stream on that
+/// decoder error. Drop such packets (and the pages that become empty), renumbering later
+/// pages of the stream and fixing their CRCs.
 fn ogg_normalize_opus_tags(data: &[u8]) -> Option<Vec<u8>> {
     struct Page {
         start: usize,
@@ -3909,8 +3914,15 @@ fn ogg_normalize_opus_tags(data: &[u8]) -> Option<Vec<u8>> {
         segs: Vec<u8>,
         body_start: usize,
     }
+    struct Packet {
+        segs: Vec<(usize, usize)>,
+        len: usize,
+        sig: [u8; 8],
+        sig_len: usize,
+    }
     let mut pages: Vec<Page> = Vec::new();
     let mut pos = skip_id3v2(data);
+    let mut tail = data.len();
     while pos + 27 <= data.len() && &data[pos..pos + 4] == b"OggS" {
         let segments = data[pos + 26] as usize;
         let table_end = pos + 27 + segments;
@@ -3930,6 +3942,7 @@ fn ogg_normalize_opus_tags(data: &[u8]) -> Option<Vec<u8>> {
             body_start: table_end,
         });
         pos = end;
+        tail = pos;
     }
     let first = pages.first()?;
     if first.body_start + 8 > first.end
@@ -3938,90 +3951,193 @@ fn ogg_normalize_opus_tags(data: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let serial = first.serial;
-    let mut pkt_idx = 0usize;
-    let mut pkt_len = 0usize;
-    let mut pkt_sig = [0u8; 8];
-    let mut pkt_sig_len = 0usize;
-    let mut pkt_first_page = 0usize;
-    let mut pkt_first_seg = 0usize;
-    let mut pkt_first_off = 0usize;
-    let mut in_packet = false;
+    let first_page_start = first.start;
+    let seg_offsets: Vec<Vec<usize>> = pages
+        .iter()
+        .map(|page| {
+            let mut off = 0usize;
+            page.segs
+                .iter()
+                .map(|&seg| {
+                    let at = off;
+                    off += seg as usize;
+                    at
+                })
+                .collect()
+        })
+        .collect();
+    let mut seg_pkts: Vec<Vec<usize>> = pages
+        .iter()
+        .map(|page| vec![usize::MAX; page.segs.len()])
+        .collect();
+    let mut packets: Vec<Packet> = Vec::new();
+    let mut cur_segs: Vec<(usize, usize)> = Vec::new();
+    let mut cur_len = 0usize;
+    let mut cur_sig = [0u8; 8];
+    let mut cur_sig_len = 0usize;
     for (pi, page) in pages.iter().enumerate() {
         if page.serial != serial {
             continue;
         }
-        let mut off = 0usize;
-        for (si, &seg) in page.segs.iter().enumerate() {
-            let seg = seg as usize;
-            if !in_packet {
-                in_packet = true;
-                pkt_first_page = pi;
-                pkt_first_seg = si;
-                pkt_first_off = off;
+        for (si, &seg_byte) in page.segs.iter().enumerate() {
+            if cur_segs.is_empty() {
+                cur_len = 0;
+                cur_sig = [0u8; 8];
+                cur_sig_len = 0;
             }
-            let take_sig = (8 - pkt_sig_len).min(seg);
-            if take_sig > 0 {
-                let from = page.body_start + off;
-                pkt_sig[pkt_sig_len..pkt_sig_len + take_sig]
-                    .copy_from_slice(&data[from..from + take_sig]);
-                pkt_sig_len += take_sig;
+            let seg = seg_byte as usize;
+            if cur_sig_len < 8 {
+                let take = (8 - cur_sig_len).min(seg);
+                let abs = page.body_start + seg_offsets[pi][si];
+                cur_sig[cur_sig_len..cur_sig_len + take].copy_from_slice(&data[abs..abs + take]);
+                cur_sig_len += take;
             }
-            pkt_len += seg;
-            off += seg;
+            cur_segs.push((pi, si));
+            cur_len += seg;
             if seg < 255 {
-                if pkt_idx == 1 {
-                    if pkt_sig_len < 8 || pkt_sig != *b"OpusTags" {
-                        return None;
-                    }
-                    let page = &pages[pkt_first_page];
-                    if pkt_len >= 16 {
-                        let abs = page.body_start + pkt_first_off + 8;
-                        if abs + 8 > page.end {
-                            return None;
-                        }
-                        let mut out = data.to_vec();
-                        out[abs..abs + 8].fill(0);
-                        ogg_set_crc(&mut out[page.start..page.end]);
-                        return Some(out);
-                    }
-                    // A packet shorter than 16 bytes is one segment on one page.
-                    if page.segs[pkt_first_seg] as usize != pkt_len {
-                        return None;
-                    }
-                    let abs_start = page.body_start + pkt_first_off;
-                    let abs_end = abs_start + pkt_len;
-                    if abs_end > page.end {
-                        return None;
-                    }
-                    let mut segs = page.segs.clone();
-                    segs[pkt_first_seg] = 16;
-                    let mut raw = Vec::with_capacity(page.end - page.start + 16 - pkt_len);
-                    raw.extend_from_slice(&data[page.start..page.start + 27]);
-                    raw[22..26].fill(0);
-                    raw.extend_from_slice(&segs);
-                    raw.extend_from_slice(&data[page.body_start..abs_start]);
-                    raw.extend_from_slice(b"OpusTags\0\0\0\0\0\0\0\0");
-                    raw.extend_from_slice(&data[abs_end..page.end]);
-                    let crc = ogg_crc32(&raw);
-                    raw[22..26].copy_from_slice(&crc.to_le_bytes());
-                    let mut out = Vec::with_capacity(data.len() + 8);
-                    out.extend_from_slice(&data[..page.start]);
-                    out.extend_from_slice(&raw);
-                    out.extend_from_slice(&data[page.end..]);
-                    return Some(out);
+                let idx = packets.len();
+                for &(p, s) in &cur_segs {
+                    seg_pkts[p][s] = idx;
                 }
-                pkt_idx += 1;
-                pkt_len = 0;
-                pkt_sig = [0u8; 8];
-                pkt_sig_len = 0;
-                in_packet = false;
-                if pkt_idx > 1 {
-                    break;
-                }
+                packets.push(Packet {
+                    segs: std::mem::take(&mut cur_segs),
+                    len: cur_len,
+                    sig: cur_sig,
+                    sig_len: cur_sig_len,
+                });
             }
         }
     }
-    None
+    let tags = packets.get(1)?;
+    if tags.sig_len < 8 || tags.sig != *b"OpusTags" {
+        return None;
+    }
+    let packet_bytes = |pkt: &Packet| -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(pkt.len);
+        for &(pi, si) in &pkt.segs {
+            let len = pages[pi].segs[si] as usize;
+            let abs = pages[pi].body_start + seg_offsets[pi][si];
+            bytes.extend_from_slice(&data[abs..abs + len]);
+        }
+        bytes
+    };
+    let tags_rep = if tags.len >= 16 {
+        let mut bytes = packet_bytes(tags);
+        bytes[8..16].fill(0);
+        bytes
+    } else {
+        // A packet shorter than 16 bytes must be one segment on one page to grow it.
+        if tags.segs.len() != 1 {
+            return None;
+        }
+        b"OpusTags\0\0\0\0\0\0\0\0".to_vec()
+    };
+    let tags_rep_len = tags_rep.len();
+    let mut dropped = vec![false; packets.len()];
+    for (i, pkt) in packets.iter().enumerate().skip(2) {
+        if pkt.sig_len >= 8 && pkt.sig == *b"OpusTags" {
+            dropped[i] = true;
+        }
+    }
+    let last_serial_page = pages.iter().rposition(|page| page.serial == serial);
+    let first_seq = u32::from_le_bytes(
+        data[first_page_start + 18..first_page_start + 22]
+            .try_into()
+            .unwrap(),
+    );
+    let mut next_seq = first_seq;
+    let mut out = Vec::with_capacity(data.len());
+    out.extend_from_slice(&data[..first_page_start]);
+    let mut tags_offset = 0usize;
+    let mut prev_serial_out: Option<(usize, usize)> = None;
+    for (pi, page) in pages.iter().enumerate() {
+        if page.serial != serial {
+            out.extend_from_slice(&data[page.start..page.end]);
+            continue;
+        }
+        let orig_flags = data[page.start + 5];
+        let orig_seq =
+            u32::from_le_bytes(data[page.start + 18..page.start + 22].try_into().unwrap());
+        let kept = page.segs.is_empty()
+            || (0..page.segs.len()).any(|si| {
+                let pkt = seg_pkts[pi][si];
+                pkt == usize::MAX || !dropped[pkt]
+            });
+        if !kept {
+            if orig_flags & 0x04 != 0 && Some(pi) == last_serial_page {
+                if let Some((s, e)) = prev_serial_out {
+                    out[s + 5] |= 0x04;
+                    let crc = ogg_crc32(&out[s..e]);
+                    out[s + 22..s + 26].copy_from_slice(&crc.to_le_bytes());
+                }
+            }
+            continue;
+        }
+        let new_seq = next_seq;
+        next_seq = next_seq.wrapping_add(1);
+        let touched = (0..page.segs.len()).any(|si| {
+            let pkt = seg_pkts[pi][si];
+            pkt == 1 || (pkt != usize::MAX && dropped[pkt])
+        });
+        if !touched && new_seq == orig_seq {
+            let start_out = out.len();
+            out.extend_from_slice(&data[page.start..page.end]);
+            prev_serial_out = Some((start_out, out.len()));
+            continue;
+        }
+        let mut new_segs: Vec<u8> = Vec::with_capacity(page.segs.len());
+        let mut body: Vec<u8> = Vec::with_capacity(page.end - page.body_start);
+        for (si, &seg_byte) in page.segs.iter().enumerate() {
+            let pkt = seg_pkts[pi][si];
+            if pkt != usize::MAX && dropped[pkt] {
+                continue;
+            }
+            let seg = seg_byte as usize;
+            if pkt == 1 {
+                if tags_rep_len == tags.len {
+                    let end = tags_offset + seg;
+                    body.extend_from_slice(&tags_rep[tags_offset..end]);
+                    tags_offset = end;
+                    new_segs.push(seg_byte);
+                } else {
+                    body.extend_from_slice(&tags_rep);
+                    tags_offset = tags_rep_len;
+                    new_segs.push(tags_rep_len as u8);
+                }
+            } else {
+                let abs = page.body_start + seg_offsets[pi][si];
+                body.extend_from_slice(&data[abs..abs + seg]);
+                new_segs.push(seg_byte);
+            }
+        }
+        let mut flags = orig_flags & !0x01;
+        if let Some(first_si) = (0..page.segs.len()).find(|&si| {
+            let pkt = seg_pkts[pi][si];
+            pkt == usize::MAX || !dropped[pkt]
+        }) {
+            let pkt = seg_pkts[pi][first_si];
+            if pkt == usize::MAX {
+                flags |= orig_flags & 0x01;
+            } else if packets[pkt].segs.first() != Some(&(pi, first_si)) {
+                flags |= 0x01;
+            }
+        }
+        let mut raw = Vec::with_capacity(27 + new_segs.len() + body.len());
+        raw.extend_from_slice(&data[page.start..page.start + 27]);
+        raw[5] = flags;
+        raw[18..22].copy_from_slice(&new_seq.to_le_bytes());
+        raw[26] = new_segs.len() as u8;
+        raw.extend_from_slice(&new_segs);
+        raw.extend_from_slice(&body);
+        raw[22..26].fill(0);
+        let crc = ogg_crc32(&raw);
+        raw[22..26].copy_from_slice(&crc.to_le_bytes());
+        let start_out = out.len();
+        out.extend_from_slice(&raw);
+        prev_serial_out = Some((start_out, out.len()));
+    }
+    out.extend_from_slice(&data[tail..]);
+    Some(out)
 }
 
 /// symphonia's Ogg reader requires the first page to carry the BOS flag and rejects a BOS flag
@@ -12138,6 +12254,84 @@ mod trailing_tag_tests {
         bad[body..body + 8].copy_from_slice(b"OpusHeaX");
         ogg_set_crc(&mut bad[tags_start..tags_end]);
         assert!(read_audio_bytes(bad, "ogg").is_err());
+    }
+
+    #[test]
+    fn ogg_duplicate_opus_tags_packets_are_dropped_like_ffmpeg() {
+        let data = fixture("opus_trim.ogg");
+        let base = read_audio_bytes(data.clone(), "ogg").expect("base opus");
+        let pages = ogg_page_spans(&data);
+        assert_eq!(pages.len(), 3);
+        let (tags_start, tags_end) = pages[1];
+        let tags_page = data[tags_start..tags_end].to_vec();
+        let (audio_start, audio_end) = pages[2];
+        let audio_header = &data[audio_start..audio_start + 27];
+        let audio_nsegs = data[audio_start + 26] as usize;
+        let audio_segs = &data[audio_start + 27..audio_start + 27 + audio_nsegs];
+        let audio_body = &data[audio_start + 27 + audio_nsegs..audio_end];
+        let tags_nsegs = data[tags_start + 26] as usize;
+        let tags_segs = &data[tags_start + 27..tags_start + 27 + tags_nsegs];
+        let tags_body = &data[tags_start + 27 + tags_nsegs..tags_end];
+        let rebuild_page = |header: &[u8], flags: u8, seq: u32, segs: &[u8], body: &[u8]| {
+            let mut page = Vec::with_capacity(27 + segs.len() + body.len());
+            page.extend_from_slice(&header[..27]);
+            page[5] = flags;
+            page[18..22].copy_from_slice(&seq.to_le_bytes());
+            page[22..26].fill(0);
+            page[26] = segs.len() as u8;
+            page.extend_from_slice(segs);
+            page.extend_from_slice(body);
+            ogg_set_crc(&mut page);
+            page
+        };
+        // One and two duplicate OpusTags pages after the comment header: ffmpeg's decoder
+        // rejects the extra packet and keeps the audio.
+        for count in [1usize, 2] {
+            let mut dup = data[..tags_end].to_vec();
+            for _ in 0..count {
+                dup.extend_from_slice(&tags_page);
+            }
+            dup.extend_from_slice(&data[tags_end..]);
+            let got = read_audio_bytes(dup, "ogg")
+                .unwrap_or_else(|e| panic!("{count} duplicate tags pages: {e}"));
+            assert_eq!(got.samples, base.samples, "{count} duplicate tags pages");
+        }
+        // A duplicate OpusTags packet added at the end of the audio page is dropped and the
+        // audio page's remaining packets survive.
+        let nsegs = audio_segs.len();
+        let mut segs = audio_segs.to_vec();
+        segs.extend_from_slice(tags_segs);
+        let mut body = audio_body.to_vec();
+        body.extend_from_slice(tags_body);
+        let mut with_tags_on_audio = data[..audio_start].to_vec();
+        with_tags_on_audio.extend_from_slice(&rebuild_page(
+            audio_header,
+            audio_header[5],
+            2,
+            &segs,
+            &body,
+        ));
+        let got = read_audio_bytes(with_tags_on_audio, "ogg").expect("tags after audio");
+        assert_eq!(got.samples, base.samples);
+        assert_eq!(segs.len(), nsegs + tags_segs.len());
+        // A duplicate tags page carrying EOS before the audio page: ffmpeg ignores the flag
+        // and still decodes the audio, so dropping the page must not end the stream there.
+        let mut eos_dup = data[..tags_end].to_vec();
+        eos_dup.extend_from_slice(&rebuild_page(
+            &tags_page[..27],
+            0x04,
+            1,
+            tags_segs,
+            tags_body,
+        ));
+        eos_dup.extend_from_slice(&data[tags_end..]);
+        let got = read_audio_bytes(eos_dup, "ogg").expect("EOS duplicate tags page");
+        assert_eq!(got.samples, base.samples);
+        // A duplicate tags page after the stream's EOS page is dropped.
+        let mut after_eos = data.clone();
+        after_eos.extend_from_slice(&rebuild_page(&tags_page[..27], 0, 3, tags_segs, tags_body));
+        let got = read_audio_bytes(after_eos, "ogg").expect("tags page after EOS");
+        assert_eq!(got.samples, base.samples);
     }
 
     fn p1seglen(data: &[u8], page_start: usize, segs: usize, packet: usize) -> usize {

@@ -577,8 +577,14 @@ tolerances and version pins in them still hold.
   pre-skip to 24000 samples (Ogg only; WebM/Matroska keeps the full u16, checked against
   ffmpeg 6.1.1 with pre-skip 65535: Ogg leaves 312 samples on `opus_trim.ogg`, WebM keeps
   153912-65535 = 88377); gk clamps the same way (`ogg_opus_preskip_is_clamped_to_24000_like_ffmpeg`,
-  porter 2026-12-23). One Opus shape still differs: a duplicate `OpusTags` packet after the
-  comment header (ffmpeg logs a decoder error and keeps the audio, gk refuses).
+  porter 2026-12-23). ffmpeg's Opus decoder likewise drops a repeated `OpusTags` packet after
+  the comment header (logging a decoder error and keeping the rest), whether it is a separate
+  page, repeated pages, appended to the audio page or after the EOS page; gk drops such packets
+  in `ogg_normalize_opus_tags` before symphonia decodes, renumbering later pages of the stream
+  (`ogg_duplicate_opus_tags_packets_are_dropped_like_ffmpeg`, probe
+  `/var/tmp/gkwavprobe/ogg_dup_probe.py`; ffmpeg's CLI aborts with a decode-error-rate error
+  when the bad packet shares a page with the first audio packets before any frame decoded,
+  which gk does not model as gk has no error-rate cutoff).
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `
