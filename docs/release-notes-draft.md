@@ -241,12 +241,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **Malformed WebM shapes match ffmpeg 6.1.1:** an unknown-size EBML Segment (streaming/live) runs
   to EOF and is rewritten with a known size; a Cluster with no Timestamp gets an explicit 0
   Timestamp (symphonia previously emitted no audio), and when that 3-byte Timestamp outgrows a
-  narrow Cluster size VINT the size widens one byte (a 1-byte VINT holds at most 126; all-ones is
-  the unknown-size marker). An EBML header whose own size is the unknown-size VINT runs to the
-  level-0 Segment and is rewritten with a known size like ffmpeg. A junk prefix before the
-  EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
+  narrow Cluster size VINT the size widens to whatever VINT length fits (up to 8 bytes; a 1-byte
+  VINT holds at most 126; all-ones is the unknown-size marker). An EBML header whose own size is
+  the unknown-size VINT runs to the level-0 Segment and is rewritten with a known size like
+  ffmpeg, again widening the header size field to any VINT length up to 8 bytes (a header child
+  over 16382 bytes needs a 3-byte size; 20 KB Void before Segment checked). A junk prefix before
+  the EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
   `webm_unknown_size_segment_decodes_like_ffmpeg`,
   `webm_unknown_size_ebml_header_decodes_like_ffmpeg`,
+  `webm_unknown_size_ebml_header_grows_size_past_two_bytes`,
   `webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`,
   `webm_missing_timestamp_grows_narrow_cluster_size_vint`,
   `webm_refuses_junk_before_ebml_header_like_ffmpeg` (`crates/gk-audio`). Remaining probe
