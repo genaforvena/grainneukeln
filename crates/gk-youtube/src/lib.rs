@@ -20,16 +20,38 @@ pub const AUDIO_EXTS: &[&str] = &[
     "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "wma", "aiff", "aif",
 ];
 
-/// Downloads the audio of a YouTube URL with no external program (`native::download_audio`) into
-/// `<output_dir>/downloads/`, named after the video title (or its id), and returns that file's path.
-/// The container is the stream's own (`.m4a` or `.webm`), not Python's mp3: no encoder is needed to
-/// fetch, and the decoder reads both.
+/// Downloads the audio of a URL with no external program into `<output_dir>/downloads/` and returns
+/// the file's path. A YouTube URL uses the native player API (`native::download_audio`), named after
+/// the video title (or its id) and kept in the stream's own container (`.m4a` or `.webm`; no encoder
+/// is needed to fetch, and the decoder reads both). Any other `http(s)://` URL is fetched directly as
+/// an audio file: the name comes from the URL's last path segment (decoded, sanitised) and, when that
+/// has no audio extension, from the container's magic bytes; an HTML page is refused, not saved.
 pub fn download_native(
     url: &str,
     output_dir: &std::path::Path,
 ) -> Result<std::path::PathBuf, String> {
-    let id = video_id_of(url).ok_or_else(|| format!("not a YouTube video URL: {url}"))?;
-    let audio = native::download_audio(&id).map_err(|e| format!("download of {id} failed: {e}"))?;
+    if let Some(id) = video_id_of(url) {
+        return download_youtube(&id, output_dir);
+    }
+    let netloc = split_url(url).map(|(h, _, _)| h).unwrap_or("");
+    let host = netloc.to_ascii_lowercase();
+    if is_youtube_host(host.split(':').next().unwrap_or(&host)) {
+        return Err(format!("not a YouTube video URL: {url}"));
+    }
+    let body = http::get_bytes(url, "grainneukeln")
+        .map_err(|e| format!("download from {netloc} failed: {e}"))?;
+    let name = direct_file_name(url, &body)
+        .map_err(|why| format!("download from {netloc} failed: {why}"))?;
+    let dl_dir = output_dir.join("downloads");
+    std::fs::create_dir_all(&dl_dir)
+        .map_err(|e| format!("cannot create {}: {e}", dl_dir.display()))?;
+    let path = dl_dir.join(name);
+    std::fs::write(&path, &body).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+fn download_youtube(id: &str, output_dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let audio = native::download_audio(id).map_err(|e| format!("download of {id} failed: {e}"))?;
     let ext = if audio.mime_type.starts_with("audio/webm") {
         "webm"
     } else {
@@ -37,7 +59,7 @@ pub fn download_native(
     };
     let stem: String = audio
         .title
-        .unwrap_or_else(|| id.clone())
+        .unwrap_or_else(|| id.to_string())
         .chars()
         .map(|c| {
             if "/\\:*?\"<>|".contains(c) || c.is_control() {
@@ -55,6 +77,140 @@ pub fn download_native(
     std::fs::write(&path, &audio.bytes)
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(path)
+}
+
+/// Hosts handled as YouTube (yt-dlp's YouTube extractor in the reference).
+fn is_youtube_host(host: &str) -> bool {
+    host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "youtube-nocookie.com"
+        || host.ends_with(".youtube-nocookie.com")
+        || host == "youtu.be"
+        || host == "www.youtu.be"
+}
+
+/// Extensions the decoder reads by name (`gk-audio` picks the decoder from the extension).
+const DOWNLOAD_EXTS: &[&str] = &[
+    "wav", "mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "webm", "aiff", "aif", "wma",
+];
+
+/// Percent-decoding for a URL path (unlike a query value, `+` stays a plus).
+fn decode_path(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) =
+                u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
+            {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The file name for a direct URL download: the URL's last path segment (percent-decoded, host
+/// separators and control characters replaced) when it carries an audio extension, otherwise that
+/// stem plus the extension sniffed from the body's magic bytes. A body that is neither (an HTML
+/// page, say) is an error naming what was found; it is never saved under a misleading name.
+fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
+    let path = split_url(url).map(|(_, p, _)| p).unwrap_or("");
+    let raw = path.rsplit('/').find(|s| !s.is_empty()).unwrap_or("");
+    let decoded = decode_path(raw);
+    let clean = |s: &str| -> String {
+        s.chars()
+            .map(|c| {
+                if "/\\:*?\"<>|".contains(c) || c.is_control() {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect()
+    };
+    let (stem, url_ext) = match decoded.rsplit_once('.') {
+        Some((s, e))
+            if !s.is_empty()
+                && DOWNLOAD_EXTS
+                    .iter()
+                    .any(|x| x.eq_ignore_ascii_case(e.trim())) =>
+        {
+            (s.to_string(), Some(e.trim().to_ascii_lowercase()))
+        }
+        _ => (decoded.clone(), None),
+    };
+    let extension = match url_ext {
+        Some(e) => e,
+        None => sniff_audio_ext(body)
+            .ok_or_else(|| {
+                if looks_like_html(body) {
+                    "the URL returned an HTML page, not an audio file".to_string()
+                } else {
+                    "the URL returned no recognised audio (save it with an audio extension, or give a direct audio URL)"
+                        .to_string()
+                }
+            })?
+            .to_string(),
+    };
+    let stem = clean(stem.trim());
+    let stem = if stem.is_empty() { "download" } else { &stem };
+    Ok(format!(
+        "{}.{}",
+        stem.chars().take(150).collect::<String>(),
+        extension
+    ))
+}
+
+fn sniff_audio_ext(body: &[u8]) -> Option<&'static str> {
+    if body.starts_with(b"RIFF") && body.get(8..12) == Some(b"WAVE") {
+        return Some("wav");
+    }
+    if body.starts_with(b"fLaC") {
+        return Some("flac");
+    }
+    if body.starts_with(b"OggS") {
+        return Some(
+            if body[..body.len().min(64)]
+                .windows(8)
+                .any(|w| w == b"OpusHead")
+            {
+                "opus"
+            } else {
+                "ogg"
+            },
+        );
+    }
+    if body.starts_with(b"ID3") || (body.len() >= 2 && body[0] == 0xFF && body[1] & 0xE0 == 0xE0) {
+        return Some("mp3");
+    }
+    if body.get(4..8) == Some(b"ftyp") {
+        return Some("m4a");
+    }
+    if body.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return Some("webm");
+    }
+    if body.starts_with(b"FORM")
+        && body
+            .get(8..12)
+            .is_some_and(|t| t == b"AIFF" || t == b"AIFC")
+    {
+        return Some("aiff");
+    }
+    None
+}
+
+fn looks_like_html(body: &[u8]) -> bool {
+    let head = &body[..body.len().min(512)];
+    let text = String::from_utf8_lossy(head)
+        .trim_start()
+        .to_ascii_lowercase();
+    text.starts_with("<!doctype html") || text.starts_with("<html")
 }
 
 /// Python `is_url`: an `http://` or `https://` prefix after stripping whitespace.
@@ -329,6 +485,47 @@ mod tests {
             video_id_of("https://youtube.com.evil.test/watch?v=abc123"),
             None
         );
+    }
+
+    #[test]
+    fn direct_urls_name_from_path_or_magic_and_refuse_html() {
+        assert_eq!(
+            direct_file_name("https://example.com/a/b/My%20Song.MP3?x=1", b"junk").unwrap(),
+            "My Song.mp3"
+        );
+        assert_eq!(
+            direct_file_name(
+                "https://example.com/stream/42",
+                b"RIFF\x24\x00\x00\x00WAVEfmt "
+            )
+            .unwrap(),
+            "42.wav"
+        );
+        assert_eq!(
+            direct_file_name(
+                "https://example.com/",
+                b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00OpusHead"
+            )
+            .unwrap(),
+            "download.opus"
+        );
+        assert_eq!(
+            direct_file_name("https://example.com/x.mp3?token=a/b", b"").unwrap(),
+            "x.mp3"
+        );
+        let html = direct_file_name("https://example.com/song", b"<!DOCTYPE html><html></html>")
+            .unwrap_err();
+        assert!(html.contains("HTML page"), "{html}");
+        let junk = direct_file_name("https://example.com/song", b"not audio").unwrap_err();
+        assert!(junk.contains("no recognised audio"), "{junk}");
+    }
+
+    #[test]
+    fn youtube_hosts_without_a_video_id_are_still_refused() {
+        let dir = std::env::temp_dir().join(format!("gk-yt-refuse-{}", std::process::id()));
+        let e = download_native("https://www.youtube.com/playlist?list=x", &dir).unwrap_err();
+        assert!(e.contains("not a YouTube video URL"), "{e}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

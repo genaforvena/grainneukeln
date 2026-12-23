@@ -103,9 +103,11 @@ SOURCE is a local file when it names an existing path or looks like one (a path 
 `~`) in SOURCE, OUT, OUTDIR, a script file or `--dump-grains` is expanded to your home folder even
 when quoted, so `'~/song.wav'` works like the unquoted shell path (repeated slashes after `~` stay in home); `~user` is not expanded. A path-like source is never
 searched on YouTube: if it is missing or not audio, gk stops with `cannot read source …`. Other text
-is an `artist - track` search, and YouTube `http://` or `https://` URLs (`watch?v=`,
+is an `artist - track` search. YouTube `http://` or `https://` URLs (`watch?v=`,
 `youtu.be/`, `/shorts/`, `/embed/` and `/live/` links) are downloaded directly into `downloads/`
-beside OUT; any other `http://` or `https://` URL stops with `not a YouTube video URL`.
+beside OUT; any other `http://` or `https://` URL is fetched as an audio file there, named from the
+URL's last path segment or, when that has no audio extension, from the container's magic bytes. A
+URL that returns a web page or unrecognised content stops with `download from HOST failed: …`.
 Accepted source formats are WAV (8- to 32-bit PCM, 32/64-bit float, G.711 A-law/μ-law (tags 6/7, one byte per sample regardless of declared width), IMA ADPCM or mono/stereo MS ADPCM, RF64 `ds64` sizes, one or more channels; a leading ID3v2 tag is skipped), Wave64 (`.w64`, same layouts as WAV; a leading ID3v2 tag is skipped), AIFF/AIFC (big-endian PCM or fixed-width AIFC tags `sowt` 16-bit little-endian, `in24`/`in32`, 8-bit unsigned `raw `, `fl32`/`fl64` float, 8-bit μ-law/A-law, QuickTime `ima4` IMA4 ADPCM, Westwood `ADP4` IMA ADPCM, `CBD2`/`SDX2` DPCM, `MAC3`/`MAC6` MACE, `G722` G.722 (mono), `G726` G.726 (mono), `GSM ` GSM 06.10 13 kbit/s (mono), `Qclp` QCELP (mono, full or half rate), `QDMC` QDesign Music 1 and `QDM2` QDesign Music 2 (mono or stereo from its `wave` chunk); FORM size, SSND offset/length and rates as ffmpeg; `.aiff`, `.aif`, `.aifc`; a leading ID3v2 tag is skipped), MP3, OGG
 (Vorbis or Opus; `.ogg`, `.oga` or `.opus`; a chained Ogg file's links are decoded and joined in order), FLAC (trailing ID3v1/APEv2/junk after the last FLAC frame is ignored), M4A, AAC (ADTS, `.aac`) and WebM (a leading ID3v2 tag is ignored); gk renders at the source's own sample rate. The decoder is chosen by the extension, not the content: a file with no extension or another extension is refused with a message naming these accepted extensions (rename the file if its content is one of them), and a file whose accepted extension does not match its content stops with `cannot read source …` saying it is not a readable file of that kind (for example `.mp3`) or that its content is not WAV, Wave64 or AIFF audio as that extension expects, instead of a parser error.
 
