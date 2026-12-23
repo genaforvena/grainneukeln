@@ -335,7 +335,7 @@ pub fn measure_wav(bytes: &[u8]) -> Result<Measurement, CaptureError> {
         let csize = le32(&bytes[pos + 4..pos + 8]) as usize;
         if cid == b"fmt " {
             let body = pos + 8;
-            if body + 16 > bytes.len() {
+            if csize < 16 || body + 16 > bytes.len() {
                 return Err(CaptureError("fmt chunk is cut short".into()));
             }
             let channels = le16(&bytes[body + 2..body + 4]) as u16;
@@ -726,6 +726,17 @@ mod tests {
         assert_eq!(m.duration_s, 1.0);
         assert_eq!((m.rms, m.peak), (1000, 1000));
         assert!(!m.silent && !m.too_short);
+    }
+
+    #[test]
+    fn measure_refuses_a_fmt_chunk_that_declares_fewer_than_sixteen_bytes() {
+        // A malformed fmt chunk size must not borrow the following chunk header as fmt fields and
+        // report a measurement for a broken take.
+        let mut bytes = wav(44100, 1, &[1000i16; 4000], 0);
+        bytes[16..20].copy_from_slice(&8u32.to_le_bytes());
+        assert_eq!(measure_wav(&bytes).unwrap_err().0, "fmt chunk is cut short");
+        bytes[16..20].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(measure_wav(&bytes).unwrap_err().0, "fmt chunk is cut short");
     }
 
     #[test]
