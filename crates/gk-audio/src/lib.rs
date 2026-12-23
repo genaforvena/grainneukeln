@@ -3620,7 +3620,12 @@ fn ogg_chain_links(data: &[u8]) -> Vec<std::ops::Range<usize>> {
         // a BOS page after data has started opens the next link of a chained file when it
         // carries a Vorbis/Opus identification header. ffmpeg ignores a stray BOS flag on a
         // continuing page, so a comment/setup page marked BOS stays in the current link.
-        let first_len = (data[pos + 27] as usize).min(body);
+        let first_len = (data
+            .get(pos + 27..table_end)
+            .and_then(|s| s.first())
+            .copied()
+            .unwrap_or(0) as usize)
+            .min(body);
         let payload = &data[table_end..table_end + first_len.min(8)];
         let ident = payload.starts_with(b"\x01vorbis") || payload.starts_with(b"OpusHead");
         if bos && seen_data && ident {
@@ -11647,6 +11652,23 @@ mod trailing_tag_tests {
             }
         }
         let got = read_audio_bytes(nobos, "ogg").expect("no BOS");
+        assert_eq!(got.samples, base.samples);
+    }
+
+    #[test]
+    fn ogg_zero_segment_trailing_page_is_ignored_like_ffmpeg() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/reference/decode/F1.ogg");
+        let mut data = std::fs::read(&path).expect("read F1.ogg");
+        let base = read_audio_bytes(data.clone(), "ogg").expect("base");
+        let serial = data[14..18].to_vec();
+        let mut page = vec![0u8; 27];
+        page[..4].copy_from_slice(b"OggS");
+        page[14..18].copy_from_slice(&serial);
+        page[18..22].copy_from_slice(&99u32.to_le_bytes());
+        ogg_set_crc(&mut page);
+        data.extend_from_slice(&page);
+        let got = read_audio_bytes(data, "ogg").expect("zero-segment trailing page");
         assert_eq!(got.samples, base.samples);
     }
 
