@@ -256,9 +256,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   the unknown-size VINT runs to the level-0 Segment and is rewritten with a known size like
   ffmpeg, again widening the header size field to any VINT length up to 8 bytes (a header child
   over 16382 bytes needs a 3-byte size; 20 KB Void before Segment checked). An EBML header size
-  that ends on a clean child boundary before its DocType (0 or 16) is widened to cover the
-  DocType through the Segment, decoding like ffmpeg; sizes that cut a child or cover the Segment
-  (30, 32, 95, 127) stay refused. A junk prefix before
+  that ends on a clean child boundary (0 or 16 before the DocType, 23 or 27 after it) is widened
+  to reach the Segment, decoding like ffmpeg; sizes that cut a child or cover the Segment
+  (20, 24, 28, 30, 32, 95, 127) stay refused. A junk prefix before
   the EBML header is now refused like ffmpeg (a leading ID3v2 tag is still skipped). Tests
   `webm_unknown_size_segment_decodes_like_ffmpeg`,
   `webm_unknown_size_ebml_header_decodes_like_ffmpeg`,
