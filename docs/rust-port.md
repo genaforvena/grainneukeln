@@ -527,12 +527,13 @@ tolerances and version pins in them still hold.
   block decodes nothing and is refused (`ima_invalid_step_index_keeps_earlier_blocks_like_ffmpeg`,
   porter 2026-12-22).
   Known open differences on malformed input: probe `flacprobe.py` (2026-12-23) shows ffmpeg
-  rejects or limits FLAC whose STREAMINFO sample size disagrees with the frame header (1/4/12/20/24/32
-  bits), declares min > max (ffmpeg caps frames at max), or has a metadata block with no last
-  flag or a size past EOF, while gk decodes the frame audio anyway; mismatched rate and
-  channels already match ffmpeg (both use the frame header). A second STREAMINFO block and a
-  zero max_blocksize are now refused like ffmpeg at open
-  (`flac_second_streaminfo_and_zero_max_blocksize_are_refused_like_ffmpeg`, porter 2026-12-23).
+  rejects or limits FLAC that declares min > max (ffmpeg caps frames at max) or has a metadata
+  block with no last flag or a size past EOF, while gk decodes the frame audio anyway;
+  mismatched rate and channels already match ffmpeg (both use the frame header). A second
+  STREAMINFO block, a zero max_blocksize, and a STREAMINFO sample size that disagrees with the
+  frame header are refused like ffmpeg
+  (`flac_second_streaminfo_and_zero_max_blocksize_are_refused_like_ffmpeg` and
+  `flac_streaminfo_sample_size_mismatch_refused_like_ffmpeg`, porter 2026-12-23).
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `

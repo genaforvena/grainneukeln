@@ -3848,6 +3848,22 @@ fn decode_flac_data(data: Vec<u8>) -> Result<Audio, AudioError> {
         return Err(err);
     }
     if let Some(metadata_end) = flac_metadata_end(&data[..tagged]) {
+        // ffmpeg refuses a frame whose explicit sample size differs from STREAMINFO's
+        // ("switching bps mid-stream is not supported") instead of decoding it.
+        if metadata_end < tagged {
+            if let (Some(si_bits), Some(frame)) = (
+                flac_streaminfo_bits(&data[..tagged]),
+                flac_frame_info(&data[..tagged], metadata_end),
+            ) {
+                if let Some(frame_bits) = frame.bits {
+                    if frame_bits != si_bits {
+                        return Err(AudioError::Decode(format!(
+                            "not a readable .flac file: STREAMINFO sample size {si_bits} disagrees with the frame header's {frame_bits} bits; ffmpeg rejects switching bps mid-stream"
+                        )));
+                    }
+                }
+            }
+        }
         if metadata_end == tagged {
             // Metadata with no bytes after it: ffmpeg decodes zero samples whatever
             // STREAMINFO's total samples field claims.
@@ -3944,6 +3960,19 @@ fn flac_metadata_error(data: &[u8]) -> Option<AudioError> {
             return None;
         }
     }
+}
+
+/// Sample size in bits declared by the first STREAMINFO block.
+fn flac_streaminfo_bits(data: &[u8]) -> Option<u8> {
+    let base = skip_id3v2(data);
+    let marker = base + data[base..].windows(4).position(|w| w == b"fLaC")?;
+    let p = marker + 4;
+    if p + 4 + 34 > data.len() || data[p] & 0x7f != 0 {
+        return None;
+    }
+    let body = &data[p + 4..p + 4 + 34];
+    let packed = u64::from_be_bytes(body[10..18].try_into().ok()?);
+    Some(((packed >> 36) & 0x1F) as u8 + 1)
 }
 
 fn decode_flac_standard(data: &[u8]) -> Result<Audio, AudioError> {
@@ -10815,6 +10844,20 @@ mod trailing_tag_tests {
         zero_max[10..12].copy_from_slice(&0u16.to_be_bytes());
         let err = read_flac_bytes(&zero_max).expect_err("zero max_blocksize decoded as audio");
         assert!(err.plain().contains("max_blocksize 0"), "{err}");
+    }
+
+    #[test]
+    fn flac_streaminfo_sample_size_mismatch_refused_like_ffmpeg() {
+        let base = fixture("F1.flac");
+        // STREAMINFO body at 8..42; packed rate/ch/bits/total at body offset 10 (bytes 18..26).
+        let mut bad = base.clone();
+        let mut packed = u64::from_be_bytes(bad[18..26].try_into().unwrap());
+        packed = (packed & !(0x1F << 36)) | ((24u64 - 1) << 36);
+        bad[18..26].copy_from_slice(&packed.to_be_bytes());
+        let err = read_flac_bytes(&bad).expect_err("mismatched sample size decoded as audio");
+        assert!(err.plain().contains("sample size 24"), "{err}");
+        // Matching sample sizes still decode.
+        assert_eq!(read_flac_bytes(&base).expect("base").frames(), 70560);
     }
 
     #[test]
