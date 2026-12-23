@@ -329,7 +329,12 @@ tolerances and version pins in them still hold.
   `rf64_uses_ds64_data_size_regardless_of_chunk_raw_size`,
   `w64_small_chunk_after_data_resumes_at_later_data_like_ffmpeg`,
   `w64_odd_fmt_body_misaligns_the_walk_like_ffmpeg`,
-  `w64_cut_inside_the_fmt_chunk_is_refused_not_panicked`), G.711 A-law/μ-law WAV
+  `w64_cut_inside_the_fmt_chunk_is_refused_not_panicked`; a fresh malformed WAV/W64
+  differential probe against ffmpeg 6.1.1 (`/var/tmp/gkwavprobe/wav_probe_fresh.py`,
+  `wav_mutate_probe.py`, `w64_probe_fresh.py`; 2026-12-23: 25 WAV shape cases + 150
+  deterministic header mutations, 26 W64 cases) matched acceptance and whole-frame counts,
+  except ffmpeg's unstable sample drops for odd `wBlockAlign` values and CLI clips too short
+  for the beat grid, where gk renders a few extra frames or reports no beat), G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
   codes checked; ffmpeg selects the codec from the tag alone and decodes one byte per sample
   whatever wBitsPerSample/wBlockAlign declare, porter 2026-12-22, tests
