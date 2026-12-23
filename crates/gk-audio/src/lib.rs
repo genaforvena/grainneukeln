@@ -5771,8 +5771,16 @@ fn ogg_last_granule(data: &[u8]) -> Option<u64> {
             break;
         }
         let body: usize = data[pos + 27..table_end].iter().map(|&b| b as usize).sum();
-        if &data[pos + 14..pos + 18] == serial.as_slice() && granule >= 0 {
-            last = Some(granule as u64);
+        let flags = data[pos + 5];
+        if &data[pos + 14..pos + 18] == serial.as_slice() {
+            if granule >= 0 {
+                last = Some(granule as u64);
+            }
+            // ffmpeg's Ogg demuxer ends the stream at the EOS page: a trailing page for the
+            // same serial (e.g. an empty page with granule 0) does not reset the final count.
+            if flags & 0x04 != 0 {
+                break;
+            }
         }
         let next = table_end + body;
         if next <= pos || next > data.len() {
@@ -8446,6 +8454,29 @@ mod ogg_opus_tests {
         let mut expected = single.samples;
         expected.extend_from_slice(&partial.samples);
         assert_eq!(got.samples, expected);
+    }
+
+    #[test]
+    fn ogg_opus_granule_stops_at_eos_page() {
+        // A trailing empty page after the EOS page (granule 0, same serial) must not reset the
+        // final granule: ffmpeg decodes the full stream, gk used to trim to 0 samples.
+        let mut data = ogg_page(0, &opus_head(2));
+        data.extend(ogg_page(0, b"packet"));
+        let mut eos = ogg_page(8, b"packet");
+        eos[5] = 0x04;
+        data.extend(eos);
+        data.extend(ogg_page(0, b""));
+        assert_eq!(ogg_last_granule(&data), Some(8));
+        let mut audio = Audio {
+            samples: (0..20).map(|i| i as f32).collect(),
+            channels: 2,
+            sample_rate: 48000,
+        };
+        trim_ogg_opus(&data, &mut audio);
+        assert_eq!(
+            audio.samples,
+            (4..16).map(|i| i as f32).collect::<Vec<f32>>()
+        );
     }
 
     #[test]

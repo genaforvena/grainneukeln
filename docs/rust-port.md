@@ -589,6 +589,9 @@ tolerances and version pins in them still hold.
   non-EOS page or appended at page end ffmpeg logs the error and keeps all audio, and ffmpeg's
   CLI aborts with a decode-error-rate error when the bad packet shares a page with the first
   audio packets before any frame decoded, which gk does not model (gk has no error-rate cutoff).
+  The Opus granule scan stops at the stream's EOS page like ffmpeg's demuxer, so a trailing
+  page for the same serial after EOS (for example an empty page with granule 0) does not
+  reset the final sample count (`ogg_opus_granule_stops_at_eos_page`, oracle review #3003).
   On a corrupt byte
   inside a frame ffmpeg drops different frames by CRC/resync than symphonia, so frame counts
   differ (probe13, 2026-12-22). A WAV whose odd-size chunk before `fmt `
