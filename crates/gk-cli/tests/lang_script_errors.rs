@@ -40,10 +40,10 @@ fn run(tag: &str, args: &[&str]) -> (Option<i32>, String) {
         .arg(&out)
         .output()
         .expect("the CLI runs");
-    (
-        done.status.code(),
-        String::from_utf8_lossy(&done.stderr).into_owned(),
-    )
+    let code = done.status.code();
+    let err = String::from_utf8_lossy(&done.stderr).into_owned();
+    let _ = std::fs::remove_dir_all(&dir);
+    (code, err)
 }
 
 #[test]
