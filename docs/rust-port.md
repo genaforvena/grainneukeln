@@ -334,7 +334,10 @@ tolerances and version pins in them still hold.
   `wav_mutate_probe.py`, `w64_probe_fresh.py`; 2026-12-23: 25 WAV shape cases + 150
   deterministic header mutations, 26 W64 cases) matched acceptance and whole-frame counts,
   except ffmpeg's unstable sample drops for odd `wBlockAlign` values and CLI clips too short
-  for the beat grid, where gk renders a few extra frames or reports no beat), G.711 A-law/μ-law WAV
+  for the beat grid, where gk renders a few extra frames or reports no beat; a same-day fresh
+  AIFF/AIFC FORM/COMM/SSND/rate/bits/channel probe (`/var/tmp/gkwavprobe/aiff_probe_fresh.py`,
+  29 cases) matched except empty/no-SSND streams the CLI declines for lack of a beat and
+  ms-rounded slice lengths), G.711 A-law/μ-law WAV
   (tags 6 and 7, expanded to 16-bit linear PCM with the exact ITU tables ffmpeg decodes; all 256
   codes checked; ffmpeg selects the codec from the tag alone and decodes one byte per sample
   whatever wBitsPerSample/wBlockAlign declare, porter 2026-12-22, tests
