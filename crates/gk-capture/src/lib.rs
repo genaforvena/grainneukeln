@@ -1005,7 +1005,7 @@ impl Take {
                 CaptureError(format!("could not repair {}: {e}", self.path.display()))
             })?;
         }
-        measure_wav(&bytes)
+        measure_take(&self.path, &bytes)
     }
 
     /// Abort the take and delete the partial file (Python `cancel`).
@@ -1245,6 +1245,14 @@ pub const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Longest take `gk --record` accepts; a longer live-mic take is refused before a recorder is spawned.
 pub const MAX_RECORD_SECONDS: f64 = 3600.0;
 
+/// `measure_wav` with the take path in the error: the bad file stays on disk (like a refused
+/// silent take), so the message must say where it is. A backend that writes a non-WAV file or
+/// a truncated WAV otherwise left the user with no path to find or delete.
+fn measure_take(path: &std::path::Path, bytes: &[u8]) -> Result<Measurement, CaptureError> {
+    measure_wav(bytes)
+        .map_err(|e| CaptureError(format!("{} — bad take left at {}", e.0, path.display())))
+}
+
 /// Record `seconds` with `argv` (from `plan_take`), then finish the take. Python `record_clip` waits on the
 /// BYTES ON DISK, not the wall clock (an idle device starts late; a wall timer would hand the grinder a short take):
 /// it stops once the file holds `seconds` of audio, the recorder exits, or `seconds * 3 + 5` passes. A take that
@@ -1280,7 +1288,7 @@ pub fn record_take(
         let bytes = std::fs::read(&path).map_err(|e| {
             CaptureError(format!("could not read the take {}: {e}", path.display()))
         })?;
-        return measure_wav(&bytes);
+        return measure_take(&path, &bytes);
     }
     let want = (seconds * rate as f64 * channels as f64 * 2.0) as u64;
     let deadline = std::time::Instant::now()
@@ -1702,6 +1710,29 @@ mod stub_take_tests {
         let err = record_take("stub", &argv, out, 0.1, 16000, 1, &NEVER).unwrap_err();
         assert!(err.0.starts_with("stub wrote no audio to "), "{}", err.0);
         assert!(err.0.ends_with("no device"), "{}", err.0);
+    }
+
+    #[test]
+    fn record_take_names_the_bad_file_a_backend_wrote_as_non_wav() {
+        let dir = stub_dir("nonriff");
+        let out = dir.path().join("bad.wav");
+        let argv = sh("printf '%058d' 0 > \"$0\"", &[out.to_str().unwrap()]);
+        let err = record_take("stub", &argv, out.clone(), 0.1, 16000, 1, &NEVER).unwrap_err();
+        assert!(
+            err.0.starts_with("capture is not a RIFF/WAVE file"),
+            "{}",
+            err.0
+        );
+        let shown = out.to_string_lossy().into_owned();
+        assert!(
+            err.0.contains("bad take left at") && err.0.contains(&shown),
+            "{}",
+            err.0
+        );
+        assert!(
+            out.exists(),
+            "the bad file is kept and named, not silently deleted"
+        );
     }
 
     #[test]
