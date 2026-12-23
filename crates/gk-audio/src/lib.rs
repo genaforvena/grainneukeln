@@ -5607,14 +5607,76 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         pos = body + size as usize;
     };
     let seg_end = seg_data_pos as u64 + seg_size;
-    if !seg_unknown && seg_end == data.len() as u64 {
-        return;
-    }
-    if seg_end < data.len() as u64 {
-        data.truncate(seg_end as usize);
-        return;
-    }
 
+    // ffmpeg defaults a Cluster without a Timestamp (0xE7) to 0; symphonia leaves it
+    // unset and emits no audio, so insert an explicit 0 Timestamp before the children.
+    const TIMESTAMP: u64 = 0xE7;
+    const TIMESTAMP_ZERO: [u8; 3] = [0xE7, 0x81, 0x00];
+    fn has_timestamp(data: &[u8], start: usize, end: usize) -> bool {
+        let mut q = start;
+        while q + 2 <= end {
+            let Some((cid, _, cid_len)) = ebml_vint(&data[q..end], true) else {
+                return false;
+            };
+            if cid == TIMESTAMP {
+                return true;
+            }
+            if q + cid_len + 1 > end {
+                return false;
+            }
+            let Some((csize, cunknown, csize_len)) = ebml_vint(&data[q + cid_len..end], false)
+            else {
+                return false;
+            };
+            let cbody = q + cid_len + csize_len;
+            if cbody > end || cunknown {
+                return false;
+            }
+            let cend = cbody as u64 + csize;
+            if cend > end as u64 {
+                return false;
+            }
+            q = cend as usize;
+        }
+        false
+    }
+    fn cluster_without_timestamp(data: &[u8], mut p: usize, end: usize) -> bool {
+        while p + 2 <= end {
+            let Some((id, _, id_len)) = ebml_vint(&data[p..end], true) else {
+                return false;
+            };
+            if p + id_len + 1 > end {
+                return false;
+            }
+            let Some((size, unknown, size_len)) = ebml_vint(&data[p + id_len..end], false) else {
+                return false;
+            };
+            let body = p + id_len + size_len;
+            if body > end || unknown {
+                return false;
+            }
+            let elem_end = body as u64 + size;
+            if elem_end > end as u64 {
+                return false;
+            }
+            let elem_end = elem_end as usize;
+            if id == CLUSTER && !has_timestamp(data, body, elem_end) {
+                return true;
+            }
+            p = elem_end;
+        }
+        false
+    }
+    if !seg_unknown {
+        if seg_end < data.len() as u64 {
+            data.truncate(seg_end as usize);
+        }
+        if seg_end <= data.len() as u64
+            && !cluster_without_timestamp(data, seg_data_pos, data.len())
+        {
+            return;
+        }
+    }
     fn append_cluster(
         data: &[u8],
         elem: usize,
@@ -5624,11 +5686,15 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         out: &mut Vec<u8>,
     ) {
         let mut payload = Vec::new();
+        let mut seen_ts = false;
         let mut q = body;
         while q + 2 <= data.len() {
-            let Some((_, _, cid_len)) = ebml_vint(&data[q..], true) else {
+            let Some((cid, _, cid_len)) = ebml_vint(&data[q..], true) else {
                 break;
             };
+            if cid == TIMESTAMP {
+                seen_ts = true;
+            }
             if q + cid_len + 1 > data.len() {
                 break;
             }
@@ -5649,6 +5715,9 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         }
         if payload.is_empty() {
             return;
+        }
+        if !seen_ts {
+            payload.splice(0..0, TIMESTAMP_ZERO);
         }
         let Some(encoded) = ebml_size_bytes(payload.len() as u64, size_len) else {
             return;
@@ -5684,7 +5753,19 @@ fn webm_normalize_segment(data: &mut Vec<u8>) {
         if end <= data.len() as u64 {
             let end = end as usize;
             if id != SEEK_HEAD {
-                out.extend_from_slice(&data[p..end]);
+                let stamped = if id == CLUSTER && !has_timestamp(data, body, end) {
+                    ebml_size_bytes(size + TIMESTAMP_ZERO.len() as u64, size_len)
+                } else {
+                    None
+                };
+                if let Some(enc) = stamped {
+                    out.extend_from_slice(&data[p..p + id_len]);
+                    out.extend_from_slice(&enc);
+                    out.extend_from_slice(&TIMESTAMP_ZERO);
+                    out.extend_from_slice(&data[body..end]);
+                } else {
+                    out.extend_from_slice(&data[p..end]);
+                }
             }
             p = end;
             continue;
@@ -12084,6 +12165,38 @@ mod trailing_tag_tests {
         data.extend_from_slice(&[0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
         data.extend_from_slice(&base[seg + 4 + 8..]);
         let got = read_audio_bytes(data, "webm").expect("unknown-size segment");
+        assert_eq!(got.frames(), full.frames());
+        assert_eq!(got.samples, full.samples);
+    }
+
+    #[test]
+    fn webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg() {
+        let base = fixture("F1.webm");
+        let full = read_audio_bytes(base.clone(), "webm").expect("base webm");
+        let cluster_at = base
+            .windows(4)
+            .position(|w| w == [0x1f, 0x43, 0xb6, 0x75])
+            .expect("cluster id");
+        let (_, _, id_len) = ebml_vint(&base[cluster_at..], true).expect("cluster id vint");
+        let (cluster_size, _, size_len) =
+            ebml_vint(&base[cluster_at + id_len..], false).expect("cluster size");
+        let body = cluster_at + id_len + size_len;
+        // The base cluster's first child is Timestamp (0xE7, 6.5 ms = 66); drop it and
+        // shrink the cluster size so the Cluster has no Timestamp at all.
+        let (ts_id, _, ts_id_len) = ebml_vint(&base[body..], true).expect("timestamp id");
+        assert_eq!(ts_id, 0xe7);
+        let (ts_size, _, ts_size_len) =
+            ebml_vint(&base[body + ts_id_len..], false).expect("timestamp size");
+        let ts_end = body + ts_id_len + ts_size_len + ts_size as usize;
+        let mut data = base[..cluster_at].to_vec();
+        let encoded = ebml_size_bytes(cluster_size - (ts_end - body) as u64, size_len)
+            .expect("cluster size fits");
+        data.extend_from_slice(&base[cluster_at..cluster_at + id_len]);
+        data.extend_from_slice(&encoded);
+        data.extend_from_slice(&base[ts_end..]);
+        // The base cluster's Timestamp is 0; ffmpeg defaults a missing one to 0 and decodes
+        // the same audio, where symphonia previously emitted no samples at all.
+        let got = read_audio_bytes(data, "webm").expect("cluster without timestamp");
         assert_eq!(got.frames(), full.frames());
         assert_eq!(got.samples, full.samples);
     }

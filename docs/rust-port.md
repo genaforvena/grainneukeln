@@ -526,14 +526,17 @@ tolerances and version pins in them still hold.
   complete blocks (and ignores bytes after a known Segment) so symphonia's EBML iterator
   accepts a truncated or zero-padded WebM; an EBML unknown-size Segment (streaming/live WebM,
   size VINT all 1s) runs to EOF and is rewritten with a known size, decoding all blocks like
-  ffmpeg (`webm_unknown_size_segment_decodes_like_ffmpeg`, porter 2026-12-23). Other malformed
-  WebM shapes probed against ffmpeg 6.1.1 on 2026-12-23 (`/var/tmp/gkwavprobe/webm_probe_new.py`)
-  still differ only on malformed input: gk decodes a Cluster with no Timestamp as empty audio
-  (ffmpeg defaults it to 0), refuses a block naming an absent track (ffmpeg logs the invalid
-  track and writes an empty stream), and accepts a junk prefix before the EBML header that
-  ffmpeg refuses; Cluster splitting, BlockGroup/Block, DiscardPadding 0, missing keyframe
-  flag, empty leading Cluster, no Cues and no SeekHead all decode in gk (the reconstructed
-  block shapes came out 24 samples longer than ffmpeg's). When the `fLaC` magic or its metadata is missing,
+  ffmpeg (`webm_unknown_size_segment_decodes_like_ffmpeg`, porter 2026-12-23). A Cluster with
+  no Timestamp element is rewritten with an explicit 0 Timestamp (ffmpeg defaults it to 0;
+  symphonia previously emitted no audio), decoding the same samples as the base file
+  (`webm_cluster_without_timestamp_defaults_to_zero_like_ffmpeg`, porter 2026-12-23). Other
+  malformed WebM shapes probed against ffmpeg 6.1.1 on 2026-12-23
+  (`/var/tmp/gkwavprobe/webm_probe_new.py`) still differ only on malformed input: gk refuses a
+  block naming an absent track (ffmpeg logs the invalid track and writes an empty stream), and
+  accepts a junk prefix before the EBML header that ffmpeg refuses; Cluster splitting,
+  BlockGroup/Block, DiscardPadding 0, missing keyframe flag, empty leading Cluster, no Cues and
+  no SeekHead all decode in gk (reconstructed block shapes came out 24 samples longer than
+  ffmpeg's in that probe's rebuilt segments). When the `fLaC` magic or its metadata is missing,
   `decode_flac_raw_frames` finds the first valid frame header, trims trailing tags and stops at
   the last complete frame (`flac_frames_last_end`, shared with the magic path), and wraps the
   frames in a synthetic STREAMINFO from the header's rate, channels and sample size, so raw FLAC
