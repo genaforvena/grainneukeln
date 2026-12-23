@@ -60,6 +60,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   filter and RDFT, int16 output within 4 LSB of ffmpeg). Test `aiff_qdm2_decodes_like_ffmpeg`
   (`crates/gk-audio/src/lib.rs`); docs/rust-port.md says so.
 
+- **A truncated QDM2/QDMC `wave` chunk no longer crashes gk:** an AIFC file cut inside the
+  `wave` extradata made gk panic slicing past EOF; it is now refused with the same unreadable
+  message as ffmpeg 6.1.1 (`Failed to read extradata of size N`). Test
+  `aiff_qdm2_truncated_wave_extradata_is_refused_like_ffmpeg`; docs/rust-port.md says so.
+
 - **AIFC `QDMC` (QDesign Music 1) decodes like ffmpeg:** AIFF-C files with the `QDMC`
   compression tag used to be refused as unsupported; gk now decodes them like ffmpeg 6.1.1's
   `qdmc` decoder (channels/rate/frame size from the `wave` chunk, 1-2 channels, int16 output

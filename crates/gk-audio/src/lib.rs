@@ -1945,7 +1945,9 @@ fn aiff_pcm_to_f32(
 /// Decode an AIFF or AIFC file (big-endian IFF chunks): `COMM` (channels, bits, 80-bit
 /// sample rate, and for AIFC the compression type) plus `SSND` (offset, block size, samples).
 /// Follows ffmpeg 6.1.1's `aiff_read_header`: the FORM size bounds the chunk walk (at least 4),
-/// reads past the physical end are zero-filled, a COMM declaring fewer than 18 bytes is invalid,
+/// fixed header reads past the physical end are zero-filled (a QDM2/QDMC `wave` extradata
+/// chunk that runs past EOF is refused, as ff_get_extradata fails on a short read), a COMM
+/// declaring fewer than 18 bytes is invalid,
 /// an AIFC COMM with no 4CC (or a non-AIFF-C FVER version) is bits-based PCM, an FVER consumes
 /// only its four version bytes, a zero tag after COMM and SSND ends the walk, a `wave` chunk over
 /// 1 GiB and a CHAN under 12 bytes are invalid, the SSND length and offset decide the frame count
@@ -2079,17 +2081,15 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                     qcelp_block_align = if half { 17 } else { 35 };
                 }
                 if comm_ok && matches!(&compression, b"qdmc" | b"qdm2") {
-                    // ff_get_extradata copies the declared chunk size; bytes past EOF are
-                    // zero-filled, so only the in-file prefix can carry a header.
-                    let avail = bytes.len().saturating_sub(body).min(size as usize);
-                    let mut extra = vec![0u8; avail];
-                    extra.copy_from_slice(&bytes[body..body + avail]);
+                    // ff_get_extradata reads the whole declared chunk; a file that ends
+                    // inside it is refused ("Failed to read extradata of size N").
+                    if size as usize > bytes.len().saturating_sub(body) {
+                        return Err(not_aiff());
+                    }
+                    let extra = bytes[body..body + size as usize].to_vec();
                     if size >= 48 && qdmc_block_align == 0 {
-                        let at = body + 44;
-                        let mut b4 = [0u8; 4];
-                        let n = bytes.len().saturating_sub(at).min(4);
-                        b4[..n].copy_from_slice(&bytes[at..at + n]);
-                        qdmc_block_align = u32::from_be_bytes(b4) as usize;
+                        qdmc_block_align =
+                            u32::from_be_bytes(extra[44..48].try_into().unwrap()) as usize;
                     }
                     qdmc_extradata = Some(extra);
                 }
@@ -11183,6 +11183,20 @@ mod aiff_tests {
             &before,
         ));
         assert!(only_partial.is_err());
+    }
+
+    #[test]
+    fn aiff_qdm2_truncated_wave_extradata_is_refused_like_ffmpeg() {
+        // ffmpeg 6.1.1: "Failed to read extradata of size 48" when the file ends inside
+        // the QDM2 wave chunk (it used to panic here slicing past EOF).
+        let wave = chunk(b"wave", &[0u8; 48]);
+        let mut bytes = aiff(true, 1, 0, 16, 44100, Some(b"QDM2"), &[], &wave);
+        let wave_at = bytes
+            .windows(4)
+            .position(|w| w == b"wave")
+            .expect("wave chunk");
+        bytes.truncate(wave_at + 8 + 20);
+        assert!(decode_aiff(&bytes).is_err());
     }
 
     #[test]

@@ -449,7 +449,9 @@ tolerances and version pins in them still hold.
   five bitrates and checksum sizes, plus the oracle's 4 LSB tolerance; edge cases match
   ffmpeg: missing/short wave, zero block_align, channels 3, bad FFT are refused; an error
   after a decoded frame ends the stream keeping earlier frames; block_align > 4096 yields no
-  audio; empty SSND is zero frames). AIFC `QDM2` (`qdm2.rs`, port of ffmpeg 6.1.1's `qdm2.c`)
+  audio; empty SSND is zero frames; a `wave` chunk whose declared size runs past EOF is refused
+  like ffmpeg's `Failed to read extradata of size N` (it used to panic slicing past EOF;
+  `aiff_qdm2_truncated_wave_extradata_is_refused_like_ffmpeg`, porter 2026-12-23)). AIFC `QDM2` (`qdm2.rs`, port of ffmpeg 6.1.1's `qdm2.c`)
   decodes the same `wave` extradata (`frmaQDM2`/`QDCA`, channels 1-2, group size, FFT size 64-256,
   checksum/packet size; bitrate selects the coding/coefficient tables): 16 sub-packets per packet
   (subpacket 9/10/11/12 synthesis data, 16-47 FFT tones, LE bitstream and VLC escapes), float MPEG
