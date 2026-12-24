@@ -980,14 +980,7 @@ fn out_string(out: &Path) -> String {
 
 /// Record a take from the mic, refuse a silent or too-short one (kept on disk), and return its path.
 fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCode> {
-    let base = if out.is_dir() {
-        out
-    } else {
-        out.parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-    };
-    let rec_dir = base.join("recordings");
+    let rec_dir = gk_cli::lang::record_take_dir(out);
     if let Err(msg) = gk_cli::lang::preflight_record_dir(&rec_dir) {
         gk_cli::errln!("Record failed: {msg}");
         return Err(ExitCode::from(1));

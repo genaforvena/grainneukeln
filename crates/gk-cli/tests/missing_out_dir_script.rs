@@ -450,6 +450,30 @@ fn a_file_named_recordings_is_refused_before_recording() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[test]
+fn a_record_out_ending_in_dotdot_writes_its_take_without_creating_the_missing_folder() {
+    let base = std::env::temp_dir().join(format!("gk-rec-dotdot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let rec = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&base)
+        .env("PATH", "/nonexistent")
+        .args(["--record", "0.1", "-e", "grid 2", "newdir/.."])
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&rec.stderr);
+    assert_eq!(rec.status.code(), Some(1), "record exit: {rec:?}");
+    assert!(
+        base.join("recordings").is_dir(),
+        "the take folder is beside the resolved output (./recordings): {stderr}"
+    );
+    assert!(
+        !base.join("newdir").exists(),
+        "newdir/.. must not create a missing newdir: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_broken_symlink_as_repl_outdir_is_named() {

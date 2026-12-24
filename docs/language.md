@@ -777,7 +777,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   directory or a path under a file (exit 3, `cannot write grain log ...`), before opening the mic
   or creating the take folder. The take folder is `recordings/` beside OUT: `OUT/recordings` when
   OUT is an existing folder, otherwise `recordings/` in OUT's folder (`sub/recordings` for
-  `sub/out.wav`), or `./recordings` when OUT has no folder part; a `recordings` file or folder in
+  `sub/out.wav`), or `./recordings` when OUT has no folder part (a trailing `..` resolves
+  lexically like the output name, so `newdir/..` writes its take in `./recordings` and creates no
+  `newdir`); a `recordings` file or folder in
   the current folder does not affect a take written under `sub/out.wav`. That folder is checked the
   same way: an existing unwritable one or a file in its place is refused with exit 1
   (`Record failed: cannot write in sub/recordings: ...; choose a writable folder` or

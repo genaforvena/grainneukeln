@@ -1236,6 +1236,19 @@ pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
     }
 }
 
+/// Folder for `--record` takes beside OUT, using the same folder `output_paths` resolves:
+/// an existing folder gets its own `recordings/`; otherwise the take goes in the resolved WAV
+/// path's folder (`sub/recordings` for `sub/out.wav`, `./recordings` for `newdir/` or
+/// `newdir/..`). Resolving first means `newdir/..` does not create a missing `newdir` through
+/// `create_dir_all`.
+pub fn record_take_dir(out: &Path) -> PathBuf {
+    let (wav, _) = output_paths(out);
+    wav.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .join("recordings")
+}
+
 /// Replace a matched `.wav`/`.mp3` suffix by another three-letter extension without going
 /// through `Path::with_extension`, which turns a dot-leading name like `..wav` into `..`
 /// (the parent folder) because Rust's file stem is `.`.
