@@ -1257,6 +1257,14 @@ fn list_inputs_refuses_extra_words_past_out_in_every_command_form() {
             "gk lib SOURCE is missing OUT.wav: name the audio output file after SOURCE:",
         ),
         (
+            ["--list-inputs", "-e"].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads stdin)",
+        ),
+        (
+            ["--list-inputs", "run"].as_slice(),
+            "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)",
+        ),
+        (
             ["--list-inputs", "-e", "grid 1"].as_slice(),
             "is missing SOURCE and OUT.wav:",
         ),

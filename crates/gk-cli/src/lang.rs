@@ -16,8 +16,8 @@ use std::process::ExitCode;
 use gk_audio::Audio;
 pub use gk_eval::{analyse, Analysis};
 
-const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads stdin)";
-const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)";
+pub const USAGE_EXPR: &str = "usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads stdin)";
+pub const USAGE_RUN: &str = "usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)";
 const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script per line; :help lists commands, :q leaves, :stop silences the preview; each line writes the next free OUTDIR/NNN.wav)";
 /// Usage line for `gk patterns --help` and `gk --help patterns`.
 pub const USAGE_PATTERNS: &str =

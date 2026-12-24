@@ -1704,3 +1704,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   positionals and the full SOURCE/OUT pair still list (including `gk lib` and `--record` with a
   `.gk` file). Test cases in `list_inputs_refuses_extra_words_past_out_in_every_command_form`
   (`crates/gk-cli/tests/lang_flag_position.rs`); `docs/language.md` says so.
+- **Bare `gk --list-inputs run` / `gk --list-inputs -e` print that command's own usage line**
+  (oracle note on the previous fix): they printed the short `gk -e` list form while plain `gk run`
+  prints `usage: gk run FILE SOURCE OUT.wav   (FILE - reads stdin)` and plain `gk -e` prints
+  `usage: gk -e 'SCRIPT' SOURCE OUT.wav   (SCRIPT - reads stdin)`. Both now match exit 2; test
+  cases added in `list_inputs_refuses_extra_words_past_out_in_every_command_form`.

@@ -207,7 +207,8 @@ form (the plain form, `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`);
 before the listing runs, in the plain form too, and a partial command (a lone SOURCE, or a script
 form with no SOURCE or no OUT) is refused with the command's own missing-argument message
 (`... SOURCE is missing OUT.wav ...`, `gk repl is missing SOURCE and OUTDIR ...`, the plain form's
-usage line, `gk --record`'s usage line) instead of listing over it; only no positionals or the full
+usage line, `gk --record`'s usage line, and the bare `gk -e`/`gk run` usage line for `--list-inputs
+-e` / `--list-inputs run`) instead of listing over it; only no positionals or the full
 SOURCE/OUT pair lists. An empty `--dump-grains` path (or `--dump-grains=`) is
 refused with `--dump-grains needs a PATH` before the listing too, as `gk lib` already did.
 `gk patterns` takes no options, so it refuses

@@ -340,7 +340,11 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             let err = match command_pos.as_deref() {
                 Some(mode @ ("-e" | "run")) if !recording => {
                     if pos.len() == 1 {
-                        USAGE.to_string()
+                        if mode == "-e" {
+                            gk_cli::lang::USAGE_EXPR.to_string()
+                        } else {
+                            gk_cli::lang::USAGE_RUN.to_string()
+                        }
                     } else {
                         let command = format!("gk {mode} {}", gk_cli::shell_arg(&pos[1]));
                         if pos.len() == 2 {
