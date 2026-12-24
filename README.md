@@ -75,7 +75,8 @@ ending in `.wav` or `.mp3` (either case, so `Friend.WAV` writes `Friend.WAV` and
 file gets the same name with the other extension; any other name
 gets both extensions. A missing output folder is created, and so is a missing folder for a
 `--dump-grains` log; a misspelled folder name is therefore created, not reported as an error
-(check the `wrote ...` paths if you did not mean to make a folder). An OUT or `--dump-grains` path that names the
+(check the `wrote ...` paths if you did not mean to make a folder). `--dump-grains -` writes a file named
+`-` in the current folder, not stdout (the `-` stdin placeholder is only for the script argument). An OUT or `--dump-grains` path that names the
 source file (including `gk -e 'grid 2' song.mp3 song.wav`, whose `song.mp3` output would replace the
 source), a `gk run` script file, or a `--dump-grains` path that names the render's WAV or MP3
 output, is refused with exit 2 and nothing is written. An empty SOURCE, OUT, OUTDIR or

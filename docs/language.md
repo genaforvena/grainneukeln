@@ -197,7 +197,9 @@ and an empty `--pick=` or `--pick ""` says `--pick needs a number >= 1 (e.g. --p
 already-pinned `--pick abc` (`takes a number, not "abc"`) and all-digit overflow (`is too large`)
 notes are unchanged.
 A value-taking flag takes the next word verbatim, even when it looks like a flag or the terminator:
-`--dump-grains --help` writes the grain log to a file named `--help` (it does not print help), and
+`--dump-grains --help` writes the grain log to a file named `--help` (it does not print help), `--dump-grains -`
+writes a file named `-` in the current folder (it is not stdout; the `-` stdin placeholder applies only to the
+script), and
 `--record-device -- -e 'SCRIPT' OUT.wav` uses `--` as the device name and still reads `-e` as the
 script command; use `--flag=VALUE` when the value starts with `-`.
 `--list-inputs` lists capture backends and sources and exits,
