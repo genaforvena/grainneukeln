@@ -136,8 +136,10 @@ valid rewrite (`write slice 250`), and a bad length or `env` before them still n
 A length word that is non-numeric, non-positive, fractional, non-finite, or an unusable `/N` is named before the `env` value (`slice abc env 200`, `slice 0 env 60`, `slice 1e400 env 99`, `slice /0 env xyz`).
 A `slice` longer than the source (`slice 999999999999` on a 24 s file) is clamped to the source's length, so it
 plays to the source's end, the same bytes and the same output length as a slice that fits, and the run says so with a
-note. A positive all-digit length too large for a 64-bit integer (e.g. `slice 999999999999999999999999`, with or
-without `ms` or `*`) is such a long slice, clamped the same way, not a malformed form. A relative
+note. A positive all-digit length too large for a 64-bit integer (`slice 999999999999999999999999`,
+`slice 999999999999999999999999ms` or `slice *999999999999999999999999`; `*N` takes the number as a
+prefix, so `slice 999999999999999999999999*` is dropped as malformed) is such a long slice, clamped the
+same way, not a malformed form. A relative
 `slice /N` that is unusable says why rather than the ordinary form note: `N` not above 0
 (`slice /0`, `slice *0`) or not a whole number (`slice /abc`), and a `/N` too tiny to round to 1 ms
 (`slice /2001`, `slice /999999999999999999999999`) says it is shorter than 1 ms. The 1 ms check uses the beat
