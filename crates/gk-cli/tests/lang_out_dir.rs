@@ -3,6 +3,7 @@
 //! beside an empty `out/`). A `.wav`/`.mp3` OUT swaps the other extension; any other OUT gets
 //! both extensions appended.
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -74,5 +75,84 @@ fn a_named_out_file_keeps_its_replaced_extension() {
             && stdout.contains(&base.join("take.mp3").display().to_string()),
         "the run reports both files: {stdout:?}"
     );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Serve a WAV body on localhost once; returns its URL and a join handle reporting whether the
+/// request arrived.
+fn serve_once(body: Vec<u8>) -> (String, std::thread::JoinHandle<bool>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind local server");
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking listener");
+    let port = listener.local_addr().expect("server address").port();
+    let handle = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                    let mut req = [0u8; 1024];
+                    let _ = stream.read(&mut req);
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&body);
+                    let _ = stream.flush();
+                    return true;
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => return false,
+            }
+        }
+    });
+    (format!("http://127.0.0.1:{port}/remote.wav"), handle)
+}
+
+#[test]
+fn an_existing_directory_out_downloads_a_url_source_inside_it() {
+    // SOURCE resolution used to receive raw OUT; for an existing folder OUT the URL downloaded
+    // into `downloads/` in the parent instead of `OUT/downloads/` beside the takes. Both `-e`
+    // and `lib` must put the download with the render.
+    let base: PathBuf = std::env::temp_dir().join(format!("gk-lang-outurl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp dir");
+    let fixture = base.join("fixture.wav");
+    write_silent_wav(&fixture, 44100);
+    let body = std::fs::read(&fixture).expect("read fixture");
+    for (tag, pre) in [("script", vec!["-e", "grid 2"]), ("lib", vec!["lib"])] {
+        let dir = base.join(format!("takes-{tag}"));
+        std::fs::create_dir_all(&dir).expect("out dir");
+        let (url, server) = serve_once(body.clone());
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_gk"));
+        cmd.args(&pre).arg(&url).arg(&dir);
+        let run = cmd.output().expect("the CLI runs");
+        let served = server.join().unwrap_or(false);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{tag}: run succeeded: {stderr}");
+        assert!(
+            served,
+            "{tag}: the local server received the download: {stderr}"
+        );
+        assert!(
+            dir.join("downloads").join("remote.wav").exists(),
+            "{tag}: the URL source is saved in OUT/downloads: {stderr}"
+        );
+        assert!(
+            !base.join("downloads").exists(),
+            "{tag}: no downloads/ beside OUT in its parent"
+        );
+        assert!(
+            dir.join("out.wav").exists() && dir.join("out.mp3").exists(),
+            "{tag}: the render lands inside OUT"
+        );
+    }
     let _ = std::fs::remove_dir_all(&base);
 }

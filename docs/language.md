@@ -217,10 +217,11 @@ SOURCE, OUT, OUTDIR, a `run` script FILE or `--dump-grains` is expanded to the u
 even when quoted (`'~/song.wav'`), repeated slashes after `~` stay inside home (`~//song.wav` is `~/song.wav`), while `~user` is left literal; a path-like source is never searched on
 YouTube and a missing or non-audio one stops with `cannot read source …`. A source must be a regular file: a pipe/FIFO, device or socket is refused with `cannot read source …: it is not a regular file (a pipe, device, socket or folder); gk reads audio from regular files` (exit 2) before any open, instead of blocking forever when the WAV reader reopens a FIFO. Only other text is an
 `artist - track` search. YouTube `http://` and `https://` URLs (`youtube.com`/`youtu.be` `watch?v=`,
-`/shorts/`, `/embed/` and `/live/` forms) are downloaded by gk into `downloads/` beside OUT (for
-`gk repl`, `OUTDIR/downloads/` beside the takes) (named
+`/shorts/`, `/embed/` and `/live/` forms) are downloaded by gk into `downloads/` beside the
+output files (an existing-folder OUT gets `OUT/downloads/`; for `gk repl`, `OUTDIR/downloads/`
+beside the takes) (named
 after the video title or id); any other `http://` or `https://` URL is fetched directly as an audio
-file into `downloads/` beside OUT, named from the URL's last path segment (percent-decoded and
+file into `downloads/` beside the output files, named from the URL's last path segment (percent-decoded and
 sanitised, capped at 150 UTF-8 bytes on a character boundary) or, when that has no audio extension, from the container's magic bytes (WAV, Wave64, FLAC,
 Ogg/Opus, MP3, AAC (ADTS), M4A, WebM, AIFF); a URL whose path names an accepted source extension (including `.w64` and `.aifc`) keeps it when the body is the same format or has no recognised magic, while a body whose magic names a different container (a `.mp3` link serving FLAC, including an ID3v2-prefixed one) is saved under the body's extension so the extension-based decoder reads it, and a WMA/ASF body is refused as unsupported; a URL returning an HTML page or unrecognised content stops with
 `download from HOST failed: …` without saving anything (an HTML page is refused even when the URL

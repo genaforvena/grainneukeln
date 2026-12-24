@@ -219,8 +219,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   instead of the documented `<out dir>/downloads/<title>.m4a`. The resolver now passes the output
   directory; test `a_url_downloads_into_downloads_beside_the_output` in `crates/gk-cli/src/source.rs`.
   Any non-YouTube `http(s)://` source URL is now fetched directly as an audio file into
-  `downloads/` beside OUT (named from the URL path, or sniffed from the container's magic bytes
-  when the path has no audio extension), matching what the reference's generic yt-dlp extractor
+  `downloads/` beside the output files (an existing-folder OUT gets `OUT/downloads/`), named from the URL path, or sniffed from the container's magic bytes
+  when the path has no audio extension, matching what the reference's generic yt-dlp extractor
   did for direct media links; an HTML page or unrecognised body is refused with `download from HOST
   failed: …` without saving anything, even when the URL path ends in an audio extension. README and docs/language.md state both paths.
 

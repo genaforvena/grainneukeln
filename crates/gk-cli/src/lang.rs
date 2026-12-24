@@ -513,8 +513,12 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         crate::errln!("{msg}");
         return ExitCode::from(2);
     }
-    // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
-    let resolved = match crate::source::resolve(&src, Path::new(&out), pick) {
+    // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside
+    // the output files. `resolve` downloads into its destination's parent, so pass the actual WAV
+    // path: an existing-folder OUT gets OUT/downloads/ beside its takes, not a sibling `downloads/`
+    // in the folder above.
+    let (wav_path, mp3_path) = output_paths(Path::new(&out));
+    let resolved = match crate::source::resolve(&src, &wav_path, pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
@@ -525,7 +529,6 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     };
     // Never write over the source: `gk -e ... song.mp3 song.wav` would otherwise replace the
     // source song.mp3 with the render's MP3 beside song.wav.
-    let (wav_path, mp3_path) = output_paths(Path::new(&out));
     for target in [&wav_path, &mp3_path] {
         if same_file(&resolved, target) {
             crate::errln!(

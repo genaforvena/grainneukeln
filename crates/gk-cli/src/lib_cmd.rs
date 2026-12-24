@@ -759,7 +759,10 @@ pub fn run(words: &[String]) -> ExitCode {
         crate::errln!("{msg}");
         return ExitCode::from(2);
     }
-    let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), args.pick) {
+    // Resolve against the actual output file so an existing-folder OUT gets its URL download in
+    // OUT/downloads/ beside the render, not a sibling downloads/ folder above it.
+    let (wav_path, mp3_path) = crate::lang::output_paths(Path::new(&args.out));
+    let resolved = match crate::source::resolve(&args.source, &wav_path, args.pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
@@ -768,7 +771,6 @@ pub fn run(words: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let (wav_path, mp3_path) = crate::lang::output_paths(Path::new(&args.out));
     for target in [&wav_path, &mp3_path] {
         if crate::lang::same_file(&resolved, target) {
             crate::errln!(
