@@ -91,6 +91,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
             .cloned()
             .ok_or_else(|| format!("{flag} needs a value"))
     };
+    let mut detached_hint: Option<String> = None;
     while i < words.len() {
         let w = words[i].as_str();
         let (name, inline) = match w.split_once('=') {
@@ -262,14 +263,15 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     }
                     Slice::Ms(n)
                 };
-                // With SOURCE and OUT already given, a bare `ms` after the length cannot be a
-                // positional: name the attached-suffix mistake like the script's `slice` note.
-                if positional.len() >= 2
-                    && matches!(parsed, Slice::Ms(_))
+                // A bare `ms` after the length cannot be a positional: arranged before SOURCE
+                // and OUT it makes three positionals, so the hint is deferred until the
+                // positionals are counted (whether the flags came before or after them).
+                if matches!(parsed, Slice::Ms(_))
                     && !v.ends_with("ms")
                     && words.get(i + 1).is_some_and(|w| w == "ms")
+                    && detached_hint.is_none()
                 {
-                    return Err(format!(
+                    detached_hint = Some(format!(
                         "write the 'ms' suffix attached: --slice {v}ms (not --slice {v} ms)"
                     ));
                 }
@@ -307,11 +309,11 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                         "--env takes a whole number 0-50, got '{word}' (try --env 8)"
                     ));
                 };
-                if positional.len() >= 2
-                    && !v.ends_with('%')
+                if !v.ends_with('%')
                     && words.get(i + 1).is_some_and(|w| w == "%")
+                    && detached_hint.is_none()
                 {
-                    return Err(format!(
+                    detached_hint = Some(format!(
                         "write the '%' suffix attached: --env {v}% (not --env {v} %)"
                     ));
                 }
@@ -458,6 +460,11 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
             _ => positional.push(w.to_string()),
         }
         i += 1;
+    }
+    if positional.len() > 2 {
+        if let Some(hint) = detached_hint {
+            return Err(hint);
+        }
     }
     let (source, out) = match positional.as_slice() {
         [source, out] => (source.clone(), out.clone()),

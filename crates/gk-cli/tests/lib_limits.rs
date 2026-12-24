@@ -38,6 +38,15 @@ fn run_lib(base: &Path, extra: &[&str]) -> std::process::Output {
     cmd.output().expect("the CLI runs")
 }
 
+fn run_lib_flags_first(base: &Path, extra: &[&str]) -> std::process::Output {
+    let src = base.join("src.wav");
+    write_silent_wav(&src, 22050);
+    let out = base.join("out.wav");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gk"));
+    cmd.arg("lib").args(extra).arg(&src).arg(&out);
+    cmd.output().expect("the CLI runs")
+}
+
 fn temp_base(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("gk-lib-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -501,11 +510,18 @@ fn a_detached_ms_or_percent_suffix_names_the_attached_form() {
             "write the '%' suffix attached: --env 8% (not --env 8 %)",
         ),
     ] {
-        let run = run_lib(&base, extra);
-        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
-        let stderr = String::from_utf8_lossy(&run.stderr);
-        assert!(stderr.contains(want), "{tag}: {stderr:?}");
-        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+        for (order, run) in [
+            ("flags after", run_lib(&base, extra)),
+            ("flags before", run_lib_flags_first(&base, extra)),
+        ] {
+            assert_eq!(run.status.code(), Some(2), "{tag} ({order}): {run:?}");
+            let stderr = String::from_utf8_lossy(&run.stderr);
+            assert!(stderr.contains(want), "{tag} ({order}): {stderr:?}");
+            assert!(
+                !base.join("out.wav").exists(),
+                "{tag} ({order}): nothing written"
+            );
+        }
     }
     let _ = std::fs::remove_dir_all(&base);
 }

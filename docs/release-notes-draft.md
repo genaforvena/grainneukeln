@@ -21,7 +21,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   "unexpected extra word after OUT: 'ms'/'%'" instead of the script's attached-suffix hint.
   `parse_args` in `crates/gk-cli/src/lib_cmd.rs` now exits 2 with
   `write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)` and
-  `write the '%' suffix attached: --env 8% (not --env 8 %)`.
+  `write the '%' suffix attached: --env 8% (not --env 8 %)`. The same hint fires when the
+  flags come before SOURCE and OUT (`gk lib --slice 250 ms SRC OUT`), where the bare word became
+  positional[0] and the error used to name OUT.
   Test `a_detached_ms_or_percent_suffix_names_the_attached_form`
   (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` updated.
 
