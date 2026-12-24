@@ -1426,6 +1426,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## What does not work yet
 
+- **The 512 MiB URL body cap does not bound decoded source memory (open follow-up, measured
+  2026-12-24):** decoding expands compressed audio to f32 (duration × rate × channels × 4 bytes)
+  with no source-frame cap. A 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded with
+  `gk -e 'grid 1'` reached 136 MB peak RSS (`/usr/bin/time -v`), so a 512 MiB 32 kbps MP3 URL
+  would decode to tens of GB and abort on out-of-memory. The bot is not exposed (ffmpeg trims to
+  5/10 min at 44.1 kHz before gk); the CLI and `gk-web` (which warns on long sources) can hit it.
+  A decoded source-frame cap is the proposed fix; the limit value is undecided.
+
 - **YouTube download is refused by a bot check for almost every video from this host** (2026-12-23
   18:29Z, debug gk from 153a11b):
   `gk -e 'grid 1' https://www.youtube.com/watch?v=jNQXAC9IVRw out.wav` exits 2 in 4.9 s with

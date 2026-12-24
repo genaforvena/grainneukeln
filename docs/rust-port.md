@@ -890,7 +890,13 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      without saving anything; a response body above 512 MiB (declared `Content-Length` or streamed
      bytes, `MAX_BODY_BYTES` in `http.rs`) is refused with `response is too large` instead of being
      buffered into memory (landed 2026-12-23, commits 3bc22b4/35105cc/5064138; verified end to end by oracle
-     against a localhost HTTP server at HEAD 5064138). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
+     against a localhost HTTP server at HEAD 5064138). The cap bounds the response body, not the
+     decoded source: decoding expands compressed audio to f32 samples in memory (duration x rate x
+     channels x 4 bytes) with no source-frame cap, so a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3
+     measured 136 MB peak RSS (`gk -e 'grid 1'`, 2026-12-24) and a 512 MiB 32 kbps MP3 URL would
+     need tens of GB. The bot is not exposed (ffmpeg trims to 5/10 min at 44.1 kHz before gk) and
+     `gk-web` warns on long sources; a decoded source-frame cap is the open follow-up (value to be
+     decided; `MAX_RENDER_FRAMES` 2^26 is 25 min at 44.1 kHz). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
      `live_audio_download_fetches_a_whole_stream` (13.5 s) and `gk <jNQXAC9IVRw> ... amc m rw` pass.
    Known limit (owner ruling 2026-12-08 #705): some videos are refused by YouTube with 403 on every candidate url;
    a proof-of-origin token (BotGuard PO token) is needed and is out of pure-Rust scope for this release. The block
