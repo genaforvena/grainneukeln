@@ -4,6 +4,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A direct URL whose extension disagrees with the container is saved under the body's real format:**
+  a link ending `.mp3` that serves FLAC (or `.m4a` serving WebM, `.wav` serving Ogg/Opus) used to be
+  saved as `name.mp3` and then refused by the extension-based decoder, though the Python reference
+  decoded the body through ffmpeg by probing its content. The downloader now compares the sniffed
+  container with the URL extension's format family and uses the sniffed extension when they differ
+  (same-family names such as `.aifc`/`.aiff` and `.opus`/`.ogg` keep the URL's spelling), and the
+  magic sniffer skips a leading ID3v2 tag to find the container beneath it. Test
+  `direct_url_uses_the_body_format_when_the_url_extension_disagrees` (`crates/gk-youtube`); a
+  localhost `/wrong.mp3` serving `F1.flac` now saves `downloads/wrong.flac` and renders. `README.md`
+  and `docs/language.md` updated.
+
 - **A direct URL naming `.w64` or `.aifc` keeps its name, and extensionless Wave64 is sniffed; a WMA/ASF body is refused clearly:**
   the download sniffer's extension list dropped the accepted decoder formats Wave64 and AIFC, so a
   URL ending `.w64` (or an extensionless URL serving Wave64, whose magic was not sniffed) failed

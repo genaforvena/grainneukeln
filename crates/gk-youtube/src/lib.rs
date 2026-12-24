@@ -96,6 +96,37 @@ const ASF_GUID: [u8; 16] = [
     0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0x00, 0xaa, 0x00, 0x62, 0xce, 0x6c,
 ];
 
+/// The source-format family an accepted extension names, so `.ogg`/`.oga`/`.opus` and
+/// `.aif`/`.aifc`/`.aiff` compare equal while a mismatched container (a `.mp3` URL serving FLAC)
+/// is caught by the body's magic bytes.
+fn ext_family(ext: &str) -> &'static str {
+    match ext {
+        "wav" => "wav",
+        "w64" => "w64",
+        "aiff" | "aif" | "aifc" => "aiff",
+        "mp3" => "mp3",
+        "ogg" | "oga" | "opus" => "ogg",
+        "flac" => "flac",
+        "m4a" => "m4a",
+        "aac" => "aac",
+        "webm" => "webm",
+        _ => "other",
+    }
+}
+
+/// The byte offset after a leading ID3v2 tag (`ID3` magic, syncsafe size, optional 10-byte footer).
+fn id3v2_end(body: &[u8]) -> Option<usize> {
+    if body.len() < 10 || &body[..3] != b"ID3" {
+        return None;
+    }
+    let size = ((body[6] as usize & 0x7f) << 21)
+        | ((body[7] as usize & 0x7f) << 14)
+        | ((body[8] as usize & 0x7f) << 7)
+        | (body[9] as usize & 0x7f);
+    let footer = if body[5] & 0x10 != 0 { 10 } else { 0 };
+    Some(10 + size + footer)
+}
+
 /// Percent-decoding for a URL path (unlike a query value, `+` stays a plus).
 fn decode_path(s: &str) -> String {
     let bytes = s.as_bytes();
@@ -183,9 +214,17 @@ fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
         }
         _ => (decoded.clone(), None),
     };
+    let sniffed = sniff_audio_ext(body);
     let extension = match url_ext {
-        Some(e) => e,
-        None => sniff_audio_ext(body)
+        // The URL extension is what the user sees, but the container magic is authoritative: a
+        // `.mp3` link serving FLAC (or an `ogg` link serving WebM) is saved under the real
+        // container, since the decoder picks by extension (identical-name families such as
+        // `.aifc`/`.aiff` or `.opus`/`.ogg` keep the URL's extension).
+        Some(e) => match sniffed {
+            Some(s) if ext_family(s) != ext_family(&e) => s.to_string(),
+            _ => e,
+        },
+        None => sniffed
             .ok_or_else(|| {
                 "the URL returned no recognised audio (save it with an audio extension, or give a direct audio URL)"
                     .to_string()
@@ -199,6 +238,24 @@ fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
 }
 
 fn sniff_audio_ext(body: &[u8]) -> Option<&'static str> {
+    // A leading ID3v2 tag can sit on MP3 as well as FLAC/WAV/Ogg; sniff the container after it.
+    let mut body = body;
+    let mut had_id3 = false;
+    while body.starts_with(b"ID3") {
+        had_id3 = true;
+        match id3v2_end(body) {
+            Some(end) if end < body.len() => body = &body[end..],
+            _ => return Some("mp3"),
+        }
+    }
+    let sniffed = sniff_container(body);
+    if sniffed.is_some() {
+        return sniffed;
+    }
+    had_id3.then_some("mp3")
+}
+
+fn sniff_container(body: &[u8]) -> Option<&'static str> {
     if body.starts_with(b"RIFF") && body.get(8..12) == Some(b"WAVE") {
         return Some("wav");
     }
@@ -219,9 +276,6 @@ fn sniff_audio_ext(body: &[u8]) -> Option<&'static str> {
                 "ogg"
             },
         );
-    }
-    if body.starts_with(b"ID3") {
-        return Some("mp3");
     }
     // ADTS AAC and MPEG audio both start with an 0xFFF frame sync; MPEG audio sets a non-zero
     // layer (bits 2..1), ADTS sets layer 00 and carries the syncword in the top 12 bits.
@@ -635,6 +689,54 @@ mod tests {
         assert_eq!(
             direct_file_name("https://example.com/stream.aac", adts).unwrap(),
             "stream.aac"
+        );
+    }
+
+    #[test]
+    fn direct_url_uses_the_body_format_when_the_url_extension_disagrees() {
+        let flac = b"fLaC\x00\x00\x00\x22";
+        // A `.mp3` link serving FLAC is saved as `.flac`, so the extension-based decoder reads it.
+        assert_eq!(
+            direct_file_name("https://example.com/song.mp3", flac).unwrap(),
+            "song.flac"
+        );
+        let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81";
+        assert_eq!(
+            direct_file_name("https://example.com/stream.m4a?x=1", webm).unwrap(),
+            "stream.webm"
+        );
+        let mut opus = b"OggS\x00\x02".to_vec();
+        opus.resize(28, 0);
+        opus.extend_from_slice(b"OpusHead");
+        assert_eq!(
+            direct_file_name("https://example.com/call.wav", &opus).unwrap(),
+            "call.opus"
+        );
+        // Same-container extensions keep the URL's spelling.
+        let aifc = b"FORM\x00\x00\x00\x04AIFCCOMM";
+        assert_eq!(
+            direct_file_name("https://example.com/song.aifc", aifc).unwrap(),
+            "song.aifc"
+        );
+        assert_eq!(
+            direct_file_name("https://example.com/song.opus", &opus).unwrap(),
+            "song.opus"
+        );
+        // An ID3v2 tag does not hide a FLAC body from the sniffer; a tag alone is still MP3.
+        let mut tagged_flac = b"ID3\x04\x00\x00\x00\x00\x00\x0a".to_vec();
+        tagged_flac.resize(20, 0);
+        tagged_flac.extend_from_slice(flac);
+        assert_eq!(
+            direct_file_name("https://example.com/song.mp3", &tagged_flac).unwrap(),
+            "song.flac"
+        );
+        assert_eq!(
+            direct_file_name(
+                "https://example.com/stream",
+                b"ID3\x04\x00\x00\x00\x00\x00\x00"
+            )
+            .unwrap(),
+            "stream.mp3"
         );
     }
 
