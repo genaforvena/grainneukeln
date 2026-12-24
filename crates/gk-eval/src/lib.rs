@@ -195,7 +195,21 @@ pub fn run_script_window(
             } else {
                 format!("{} {}", p.op, p.args.join(" "))
             };
-            if p.op == "euclid" && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0) {
+            // A placement refused at the 65536-grain cap never ran: its note above says the list
+            // is unchanged, so do not add the false "put no hits inside this source" claim.
+            let cap_refused = notes.iter().any(|n| {
+                n.contains("more than 65536")
+                    && n.contains("the list is unchanged")
+                    && (n.starts_with(&format!("'{stmt}':"))
+                        || (p.op == "grid" && p.args.is_empty() && n.starts_with("'grid 2':")))
+            });
+            if cap_refused {
+                format!(
+                    "the script placed no grains: '{stmt}' was refused at the 65536-grain cap; nothing written"
+                )
+            } else if p.op == "euclid"
+                && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0)
+            {
                 format!(
                     "the script placed no grains: '{stmt}' has 0 hits (a rest; write hits > 0 for grains); nothing written"
                 )

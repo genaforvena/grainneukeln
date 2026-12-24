@@ -437,7 +437,9 @@ grain); a cycle whose length in ms overflows is dropped with a note naming the c
 and the list is unchanged.
 The same 65536-grain cap applies to the placed slots of `euclid`, `poly` and `grid` over the whole source
 (`poly` on a 20-minute source with many streams, or `grid` on a very long source), with a note naming the
-limit and the list unchanged.
+limit and the list unchanged. When that refusal leaves the whole script with no grains, the closing line
+says the statement was refused at the cap (`the script placed no grains: 'pat x cyc 0.00001' was refused at
+the 65536-grain cap; nothing written`) instead of falsely claiming it put no hits inside the source.
 The built-in pattern names are below (38 entries; cycle in beats, slot skeleton, hits/slots, and
 whether the pattern carries its own accent map). `gk patterns` (or `:patterns` in the REPL) prints
 the same table with each pattern's one-line description and the slot characters; in a script,

@@ -282,6 +282,33 @@ fn poly_more_streams_than_the_cap_is_dropped_with_a_note() {
 }
 
 #[test]
+fn a_cap_refused_placement_is_not_reported_as_putting_no_hits_inside_the_source() {
+    // `pat x cyc 0.00001` on the 2 s silent fixture asks for 400000 slots: refused at 65536.
+    // The closing line used to add the false "'pat x cyc 0.00001' put no hits inside this
+    // 2000 ms source" beneath the cap note.
+    let (code, err) = run("pat-cap-empty", &["-e", "pat x cyc 0.00001"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("more than 65536 slots"), "{err}");
+    assert!(!err.contains("put no hits"), "{err}");
+    assert!(
+        err.contains("'pat x cyc 0.00001' was refused at the 65536-grain cap"),
+        "{err}"
+    );
+    // A valid placement after the refused one that really has no hit in the source still gets
+    // the "put no hits" line, so the earlier refusal is not blamed for it.
+    let (code2, err2) = run(
+        "pat-cap-then-empty",
+        &["-e", "pat x cyc 0.00001 | pat .x.. cyc 1000"],
+    );
+    assert_eq!(code2, Some(2), "{err2}");
+    assert!(err2.contains("more than 65536 slots"), "{err2}");
+    assert!(
+        err2.contains("'pat .x.. cyc 1000' put no hits inside this 2000 ms source"),
+        "{err2}"
+    );
+}
+
+#[test]
 fn poly_placement_past_the_slot_cap_is_refused_with_a_note() {
     // 64 streams of 1024 on a 2-second source: 4 beats x 64 x 1024 raw slots = 262144, past
     // 65536. It used to allocate and render them all; now the poly is refused, grid 1 stays.

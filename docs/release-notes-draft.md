@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A placement refused at the 65536-grain cap no longer claims it put no hits in the source**
+  (porter probe): `gk -e 'pat x cyc 0.00001' song.wav out.wav` (400000 slots on a 2 s clip) or
+  `gk -e 'euclid 1024 1024' long.wav out.wav` printed the cap note (`more than 65536 ...; the list
+  is unchanged`) and then `the script placed no grains: '<stmt>' put no hits inside this N ms
+  source; nothing written`, a false reason. `run_script_window` in `crates/gk-eval/src/lib.rs` now
+  sees the statement's own cap note and says `'<stmt>' was refused at the 65536-grain cap; nothing
+  written`; a later valid placement that really has no hit in the source still says `put no hits`.
+  Test `a_cap_refused_placement_is_not_reported_as_putting_no_hits_inside_the_source`
+  (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` updated.
+
 - **A FIFO, device or socket as OUT or `--dump-grains` is refused instead of silently replaced**
   (porter probe): writing a render or grain log stages a temp sibling and renames it into place, so
   `gk -e 'grid 2' song.wav fifo.wav` or `--dump-grains fifo.log` destroyed the user's named pipe and
