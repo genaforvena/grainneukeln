@@ -871,3 +871,32 @@ fn a_fifo_in_the_script_slot_is_refused_instead_of_blocking_the_open() {
     assert!(!out.exists() && !dir.join("out.mp3").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_relative_slice_too_tiny_at_the_real_beat_is_noted_not_silently_dropped() {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-err-slice-beat-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/reference/seam2_click_120bpm_22050.wav");
+    let out = dir.join("out.wav");
+    let done = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "slice /1500 | grid 1"])
+        .arg(&src)
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&done.stderr);
+    let stdout = String::from_utf8_lossy(&done.stdout);
+    assert_eq!(done.status.code(), Some(0), "{err}");
+    assert!(
+        err.contains(
+            "'slice /1500' (statement 1): slice /N is shorter than 1 ms, you wrote /1500 (try slice /4); the slice is unchanged (dropped)"
+        ),
+        "the tiny slice at the real 510 ms beat says so: {err}"
+    );
+    assert!(stdout.contains("wrote"), "the grid still runs: {stdout}");
+    assert!(out.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

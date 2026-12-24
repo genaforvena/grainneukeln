@@ -140,7 +140,11 @@ note. A positive all-digit length too large for a 64-bit integer (e.g. `slice 99
 without `ms` or `*`) is such a long slice, clamped the same way, not a malformed form. A relative
 `slice /N` that is unusable says why rather than the ordinary form note: `N` not above 0
 (`slice /0`, `slice *0`) or not a whole number (`slice /abc`), and a `/N` too tiny to round to 1 ms
-(`slice /2001`, `slice /999999999999999999999999`) says it is shorter than 1 ms. An `env` value too large
+(`slice /2001`, `slice /999999999999999999999999`) says it is shorter than 1 ms. The 1 ms check uses the beat
+actually in effect: the parser validates `/N` against a 1000 ms unit (so `/1021`..`/2000` survive parsing), and
+the run drops a `/N` that rounds to 0 ms at the real beat (e.g. `slice /1500 | grid 1` at a 510 ms beat) with
+the same note instead of silently keeping the old length; a slice dropped there leaves the grain length alone
+and, on its own, places nothing (no implicit filled grid). An `env` value too large
 for a 64-bit integer is named with the 0-50 range like any other out-of-range `env` (novice findings PROGRAM #1442, 2026-12-11, and #2269: the note was printed but the grains kept the huge
 length, so `slice 5000000 | grid 1` on 24 s took a minute and 1.3 GiB before it finished). That length note is only
 printed when the slice is before a placement or a later placement that places grains consumes it; a clamped

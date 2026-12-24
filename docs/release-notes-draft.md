@@ -4,6 +4,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A script `slice /N` that rounds under 1 ms at the real beat is dropped with a note, not
+  silently ignored** (porter probe, gk lib vs script flag edges): parse validated `/N` against a
+  dummy 1000 ms unit, so `/1021`..`/2000` survived parsing; at the click fixture's 510 ms beat
+  `gk -e 'slice /1500 | grid 1'` exited 0 with no note and kept the default grain length, while
+  `gk lib --slice /1500` refused it with `--slice /N is shorter than 1 ms, you wrote /1500`.
+  The evaluator's `slice` branch now prints that same note and drops the statement when the real
+  beat (or chained unit) rounds it to 0 ms, skipping the implicit filled grid like a parse-time
+  drop. Tests `a_relative_slice_too_tiny_at_the_real_beat_says_so_and_does_nothing`
+  (`crates/gk-lang/src/lib.rs`) and
+  `a_relative_slice_too_tiny_at_the_real_beat_is_noted_not_silently_dropped`
+  (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` updated.
+
 - **A placement refused at the 65536-grain cap no longer claims it put no hits in the source**
   (porter probe): `gk -e 'pat x cyc 0.00001' song.wav out.wav` (400000 slots on a 2 s clip) or
   `gk -e 'euclid 1024 1024' long.wav out.wav` printed the cap note (`more than 65536 ...; the list

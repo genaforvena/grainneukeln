@@ -1086,6 +1086,21 @@ fn run(
                     }
                     grain = g;
                     length_ms = length;
+                } else if let Some(word) = s.args.first().filter(|w| w.starts_with(['/', '*'])) {
+                    // The parser validated the words with a dummy 1000 ms unit, so a statement
+                    // that survived parsing can still resolve under 1 ms at the real beat (e.g.
+                    // `slice /1500` at 510 ms: 0.34 ms rounds to 0). Say why it does nothing
+                    // instead of silently keeping the old length, as a parse-time drop would.
+                    let op = word.chars().next().unwrap_or('/');
+                    let at = if script.is_file {
+                        format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
+                    } else {
+                        format!("'{}' (statement {})", s.written, s.number)
+                    };
+                    notes.push(format!(
+                        "{at}: slice {op}N is shorter than 1 ms, you wrote {word} (try slice {op}4); the slice is unchanged (dropped)"
+                    ));
+                    continue;
                 }
                 if implicit_fill && script.statements.get(i + 1).is_none_or(|next| next.op != "slice") {
                     if let Some((edits, clock)) = filled_grid(2.0, beat_ms, length_ms, total_ms, grain) {
@@ -6013,6 +6028,40 @@ mod tests {
         let s = parse("slice /0 | grid 2");
         assert_eq!(s.statements.len(), 1);
         assert_eq!(s.notes.len(), 1);
+    }
+
+    #[test]
+    fn a_relative_slice_too_tiny_at_the_real_beat_says_so_and_does_nothing() {
+        // Parse validates `/N` with a dummy 1000 ms unit, so `/1021`..`/2000` survive parsing.
+        // At the fixture's 510 ms beat they round to 0 ms and used to be silently ignored.
+        let script = parse("slice /1021 | grid 1");
+        assert!(
+            script.notes.is_empty(),
+            "parse accepts it: {:?}",
+            script.notes
+        );
+        assert_eq!(script.statements.len(), 2);
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert_eq!(
+            notes,
+            ["'slice /1021' (statement 1): slice /N is shorter than 1 ms, you wrote /1021 (try slice /4); the slice is unchanged (dropped)"]
+        );
+        // The grid still runs with the default grain length, as for a parse-time dropped slice.
+        assert_eq!(edits, evaluate(&parse("grid 1"), 510.0, 12000.0));
+
+        // A slice alone is dropped, so it does not trigger the implicit filled grid.
+        let (alone, alone_notes) = evaluate_with_notes(&parse("slice /1500"), 510.0, 12000.0, &[]);
+        assert!(alone.is_empty());
+        assert_eq!(alone_notes.len(), 1);
+
+        // `/1020` is 0.5 ms at 510 ms and rounds to 1 ms; it stays silent and sets that length.
+        let (rounded, rounded_notes) =
+            evaluate_with_notes(&parse("slice /1020 | grid 1"), 510.0, 12000.0, &[]);
+        assert!(rounded_notes.is_empty(), "{rounded_notes:?}");
+        assert_eq!(
+            rounded,
+            evaluate(&parse("slice 1 | grid 1"), 510.0, 12000.0)
+        );
     }
 
     #[test]
