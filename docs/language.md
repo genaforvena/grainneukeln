@@ -270,7 +270,7 @@ rate (8–48 kHz; a source below 8 kHz is resampled up to 8 kHz in the MP3 only)
 
 The REPL (`gk repl SOURCE OUTDIR`)
 is the terminal form of the same loop, one line at a time; it numbers its takes from the next free `NNN` (a reopened
-folder is never overwritten (any entry at a take name, including a broken symlink, is skipped), a number whose WAV or MP3 path is the source is skipped so the line renders as the next free take, a missing OUTDIR is created, and an OUTDIR that is an existing file is refused with a message saying it is a file, not a folder (a broken symlink there is named as such, never the raw `File exists`, and a read-only OUTDIR is refused at start with `cannot write in OUTDIR: permission denied; choose a writable folder`, while a missing OUTDIR under an unwritable parent names both (`folder OUTDIR does not exist and cannot be created because PARENT is not writable; create the folder first or choose a writable folder`), exit 2); OUTDIR is checked before SOURCE is resolved, so an unusable folder refuses before any YouTube search or download and creates no `downloads/` folder) and `--play` (a terminal) auditions each render, replacing the previous preview
+folder is never overwritten (any entry at a take name, including a broken symlink, is skipped), a number whose WAV or MP3 path is the source is skipped so the line renders as the next free take, a missing OUTDIR is created after trailing separators and `/.` are trimmed (`newdir/` and `newdir/.` both create `newdir`), and an OUTDIR that is an existing file is refused with a message saying it is a file, not a folder (a broken symlink there is named as such, never the raw `File exists`, and a read-only OUTDIR is refused at start with `cannot write in OUTDIR: permission denied; choose a writable folder`, while a missing OUTDIR under an unwritable parent names both (`folder OUTDIR does not exist and cannot be created because PARENT is not writable; create the folder first or choose a writable folder`), exit 2); OUTDIR is checked before SOURCE is resolved, so an unusable folder refuses before any YouTube search or download and creates no `downloads/` folder) and `--play` (a terminal) auditions each render, replacing the previous preview
 (`:stop` silences it). A line starting with `:` is a REPL command, not a script statement: `:help` lists the commands, `:q` (or `:quit`) leaves and `:stop` silences the preview. Any other `:word` is reported as an unknown REPL command with the command list and a did-you-mean for a near miss (`:qu` suggests `:q`, `:he` suggests `:help`); the same close-name rule as unknown operators applies, so two edits need a name of at least four characters and short unrelated commands (`:zz`, `:98`, `:中文`) get no hint; it renders nothing and does not end the session. A line that is not valid UTF-8 is dropped with a note and the session goes on (unlike `gk -e -` and `gk run -`, which refuse a non-UTF-8 stdin script with exit 2).
 
 ## Evaluation order (decided)
@@ -933,6 +933,11 @@ gk lib SOURCE OUT.wav [--policy sim|con] [--clusters K] [--seed N]
                       [--backwards P] [--band LOW HIGH]... [--dump-grains PATH]
                       [--pick N] [--low-memory]
 ```
+
+`OUT` follows the same naming rule as `gk -e`/`gk run`: an existing folder gets `out.wav` and
+`out.mp3` inside it, a `.wav`/`.mp3` name keeps that extension (and swaps the other), and any other
+name gets both extensions appended; a missing folder-style `newdir/` or `newdir/.` is not created as
+a folder, so it writes `newdir.wav` and `newdir.mp3` (write `newdir/out.wav` to have `newdir` created).
 
 What it does: the same measured, clustered, sequenced walk as `docs/ALGORITHMS.md` §6. The beat grid is
 `beat_track` followed by `gk_grid::grid_ms` (the beat floor: fewer than 4 tracked beats becomes the even

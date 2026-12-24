@@ -671,6 +671,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         crate::errln!("OUTDIR is empty: give a folder name, like out");
         return ExitCode::from(2);
     }
+    let outdir = normalize_outdir(&outdir);
     let interactive = std::io::stdin().is_terminal();
     if play && !interactive {
         crate::errln!("--play needs a terminal: piped input is export-only");
@@ -686,7 +687,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     // into the parent of its destination, so point it at a path inside OUTDIR: a REPL URL
     // belongs in OUTDIR/downloads beside the takes, not beside OUTDIR (where an unwritable
     // parent or an unrelated sibling folder would block or collect it).
-    let dest = Path::new(&outdir).join("out.wav");
+    let dest = outdir.join("out.wav");
     let resolved = match crate::source::resolve(&src, &dest, pick) {
         Ok(p) => p,
         Err(msg) => {
@@ -707,10 +708,13 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     // Fail at start, not at the first render: a missing OUTDIR would otherwise print a write error per
     // line, and the next free NNN scan below already reads the directory.
     if let Err(e) = fs::create_dir_all(&outdir) {
-        crate::errln!("cannot create {outdir}: {}", gk_audio::plain_io(&e));
+        crate::errln!(
+            "cannot create {}: {}",
+            outdir.display(),
+            gk_audio::plain_io(&e)
+        );
         return ExitCode::from(2);
     }
-    let outdir = PathBuf::from(&outdir);
     // A newly created folder inherits the ancestor that `preflight_outdir` probed; probe the
     // folder itself too so a restrictive default ACL still fails at start, not per script line.
     if let Err(e) = probe_writable_dir(&outdir) {
@@ -919,15 +923,34 @@ fn folder_write_failure(folder: &Path, existing: &Path, e: &std::io::Error) -> S
     }
 }
 
+/// Normalise a REPL OUTDIR before it is checked or created: drop trailing separators and `.`
+/// components (`newdir/`, `newdir/.`, `newdir/./` all name `newdir`). `fs::create_dir_all`
+/// fails with "no such file" on `newdir/.` when `newdir` does not exist yet. A path with no
+/// components left names the current folder (`.`).
+fn normalize_outdir(outdir: &str) -> PathBuf {
+    let mut folder = PathBuf::new();
+    for comp in Path::new(outdir).components() {
+        if matches!(comp, Component::CurDir) {
+            continue;
+        }
+        folder.push(comp.as_os_str());
+    }
+    if folder.as_os_str().is_empty() {
+        folder.push(".");
+    }
+    folder
+}
+
 /// Refuse a REPL OUTDIR before SOURCE is resolved: an existing non-folder, a file or broken
 /// symlink in the path, or the nearest existing folder refusing a new file. Does not create the
 /// folder, so a failed source lookup leaves no empty OUTDIR behind.
-fn preflight_outdir(outdir: &str) -> Result<(), String> {
-    let path = Path::new(outdir);
+fn preflight_outdir(outdir: &Path) -> Result<(), String> {
+    let path = outdir;
     match fs::metadata(path) {
         Ok(m) if !m.is_dir() => {
             return Err(format!(
-                "{outdir} is a file, not a folder; give a folder name or delete the file"
+                "{} is a file, not a folder; give a folder name or delete the file",
+                path.display()
             ))
         }
         Ok(_) => {
