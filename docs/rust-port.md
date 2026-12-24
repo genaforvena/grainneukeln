@@ -900,7 +900,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      refuse past the cap before allocating the expanded PCM or sample buffer (the W64 path carries
      that refusal out through `rebuild_w64`); the plain PCM/64-bit/float rebuild branches of
      `rebuild_wav` check the decoded count before copying the data chunk (test
-     `oversize_plain_pcm_is_refused_by_rebuild_before_copying_the_data_chunk`, 2026-12-24). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
+     `oversize_plain_pcm_is_refused_by_rebuild_before_copying_the_data_chunk`, 2026-12-24). A source
+     must be a regular file: `gk_audio::read_source` refuses a pipe/FIFO, device or socket before any
+     open with `it is not a regular file (a pipe, device, socket or folder); gk reads audio from
+     regular files` (test `a_pipe_source_is_refused_instead_of_hanging_when_it_is_reopened`,
+     2026-12-24), instead of hanging on `read_wav`'s second open of a FIFO (2026-12-24). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
      M4A edit-list trims drop the `media_time` prefix during accumulation and WebM/Ogg Opus pre-skip
      and granule/DiscardPadding trimming count only returned samples. Measured context (2026-12-24):
      a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded to 136 MB peak RSS, and the cap leaves a

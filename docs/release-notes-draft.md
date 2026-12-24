@@ -4,6 +4,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A pipe/FIFO, device or socket named as SOURCE is refused instead of hanging gk forever:**
+  `gk -e 'grid 2' pipe.wav out.wav` with a FIFO at `pipe.wav` blocked indefinitely, even after a
+  writer closed: `read_wav` opens the path twice (the chunk-plan pass, then the decode/repair
+  pass), so the second `File::open` on the FIFO waited for a new writer. `gk_audio::read_source`
+  now checks `metadata` first and refuses any non-regular file with
+  `cannot read source …: it is not a regular file (a pipe, device, socket or folder); gk reads
+  audio from regular files` (exit 2, nothing opened or written); a folder is still refused earlier
+  by the CLI source resolver with its directory message. Test
+  `a_pipe_source_is_refused_instead_of_hanging_when_it_is_reopened` (`crates/gk-audio`);
+  README, `docs/language.md` and `docs/rust-port.md` updated.
+
 - **A URL response over 512 MiB is refused instead of buffered until gk runs out of memory:**
   the native downloader read the whole response into a `Vec` with no size limit, so a direct
   `http(s)://` link serving a huge or endless body made gk grow until the kernel killed it

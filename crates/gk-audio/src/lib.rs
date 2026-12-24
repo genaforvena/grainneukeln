@@ -3483,7 +3483,15 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         .unwrap_or_default();
     match std::fs::metadata(path) {
         Ok(meta) => {
-            if meta.is_file() && meta.len() == 0 {
+            if !meta.is_file() {
+                // A pipe, device or socket has no seekable length and a decoder that opens the
+                // path again (read_wav for its second, repair pass) blocks forever on a FIFO.
+                return Err(AudioError::Decode(
+                    "it is not a regular file (a pipe, device, socket or folder); gk reads audio from regular files"
+                        .to_string(),
+                ));
+            }
+            if meta.len() == 0 {
                 return Err(AudioError::Decode(
                     "the file is empty (0 bytes), so there is no audio in it".to_string(),
                 ));
@@ -8941,6 +8949,27 @@ mod empty_file_tests {
         let text = err.plain();
         assert!(text.contains("empty (0 bytes)"), "got: {text}");
         assert!(!text.contains("enough bytes"), "got: {text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_source_is_refused_instead_of_hanging_when_it_is_reopened() {
+        let dir = std::env::temp_dir().join(format!("gk-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pipe.wav");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .expect("mkfifo must run");
+        assert!(status.success(), "mkfifo failed: {status:?}");
+        let text = read_source(&path)
+            .expect_err("a pipe is not a regular file")
+            .plain();
+        assert!(
+            text.contains("not a regular file") && text.contains("pipe"),
+            "got: {text}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

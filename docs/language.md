@@ -214,7 +214,7 @@ SOURCE is read as a local file when it exists or looks like a path (path prefix 
 trailing slash, or any file extension such as `notes.txt`); a leading `~/` (or a bare `~`) in
 SOURCE, OUT, OUTDIR, a `run` script FILE or `--dump-grains` is expanded to the user's home folder
 even when quoted (`'~/song.wav'`), repeated slashes after `~` stay inside home (`~//song.wav` is `~/song.wav`), while `~user` is left literal; a path-like source is never searched on
-YouTube and a missing or non-audio one stops with `cannot read source …`. Only other text is an
+YouTube and a missing or non-audio one stops with `cannot read source …`. A source must be a regular file: a pipe/FIFO, device or socket is refused with `cannot read source …: it is not a regular file (a pipe, device, socket or folder); gk reads audio from regular files` (exit 2) before any open, instead of blocking forever when the WAV reader reopens a FIFO. Only other text is an
 `artist - track` search. YouTube `http://` and `https://` URLs (`youtube.com`/`youtu.be` `watch?v=`,
 `/shorts/`, `/embed/` and `/live/` forms) are downloaded by gk into `downloads/` beside OUT (named
 after the video title or id); any other `http://` or `https://` URL is fetched directly as an audio
