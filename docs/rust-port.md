@@ -916,7 +916,15 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      (`statements_lf`; `split_statements` and `gk_eval::script_is_empty` keep their signatures) and
      `Script` counts dropped statements instead of keeping a `Vec<usize>`, so a 16 MiB single-line junk
      script (`a|` repeated 8M times) finishes in ~41 MB peak RSS instead of aborting at ~380 MB
-     (`streaming_statements_match_split_statements`, 2026-12-24). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
+     (`streaming_statements_match_split_statements`, 2026-12-24). At most `MAX_SCRIPT_STATEMENTS`
+     (100,000) valid statements are kept: a 16 MiB script of valid `mirror|` statements (2.4 million)
+     used to reach 868 MB and time out at 60 s; the 100,001st valid statement stops parsing and the
+     whole script is refused with exit 2 (`the script has more than 100000 statements; split it or
+     use fewer statements; nothing written`) before the source is resolved or any output written
+     (`script_with_more_than_max_statements_is_flagged_and_refused` in gk-lang;
+     `a_script_over_the_statement_cap_is_refused_before_source_or_output` in
+     `crates/gk-cli/tests/script_size_cap.rs`; measured 2026-12-24: 16 MiB `mirror|` script exits 2
+     in 0.12 s at 67 MB peak RSS in a debug build, no output). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
      M4A edit-list trims drop the `media_time` prefix during accumulation and WebM/Ogg Opus pre-skip
      and granule/DiscardPadding trimming count only returned samples. Measured context (2026-12-24):
      a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded to 136 MB peak RSS, and the cap leaves a

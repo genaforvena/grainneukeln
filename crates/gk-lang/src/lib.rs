@@ -2289,12 +2289,32 @@ pub struct Script {
     /// A dropped `slice` statement glued a known operator onto a valid slice (`slice /2 grid 2`);
     /// the refusal must not ask for a placement after the note already named the separator.
     pub glued_placement: bool,
+    /// The script had a valid statement past [`MAX_SCRIPT_STATEMENTS`]; parsing stopped there and
+    /// the whole script must be refused (see [`Script::statement_limit_refusal`]) instead of
+    /// running a silently truncated script.
+    pub too_many_statements: bool,
 }
 
 impl Script {
     fn record_dropped(&mut self, number: usize) {
         self.dropped_count += 1;
         self.last_dropped = self.last_dropped.max(number);
+    }
+
+    /// The refusal for a script with more than [`MAX_SCRIPT_STATEMENTS`] kept statements, with the
+    /// parse notes first, or `None` when the statement count is within the limit.
+    pub fn statement_limit_refusal(&self) -> Option<String> {
+        if !self.too_many_statements {
+            return None;
+        }
+        let mut full = String::new();
+        for note in &self.notes {
+            full.push_str(&format!("note: {note}\n"));
+        }
+        full.push_str(&format!(
+            "the script has more than {MAX_SCRIPT_STATEMENTS} statements; split it or use fewer statements; nothing written"
+        ));
+        Some(full)
     }
 }
 
@@ -2545,6 +2565,12 @@ fn nested_inner_mix(args: &[String]) -> Option<(usize, String)> {
 /// stderr and 170 MB of memory); the limit is far above any ordinary script's few notes.
 pub const MAX_SCRIPT_NOTES: usize = 100;
 
+/// Most statements kept for one script. A 16 MiB script of valid no-op statements
+/// (`mirror|mirror|...`, 2.4 million statements) kept a `Stmt` and its strings per statement and
+/// peaked at 868 MB before the 60 s timeout; 100,000 is far beyond any real script (one render
+/// holds at most 65,536 grains). A script over the cap is refused before evaluation.
+pub const MAX_SCRIPT_STATEMENTS: usize = 100_000;
+
 /// Keeps the first [`MAX_SCRIPT_NOTES`] notes and counts the rest, so a script of many bad
 /// statements does not build one string per statement. The closure only runs while there is room,
 /// so expensive diagnostics (`nearest` over the operator list) are skipped after the cap.
@@ -2743,6 +2769,10 @@ pub fn parse(src: &str) -> Script {
                 }
                 script.record_dropped(index + 1);
                 continue;
+            }
+            if script.statements.len() >= MAX_SCRIPT_STATEMENTS {
+                script.too_many_statements = true;
+                break;
             }
             script.statements.push(Stmt {
                 number: index + 1,
@@ -8437,6 +8467,24 @@ mod tests {
         let at_cap = parse(&"a|".repeat(MAX_SCRIPT_NOTES));
         assert_eq!(at_cap.notes.len(), MAX_SCRIPT_NOTES);
         assert!(!at_cap.notes.iter().any(|n| n.contains("not shown")));
+    }
+
+    #[test]
+    fn script_with_more_than_max_statements_is_flagged_and_refused() {
+        let mut at_cap = "mirror|".repeat(MAX_SCRIPT_STATEMENTS - 1);
+        at_cap.push_str("mirror");
+        let ok = parse(&at_cap);
+        assert_eq!(ok.statements.len(), MAX_SCRIPT_STATEMENTS);
+        assert!(!ok.too_many_statements);
+        assert_eq!(ok.statement_limit_refusal(), None);
+
+        let mut over = "mirror|".repeat(MAX_SCRIPT_STATEMENTS);
+        over.push_str("mirror");
+        let refused = parse(&over);
+        assert_eq!(refused.statements.len(), MAX_SCRIPT_STATEMENTS);
+        assert!(refused.too_many_statements);
+        let msg = refused.statement_limit_refusal().expect("refusal");
+        assert!(msg.contains("more than 100000 statements"), "{msg}");
     }
 
     #[test]

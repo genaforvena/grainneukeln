@@ -4,6 +4,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A script with more than 100,000 valid statements is refused instead of using unbounded memory:**
+  a 16 MiB single-line script of valid no-op statements (`mirror|` repeated, 2.4 million statements)
+  kept a parsed statement and its strings per statement and composed a note per statement, reaching
+  868 MB peak RSS and timing out at 60 s. `gk-lang` now keeps at most `MAX_SCRIPT_STATEMENTS`
+  (100,000) valid statements; the 100,001st valid statement stops parsing and the whole script is
+  refused with exit 2 and `the script has more than 100000 statements; split it or use fewer
+  statements; nothing written`, before the source is resolved or any output is written (`gk run`),
+  before the mic opens (`gk --record`) and without writing a take (`gk repl`). Measured: the 16 MiB
+  `mirror|` script now exits 2 in 0.12 s at 67 MB peak RSS (debug build) with no output. Tests
+  `script_with_more_than_max_statements_is_flagged_and_refused` (`crates/gk-lang/src/lib.rs`) and
+  `a_script_over_the_statement_cap_is_refused_before_source_or_output`
+  (`crates/gk-cli/tests/script_size_cap.rs`); `docs/language.md` and `docs/rust-port.md` updated.
+
 - **A script of many bad or repeated statements can no longer flood notes or run quadratically:**
   a 1 MiB script of dropped statements (`a|a|...`) printed a `note:` per statement (32 MB of stderr,
   172 MB RSS, 11 s in a debug build), and a 1 MiB script of valid `mirror|mirror|...` timed out

@@ -292,6 +292,7 @@ fn mute_removed_everything(
         dropped_count: 0,
         last_dropped: 0,
         glued_placement: false,
+        too_many_statements: false,
     };
     !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, onsets).is_empty()
 }
@@ -333,6 +334,9 @@ pub fn placement_error(text: &str) -> Option<String> {
 /// actual run after recording reports it with its own note.
 pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<String> {
     let script = gk_lang::parse(text);
+    if let Some(msg) = script.statement_limit_refusal() {
+        return Some(msg);
+    }
     // Placements and mutes depend on beat numbers, not the measured length; any positive beat
     // and a non-empty source classify a script that empties itself.
     const BEAT_MS: f64 = 500.0;
@@ -424,6 +428,9 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
 /// search) without taking the evaluator's source-length-specific note.
 pub fn text_only_refusal(text: &str) -> Option<String> {
     let script = gk_lang::parse(text);
+    if let Some(msg) = script.statement_limit_refusal() {
+        return Some(msg);
+    }
     if script_is_empty(text) {
         let mut full = String::new();
         for note in &script.notes {
@@ -451,6 +458,9 @@ pub fn text_only_refusal(text: &str) -> Option<String> {
 pub fn evaluate(text: &str, source: &Audio, an: &Analysis) -> Result<Evaluated, (u8, String)> {
     let mut notes: Vec<String> = Vec::new();
     let script = gk_lang::parse(text);
+    if let Some(msg) = script.statement_limit_refusal() {
+        return Err((2, msg));
+    }
     notes.extend(script.notes.iter().cloned());
     if script_is_empty(text) {
         let mut full = String::new();

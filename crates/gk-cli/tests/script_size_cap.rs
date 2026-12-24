@@ -115,3 +115,61 @@ fn a_repl_line_over_the_cap_is_refused() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_script_over_the_statement_cap_is_refused_before_source_or_output() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = workdir("statements");
+    let script_text = format!(
+        "{}{}",
+        "mirror|".repeat(gk_lang::MAX_SCRIPT_STATEMENTS),
+        "mirror"
+    );
+    let script = dir.join("many.gk");
+    std::fs::write(&script, &script_text).expect("write many-statement script");
+    let out = dir.join("out.wav");
+
+    let run = Command::new(cli)
+        .current_dir(&dir)
+        .arg("run")
+        .arg(&script)
+        .args(["missing-source.wav"])
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains("more than 100000 statements"),
+        "stderr: {stderr}"
+    );
+    assert!(!out.exists() && !dir.join("out.mp3").exists());
+
+    // `--record` refuses the line from stdin before opening the mic.
+    let mut child = Command::new(cli)
+        .current_dir(&dir)
+        .args(["--record", "1", "-e", "-"])
+        .arg(&out)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the CLI runs");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(script_text.as_bytes())
+            .expect("write script");
+    }
+    let recorded = child.wait_with_output().expect("wait");
+    let stderr = String::from_utf8_lossy(&recorded.stderr);
+    assert_eq!(recorded.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains("more than 100000 statements"),
+        "stderr: {stderr}"
+    );
+    assert!(!out.exists() && !dir.join("out.mp3").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
