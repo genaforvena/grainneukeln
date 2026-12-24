@@ -1687,3 +1687,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   against `OUTDIR/out.wav` so downloads go to `OUTDIR/downloads/`; test
   `a_repl_url_source_downloads_inside_the_outdir` (`crates/gk-cli/tests/lang_repl.rs`) runs a
   localhost server and pins the location. README and `docs/language.md` say so.
+- **`gk --help` and source-directory errors name direct URL sources:** help said SOURCE is a
+  "YouTube URL" and the directory errors said "give a file, a YouTube URL or search words",
+  though README and `docs/language.md` document any `http(s)://` URL as a source (YouTube links
+  are downloaded directly, other links are fetched as audio files). Help now says "a YouTube or
+  direct `http(s)://` audio URL", and both error messages say "a file, a URL or search words".

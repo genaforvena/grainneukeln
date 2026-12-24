@@ -2,8 +2,9 @@
 //! list, and the list is rendered into a WAV and its MP3.
 //!
 //! The program is the gk language (docs/language.md) and the source side of it: a live microphone take
-//! (`--record`) and the capture listing (`--list-inputs`). A local audio file, a YouTube URL and
-//! `artist - track` search text are read straight from the SOURCE word. The language itself is
+//! (`--record`) and the capture listing (`--list-inputs`). A local audio file, a YouTube or
+//! direct `http(s)` audio URL and `artist - track` search text are read straight from the
+//! SOURCE word. The language itself is
 //! [`gk_cli::lang`] (`gk -e`, `gk run`, `gk repl`).
 //!
 //! The `amc` command line, the terminal UI, the cutter, the phone remote (pult), Uxn ROM control and
@@ -36,7 +37,7 @@ PATH` writes the edit list as `place_ms source_ms reversed` lines. Every render 
 MP3 with the same stem. `gk patterns` lists the built-in `pat NAME` rhythms and the slot characters
 (the REPL has the same list as `:patterns`).
 
-SOURCE is a local audio file (WAV, W64, AIFF/AIFC, MP3, FLAC, Ogg, M4A, AAC, WebM), a YouTube URL, or `artist - track` search
+SOURCE is a local audio file (WAV, W64, AIFF/AIFC, MP3, FLAC, Ogg, M4A, AAC, WebM), a YouTube or direct `http(s)://` audio URL, or `artist - track` search
 text. `--pick N` chooses search result N (1-based, default 1).
 
 Options:

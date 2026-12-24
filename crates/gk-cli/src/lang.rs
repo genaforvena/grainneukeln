@@ -513,8 +513,8 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         crate::errln!("{msg}");
         return ExitCode::from(2);
     }
-    // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside
-    // the output files. `resolve` downloads into its destination's parent, so pass the actual WAV
+    // SOURCE may be a local file, a YouTube or direct http(s) URL or `artist - track` search text:
+    // resolve it beside the output files. `resolve` downloads into its destination's parent, so pass the actual WAV
     // path: an existing-folder OUT gets OUT/downloads/ beside its takes, not a sibling `downloads/`
     // in the folder above.
     let (wav_path, mp3_path) = output_paths(Path::new(&out));

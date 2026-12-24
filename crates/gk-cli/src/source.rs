@@ -42,7 +42,7 @@ fn resolve_with(
     let raw = Path::new(source);
     if raw.is_dir() {
         return Err(format!(
-            "cannot read source {source}: it is a directory, not an audio file; give a file, a YouTube URL or search words"
+            "cannot read source {source}: it is a directory, not an audio file; give a file, a URL or search words"
         ));
     }
     if std::fs::symlink_metadata(raw).is_ok() {
@@ -63,7 +63,7 @@ fn resolve_with(
     // it before the path and search rules.
     if Path::new(text).is_dir() {
         return Err(format!(
-            "cannot read source {text}: it is a directory, not an audio file; give a file, a YouTube URL or search words"
+            "cannot read source {text}: it is a directory, not an audio file; give a file, a URL or search words"
         ));
     }
     if source_is_path(text) {
