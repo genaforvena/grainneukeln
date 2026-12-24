@@ -218,6 +218,7 @@ pub fn run_script_window(
         if dump_wanted {
             msg.push_str(" (the grain log was not written)");
         }
+        let msg = gk_lang::cap_note(msg);
         // The notes so far (a dropped statement, ...) stay in the message: a failed run never hides them.
         // They come first, so the reason reads after the line that caused it.
         let mut full = String::new();
@@ -422,7 +423,7 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
         None => "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
             .to_string(),
     };
-    full.push_str(&reason);
+    full.push_str(&gk_lang::cap_note(reason));
     Some(full)
 }
 

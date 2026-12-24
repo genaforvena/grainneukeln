@@ -2560,6 +2560,45 @@ fn nested_inner_mix(args: &[String]) -> Option<(usize, String)> {
 /// stderr and 170 MB of memory); the limit is far above any ordinary script's few notes.
 pub const MAX_SCRIPT_NOTES: usize = 100;
 
+/// Longest text kept for one note, in bytes. A note quotes the statement (or the bad argument)
+/// that caused it; a 16 MiB script or a 1 MiB bad statement used to print that whole text back
+/// (a 1 MiB `grid aaa...` printed a 2 MB stderr line). The cap keeps the start (the operator and
+/// statement) and the end (the diagnosis) instead of the middle, and reports how many bytes were
+/// left out. Larger than the multi-line `pat list` table (~4.5 KB), so that note is untouched.
+pub const MAX_NOTE_BYTES: usize = 8192;
+
+/// The room left at the end of a capped note for the omission marker (`… [N bytes omitted] …`).
+const NOTE_MARKER_ROOM: usize = 80;
+
+/// Bound one note's text to [`MAX_NOTE_BYTES`], keeping its start and end and naming how many
+/// bytes were omitted between them. Cuts land on UTF-8 char boundaries, and a capped note is
+/// short enough that capping it again returns it unchanged.
+pub fn cap_note(note: String) -> String {
+    if note.len() <= MAX_NOTE_BYTES {
+        return note;
+    }
+    let budget = MAX_NOTE_BYTES - NOTE_MARKER_ROOM;
+    let half = budget / 2;
+    // Longest prefix of at most `half` bytes that ends on a char boundary.
+    let head_end = note
+        .char_indices()
+        .map(|(i, c)| i + c.len_utf8())
+        .take_while(|&end| end <= half)
+        .last()
+        .unwrap_or(0);
+    // Longest suffix of at most `budget - head_end` bytes that starts on a char boundary.
+    let mut tail_start = note.len().saturating_sub(budget - head_end);
+    while tail_start < note.len() && !note.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    let omitted = tail_start.saturating_sub(head_end);
+    format!(
+        "{}… [{omitted} bytes omitted] …{}",
+        &note[..head_end],
+        &note[tail_start..]
+    )
+}
+
 /// The single summary line that stands in for notes past [`MAX_SCRIPT_NOTES`].
 pub fn note_summary(suppressed: usize) -> String {
     format!(
@@ -2595,7 +2634,7 @@ pub fn cap_notes(notes: &mut Vec<String>) {
     for note in notes.drain(..) {
         match summary_suppressed(&note) {
             Some(more) => suppressed = suppressed.saturating_add(more),
-            None if kept.len() < MAX_SCRIPT_NOTES => kept.push(note),
+            None if kept.len() < MAX_SCRIPT_NOTES => kept.push(cap_note(note)),
             None => suppressed = suppressed.saturating_add(1),
         }
     }
@@ -2630,7 +2669,7 @@ impl NoteList {
 
     fn add(&mut self, note: impl FnOnce() -> String) {
         if self.kept.len() < MAX_SCRIPT_NOTES {
-            self.kept.push(note());
+            self.kept.push(cap_note(note()));
         } else {
             self.suppressed += 1;
         }
@@ -8613,5 +8652,43 @@ mod tests {
         let (_, quiet) =
             evaluate_with_notes(&parse("grid 1 | mirror | mirror"), 500.0, 4000.0, &[]);
         assert!(quiet.is_empty(), "{quiet:?}");
+    }
+
+    #[test]
+    fn cap_note_keeps_both_ends_and_cuts_on_a_char_boundary() {
+        let short = "grid needs a whole number".to_string();
+        assert_eq!(cap_note(short.clone()), short);
+
+        // Multibyte text across both cut points: the result must stay valid UTF-8, bounded, and
+        // keep the statement start and the diagnosis tail.
+        let mut long = String::from("note: 'bogus ");
+        long.push_str(&"中".repeat(4_000));
+        long.push_str("' (statement 1): unknown operator 'bogus' (dropped)");
+        assert!(long.len() > MAX_NOTE_BYTES);
+        let capped = cap_note(long.clone());
+        assert!(capped.len() <= MAX_NOTE_BYTES, "len {}", capped.len());
+        assert!(capped.starts_with("note: 'bogus "), "{capped}");
+        assert!(
+            capped.ends_with("unknown operator 'bogus' (dropped)"),
+            "{capped}"
+        );
+        assert!(capped.contains("bytes omitted"), "{capped}");
+        // Capping a capped note changes nothing, so parse then eval caps stay one bound.
+        assert_eq!(cap_note(capped.clone()), capped);
+    }
+
+    #[test]
+    fn a_long_dropped_statement_note_is_bounded() {
+        let text = format!("bogus {}", "a".repeat(200_000));
+        let script = parse(&text);
+        assert_eq!(script.notes.len(), 1);
+        let note = &script.notes[0];
+        assert!(note.len() <= MAX_NOTE_BYTES, "note len {}", note.len());
+        assert!(note.starts_with("'bogus aaa"), "{note}");
+        assert!(
+            note.contains("unknown operator 'bogus' (dropped)"),
+            "{note}"
+        );
+        assert!(note.contains("bytes omitted"), "{note}");
     }
 }

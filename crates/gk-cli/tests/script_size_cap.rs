@@ -225,3 +225,36 @@ fn a_script_over_the_statement_cap_is_refused_before_source_or_output() {
     assert!(!out.exists() && !dir.join("out.mp3").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_long_dropped_statement_note_is_bounded_but_still_names_the_operator() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = workdir("note-cap");
+    let script = dir.join("long-bad.gk");
+    std::fs::write(&script, format!("bogus {}\n", "a".repeat(200_000))).expect("script");
+    let out = dir.join("out.wav");
+
+    let run = Command::new(cli)
+        .current_dir(&dir)
+        .arg("run")
+        .arg(&script)
+        .args(["missing-source.wav"])
+        .arg(&out)
+        .output()
+        .expect("the CLI runs");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.len() <= 16 * 1024,
+        "note echoed the whole statement ({} bytes)",
+        stderr.len()
+    );
+    assert!(stderr.contains("note: 'bogus aaa"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("unknown operator 'bogus' (dropped)"),
+        "stderr: {stderr}"
+    );
+    assert!(stderr.contains("bytes omitted"), "stderr: {stderr}");
+    assert!(!out.exists() && !dir.join("out.mp3").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

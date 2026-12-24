@@ -4,6 +4,20 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A note can no longer echo a whole huge statement or argument:**
+  a dropped 1 MiB statement (`bogus aaa...`) printed its full text in one `note:` line (1 MB of
+  stderr; `grid aaa...` printed ~2 MB because the bad word was named twice), and a long valid
+  statement such as `slice 999...` echoed the whole line in its note. `gk_lang::cap_note` now
+  bounds each note at `MAX_NOTE_BYTES` (8192 bytes), keeping its start and the diagnosis at the
+  end with `… [N bytes omitted] …` between them (cuts on UTF-8 char boundaries; capping twice is
+  stable), applied to parse notes, evaluation/render notes through `cap_notes`, and the
+  evaluator's `the script placed no grains` refusal line. `pat list`'s pattern table (about
+  4.5 KB) is unchanged. Tests `cap_note_keeps_both_ends_and_cuts_on_a_char_boundary` and
+  `a_long_dropped_statement_note_is_bounded` (`crates/gk-lang/src/lib.rs`) and
+  `a_long_dropped_statement_note_is_bounded_but_still_names_the_operator`
+  (`crates/gk-cli/tests/script_size_cap.rs`); `README.md`, `docs/language.md` and
+  `docs/rust-port.md` updated.
+
 - **A script with more than 100,000 valid statements is refused instead of using unbounded memory:**
   a 16 MiB single-line script of valid no-op statements (`mirror|` repeated, 2.4 million statements)
   kept a parsed statement and its strings per statement and composed a note per statement, reaching

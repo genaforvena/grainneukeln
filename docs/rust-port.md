@@ -910,7 +910,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      regular files` (test `a_pipe_source_is_refused_instead_of_hanging_when_it_is_reopened`,
      2026-12-24), instead of hanging on `read_wav`'s second open of a FIFO (2026-12-24). Script notes are
      bounded too: `gk_lang::parse` keeps at most `MAX_SCRIPT_NOTES` (100) notes and adds one `N more note(s)
-     not shown` summary (a 1 MiB junk script made 32 MB of stderr and 172 MB RSS), `gk_lang::cap_notes` caps the notes of one source as a whole (parse notes, evaluation notes and
+     not shown` summary (a 1 MiB junk script made 32 MB of stderr and 172 MB RSS), and `gk_lang::cap_note`
+     bounds each note's text at `MAX_NOTE_BYTES` (8192, keeping the start and the diagnosis with
+     `… [N bytes omitted] …` between; a 1 MiB bad statement used to print a 2 MB stderr note, and
+     evaluation refusals name the capped statement too); `gk_lang::cap_notes` caps the notes of one source as a whole (parse notes, evaluation notes and
      render notes together fold any layer summaries into one `N more note(s) not shown` line; capping
      each layer separately showed 202 lines and two summaries for one source), and the `placement_before` / seed-loop scans that were quadratic (a 1 MiB
      `mirror|` script timed out at 60 s) are linear. `parse` streams statements as slices of the input
