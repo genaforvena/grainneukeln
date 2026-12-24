@@ -1245,13 +1245,70 @@ fn list_inputs_refuses_extra_words_past_out_in_every_command_form() {
             "{args:?}: no listing on the refusal: {stdout}"
         );
     }
+    // A partial positional (a lone SOURCE, script+SOURCE with no OUT, `repl` with no OUTDIR)
+    // used to list silently; it is now refused with the command's missing-argument message.
+    for (args, needle) in [
+        (
+            ["--list-inputs", fixture].as_slice(),
+            "usage: gk -e 'SCRIPT' SOURCE OUT.wav",
+        ),
+        (
+            ["--list-inputs", "lib", fixture].as_slice(),
+            "gk lib SOURCE is missing OUT.wav: name the audio output file after SOURCE:",
+        ),
+        (
+            ["--list-inputs", "-e", "grid 1"].as_slice(),
+            "is missing SOURCE and OUT.wav:",
+        ),
+        (
+            ["--list-inputs", "-e", "grid 1", fixture].as_slice(),
+            "SOURCE is missing OUT.wav: name the audio output file after SOURCE:",
+        ),
+        (
+            ["--list-inputs", "run", "s.gk"].as_slice(),
+            "is missing SOURCE and OUT.wav:",
+        ),
+        (
+            ["--list-inputs", "run", "s.gk", fixture].as_slice(),
+            "SOURCE is missing OUT.wav: name the audio output file after SOURCE:",
+        ),
+        (
+            ["--list-inputs", "repl"].as_slice(),
+            "is missing SOURCE and OUTDIR:",
+        ),
+        (
+            ["--list-inputs", "repl", fixture].as_slice(),
+            "SOURCE is missing OUTDIR: name the folder for takes after SOURCE:",
+        ),
+        (
+            ["--list-inputs", "--record", "1", "-e", "grid 1"].as_slice(),
+            "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav",
+        ),
+        (
+            ["--list-inputs", "--record", "1", "s.gk"].as_slice(),
+            "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav",
+        ),
+    ] {
+        let got = run(args);
+        assert_eq!(got.status.code(), Some(2), "{args:?}");
+        let stdout = String::from_utf8_lossy(&got.stdout);
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(err.contains(needle), "{args:?}: {err}");
+        assert!(
+            !stdout.contains("capture backends"),
+            "{args:?}: no listing on the refusal: {stdout}"
+        );
+    }
     // Valid forms still list: no positionals or the full SOURCE/OUT pair for each command.
     for args in [
         ["--list-inputs"].as_slice(),
         ["--list-inputs", fixture, out_s.as_str()].as_slice(),
+        ["--list-inputs", "lib"].as_slice(),
+        ["--list-inputs", "lib", fixture, out_s.as_str()].as_slice(),
         ["--list-inputs", "-e", "grid 1", fixture, out_s.as_str()].as_slice(),
         ["--list-inputs", "run", "s.gk", fixture, out_s.as_str()].as_slice(),
         ["--list-inputs", "repl", fixture, "takes"].as_slice(),
+        ["--list-inputs", "--record", "1", "s.gk", out_s.as_str()].as_slice(),
         [
             "--list-inputs",
             "--record",

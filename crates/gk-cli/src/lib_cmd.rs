@@ -442,8 +442,9 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
     }
     let (source, out) = match positional.as_slice() {
         [source, out] => (source.clone(), out.clone()),
-        // `--list-inputs` may be given with or without SOURCE/OUT, but words past OUT are still
-        // extra (docs/language.md: `gk lib SOURCE OUT extra` is refused with exit 2).
+        // `--list-inputs` may be given with no positionals or with the full SOURCE/OUT pair, but
+        // words past OUT are still extra (docs/language.md: `gk lib SOURCE OUT extra` is refused
+        // with exit 2) and a lone SOURCE is refused like `gk lib` itself.
         [_, _, extras @ ..] => {
             return Err(crate::lang::extra_words(
                 "OUT",
@@ -451,7 +452,6 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 extras,
             ))
         }
-        _ if list_inputs => (String::new(), String::new()),
         [only] if crate::lang::script_as_source(only) => {
             return Err(format!(
                 "gk lib takes SOURCE OUT.wav, not a script: '{only}' is a script (OUT.wav is missing).\n  \
@@ -460,6 +460,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                 crate::lang::script_run_command(only)
             ))
         }
+        [] if list_inputs => (String::new(), String::new()),
         [] => return Err(USAGE.to_string()),
         [only] => {
             return Err(format!(

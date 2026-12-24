@@ -1692,3 +1692,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   though README and `docs/language.md` document any `http(s)://` URL as a source (YouTube links
   are downloaded directly, other links are fetched as audio files). Help now says "a YouTube or
   direct `http(s)://` audio URL", and both error messages say "a file, a URL or search words".
+- **`gk --list-inputs` refuses a partial command instead of listing over it** (porter probe):
+  `gk --list-inputs song.wav`, `gk --list-inputs -e 'grid 1' song.wav`,
+  `gk --list-inputs -e 'grid 1'`, `gk --list-inputs run s.gk song.wav`,
+  `gk --list-inputs repl song.wav`, `gk --list-inputs lib song.wav` and
+  `gk --list-inputs --record 1 -e 'grid 1'` listed the capture backends and exited, silently
+  ignoring the incomplete positional words (only extras past OUT were refused). A partial form
+  now exits 2 before the listing, with the same missing-argument message the command itself prints
+  (`... SOURCE is missing OUT.wav ...`, `gk repl is missing SOURCE and OUTDIR ...`, the plain
+  form's usage line, `gk --record`'s usage line, `gk lib SOURCE is missing OUT.wav ...`); no
+  positionals and the full SOURCE/OUT pair still list (including `gk lib` and `--record` with a
+  `.gk` file). Test cases in `list_inputs_refuses_extra_words_past_out_in_every_command_form`
+  (`crates/gk-cli/tests/lang_flag_position.rs`); `docs/language.md` says so.

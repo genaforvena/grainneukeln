@@ -204,7 +204,11 @@ script command; use `--flag=VALUE` when the value starts with `-`.
 with or without the command's SOURCE/OUT words, before or after the command word in every rendering
 form (the plain form, `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`); extra words past OUT
 (or OUTDIR for `gk repl`) are refused with exit 2 (`unexpected extra word after OUT: 'extra' ...`)
-before the listing runs, in the plain form too. An empty `--dump-grains` path (or `--dump-grains=`) is
+before the listing runs, in the plain form too, and a partial command (a lone SOURCE, or a script
+form with no SOURCE or no OUT) is refused with the command's own missing-argument message
+(`... SOURCE is missing OUT.wav ...`, `gk repl is missing SOURCE and OUTDIR ...`, the plain form's
+usage line, `gk --record`'s usage line) instead of listing over it; only no positionals or the full
+SOURCE/OUT pair lists. An empty `--dump-grains` path (or `--dump-grains=`) is
 refused with `--dump-grains needs a PATH` before the listing too, as `gk lib` already did.
 `gk patterns` takes no options, so it refuses
 `--list-inputs` like any other option.

@@ -334,6 +334,59 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             gk_cli::errln!("{}", gk_cli::lang::extra_words(after, shape, &pos[keep..]));
             return ExitCode::from(2);
         }
+        // A partial positional (a SOURCE with no OUT, a script with no SOURCE/OUT) used to list
+        // silently like the empty form; refuse it with the command's own missing-argument message.
+        if !pos.is_empty() && pos.len() < keep {
+            let err = match command_pos.as_deref() {
+                Some(mode @ ("-e" | "run")) if !recording => {
+                    if pos.len() == 1 {
+                        USAGE.to_string()
+                    } else {
+                        let command = format!("gk {mode} {}", gk_cli::shell_arg(&pos[1]));
+                        if pos.len() == 2 {
+                            format!(
+                                "{command} is missing SOURCE and OUT.wav: name the audio file or URL and the output file:\n  \
+                                 {command} SOURCE OUT.wav"
+                            )
+                        } else {
+                            format!(
+                                "{command} SOURCE is missing OUT.wav: name the audio output file after SOURCE:\n  \
+                                 {command} {} out.wav",
+                                gk_cli::shell_arg(&pos[2])
+                            )
+                        }
+                    }
+                }
+                Some("repl") if !recording => {
+                    let command = if words.iter().any(|w| w == "--play") {
+                        "gk repl --play"
+                    } else {
+                        "gk repl"
+                    };
+                    if pos.len() == 1 {
+                        format!(
+                            "{command} is missing SOURCE and OUTDIR: name the audio file or URL and the folder for takes:\n  \
+                             {command} SOURCE OUTDIR"
+                        )
+                    } else {
+                        let play_flag = if command == "gk repl --play" {
+                            "--play "
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "gk repl SOURCE is missing OUTDIR: name the folder for takes after SOURCE:\n  \
+                             gk repl {play_flag}{} out",
+                            gk_cli::shell_arg(&pos[1])
+                        )
+                    }
+                }
+                _ if recording => USAGE_RECORD.to_string(),
+                _ => USAGE.to_string(),
+            };
+            gk_cli::errln!("{err}");
+            return ExitCode::from(2);
+        }
         return gk_cli::list_inputs_exit();
     }
     // `gk -e 'SCRIPT' SOURCE OUT` and `gk run FILE SOURCE OUT`: the gk script language (docs/language.md).
