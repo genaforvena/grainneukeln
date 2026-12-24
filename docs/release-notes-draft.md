@@ -1655,3 +1655,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `cannot read script .: it is a directory, not a script file; give a script file path (gk run FILE
   SOURCE OUT.wav)` and writes nothing; test
   `a_directory_in_the_script_slot_says_it_is_a_directory_not_a_script` (`crates/gk-cli/tests/lang_script_errors.rs`).
+- **A pipe/FIFO, device or socket in the script slot is refused instead of hanging** (porter probe):
+  `gk run pipe.gk SOURCE OUT.wav` on a FIFO with no writer blocked forever in `File::open` (the
+  same for `gk --record run`); a script file now must be a regular file and is refused before
+  opening with `cannot read script …: it is not a regular file (a pipe, device or socket), not a
+  script file; give a script file path or read the script from stdin (gk run - SOURCE OUT.wav)`,
+  exit 2, before the source is resolved and without writing output. `gk run /dev/zero` gets the
+  same refusal before being read up to the 16 MiB cap (piping `/dev/zero` to `-` or `gk repl` still
+  hits the cap); a symlink to a regular script still works. Test
+  `a_fifo_in_the_script_slot_is_refused_instead_of_blocking_the_open`
+  (`crates/gk-cli/tests/lang_script_errors.rs`); README and `docs/language.md` updated.

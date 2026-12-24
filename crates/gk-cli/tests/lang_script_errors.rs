@@ -784,3 +784,56 @@ fn a_directory_in_the_script_slot_says_it_is_a_directory_not_a_script() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_in_the_script_slot_is_refused_instead_of_blocking_the_open() {
+    // `gk run fifo.gk SOURCE OUT.wav` blocked forever in `File::open` because a FIFO with no
+    // writer waits for one; a pipe/FIFO, device or socket in the script slot is refused as not
+    // a regular file, and stdin (`-`) is the pipe route.
+    let dir = std::env::temp_dir().join(format!("gk-lang-err-scriptfifo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fifo = dir.join("pipe.gk");
+    let made = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "mkfifo failed: {made:?}");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .arg("run")
+        .arg(&fifo)
+        .arg(&src)
+        .arg(&out)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("the CLI starts");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait the CLI") {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("gk run on a FIFO script blocked instead of refusing it");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let mut err = String::new();
+    std::io::Read::read_to_string(child.stderr.as_mut().expect("stderr"), &mut err)
+        .expect("read stderr");
+    assert_eq!(status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("cannot read script") && err.contains("it is not a regular file"),
+        "{err}"
+    );
+    assert!(err.contains("stdin"), "names the stdin alternative: {err}");
+    assert!(!out.exists() && !dir.join("out.mp3").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

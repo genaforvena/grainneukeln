@@ -76,6 +76,13 @@ pub fn read_script_file(path: &str) -> Result<String, String> {
             "cannot read {label}: it is a directory, not a script file; give a script file path (gk run FILE SOURCE OUT.wav)"
         ));
     }
+    // A FIFO with no writer blocks forever in `File::open`, and a device or socket can block or
+    // stream endlessly; read scripts only from regular files (or stdin via `-`).
+    if !meta.is_file() {
+        return Err(format!(
+            "cannot read {label}: it is not a regular file (a pipe, device or socket), not a script file; give a script file path or read the script from stdin (gk run - SOURCE OUT.wav)"
+        ));
+    }
     if meta.len() > MAX_SCRIPT_BYTES as u64 {
         return Err(script_too_large(&label));
     }

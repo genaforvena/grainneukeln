@@ -98,9 +98,13 @@ also plays each take). A line starting
 with `:` that is not one of these commands is refused with a note naming the commands, not run as
 a script. `gk -e -` and `gk run - SOURCE OUT` read the script from standard input.
 A script file, stdin script or REPL line is UTF-8 text and is capped at 16 MiB: `gk run` and
-`gk repl` refuse a larger file, line or device (such as `/dev/zero`) with exit 2, so passing a
-huge media file where the script belongs cannot exhaust memory (for `gk run` before resolving
-SOURCE; for `gk repl` no take is written). At most 100 notes are kept for one run; the rest are
+`gk repl` refuse a larger file or line (and an endless device such as `/dev/zero` piped to `-` or
+the REPL) with exit 2, so passing a huge media file where the script belongs cannot exhaust
+memory (for `gk run` before resolving SOURCE; for `gk repl` no take is written). A script file
+must be a regular file: a pipe/FIFO, device or socket is refused before opening with `cannot read
+script …: it is not a regular file (a pipe, device or socket), not a script file` instead of
+blocking forever on a FIFO with no writer (pipe a script with `-` instead). At most 100 notes are
+kept for one run; the rest are
 counted in one final `note: N more note(s) not shown: ...` line, so a script of thousands of bad
 statements cannot flood stderr.
 
