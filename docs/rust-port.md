@@ -956,7 +956,9 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    (`spread2.py`: ANDROID_VR + IOS) refused 9 of 10 identically; only `dQw4w9WgXcQ` returned
    plain-url audio (ANDROID_VR 4, IOS 5). A 12-24 02:25Z live re-test (release gk 1739b22):
    `jNQXAC9IVRw` and `aqz-KE-bpKQ` still exit 2 in 4 s each with LOGIN_REQUIRED on ANDROID, IOS and
-   ANDROID_VR. Next experiment: re-test the same URLs after this host's egress changes (the refusal
+   ANDROID_VR. A 12-24 02:57Z re-test (release gk 9bdc114, `-e 'grid 1'`): `jNQXAC9IVRw` exits 2 in
+   4.5 s with the same LOGIN_REQUIRED on ANDROID, IOS and ANDROID_VR. Next experiment: re-test the
+   same URLs after this host's egress changes (the refusal
    tracks the host IP, not gk); the only other pure-Rust path is a BotGuard PO token, which the
    12-08 owner ruling keeps out of scope, so no code change is scheduled until the owner revisits it.
    No code regression: the current clients still work where
