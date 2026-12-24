@@ -529,9 +529,11 @@ A grain whose source read starts at or past the source's end plays nothing and d
 output: a fractional-cycle hit just before the end can round its place to the source's last
 millisecond (`pat x.x. cyc 0.341` on the 12 s click logs a hit at 12000 ms with source 12000 ms);
 before, that silent grain appended its length as trailing silence.
-A factor so small that the planned output passes 2^29 frames (about 3.4 h at 44.1 kHz) is refused
-with both numbers (`stretch is too small: the last grain ends at N frames (M s at R Hz), past the
-536870912-frame limit`): the buffer and the MP3 encode beside it would not finish.
+A factor so small that the planned output passes 2^26 frames (about 25 min at 44.1 kHz; 512 MiB
+as stereo f32) is refused with both numbers (`stretch is too small: the last grain ends at N
+frames (M s at R Hz), past the 67108864-frame limit`): the render buffer would not fit in memory
+on a small host (a 2^29 ceiling let `grid 1 | stretch 0.0005` on a 12 s clip ask for 2 GB and
+abort).
 A factor so large that grains that started after 0 ms land on 0 ms gives a note (`stretch 999999999`
 piles every grain at 0 ms): the grains pile up, and gk says so. A factor that would send every start
 time in the source to 0 ms gives the same pile-up note even with no placement (`stretch 10000` on a

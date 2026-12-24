@@ -4,6 +4,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **The render frame ceiling is 2^26 (about 25 min at 44.1 kHz), not 2^29:**
+  `gk -e 'grid 1 | stretch 0.0005'` on the 12 s 22050 Hz click fixture planned 517,304,245 frames and
+  asked for a 2,069,216,980-byte f32 buffer; under a 300 MB memory cap it aborted with
+  `memory allocation of 2069216980 bytes failed` (exit 134) instead of a script error. On the
+  shared 5 GiB plant a Telegram user could trigger the same multi-GB allocation through the bot.
+  `MAX_RENDER_FRAMES` is now `1 << 26` (67,108,864 frames, 512 MiB as stereo f32; still above a
+  20-minute 44.1 kHz source), so the same script is refused before allocating with the existing
+  `stretch is too small: ... past the 67108864-frame limit` message (exit 2). Test
+  `render_frame_limit_stays_within_the_memory_budget` (`crates/gk-eval`); `docs/language.md` and
+  `docs/rust-port.md` updated.
+
 - **A direct URL whose extension disagrees with the container is saved under the body's real format:**
   a link ending `.mp3` that serves FLAC (or `.m4a` serving WebM, `.wav` serving Ogg/Opus) used to be
   saved as `name.mp3` and then refused by the extension-based decoder, though the Python reference

@@ -12,12 +12,14 @@
 use gk_audio::Audio;
 use gk_lang::Edit;
 
-/// The longest output [`render`] builds: 2^29 frames (about 3.4 h at 44.1 kHz, 2 GiB as f32 mono).
-/// A `stretch` factor is exact, so any positive factor reaches this check: on this 24 s source
-/// `stretch 0.0001` ends far past the limit and is refused with both numbers, while `stretch 0.01`
-/// (about 40 min) passes. The limit bounds a runaway factor, not a real mix.
+/// The longest output [`render`] builds: 2^26 frames (about 25 min at 44.1 kHz, 512 MiB as f32
+/// stereo). It bounds the render buffer on a small host: the old 2^29 ceiling let
+/// `grid 1 | stretch 0.0005` on a 12 s 22050 Hz mono clip ask for a 2,069,216,980-byte f32 buffer
+/// and abort with `memory allocation ... failed` when memory was capped. A `stretch` factor is
+/// exact, so any positive factor reaches this check; a moderate factor on a short clip passes.
+/// The limit bounds a runaway factor, not a real mix.
 /// (A browser has a tighter memory budget than this; gk-web checks its own.)
-pub const MAX_RENDER_FRAMES: usize = 1 << 29;
+pub const MAX_RENDER_FRAMES: usize = 1 << 26;
 
 /// The most frames all stretched grains of one render may add up to: 2^22 frames (about 95 s of
 /// grain audio at 44.1 kHz, ~1.5 s of release phase-vocoder work on the dev host). The output end
@@ -1285,6 +1287,14 @@ mod tests {
             planned_frames(&src, &[edit(last, 0, 1, false)]),
             Ok(MAX_RENDER_FRAMES)
         );
+    }
+
+    #[test]
+    fn render_frame_limit_stays_within_the_memory_budget() {
+        // 2^26 frames is about 25 min at 44.1 kHz and 512 MiB as stereo f32. The old 2^29
+        // ceiling let a script ask for a 2.07 GB buffer and abort with a memory-allocation
+        // failure; widening this needs a host memory-budget decision, not a quiet edit.
+        assert_eq!(MAX_RENDER_FRAMES, 1 << 26);
     }
 
     #[test]

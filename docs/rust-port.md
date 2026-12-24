@@ -1110,7 +1110,7 @@ still be checked against it; report pin drift to oracle.
 `crates/gk-eval` holds what `gk -e`/`gk run`/`gk repl` and any wasm build share: `analyse` (the M1 beat
 list, `gk_grid::grid_ms`, `gk_grains::beat_interval`), `evaluate` (parse + `evaluate_with_band`, onsets
 detected only when a statement asks), `run_script` (the empty/no-grain refusals with their notes, then
-`render`), `render`, `planned_frames` (the 2^29-frame limit), `fit_grain_to_slot`, `apply_taper` and
+`render`), `render`, `planned_frames` (the 2^26-frame / 25-minute-at-44.1kHz render memory limit), `fit_grain_to_slot`, `apply_taper` and
 `grain_log` (the `place_ms source_ms reversed` columns). It does no file I/O and depends only on
 gk-audio (without `mp3-encode`), gk-filter, gk-grains, gk-grid, gk-lang, gk-onset and gk-stretch
 (gk-mix and gk-feedback were dependencies when the crate landed; both were removed on 2026-12-16),
