@@ -1020,6 +1020,17 @@ pub fn unique_take_path(dir: &Path, stamp: &str) -> PathBuf {
         .unwrap_or(first)
 }
 
+/// True when `path` exists and names neither a regular file nor a folder: a pipe (FIFO),
+/// device or socket. Staging writes a sibling temp file and renames it over `path`, which would
+/// destroy a named pipe and can never replace a device; refuse these instead of letting the
+/// parent-folder write probe report a misleading "permission denied" or silently replacing one.
+fn is_non_regular_target(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(meta) => !meta.is_file() && !meta.is_dir(),
+        Err(_) => false,
+    }
+}
+
 /// Refuse an OUT written with a trailing folder separator that names an existing file
 /// (`victim.wav/`). `output_paths` trims the separator for a missing folder name, so without
 /// this check the trimmed name would replace the existing file instead of refusing like any
@@ -1085,6 +1096,15 @@ pub fn preflight_out(out: &str) -> Result<(), (u8, String)> {
                     "UNKNOWN: cannot write {}: {}",
                     target.display(),
                     gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
+                ),
+            ));
+        }
+        if is_non_regular_target(target) {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write {}: it is not a regular file (a pipe, device or socket); remove it or choose another path",
+                    target.display()
                 ),
             ));
         }
@@ -1517,6 +1537,14 @@ pub fn preflight_grain_log(path: &Path) -> Result<(), (u8, String)> {
             ),
         ));
     }
+    if is_non_regular_target(path) {
+        return Err((
+            3,
+            format!(
+                "UNKNOWN: cannot write grain log {shown}: it is not a regular file (a pipe, device or socket); remove it or choose another path"
+            ),
+        ));
+    }
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Some(blocker) = first_file_component(dir) {
             return Err((
@@ -1631,6 +1659,15 @@ pub(crate) fn write_wav_mp3(
                     "UNKNOWN: cannot write {}: {}",
                     target.display(),
                     gk_audio::plain_io(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
+                ),
+            ));
+        }
+        if is_non_regular_target(target) {
+            return Err((
+                3,
+                format!(
+                    "UNKNOWN: cannot write {}: it is not a regular file (a pipe, device or socket); remove it or choose another path",
+                    target.display()
                 ),
             ));
         }

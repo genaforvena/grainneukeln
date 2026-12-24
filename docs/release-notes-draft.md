@@ -4,6 +4,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A FIFO, device or socket as OUT or `--dump-grains` is refused instead of silently replaced**
+  (porter probe): writing a render or grain log stages a temp sibling and renames it into place, so
+  `gk -e 'grid 2' song.wav fifo.wav` or `--dump-grains fifo.log` destroyed the user's named pipe and
+  left a regular file (no reader saw data), and a device path such as `--dump-grains /dev/null` was
+  reported as `permission denied; choose a writable folder` because its parent folder is not
+  writable. `preflight_out`, `preflight_grain_log` and `write_wav_mp3` now refuse an existing target
+  that is neither a regular file nor a folder with exit 3 and `cannot write PATH: it is not a regular
+  file (a pipe, device or socket); remove it or choose another path` before any audio or log is
+  written (and before `gk --record` opens the mic); the FIFO/device is left untouched. Tests
+  `a_fifo_or_device_grain_log_is_refused_not_replaced` and
+  `a_fifo_audio_output_is_refused_not_replaced` (`crates/gk-cli/tests/lang_dump_grains.rs`);
+  `docs/language.md` updated.
+
 - **An absurd WAV header sample rate is refused instead of hanging beat tracking:** a WAV file whose
   header declared 5.6-13 MHz took over 30 s (and near `u32::MAX` would allocate gigantic FFT buffers),
   because the beat tracker's 8-second tempogram window is `8 s * rate / hop` frames and `gk-onset`'s

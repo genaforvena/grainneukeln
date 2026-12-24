@@ -810,3 +810,128 @@ fn a_doomed_grain_log_is_refused_before_the_source_is_resolved() {
     assert!(!dir.join("lib.wav").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A grain log that names a FIFO or device must be refused by name, not replace the FIFO with
+/// a regular file or report the parent folder as unwritable ("permission denied").
+#[cfg(unix)]
+#[test]
+fn a_fifo_or_device_grain_log_is_refused_not_replaced() {
+    use std::os::unix::fs::FileTypeExt;
+
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-dump-nonregular-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+
+    let fifo = dir.join("grains.fifo");
+    let made = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "mkfifo failed: {made:?}");
+
+    let out = dir.join("out.wav");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out)
+        .arg("--dump-grains")
+        .arg(&fifo)
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(3), "fifo log: {err}");
+    assert!(
+        err.contains("not a regular file") && err.contains("cannot write grain log"),
+        "the FIFO must be named as a non-regular file: {err}"
+    );
+    assert!(
+        !err.contains("permission denied"),
+        "not a parent-folder permission error: {err}"
+    );
+    let meta = std::fs::symlink_metadata(&fifo).expect("the FIFO still exists");
+    assert!(
+        meta.file_type().is_fifo(),
+        "the FIFO must not be replaced by a regular file"
+    );
+    assert!(!out.exists(), "no audio is written when the log is refused");
+
+    // /dev/null exists on every Unix host; it is a character device, refused as such rather
+    // than as an unwritable folder.
+    let out2 = dir.join("out2.wav");
+    let run = Command::new(cli)
+        .arg("-e")
+        .arg("grid 2")
+        .arg(&src)
+        .arg(&out2)
+        .arg("--dump-grains")
+        .arg("/dev/null")
+        .output()
+        .expect("the CLI runs");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(3), "device log: {err}");
+    assert!(
+        err.contains("not a regular file"),
+        "a device must be named as a non-regular file: {err}"
+    );
+    assert!(
+        !err.contains("permission denied"),
+        "not a parent-folder permission error: {err}"
+    );
+    assert!(!out2.exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A FIFO sitting at OUT.wav must be refused, not replaced by the rendered WAV (its MP3 sibling
+/// is not written either).
+#[cfg(unix)]
+#[test]
+fn a_fifo_audio_output_is_refused_not_replaced() {
+    use std::os::unix::fs::FileTypeExt;
+
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("gk-lang-out-nonregular-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+
+    for (tag, make_args) in [
+        ("e", vec!["-e".to_string(), "grid 2".to_string()]),
+        ("lib", vec!["lib".to_string()]),
+    ] {
+        let fifo = dir.join(format!("{tag}.wav"));
+        let made = Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "mkfifo failed: {made:?}");
+        let mp3 = dir.join(format!("{tag}.mp3"));
+        let run = Command::new(cli)
+            .args(&make_args)
+            .arg(&src)
+            .arg(&fifo)
+            .output()
+            .expect("the CLI runs");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(3), "{tag}: {err}");
+        assert!(
+            err.contains("not a regular file") && err.contains("cannot write"),
+            "{tag}: the FIFO output must be refused as a non-regular file: {err}"
+        );
+        let meta = std::fs::symlink_metadata(&fifo).expect("the FIFO still exists");
+        assert!(
+            meta.file_type().is_fifo(),
+            "{tag}: the FIFO must not be replaced by a WAV"
+        );
+        assert!(!mp3.exists(), "{tag}: no MP3 sibling is written");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
