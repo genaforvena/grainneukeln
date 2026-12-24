@@ -1649,3 +1649,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (`cannot start ffplay: Permission denied`) instead of falling through to the next backend. Both
   lookups now check the executable bit (Unix) and skip non-executable files; commit 22b408c, test
   `a_non_executable_file_on_path_is_not_a_player`.
+- **A folder in the script slot says it is a folder** (porter probe): `gk run . SOURCE OUT.wav` (or a
+  symlink to a folder) opened the directory on Unix and failed on the first read with the raw OS
+  phrase `cannot read script .: Is a directory` (Windows would say permission denied). It now says
+  `cannot read script .: it is a directory, not a script file; give a script file path (gk run FILE
+  SOURCE OUT.wav)` and writes nothing; test
+  `a_directory_in_the_script_slot_says_it_is_a_directory_not_a_script` (`crates/gk-cli/tests/lang_script_errors.rs`).

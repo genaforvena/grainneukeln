@@ -744,3 +744,43 @@ fn a_script_or_file_without_source_or_out_names_what_is_missing() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_directory_in_the_script_slot_says_it_is_a_directory_not_a_script() {
+    // `gk run . SOURCE OUT.wav` used to open the folder on Unix and return the raw OS phrase
+    // "cannot read script .: Is a directory" (Windows said permission denied); name the real
+    // mistake instead, for a plain folder and a symlink to one.
+    let dir = std::env::temp_dir().join(format!("gk-lang-err-scriptdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let folder = dir.join("scripts");
+    std::fs::create_dir_all(&folder).expect("temp folder");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let out = dir.join("out.wav");
+    let mut scripts = vec![folder.clone()];
+    #[cfg(unix)]
+    {
+        let link = dir.join("scripts-link");
+        std::os::unix::fs::symlink(&folder, &link).expect("symlink");
+        scripts.push(link);
+    }
+    for script in &scripts {
+        let done = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .arg("run")
+            .arg(script)
+            .arg(&src)
+            .arg(&out)
+            .output()
+            .expect("the CLI runs");
+        let err = String::from_utf8_lossy(&done.stderr);
+        assert_eq!(done.status.code(), Some(2), "{err}");
+        assert!(
+            err.contains("cannot read script")
+                && err.contains("it is a directory, not a script file"),
+            "{err}"
+        );
+        assert!(!err.contains("Is a directory"), "no raw OS phrase: {err}");
+        assert!(!out.exists() && !dir.join("out.mp3").exists());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

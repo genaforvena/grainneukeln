@@ -66,15 +66,21 @@ pub fn read_script_stdin() -> Result<String, String> {
 /// the cap is refused before any byte is read.
 pub fn read_script_file(path: &str) -> Result<String, String> {
     let label = format!("script {path}");
-    let file =
-        File::open(path).map_err(|e| format!("cannot read {label}: {}", gk_audio::plain_io(&e)))?;
-    if file
-        .metadata()
-        .map(|m| m.len() > MAX_SCRIPT_BYTES as u64)
-        .unwrap_or(false)
-    {
+    // A directory opens fine on Unix and only fails on the first read with the raw OS phrase
+    // "Is a directory" (on Windows File::open fails as permission denied), so name it before
+    // opening. `metadata` follows symlinks, so a link to a folder is refused the same way.
+    let meta = fs::metadata(path)
+        .map_err(|e| format!("cannot read {label}: {}", gk_audio::plain_io(&e)))?;
+    if meta.is_dir() {
+        return Err(format!(
+            "cannot read {label}: it is a directory, not a script file; give a script file path (gk run FILE SOURCE OUT.wav)"
+        ));
+    }
+    if meta.len() > MAX_SCRIPT_BYTES as u64 {
         return Err(script_too_large(&label));
     }
+    let file =
+        File::open(path).map_err(|e| format!("cannot read {label}: {}", gk_audio::plain_io(&e)))?;
     read_capped_script(&label, file)
 }
 
