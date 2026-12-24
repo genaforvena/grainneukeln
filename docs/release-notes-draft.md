@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A direct-URL download refuses an HTML page that starts with a BOM, comment or `<head>`:** the
+  HTML check only matched bodies beginning `<!doctype html` or `<html`, so a page whose first bytes
+  were a UTF-8 BOM, `<!-- … -->`, `<head>` or other markup at a `.wav`/`.mp3` URL was saved into
+  `downloads/` and then failed as `not a readable WAV`/`MP3`, leaving the junk file behind. Any body
+  whose first non-BOM, non-whitespace character is `<` is now refused as an HTML page before
+  saving, as no supported audio container starts with `<`. Test cases in
+  `direct_urls_name_from_path_or_magic_and_refuse_html` (`crates/gk-youtube`).
 - **A long Unicode title or URL segment no longer fails to save after downloading:** YouTube titles
   and direct-URL file names are capped at 150 UTF-8 bytes on a character boundary instead of 150
   characters, so a 150-emoji path (600 bytes) no longer fails with `File name too long` on a

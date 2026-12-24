@@ -221,10 +221,10 @@ fn sniff_audio_ext(body: &[u8]) -> Option<&'static str> {
 
 fn looks_like_html(body: &[u8]) -> bool {
     let head = &body[..body.len().min(512)];
-    let text = String::from_utf8_lossy(head)
-        .trim_start()
-        .to_ascii_lowercase();
-    text.starts_with("<!doctype html") || text.starts_with("<html")
+    let text = String::from_utf8_lossy(head);
+    // A BOM or leading whitespace can precede the markup; no supported audio container starts with `<`.
+    let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    text.starts_with('<')
 }
 
 /// Python `is_url`: an `http://` or `https://` prefix after stripping whitespace.
@@ -536,6 +536,14 @@ mod tests {
         )
         .unwrap_err();
         assert!(html_at_ext.contains("HTML page"), "{html_at_ext}");
+        for body in [
+            &b"\xef\xbb\xbf<!DOCTYPE html><html></html>"[..],
+            &b"<!-- comment --><html><body>hi</body></html>"[..],
+            &b"  \n<head><title>x</title></head>"[..],
+        ] {
+            let err = direct_file_name("https://example.com/song.wav", body).unwrap_err();
+            assert!(err.contains("HTML page"), "{body:?}: {err}");
+        }
         let junk = direct_file_name("https://example.com/song", b"not audio").unwrap_err();
         assert!(junk.contains("no recognised audio"), "{junk}");
     }
