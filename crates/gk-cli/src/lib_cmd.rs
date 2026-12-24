@@ -727,7 +727,7 @@ pub fn run(words: &[String]) -> ExitCode {
     let mut args = match parse_args(words) {
         Ok(a) => a,
         Err(msg) => {
-            eprintln!("{msg}");
+            crate::errln!("{msg}");
             return ExitCode::from(2);
         }
     };
@@ -740,14 +740,14 @@ pub fn run(words: &[String]) -> ExitCode {
         return crate::list_inputs_exit();
     }
     if let Err((code, msg)) = crate::lang::preflight_out(&args.out) {
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(code);
     }
     // Refuse a doomed grain log before resolving the source (a YouTube search/download) or
     // rendering the whole mix; the same structural and writability checks as `-e`/`run`.
     if let Some(d) = &args.dump {
         if let Err((code, msg)) = crate::lang::preflight_grain_log(d) {
-            eprintln!("{msg}");
+            crate::errln!("{msg}");
             return ExitCode::from(code);
         }
     }
@@ -756,14 +756,14 @@ pub fn run(words: &[String]) -> ExitCode {
     if let Err(msg) =
         crate::lang::check_script_output_conflicts(None, &args.out, args.dump.as_deref())
     {
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(2);
     }
     let resolved = match crate::source::resolve(&args.source, Path::new(&args.out), args.pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
-                eprintln!("{msg}");
+                crate::errln!("{msg}");
             }
             return ExitCode::from(2);
         }
@@ -771,7 +771,7 @@ pub fn run(words: &[String]) -> ExitCode {
     let (wav_path, mp3_path) = crate::lang::output_paths(Path::new(&args.out));
     for target in [&wav_path, &mp3_path] {
         if crate::lang::same_file(&resolved, target) {
-            eprintln!(
+            crate::errln!(
                 "refusing to overwrite the source {}: OUT {} would write {}; choose a different output name",
                 resolved.display(),
                 args.out,
@@ -782,7 +782,7 @@ pub fn run(words: &[String]) -> ExitCode {
     }
     if let Some(d) = &args.dump {
         if crate::lang::same_file(&resolved, d) {
-            eprintln!(
+            crate::errln!(
                 "refusing to overwrite the source {}: --dump-grains {} is the source; choose another path",
                 resolved.display(),
                 d.display()
@@ -793,12 +793,12 @@ pub fn run(words: &[String]) -> ExitCode {
     let source = match gk_audio::read_source(&resolved) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("cannot read source {}: {}", resolved.display(), e.plain());
+            crate::errln!("cannot read source {}: {}", resolved.display(), e.plain());
             return ExitCode::from(2);
         }
     };
     if source.frames() == 0 {
-        eprintln!(
+        crate::errln!(
             "the source has no audio (0 frames), so there is nothing to mix; nothing written"
         );
         return ExitCode::from(2);
@@ -808,7 +808,7 @@ pub fn run(words: &[String]) -> ExitCode {
     if total_ms == 0 {
         // A 1-frame source has audio, but under half a millisecond it rounds to 0 ms like an empty
         // one; do not pad it into a 1 ms grain with a misleading `source (0 ms)` note.
-        eprintln!(
+        crate::errln!(
             "the source is shorter than 0.5 ms ({} frame{} at {} Hz), so there is nothing to mix; nothing written",
             source.frames(),
             if source.frames() == 1 { "" } else { "s" },
@@ -841,7 +841,7 @@ pub fn run(words: &[String]) -> ExitCode {
         } else {
             '*'
         };
-        eprintln!(
+        crate::errln!(
             "--slice {op}N is shorter than 1 ms, you wrote {} (try --slice {op}4); use a larger slice",
             args.slice_written
         );
@@ -852,7 +852,7 @@ pub fn run(words: &[String]) -> ExitCode {
     // exabytes and aborts the process).
     let grain_len_ms = requested_len_ms.min(total_ms);
     if requested_len_ms > total_ms {
-        eprintln!(
+        crate::errln!(
             "note: --slice {} is longer than the source ({total_ms} ms); it plays to the source's end",
             args.slice_written
         );
@@ -862,7 +862,7 @@ pub fn run(words: &[String]) -> ExitCode {
     // like a slice that rounds to 0 ms.
     let slot_frames = gk_mix::ms_to_frames(grain_len_ms, rate);
     if slot_frames == 0 {
-        eprintln!(
+        crate::errln!(
             "--slice {} is {grain_len_ms} ms, shorter than one frame at {rate} Hz ({} ms); use a larger slice",
             args.slice_written,
             1000.0 / rate as f64
@@ -871,7 +871,7 @@ pub fn run(words: &[String]) -> ExitCode {
     }
     let positions = gk_mix::lib_plan::grain_positions(&beats_ms, total_ms, grain_len_ms);
     if positions.len() < 4usize.max(args.clusters) {
-        eprintln!(
+        crate::errln!(
             "note: degraded run: {} grains on the grid, fewer than max(4, {})",
             positions.len(),
             args.clusters
@@ -897,7 +897,7 @@ pub fn run(words: &[String]) -> ExitCode {
             })
             .collect();
     if let Err(msg) = check_stretch_limits(rate, slot_frames, edits.len(), args.speed, args.tempo) {
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(2);
     }
     let band_layers: Vec<Option<(f64, f64)>> = if args.bands.is_empty() {
@@ -915,14 +915,14 @@ pub fn run(words: &[String]) -> ExitCode {
     ) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("band filter: {e}");
+            crate::errln!("band filter: {e}");
             return ExitCode::from(2);
         }
     };
     let audio = match apply_tempo(audio, args.tempo) {
         Ok(a) => a,
         Err(msg) => {
-            eprintln!("{msg}");
+            crate::errln!("{msg}");
             return ExitCode::from(2);
         }
     };
@@ -950,7 +950,7 @@ pub fn run(words: &[String]) -> ExitCode {
         }
         Err((code, msg)) => {
             if !msg.is_empty() {
-                eprintln!("{msg}");
+                crate::errln!("{msg}");
             }
             ExitCode::from(code)
         }

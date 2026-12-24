@@ -1,5 +1,5 @@
-//! A closed stdout pipe (`gk patterns | head -1`, `gk --list-inputs | true`) must end quietly:
-//! no Rust panic message on stderr and no exit 101.
+//! A closed stdout or stderr pipe (`gk patterns | head -1`, `gk --bogus 2>&1 | true`) must end
+//! quietly: no Rust panic message and no exit 101.
 
 use std::process::{Command, Stdio};
 
@@ -31,6 +31,30 @@ fn closed_stdout_pipe_is_not_a_panic() {
             code,
             Some(101),
             "gk {args:?} exited 101 on a closed stdout pipe: {stderr}"
+        );
+    }
+}
+
+fn run_with_closed_stderr(args: &[&str]) -> Option<i32> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn gk");
+    // Close the read end before the child writes, so its stderr write fails with EPIPE.
+    drop(child.stderr.take().expect("piped stderr"));
+    child.wait().expect("wait for gk").code()
+}
+
+#[test]
+fn closed_stderr_pipe_is_not_a_panic() {
+    for args in [&["--bogus"][..], &["-e", "zz"][..]] {
+        let code = run_with_closed_stderr(args);
+        assert_eq!(
+            code,
+            Some(2),
+            "gk {args:?} did not exit with its ordinary error code on a closed stderr pipe"
         );
     }
 }

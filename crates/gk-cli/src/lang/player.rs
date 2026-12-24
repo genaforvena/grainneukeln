@@ -363,7 +363,7 @@ impl Preview {
         let backend = if play {
             let found = detect(on_path);
             if found.is_none() {
-                eprintln!(
+                crate::errln!(
                     "no player found (ffplay, afplay, paplay, aplay): the renders are exported only"
                 );
             }
@@ -392,17 +392,17 @@ impl Preview {
         if backend == Backend::Native {
             match start_native(wav) {
                 Ok(p) => self.native = Some(p),
-                Err(e) => eprintln!("cannot play {}: {e}", wav.display()),
+                Err(e) => crate::errln!("cannot play {}: {e}", wav.display()),
             }
             return;
         }
         let Some(args) = argv(backend, wav, 0.0) else {
-            eprintln!("{} cannot play {}", backend.program(), wav.display());
+            crate::errln!("{} cannot play {}", backend.program(), wav.display());
             return;
         };
         match spawn(backend.program(), &args) {
             Ok(child) => self.child = child,
-            Err(e) => eprintln!("cannot start {}: {e}", backend.program()),
+            Err(e) => crate::errln!("cannot start {}: {e}", backend.program()),
         }
     }
 

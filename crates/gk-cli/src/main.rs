@@ -153,11 +153,11 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         _ => None,
     };
     if let Some(msg) = removed {
-        eprintln!("{msg}");
+        gk_cli::errln!("{msg}");
         return ExitCode::from(2);
     }
     if first_flag_index(words, &consumed, dash, |w| w == "--tui").is_some() {
-        eprintln!(
+        gk_cli::errln!(
             "the terminal UI was removed (2026-12-16); use gk -e/run/repl scripts, or the browser build (web/)"
         );
         return ExitCode::from(2);
@@ -218,9 +218,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 format!("gk run {} SOURCE OUT.wav", gk_cli::shell_arg(script))
             };
             if photo.is_empty() || photo == "--" {
-                eprintln!("{script} is a gk script: run it with {run_cmd}");
+                gk_cli::errln!("{script} is a gk script: run it with {run_cmd}");
             } else {
-                eprintln!(
+                gk_cli::errln!(
                 "{script} is a gk script: run it with {run_cmd} (here {photo} is not a SOURCE yet; give OUT.wav too)"
             );
             }
@@ -242,7 +242,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     let opts = match parse_options(words) {
         Ok(o) => o,
         Err(msg) => {
-            eprintln!("{msg}");
+            gk_cli::errln!("{msg}");
             return ExitCode::from(2);
         }
     };
@@ -251,7 +251,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     if command_pos.as_deref() != Some("repl")
         && first_flag_index(words, &consumed, dash, |w| w == "--play").is_some()
     {
-        eprintln!("--play only applies to gk repl");
+        gk_cli::errln!("--play only applies to gk repl");
         return ExitCode::from(2);
     }
     // `gk patterns`: print the built-in `pat` names, slot alphabet and options; no source needed.
@@ -274,12 +274,12 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             })
             .and_then(|i| words.get(i).map(String::as_str))
             .unwrap_or("that option");
-            eprintln!("gk patterns takes no options: drop {flag} (write 'gk patterns' alone)");
+            gk_cli::errln!("gk patterns takes no options: drop {flag} (write 'gk patterns' alone)");
             return ExitCode::from(2);
         }
         let pos = positional_words(words);
         if pos.len() > 1 {
-            eprintln!(
+            gk_cli::errln!(
                 "{}",
                 gk_cli::lang::extra_words(
                     "patterns",
@@ -297,7 +297,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         // An empty `--dump-grains` value is refused like in the other forms (`gk lib` does the
         // same at its parser) instead of silently listing over the bad option.
         if opts.dump_grains.as_deref() == Some("") {
-            eprintln!("--dump-grains needs a PATH");
+            gk_cli::errln!("--dump-grains needs a PATH");
             return ExitCode::from(2);
         }
         // `--list-inputs` may be given with or without the command's SOURCE/OUT words, before or
@@ -331,7 +331,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             ),
         };
         if pos.len() > keep {
-            eprintln!("{}", gk_cli::lang::extra_words(after, shape, &pos[keep..]));
+            gk_cli::errln!("{}", gk_cli::lang::extra_words(after, shape, &pos[keep..]));
             return ExitCode::from(2);
         }
         return gk_cli::list_inputs_exit();
@@ -384,7 +384,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                             && looks_like_seconds(&pos[0])));
                 if leading_seconds && pos[0].parse::<f64>().is_err() {
                     if let Err(msg) = parse_seconds(&pos[0]) {
-                        eprintln!("{msg}");
+                        gk_cli::errln!("{msg}");
                         return ExitCode::from(2);
                     }
                 }
@@ -404,11 +404,11 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                     &[]
                 };
                 if extras.is_empty() {
-                    eprintln!(
+                    gk_cli::errln!(
                         "usage: gk --record [SECONDS] -e 'SCRIPT' OUT.wav   (the take becomes SOURCE)"
                     );
                 } else {
-                    eprintln!(
+                    gk_cli::errln!(
                         "{}",
                         gk_cli::lang::extra_words(
                             "OUT",
@@ -433,22 +433,22 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         // recording first would print "Recording", create recordings/ and save a take only to
         // have lang::run reject OUT, --dump-grains or the script itself.
         if out.is_empty() {
-            eprintln!("OUT is empty: give a file or folder name, like out.wav");
+            gk_cli::errln!("OUT is empty: give a file or folder name, like out.wav");
             return ExitCode::from(2);
         }
         if let Err((code, msg)) = gk_cli::lang::preflight_out(&out) {
-            eprintln!("{msg}");
+            gk_cli::errln!("{msg}");
             return ExitCode::from(code);
         }
         if dump_grains.as_deref().is_some_and(str::is_empty) {
-            eprintln!("--dump-grains needs a PATH");
+            gk_cli::errln!("--dump-grains needs a PATH");
             return ExitCode::from(2);
         }
         // A grain log that names a folder or an existing directory (or sits under a file) can
         // only fail after the take; refuse it before opening the mic, like the empty path above.
         if let Some(log) = dump_grains.as_deref() {
             if let Err((code, msg)) = gk_cli::lang::preflight_grain_log(Path::new(log)) {
-                eprintln!("{msg}");
+                gk_cli::errln!("{msg}");
                 return ExitCode::from(code);
             }
         }
@@ -464,7 +464,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                     ("-e".to_string(), arg, text)
                 }
                 Err(msg) => {
-                    eprintln!("{msg}");
+                    gk_cli::errln!("{msg}");
                     return ExitCode::from(2);
                 }
             }
@@ -474,18 +474,18 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             match gk_cli::lang::read_script_text(&format!("script {script}"), fs::read(&script)) {
                 Ok(text) => ("run".to_string(), script.to_string(), text),
                 Err(msg) => {
-                    eprintln!("{msg}");
+                    gk_cli::errln!("{msg}");
                     return ExitCode::from(2);
                 }
             }
         };
         let check_text = check_text.strip_prefix('\u{feff}').unwrap_or(&check_text);
         if let Some(msg) = gk_cli::lang::nul_error(check_text) {
-            eprintln!("{msg}");
+            gk_cli::errln!("{msg}");
             return ExitCode::from(2);
         }
         if gk_eval::script_is_empty(check_text) {
-            eprintln!(
+            gk_cli::errln!(
                 "the script is empty: add a placement (grid, euclid, pat, poly, ...); nothing written"
             );
             return ExitCode::from(2);
@@ -494,7 +494,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
         // `mix ""`, `euclid 0 8`) would record a whole take and then fail; parse it here and refuse
         // before opening the mic.
         if let Some(msg) = gk_eval::placement_error_for_seconds(check_text, Some(secs)) {
-            eprintln!("{msg}");
+            gk_cli::errln!("{msg}");
             return ExitCode::from(2);
         }
         let script_file = if mode == "run" && script != "-" {
@@ -507,7 +507,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             &out,
             dump_grains.as_deref().map(Path::new),
         ) {
-            eprintln!("{msg}");
+            gk_cli::errln!("{msg}");
             return ExitCode::from(2);
         }
         let take = match record_take(secs, Path::new(&out), &opts) {
@@ -527,7 +527,9 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     }
     // `gk SOURCE OUT -e 'SCRIPT'`: the script goes before the source and output.
     if first_flag_index(words, &consumed, dash, |w| w == "-e").is_some() {
-        eprintln!("the script goes before the source and output: gk -e 'SCRIPT' SOURCE OUT.wav");
+        gk_cli::errln!(
+            "the script goes before the source and output: gk -e 'SCRIPT' SOURCE OUT.wav"
+        );
         return ExitCode::from(2);
     }
     // `gk repl SOURCE OUTDIR`: one script per line over one source (the same evaluator).
@@ -551,7 +553,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                     .map(|w| gk_cli::shell_arg(w))
                     .collect::<Vec<_>>()
                     .join(" ");
-                eprintln!(
+                gk_cli::errln!(
                     "gk {script} {rest} is missing -e before the script:\n  \
                      gk -e {} {rest}\n\
                      (or see docs/language.md for every operator)",
@@ -560,7 +562,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             } else if pos.len() > 2 {
                 // `gk src.wav out.wav extra`: the extra word follows OUT, and the first word is a
                 // source path, not a script written without `-e`.
-                eprintln!(
+                gk_cli::errln!(
                     "{}",
                     gk_cli::lang::extra_words(
                         "OUT",
@@ -571,7 +573,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             } else if looks_like_script(src) {
                 // `gk 'grid 2' out.wav`: the first word is a script, so the missing word is SOURCE,
                 // not a script to fill in.
-                eprintln!(
+                gk_cli::errln!(
                     "gk {src} {dest} is missing SOURCE: name the audio file or URL before OUT.wav:\n  \
                      gk -e {} SOURCE {}\n\
                      (or see docs/language.md for every operator)",
@@ -579,7 +581,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                     gk_cli::shell_arg(dest)
                 );
             } else {
-                eprintln!(
+                gk_cli::errln!(
                     "gk {src} {dest} needs a script: a scriptless render was the amc command line, removed 2026-12-16.\n\
                      Write gk -e 'grid 2 | pick random' {} {}, or see docs/language.md for every operator",
                     gk_cli::shell_arg(src),
@@ -589,7 +591,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    eprintln!("{USAGE}");
+    gk_cli::errln!("{USAGE}");
     ExitCode::from(2)
 }
 
@@ -932,11 +934,11 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
     };
     let rec_dir = base.join("recordings");
     if let Err(msg) = gk_cli::lang::preflight_record_dir(&rec_dir) {
-        eprintln!("Record failed: {msg}");
+        gk_cli::errln!("Record failed: {msg}");
         return Err(ExitCode::from(1));
     }
     if let Err(e) = fs::create_dir_all(&rec_dir) {
-        eprintln!("Record failed: {e}");
+        gk_cli::errln!("Record failed: {e}");
         return Err(ExitCode::from(1));
     }
     let stamp = gk_cli::lang::player::stamp(SystemTime::now());
@@ -978,13 +980,13 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
                 gk_audio::plain_io(&e)
             )),
         }
-        eprintln!("{msg}");
+        gk_cli::errln!("{msg}");
         return Err(ExitCode::from((128 + sig).min(255) as u8));
     }
     let m = match m {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("Record failed: {}", e.0);
+            gk_cli::errln!("Record failed: {}", e.0);
             return Err(ExitCode::from(1));
         }
     };
@@ -1013,7 +1015,7 @@ fn main() -> ExitCode {
                     raw.push("gk".to_string());
                     continue;
                 }
-                eprintln!(
+                gk_cli::errln!(
                     "argument {i} is not valid UTF-8: '{}' (gk takes UTF-8 script text, paths and options)",
                     bad.to_string_lossy()
                 );

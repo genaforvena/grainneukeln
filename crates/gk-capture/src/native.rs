@@ -3,6 +3,7 @@
 //! there links libasound. The take writes the default input device's own sample rate and channel count as
 //! 16-bit PCM WAV (`I16`, or `F32` converted), and stops after `seconds` or when `stop` is set.
 
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -29,7 +30,9 @@ pub fn record_wav(path: &Path, seconds: f64, stop: &AtomicBool) -> Result<u64, S
     };
     let writer = hound::WavWriter::create(path, spec).map_err(|e| format!("create wav: {e}"))?;
     let writer = Arc::new(Mutex::new(Some(writer)));
-    let err_fn = |e: cpal::Error| eprintln!("capture stream: {e}");
+    let err_fn = |e: cpal::Error| {
+        let _ = writeln!(std::io::stderr().lock(), "capture stream: {e}");
+    };
     let stream_config: cpal::StreamConfig = config.into();
     let w = writer.clone();
     let stream = match format {

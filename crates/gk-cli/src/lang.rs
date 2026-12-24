@@ -279,7 +279,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             break;
         } else if w == "--dump-grains" || w.starts_with("--dump-grains=") {
             if dump.is_some() {
-                eprintln!("--dump-grains given twice: write one grain log per gk");
+                crate::errln!("--dump-grains given twice: write one grain log per gk");
                 return ExitCode::from(2);
             }
             let inline = w.strip_prefix("--dump-grains=").map(str::to_string);
@@ -290,13 +290,13 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             match path {
                 Some(p) if !p.is_empty() => dump = Some(PathBuf::from(expand_tilde(&p))),
                 _ => {
-                    eprintln!("--dump-grains needs a PATH");
+                    crate::errln!("--dump-grains needs a PATH");
                     return ExitCode::from(2);
                 }
             }
         } else if w == "--seed" || w.starts_with("--seed=") {
             // The README says the script form has no --seed flag: the seed is a `seed N` statement.
-            eprintln!(
+            crate::errln!(
                 "the script form has no --seed flag: write `seed N` in the script, e.g. `gk -e 'seed 7 | grid 2 | pick random' SOURCE OUT.wav`"
             );
             return ExitCode::from(2);
@@ -308,7 +308,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             // An unknown flag is never a file name here (novice PROGRAM #2614 for `--bogus`;
             // `-x` used to be taken as SOURCE and searched on YouTube). `-` stays the stdin script
             // placeholder, and after `--` every word is a positional path.
-            eprintln!("unknown flag {w}\n{usage}");
+            crate::errln!("unknown flag {w}\n{usage}");
             return ExitCode::from(2);
         } else {
             positional.push(w.clone());
@@ -322,21 +322,21 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         if mode == "run" && has_e {
             // `gk run -e 'grid 4 | pat clave' SRC OUT`: run takes a file, not an inline script
             // (novice PROGRAM #2797: the old text told the user to join statements already joined).
-            eprintln!(
+            crate::errln!(
                 "run takes a script file path, not -e: -e already holds a script, so drop run (gk -e 'SCRIPT' SOURCE OUT.wav)"
             );
         } else if mode == "-e" && has_run {
-            eprintln!(
+            crate::errln!(
                 "-e already holds a script; run takes a script file path, so use one or the other (gk -e 'SCRIPT' SOURCE OUT.wav or gk run FILE SOURCE OUT.wav)"
             );
         } else if has_e || has_run {
-            eprintln!(
+            crate::errln!(
                 "one script per gk: write both statements in one script, joined with | or a newline"
             );
         } else if positional.len() > 3 {
             // An unquoted script (`gk -e grid 1 src.wav out.wav`) or an extra output/path word
             // lands here; the bare usage line did not name the extra word or the quoting rule.
-            eprintln!(
+            crate::errln!(
                 "{}",
                 extra_words(
                     "OUT",
@@ -353,19 +353,19 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
                 format!("gk run {}", crate::shell_arg(&positional[0]))
             };
             if let Some(src) = positional.get(1) {
-                eprintln!(
+                crate::errln!(
                     "{command} SOURCE is missing OUT.wav: name the audio output file after SOURCE:\n  \
                      {command} {} out.wav",
                     crate::shell_arg(src)
                 );
             } else {
-                eprintln!(
+                crate::errln!(
                     "{command} is missing SOURCE and OUT.wav: name the audio file or URL and the output file:\n  \
                      {command} SOURCE OUT.wav"
                 );
             }
         } else {
-            eprintln!("{usage}");
+            crate::errln!("{usage}");
         }
         return ExitCode::from(2);
     };
@@ -379,22 +379,22 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     let src = expand_tilde(src);
     let out = expand_tilde(out);
     if src.trim().is_empty() {
-        eprintln!("SOURCE is empty: give an audio file, a URL or search words");
+        crate::errln!("SOURCE is empty: give an audio file, a URL or search words");
         return ExitCode::from(2);
     }
     if out.is_empty() {
-        eprintln!("OUT is empty: give a file or folder name, like out.wav");
+        crate::errln!("OUT is empty: give a file or folder name, like out.wav");
         return ExitCode::from(2);
     }
     if let Err((code, msg)) = preflight_out(&out) {
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(code);
     }
     // A grain-log path that can only fail (folder spelling, directory, file parent, read-only
     // parent) must not cost a script read, a source resolve/download or a full render first.
     if let Some(d) = &dump {
         if let Err((code, msg)) = preflight_grain_log(d) {
-            eprintln!("{msg}");
+            crate::errln!("{msg}");
             return ExitCode::from(code);
         }
     }
@@ -404,7 +404,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         match read_script_text("the script from stdin", read) {
             Ok(t) => t,
             Err(msg) => {
-                eprintln!("{msg}");
+                crate::errln!("{msg}");
                 return ExitCode::from(2);
             }
         }
@@ -414,7 +414,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         match read_script_text(&format!("script {text_arg}"), fs::read(&text_arg)) {
             Ok(t) => t,
             Err(msg) => {
-                eprintln!("{msg}");
+                crate::errln!("{msg}");
                 return ExitCode::from(2);
             }
         }
@@ -423,7 +423,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     // invisible character as part of the first operator (`unknown operator '\u{feff}grid'`).
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
     if let Some(msg) = nul_error(&text) {
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(2);
     }
     // `gk run FILE` reads a script file; a render or grain log must not replace it either. All
@@ -435,7 +435,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         None
     };
     if let Err(msg) = check_script_output_conflicts(script_file, &out, dump.as_deref()) {
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(2);
     }
     // A script that can place nothing (empty, `bogus 3`, `pick random`, `mix ""`, `euclid 0 8`)
@@ -444,7 +444,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         if let Some(d) = &dump {
             msg.push_str(&format!(" (the grain log {} was not written)", d.display()));
         }
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(2);
     }
     // SOURCE may be a local file, a YouTube URL or `artist - track` search text: resolve it beside OUT.
@@ -452,7 +452,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
-                eprintln!("{msg}");
+                crate::errln!("{msg}");
             }
             return ExitCode::from(2);
         }
@@ -462,7 +462,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     let (wav_path, mp3_path) = output_paths(Path::new(&out));
     for target in [&wav_path, &mp3_path] {
         if same_file(&resolved, target) {
-            eprintln!(
+            crate::errln!(
                 "refusing to overwrite the source {}: OUT {out} would write {}; choose a different output name",
                 resolved.display(),
                 target.display()
@@ -472,7 +472,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     }
     if let Some(d) = &dump {
         if same_file(&resolved, d) {
-            eprintln!(
+            crate::errln!(
                 "refusing to overwrite the source {}: --dump-grains {} is the source; choose another path",
                 resolved.display(),
                 d.display()
@@ -483,7 +483,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     let source = match gk_audio::read_source(&resolved) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("cannot read source {}: {}", resolved.display(), e.plain());
+            crate::errln!("cannot read source {}: {}", resolved.display(), e.plain());
             return ExitCode::from(2);
         }
     };
@@ -491,7 +491,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     match run_one(&text, &source, &an, Path::new(&out), dump.as_deref()) {
         Ok(o) => {
             for note in &o.notes {
-                eprintln!("note: {note}");
+                crate::errln!("note: {note}");
             }
             crate::outln!("{}", o.summary);
             ExitCode::SUCCESS
@@ -505,7 +505,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
                 _ => msg,
             };
             if !msg.is_empty() {
-                eprintln!("{msg}");
+                crate::errln!("{msg}");
             }
             ExitCode::from(code)
         }
@@ -541,7 +541,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                 continue;
             }
             if a.starts_with('-') && a != "-" {
-                eprintln!("unknown flag {a}\n{USAGE_REPL}");
+                crate::errln!("unknown flag {a}\n{USAGE_REPL}");
                 return ExitCode::from(2);
             }
         }
@@ -550,7 +550,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     let [src, outdir] = rest.as_slice() else {
         if rest.len() == 1 && script_as_source(rest[0]) {
             let script = rest[0];
-            eprintln!(
+            crate::errln!(
                 "gk repl takes SOURCE OUTDIR, not a script: '{script}' is a script (OUTDIR is missing).\n  \
                  Type scripts one per line after the prompt, or run this one with:\n  \
                  {} SOURCE OUT.wav",
@@ -559,13 +559,13 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         } else if rest.len() == 1 {
             let source = rest[0];
             let play_flag = if play { "--play " } else { "" };
-            eprintln!(
+            crate::errln!(
                 "gk repl SOURCE is missing OUTDIR: name the folder for takes after SOURCE:\n  \
                  gk repl {play_flag}{} out",
                 crate::shell_arg(source)
             );
         } else if rest.len() > 2 {
-            eprintln!(
+            crate::errln!(
                 "{}",
                 extra_words(
                     "OUTDIR",
@@ -575,7 +575,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             );
         } else {
             let command = if play { "gk repl --play" } else { "gk repl" };
-            eprintln!(
+            crate::errln!(
                 "{command} is missing SOURCE and OUTDIR: name the audio file or URL and the folder for takes:\n  \
                  {command} SOURCE OUTDIR"
             );
@@ -585,7 +585,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     let src = expand_tilde(src);
     let outdir = expand_tilde(outdir);
     if script_as_source(&src) {
-        eprintln!(
+        crate::errln!(
             "gk repl takes SOURCE OUTDIR, not a script: '{src}' is a script.\n  \
              Type scripts one per line after the prompt, or run this one with:\n  \
              {} SOURCE {}",
@@ -595,22 +595,22 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         return ExitCode::from(2);
     }
     if src.trim().is_empty() {
-        eprintln!("SOURCE is empty: give an audio file, a URL or search words");
+        crate::errln!("SOURCE is empty: give an audio file, a URL or search words");
         return ExitCode::from(2);
     }
     if outdir.is_empty() {
-        eprintln!("OUTDIR is empty: give a folder name, like out");
+        crate::errln!("OUTDIR is empty: give a folder name, like out");
         return ExitCode::from(2);
     }
     let interactive = std::io::stdin().is_terminal();
     if play && !interactive {
-        eprintln!("--play needs a terminal: piped input is export-only");
+        crate::errln!("--play needs a terminal: piped input is export-only");
         return ExitCode::from(2);
     }
     // Check OUTDIR before resolving SOURCE: a YouTube search or download (and its `downloads/`
     // folder) must not run for a folder that cannot take a take.
     if let Err(msg) = preflight_outdir(&outdir) {
-        eprintln!("{msg}");
+        crate::errln!("{msg}");
         return ExitCode::from(2);
     }
     // SOURCE may be a local file, a URL or search text: resolve it once, beside OUTDIR.
@@ -618,7 +618,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {
-                eprintln!("{msg}");
+                crate::errln!("{msg}");
             }
             return ExitCode::from(2);
         }
@@ -626,7 +626,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     let source = match gk_audio::read_source(&resolved) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("cannot read source {}: {}", resolved.display(), e.plain());
+            crate::errln!("cannot read source {}: {}", resolved.display(), e.plain());
             return ExitCode::from(2);
         }
     };
@@ -634,14 +634,14 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     // Fail at start, not at the first render: a missing OUTDIR would otherwise print a write error per
     // line, and the next free NNN scan below already reads the directory.
     if let Err(e) = fs::create_dir_all(&outdir) {
-        eprintln!("cannot create {outdir}: {}", gk_audio::plain_io(&e));
+        crate::errln!("cannot create {outdir}: {}", gk_audio::plain_io(&e));
         return ExitCode::from(2);
     }
     let outdir = PathBuf::from(&outdir);
     // A newly created folder inherits the ancestor that `preflight_outdir` probed; probe the
     // folder itself too so a restrictive default ACL still fails at start, not per script line.
     if let Err(e) = probe_writable_dir(&outdir) {
-        eprintln!(
+        crate::errln!(
             "cannot write in {}: {}; choose a writable folder",
             outdir.display(),
             gk_audio::plain_io(&e)
@@ -657,14 +657,14 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     let stdin = std::io::stdin();
     loop {
         if interactive {
-            eprint!("gk> ");
+            crate::err!("gk> ");
             let _ = std::io::stderr().flush();
         }
         let raw = match read_repl_line(&mut stdin.lock()) {
             Ok(Some(line)) => line,
             Ok(None) => break,
             Err(e) => {
-                eprintln!("cannot read the script line: {}", gk_audio::plain_io(&e));
+                crate::errln!("cannot read the script line: {}", gk_audio::plain_io(&e));
                 break;
             }
         };
@@ -673,7 +673,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             Err(_) => {
                 // A bad byte in one line drops that line like any other bad statement; the session
                 // keeps reading, the same way `gk -e -` and `gk run -` report invalid UTF-8.
-                eprintln!(
+                crate::errln!(
                     "note: that line is not valid UTF-8; dropped (a script line must be UTF-8 text)"
                 );
                 continue;
@@ -686,7 +686,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         }
         if text.contains('\0') {
             // Like bad UTF-8, a corrupt line is dropped and the session goes on.
-            eprintln!(
+            crate::errln!(
                 "note: that line contains a NUL byte; dropped (a script line must be plain text)"
             );
             continue;
@@ -699,24 +699,24 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             continue;
         }
         if text == ":help" {
-            eprintln!("{REPL_HELP}");
+            crate::errln!("{REPL_HELP}");
             continue;
         }
         if text == ":patterns" {
-            eprint!("{}", patterns_text());
+            crate::err!("{}", patterns_text());
             continue;
         }
         if text.starts_with(':') {
             // A colon line is a REPL command, never a script statement: `:qu` used to be parsed as
             // an unknown operator and then refused as a script that placed no grains.
-            eprintln!("{}", unknown_repl_command(text));
+            crate::errln!("{}", unknown_repl_command(text));
             continue;
         }
         let out = loop {
             let candidate = outdir.join(format!("{next:03}.wav"));
             let mp3 = candidate.with_extension("mp3");
             if same_file(&resolved, &candidate) || same_file(&resolved, &mp3) {
-                eprintln!(
+                crate::errln!(
                     "note: {} is the source; skipping to the next free take",
                     candidate.display()
                 );
@@ -734,7 +734,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         match run_one(text, &source, &an, &out, None) {
             Ok(o) => {
                 for note in &o.notes {
-                    eprintln!("note: {note}");
+                    crate::errln!("note: {note}");
                 }
                 crate::outln!("{}", o.summary);
                 next += 1;
@@ -742,7 +742,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             }
             Err((_, msg)) => {
                 if !msg.is_empty() {
-                    eprintln!("{msg}");
+                    crate::errln!("{msg}");
                 }
             }
         }
@@ -1532,7 +1532,7 @@ pub(crate) fn write_wav_mp3(
         *s = (s.clamp(-1.0, 1.0) * 32768.0).floor() / 32768.0;
     }
     if let Some(note) = gk_audio::loudness::normalize_loudness_with_note(&mut audio.samples) {
-        eprintln!("{note}");
+        crate::errln!("{note}");
     }
     if let Some(dir) = wav.parent().filter(|p| !p.as_os_str().is_empty()) {
         if let Err(e) = fs::create_dir_all(dir) {

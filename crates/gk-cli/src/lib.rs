@@ -28,6 +28,26 @@ macro_rules! outln {
     }};
 }
 
+/// Write to stderr like `eprint!`, but a closed pipe (`gk ... 2>&1 | head -1`) is not a panic:
+/// stderr's write error (BrokenPipe) is dropped instead of aborting with Rust's panic message
+/// and exit 101.
+#[macro_export]
+macro_rules! err {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stderr().lock(), $($arg)*);
+    }};
+}
+
+/// Write a line to stderr like `eprintln!`, but a closed pipe is not a panic; see [`err`].
+#[macro_export]
+macro_rules! errln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), $($arg)*);
+    }};
+}
+
 /// `which_on_path`: the first PATH entry that holds `binary` (the recorder ladder's lookup).
 pub fn which_on_path(binary: &str) -> Option<String> {
     let path = std::env::var_os("PATH")?;
