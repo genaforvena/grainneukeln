@@ -117,6 +117,58 @@ fn a_repl_line_over_the_cap_is_refused() {
 }
 
 #[test]
+fn an_over_cap_mix_line_in_the_repl_is_refused_and_the_session_continues() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = workdir("repl-mix-cap");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/reference/seam2_click_120bpm_22050.wav");
+    let outdir = dir.join("takes");
+    // A mix line under the 16 MiB line cap whose inner script pushes the total past the
+    // statement cap: it must be refused like any other over-cap script, without ending the
+    // session, and the next valid line still writes take 001.
+    let bad = format!(
+        "mix \"{}grid 2\"",
+        "mirror|".repeat(gk_lang::MAX_SCRIPT_STATEMENTS)
+    );
+    let mut child = Command::new(cli)
+        .arg("repl")
+        .arg(&source)
+        .arg(&outdir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the CLI runs");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(format!("{bad}\ngrid 2\n").as_bytes())
+            .expect("write repl lines");
+    }
+    let run = child.wait_with_output().expect("wait");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(0), "stderr: {stderr}");
+    assert!(
+        stderr.contains("more than 100000 statements"),
+        "stderr: {stderr}"
+    );
+    let names: Vec<String> = std::fs::read_dir(&outdir)
+        .expect("read takes")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.iter().any(|n| n == "001.wav"), "takes: {names:?}");
+    assert!(names.iter().any(|n| n == "001.mp3"), "takes: {names:?}");
+    assert!(
+        !names.iter().any(|n| n.starts_with("002")),
+        "takes: {names:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_script_over_the_statement_cap_is_refused_before_source_or_output() {
     let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
     let dir = workdir("statements");
