@@ -925,15 +925,25 @@ fn folder_write_failure(folder: &Path, existing: &Path, e: &std::io::Error) -> S
 
 /// Normalise a REPL OUTDIR before it is checked or created: drop trailing separators and `.`
 /// components (`newdir/`, `newdir/.`, `newdir/./` all name `newdir`). `fs::create_dir_all`
-/// fails with "no such file" on `newdir/.` when `newdir` does not exist yet. A path with no
-/// components left names the current folder (`.`).
+/// fails with "no such file" on `newdir/.` when `newdir` does not exist yet. A trailing `..`
+/// resolves lexically like `output_paths` (`newdir/..` is `.`), so `create_dir_all` does not
+/// create `newdir` as a side effect. A path with no components left names the current folder.
 fn normalize_outdir(outdir: &str) -> PathBuf {
+    let path = Path::new(outdir);
+    let trailing_parent = matches!(path.components().next_back(), Some(Component::ParentDir));
     let mut folder = PathBuf::new();
-    for comp in Path::new(outdir).components() {
-        if matches!(comp, Component::CurDir) {
-            continue;
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir if trailing_parent => {
+                if folder.file_name().is_some() {
+                    folder.pop();
+                } else if !folder.has_root() {
+                    folder.push(comp.as_os_str());
+                }
+            }
+            other => folder.push(other.as_os_str()),
         }
-        folder.push(comp.as_os_str());
     }
     if folder.as_os_str().is_empty() {
         folder.push(".");

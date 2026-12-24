@@ -329,6 +329,34 @@ fn a_missing_outdir_with_a_trailing_slash_or_dot_is_created() {
 }
 
 #[test]
+fn a_repl_outdir_ending_in_dotdot_resolves_without_creating_the_missing_folder() {
+    // `gk repl SRC NEWDIR/..` names the folder above NEWDIR (`.` here), like `gk -e`'s OUT.
+    // `create_dir_all("newdir/..")` used to create `newdir` as a side effect and then write
+    // through `newdir/..`; no `newdir` should be left behind.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-dotdot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let fresh = dir.join("fresh");
+    let outdir = format!("{}/..", fresh.display());
+    let (ok, stderr) = run_repl(cli, &[], &src, Path::new(&outdir), b"grid 2\n:q\n");
+    let rendered = dir.join("001.wav").exists();
+    let fresh_created = fresh.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(
+        rendered,
+        "the first take is written into the folder NEWDIR/.. names: {stderr}"
+    );
+    assert!(
+        !fresh_created,
+        "the missing NEWDIR is not created: {stderr}"
+    );
+}
+
+#[test]
 fn an_outdir_that_is_a_file_says_so_without_the_os_error_suffix() {
     // `gk repl SRC SOME_FILE` printed "File exists (os error 17)" like a raw Rust error; every
     // other write/read error reads plainly (no `(os error N)` suffix).
