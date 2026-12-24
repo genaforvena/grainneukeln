@@ -1568,3 +1568,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   with `Record failed: sub/recordings is a file, not a folder; remove it or choose another folder`,
   exit 1), and a read-only `sub/recordings` refuses with `cannot write in sub/recordings: permission
   denied; choose a writable folder`. Docs corrected; no code change.
+- **PATH lookups require an executable file** (porter probe): `gk repl --play` and
+  `gk --list-inputs` treated any regular file named `ffplay`, `pw-record`, etc. as a usable tool,
+  so a non-executable file on PATH was picked as the player/recorder and failed on every use
+  (`cannot start ffplay: Permission denied`) instead of falling through to the next backend. Both
+  lookups now check the executable bit (Unix) and skip non-executable files; commit 22b408c, test
+  `a_non_executable_file_on_path_is_not_a_player`.
