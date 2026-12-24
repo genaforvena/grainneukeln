@@ -1024,7 +1024,9 @@ libc crate is bindings only), and the LAN addresses come from `/proc/net/fib_tri
 Owner order #705 (12-08): macOS (CoreAudio) and Windows (WASAPI) record natively through cpal, target-gated so Linux
 never builds it (`crates/gk-capture/src/native.rs`, commit d1e9dc6). The native rung is wired: `plan_take` picks it on
 macOS/Windows when no source is named and the backend is not pinned, `--record-backend native` selects it, and
-`record_take` records in-process without an external recorder. Playback native through cpal is not started.
+`record_take` records in-process without an external recorder. `--list-inputs` lists the native rung first
+on macOS/Windows, above the PATH ladder, matching `plan_take` (ordering tested on every OS through
+`backend_report_lines`). Playback native through cpal is not started.
 
 Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
 (3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.

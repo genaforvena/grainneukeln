@@ -200,8 +200,8 @@ pub const BACKENDS: &[Rung] = &[
 ];
 
 /// The native rung (macOS and Windows only): cpal records the default input device. No binary is looked up and no
-/// argv is built; `record_take` runs the take in-process.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+/// argv is built; `record_take` runs the take in-process. Defined on every target so the report ordering can be
+/// tested on Linux; it is only listed where native capture is available.
 pub const NATIVE_RUNG: Rung = Rung {
     name: "native",
     binary: "cpal",
@@ -209,7 +209,6 @@ pub const NATIVE_RUNG: Rung = Rung {
     argv: no_argv,
 };
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn no_argv(_: &str, _: &str, _: Option<&str>, _: u32, _: u32) -> Vec<String> {
     Vec::new()
 }
@@ -1185,6 +1184,31 @@ mod take_tests {
     }
 }
 
+/// Backend lines in the order `plan_take` prefers them: native first on macOS and Windows (it needs no
+/// binary and records the default input), then the PATH ladder. `native_available` is that platform flag;
+/// taking it as a parameter lets the ordering be tested on Linux too.
+fn backend_report_lines(
+    which: fn(&str) -> Option<String>,
+    native_available: bool,
+) -> (Vec<String>, usize) {
+    let mut lines = Vec::new();
+    let mut backends = 0;
+    if native_available {
+        backends += 1;
+        lines.push(format!(
+            "  {:<10} cpal  — {}",
+            NATIVE_RUNG.name, NATIVE_RUNG.why
+        ));
+    }
+    for rung in BACKENDS {
+        if let Some(path) = which(rung.binary) {
+            backends += 1;
+            lines.push(format!("  {:<10} {}  — {}", rung.name, path, rung.why));
+        }
+    }
+    (lines, backends)
+}
+
 /// Python `main.py --list-inputs`, as the text it prints and its exit code. `which` finds binaries, `run` runs
 /// `pactl`, `holders` is `who_holds_capture` (passed in so the report is a pure function of its inputs).
 /// Exit 0 when at least one backend exists, 1 when none does (Python `sys.exit(0 if backends else 1)`).
@@ -1197,23 +1221,11 @@ where
     R: Fn(&str, &[&str]) -> Option<String>,
 {
     let mut lines = vec!["capture backends (best first):".to_string()];
-    let mut backends = 0;
-    for rung in BACKENDS {
-        if let Some(path) = which(rung.binary) {
-            backends += 1;
-            lines.push(format!("  {:<10} {}  — {}", rung.name, path, rung.why));
-        }
-    }
     // The native take needs no binary on PATH, so on macOS and Windows it is always an available backend (the
     // same rung `plan_take` picks first). Without this line the report said "(none …)" on a machine that can record.
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
-        backends += 1;
-        lines.push(format!(
-            "  {:<10} cpal  — {}",
-            NATIVE_RUNG.name, NATIVE_RUNG.why
-        ));
-    }
+    let (rungs, backends) =
+        backend_report_lines(which, cfg!(any(target_os = "macos", target_os = "windows")));
+    lines.extend(rungs);
     if backends == 0 {
         lines.push(
             "  (none — install pipewire-utils, pulseaudio-utils, ffmpeg or alsa-utils)".into(),
@@ -1474,6 +1486,28 @@ mod device_tests {
         assert!(list_devices(no_pactl, fake_run).is_empty());
         assert_eq!(default_device(no_pactl, fake_run), None);
         assert!(list_devices(pactl_here, |_, _| None).is_empty());
+    }
+
+    // `--list-inputs` says "best first" and `plan_take` picks native first on macOS/Windows when no
+    // source or backend is pinned, so native heads that list even when a PATH recorder exists; Linux
+    // never shows it. Runs on every OS by passing the availability flag.
+    #[test]
+    fn backend_report_lines_list_native_first_when_native_capture_is_available() {
+        fn which_pw(name: &str) -> Option<String> {
+            (name == "pw-record").then(|| "/usr/bin/pw-record".to_string())
+        }
+        let (lines, count) = backend_report_lines(which_pw, true);
+        assert_eq!(count, 2);
+        assert_eq!(
+            lines[0],
+            format!("  native     cpal  — {}", NATIVE_RUNG.why)
+        );
+        assert!(lines[1].starts_with("  pw-record  /usr/bin/pw-record  — "));
+        let (lines, count) = backend_report_lines(which_pw, false);
+        assert_eq!(count, 1);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("  pw-record  /usr/bin/pw-record  — "));
+        assert!(!lines.iter().any(|l| l.starts_with("  native")));
     }
 
     // Python `--list-inputs` text, worked out from main.py's print calls for this PATH (pw-record and pactl

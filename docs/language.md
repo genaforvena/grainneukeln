@@ -204,7 +204,9 @@ script), and
 script command; use `--flag=VALUE` when the value starts with `-`.
 `--list-inputs` lists capture backends and sources and exits,
 with or without the command's SOURCE/OUT words, before or after the command word in every rendering
-form (the plain form, `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`); extra words past OUT
+form (the plain form, `gk -e`, `gk run`, `gk repl`, `gk lib` and `gk --record`); backends are listed
+best first, with the native cpal input first on macOS and Windows (the rung `--record` picks by
+default when no source or backend is pinned) before any recorder found on PATH; extra words past OUT
 (or OUTDIR for `gk repl`) are refused with exit 2 (`unexpected extra word after OUT: 'extra' ...`)
 before the listing runs, in the plain form too, and a partial command (a lone SOURCE, or a script
 form with no SOURCE or no OUT) is refused with the command's own missing-argument message

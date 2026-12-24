@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`gk --list-inputs` lists the native input first on macOS and Windows** (porter probe): the list says
+  "capture backends (best first):" and `--record` picks the native cpal rung first there when no source or
+  backend is pinned, but the native line was appended after the PATH ladder (`pw-record`, `parecord`, …),
+  so a machine with a PATH recorder listed it last. The capture report now builds its backend lines in the
+  order `plan_take` prefers, with native first; Linux output is unchanged. Test
+  `backend_report_lines_list_native_first_when_native_capture_is_available`
+  (`crates/gk-capture/src/lib.rs`) checks both orderings on every OS through `backend_report_lines`; the
+  platform-gated `list_inputs_report_lists_the_native_backend_without_a_binary` is unchanged and runs in
+  CI on macOS and Windows. `docs/language.md` and `docs/rust-port.md` updated.
+
 - **A note can no longer echo a whole huge statement or argument:**
   a dropped 1 MiB statement (`bogus aaa...`) printed its full text in one `note:` line (1 MB of
   stderr; `grid aaa...` printed ~2 MB because the bad word was named twice), and a long valid
