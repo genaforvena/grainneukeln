@@ -118,7 +118,11 @@ huge link cannot make gk buffer the whole file in memory. Decoding also expands 
 samples in memory (duration × rate × channels × 4 bytes), so a decoded source is separately capped at
 2^26 = 67,108,864 interleaved f32 samples (256 MiB, `MAX_SOURCE_SAMPLES`): a source that decodes past it
 is refused before its sample vector grows past the cap, with `cannot read source …` naming the sample
-count, channels and the 67,108,864-sample limit (exit 2, nothing written). WAV/W64 ADPCM and G.711
+count, channels and the 67,108,864-sample limit (exit 2, nothing written). A local source file larger
+than 513 MiB on disk (512 MiB of 64-bit samples at the cap plus 1 MiB of header/tag headroom,
+`MAX_SOURCE_BYTES`) is refused from its metadata before the whole-file decoders (`fs::read` for MP3,
+Ogg, FLAC, M4A, AAC, WebM and the WAV repair pass) can buffer it, with `cannot read source …: the
+source file is too large: N bytes exceeds …-byte file limit` (exit 2, nothing written). WAV/W64 ADPCM and G.711
 expansions, and the WAV rebuild path for WAVE_FORMATEXTENSIBLE/64-bit/float layouts, check that decoded
 count before allocating the expanded PCM or copying the data chunk. A cut WAV/AIFF/W64 whose header
 claims more than the file is measured against the data actually present, and M4A edit-list/WebM/Ogg Opus

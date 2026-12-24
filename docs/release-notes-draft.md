@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A huge local source file is refused from its size instead of being buffered whole:** the
+  whole-file decoders (`fs::read` in the WAV repair pass, MP3, Ogg, FLAC, M4A, AAC, WebM) read a
+  source file into memory before `MAX_SOURCE_SAMPLES` could refuse it, so a multi-GiB file (for
+  example a sparse `.mp3`) exhausted memory. `read_source` now checks `fs::metadata` first and
+  refuses a file over `MAX_SOURCE_BYTES` (513 MiB: 512 MiB of 64-bit samples at the sample cap
+  plus 1 MiB header/tag headroom) with `cannot read source …: the source file is too large:
+  N bytes exceeds 537919488-byte file limit …` (exit 2, nothing written). Test
+  `a_source_file_over_the_file_limit_is_refused_before_decoding` in `crates/gk-audio/src/lib.rs`;
+  `README.md`, `docs/language.md` and `docs/rust-port.md` updated.
+
 - **A huge or endless script input is refused instead of exhausting memory:** `gk run FILE` and the
   stdin script forms (`gk run -`, `gk -e -`, `gk --record ...`) read the script with an unbounded
   `fs::read`/`read_to_end`; a 1 GiB sparse file named as the script under a 256 MiB limit failed

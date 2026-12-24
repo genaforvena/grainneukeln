@@ -31,6 +31,21 @@ use symphonia::core::meta::MetadataOptions;
 /// Python reference, which reads unbounded).
 pub const MAX_SOURCE_SAMPLES: usize = 1 << 26;
 
+/// Largest source file on disk accepted before decoding, in bytes: 512 MiB of 64-bit float
+/// samples at [`MAX_SOURCE_SAMPLES`], plus 1 MiB of headroom for headers and tags. The
+/// whole-file decoders (`fs::read` in `read_wav`'s repair pass, MP3, Ogg, FLAC, M4A, AAC, WebM)
+/// would otherwise pull a multi-GiB file into memory before the decoded-sample cap could refuse
+/// it. Mirrors the 512 MiB URL body cap in `gk-youtube`.
+pub const MAX_SOURCE_BYTES: u64 = (MAX_SOURCE_SAMPLES as u64) * 8 + 1024 * 1024;
+
+/// The decode error for a source file that is larger than [`MAX_SOURCE_BYTES`] on disk.
+fn source_file_limit(bytes: u64) -> AudioError {
+    AudioError::Decode(format!(
+        "the source file is too large: {bytes} bytes exceeds the {MAX_SOURCE_BYTES}-byte file limit ({} MiB; a source must decode to at most {MAX_SOURCE_SAMPLES} samples)",
+        MAX_SOURCE_BYTES / (1024 * 1024)
+    ))
+}
+
 /// The decode error for a source whose decoded samples would pass [`MAX_SOURCE_SAMPLES`].
 pub(crate) fn source_sample_limit(samples: usize, channels: usize) -> AudioError {
     AudioError::Decode(format!(
@@ -3497,6 +3512,9 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
                 return Err(AudioError::Decode(
                     "the file is empty (0 bytes), so there is no audio in it".to_string(),
                 ));
+            }
+            if meta.len() > MAX_SOURCE_BYTES {
+                return Err(source_file_limit(meta.len()));
             }
         }
         // A missing source is a missing file whatever its extension, not "unsupported audio".
@@ -8951,6 +8969,28 @@ mod empty_file_tests {
         let text = err.plain();
         assert!(text.contains("empty (0 bytes)"), "got: {text}");
         assert!(!text.contains("enough bytes"), "got: {text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_source_file_over_the_file_limit_is_refused_before_decoding() {
+        let dir = std::env::temp_dir().join(format!("gk-huge-source-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("huge.mp3");
+        let file = std::fs::File::create(&path).unwrap();
+        let too_big = MAX_SOURCE_BYTES + 1;
+        file.set_len(too_big).unwrap();
+        drop(file);
+        let text = read_source(&path)
+            .expect_err("a file over the byte limit is refused")
+            .plain();
+        assert!(
+            text.contains("too large")
+                && text.contains(&too_big.to_string())
+                && text.contains(&MAX_SOURCE_BYTES.to_string())
+                && text.contains("file limit"),
+            "got: {text}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -231,7 +231,9 @@ interleaved f32 samples (256 MiB, `MAX_SOURCE_SAMPLES`): a source that decodes p
 before its sample vector grows past the cap (WAV/W64 ADPCM and G.711 expansions, and the WAV rebuild path
 for WAVE_FORMATEXTENSIBLE/64-bit/float layouts, also check the decoded count before allocating an expanded
 PCM buffer or copying the data chunk), with `cannot read source …` naming the sample count,
-channels and the 67,108,864-sample limit (exit 2, nothing written). A cut WAV/AIFF/W64 whose header
+channels and the 67,108,864-sample limit (exit 2, nothing written). A local source file over 513 MiB on
+disk (512 MiB of 64-bit samples at the cap plus 1 MiB headroom, `MAX_SOURCE_BYTES`) is refused from its
+metadata before any decoder buffers it, with `cannot read source …: the source file is too large: …`. A cut WAV/AIFF/W64 whose header
 claims more than the file is measured against the data actually present, and M4A edit-list/WebM/Ogg
 Opus trims count only the samples returned. This is a deliberate divergence from the Python reference
 (which reads unbounded): a 25-minute mono 44.1 kHz source fits, while the boundary is 12.68 minutes

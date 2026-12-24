@@ -896,6 +896,10 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      checked incrementally before its sample vector grows past the cap (`decode_wav`, AIFF/W64,
      symphonia-based decoders, Ogg link joins, QCELP/QDMC/QDM2), and a source past it is refused with
      a `cannot read source ...` error naming the count, channels and limit (exit 2, nothing written).
+     A local source file over `MAX_SOURCE_BYTES` (513 MiB: 512 MiB of 64-bit samples at the cap plus
+     1 MiB headroom) is refused from `fs::metadata` in `read_source` before a whole-file decoder
+     (`fs::read` in the WAV repair pass, MP3, Ogg, FLAC, M4A, AAC, WebM) can buffer it, naming the
+     file size and limit (laid down 2026-12-24, `a_source_file_over_the_file_limit_is_refused_before_decoding`).
      WAV/W64 ADPCM and G.711 expansions compute the decoded sample count from the data present and
      refuse past the cap before allocating the expanded PCM or sample buffer (the W64 path carries
      that refusal out through `rebuild_w64`); the plain PCM/64-bit/float rebuild branches of
