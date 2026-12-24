@@ -43,12 +43,19 @@ esac
 
 # Sum lstat st_size over every non-directory entry under SCRATCH, as the Python
 # detector's os.walk did. Symlinks to directories count as directories, not files.
-# GNU find's -xtype excludes them; without -xtype find fails and the duty is UNKNOWN.
+# Resolve each symlink target in the shell instead of find -xtype: -xtype fails with
+# ELOOP on a cyclic symlink and turned the whole duty UNKNOWN (loops do get left in
+# scratch by smoke tests; a loop is counted as a link, as os.walk counts it).
 # The sum stays in bytes so the cap comparison is not blurred by the printed 2 decimals.
 used_bytes=0
 if [ -d "$SCRATCH" ]; then
   if ! used_bytes=$(
-    { find "$SCRATCH" ! -type d ! \( -type l -xtype d \) -exec stat -c %s {} +
+    { find "$SCRATCH" ! -type d -exec sh -c '
+        for p; do
+          if [ -L "$p" ] && [ -d "$p" ] 2>/dev/null; then continue; fi
+          stat -c %s "$p" || exit 1
+        done
+      ' _ {} +
       printf 'find_status=%s\n' "$?"
     } | awk '
       /^find_status=/ { st = $0; next }
