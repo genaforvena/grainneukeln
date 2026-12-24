@@ -896,6 +896,13 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      checked incrementally before its sample vector grows past the cap (`decode_wav`, AIFF/W64,
      symphonia-based decoders, Ogg link joins, QCELP/QDMC/QDM2), and a source past it is refused with
      a `cannot read source ...` error naming the count, channels and limit (exit 2, nothing written).
+     A header sample rate above `MAX_SAMPLE_RATE` (768,000 Hz, the highest standard PCM audio rate) is
+     refused in `decode_wav`, `decode_aiff` and after every `read_source`/`read_audio_bytes` decode,
+     naming the rate and the 768 kHz limit: the beat tracker's tempogram window is
+     `8 s * rate / hop` frames, so a 13 MHz WAV hung and a near-u32::MAX rate would OOM. The FFT
+     inner loop also precomputes its stage twiddles once instead of calling `sin_cos` per butterfly
+     (same values, byte-identical output, ~2-3x faster tempo tracking; test
+     `an_absurd_header_sample_rate_is_refused_instead_of_hanging_beat_tracking`, 2026-12-24).
      A local source file over `MAX_SOURCE_BYTES` (513 MiB: 512 MiB of 64-bit samples at the cap plus
      1 MiB headroom) is refused from `fs::metadata` in `read_source` before a whole-file decoder
      (`fs::read` in the WAV repair pass, MP3, Ogg, FLAC, M4A, AAC, WebM) can buffer it, naming the

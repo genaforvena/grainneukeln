@@ -38,6 +38,21 @@ pub const MAX_SOURCE_SAMPLES: usize = 1 << 26;
 /// it. Mirrors the 512 MiB URL body cap in `gk-youtube`.
 pub const MAX_SOURCE_BYTES: u64 = (MAX_SOURCE_SAMPLES as u64) * 8 + 1024 * 1024;
 
+/// Highest sample rate gk accepts: 768 kHz, the highest standard PCM audio rate. The beat
+/// tracker's 8-second tempogram window is `8 s * sr / hop` frames, so an absurd header rate
+/// (a u32 Hz field) made beat tracking take minutes and huge FFT buffers (a 13 MHz WAV hung;
+/// rates near u32::MAX would exhaust memory). Rates above this are refused at decode time.
+pub const MAX_SAMPLE_RATE: u32 = 768_000;
+
+fn check_sample_rate(rate: u32) -> Result<(), AudioError> {
+    if rate > MAX_SAMPLE_RATE {
+        return Err(AudioError::Decode(format!(
+            "the header declares {rate} Hz, above the {MAX_SAMPLE_RATE} Hz (768 kHz) maximum sample rate gk supports"
+        )));
+    }
+    Ok(())
+}
+
 /// The decode error for a source file that is larger than [`MAX_SOURCE_BYTES`] on disk.
 fn source_file_limit(bytes: u64) -> AudioError {
     AudioError::Decode(format!(
@@ -192,6 +207,7 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
             "not a readable WAV: the header declares 0 Hz or 0 channels".to_string(),
         ));
     }
+    check_sample_rate(spec.sample_rate)?;
     let channels = spec.channels as usize;
     let mut samples: Vec<f32> = Vec::new();
     match (spec.sample_format, spec.bits_per_sample) {
@@ -2264,6 +2280,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
             "not a readable AIFF file: the header declares 0 Hz or 0 channels".to_string(),
         ));
     }
+    check_sample_rate(rate)?;
     if !comm_ok {
         return Err(AudioError::Decode(
             "not a readable AIFF file: the SSND audio chunk is missing".to_string(),
@@ -3521,7 +3538,7 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(AudioError::Io(e)),
         Err(_) => {}
     }
-    match ext.as_str() {
+    let audio = match ext.as_str() {
         "wav" => read_wav(path),
         "w64" => read_w64(path),
         "aiff" | "aif" | "aifc" => read_aiff(path),
@@ -3532,7 +3549,9 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
         "aac" => read_aac(path),
         "webm" => read_webm(path),
         other => Err(unsupported_extension(other)),
-    }
+    }?;
+    check_sample_rate(audio.sample_rate)?;
+    Ok(audio)
 }
 
 /// The error for a source extension gk does not decode, naming the accepted extensions (and, for a
@@ -3562,7 +3581,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         ));
     }
     let ext = extension.trim().to_ascii_lowercase();
-    match ext.as_str() {
+    let audio = match ext.as_str() {
         "wav" => {
             let data = &data[skip_id3v2(&data)..];
             decode_wav_body(data)
@@ -3589,7 +3608,9 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
         }
         "webm" => decode_webm_data(data),
         other => Err(unsupported_extension(other)),
-    }
+    }?;
+    check_sample_rate(audio.sample_rate)?;
+    Ok(audio)
 }
 
 /// Decode an mp3 file from disk.
@@ -13717,5 +13738,48 @@ mod source_sample_cap_tests {
         let msg = err.plain();
         assert!(msg.contains(&(cap + 1).to_string()), "{msg}");
         assert!(msg.contains("1 channel"), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod sample_rate_limit_tests {
+    use super::*;
+
+    fn pcm16_wav(rate: u32) -> Vec<u8> {
+        let data = [0u8; 4]; // two mono 16-bit frames
+        let mut v = Vec::with_capacity(44 + data.len());
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        v.extend_from_slice(&1u16.to_le_bytes()); // mono
+        v.extend_from_slice(&rate.to_le_bytes());
+        v.extend_from_slice(&(rate * 2).to_le_bytes());
+        v.extend_from_slice(&2u16.to_le_bytes());
+        v.extend_from_slice(&16u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        v.extend_from_slice(&data);
+        v
+    }
+
+    #[test]
+    fn an_absurd_header_sample_rate_is_refused_instead_of_hanging_beat_tracking() {
+        let err =
+            read_audio_bytes(pcm16_wav(13_000_000), "wav").expect_err("13 MHz WAV must be refused");
+        let msg = err.plain();
+        assert!(msg.contains("13000000 Hz"), "{msg}");
+        assert!(msg.contains(&MAX_SAMPLE_RATE.to_string()), "{msg}");
+        assert!(decode_wav(std::io::Cursor::new(pcm16_wav(4_000_000))).is_err());
+    }
+
+    #[test]
+    fn the_sample_rate_limit_is_inclusive_at_768_khz() {
+        let ok = read_audio_bytes(pcm16_wav(MAX_SAMPLE_RATE), "wav").expect("768 kHz WAV decodes");
+        assert_eq!(ok.sample_rate, MAX_SAMPLE_RATE);
+        let err = read_audio_bytes(pcm16_wav(MAX_SAMPLE_RATE + 1), "wav")
+            .expect_err("768001 Hz is refused");
+        assert!(err.plain().contains("768001 Hz"), "{}", err.plain());
     }
 }

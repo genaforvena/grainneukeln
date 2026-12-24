@@ -127,7 +127,12 @@ huge link cannot make gk buffer the whole file in memory. Decoding also expands 
 samples in memory (duration × rate × channels × 4 bytes), so a decoded source is separately capped at
 2^26 = 67,108,864 interleaved f32 samples (256 MiB, `MAX_SOURCE_SAMPLES`): a source that decodes past it
 is refused before its sample vector grows past the cap, with `cannot read source …` naming the sample
-count, channels and the 67,108,864-sample limit (exit 2, nothing written). A local source file larger
+count, channels and the 67,108,864-sample limit (exit 2, nothing written). A sample rate above
+768,000 Hz (`MAX_SAMPLE_RATE`, the highest standard PCM audio rate) is refused at decode time with
+`cannot read source …: the header declares N Hz, above the 768000 Hz (768 kHz) maximum sample rate gk
+supports` (exit 2, nothing written): the beat tracker's 8-second tempogram window is `8 s * rate / hop`
+frames, so an absurd WAV header rate like 13 MHz hung and a near-u32::MAX rate would exhaust memory.
+A local source file larger
 than 513 MiB on disk (512 MiB of 64-bit samples at the cap plus 1 MiB of header/tag headroom,
 `MAX_SOURCE_BYTES`) is refused from its metadata before the whole-file decoders (`fs::read` for MP3,
 Ogg, FLAC, M4A, AAC, WebM and the WAV repair pass) can buffer it, with `cannot read source …: the

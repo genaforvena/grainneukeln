@@ -47,12 +47,18 @@ fn fft(re: &mut [f64], im: &mut [f64]) {
             im.swap(i, j);
         }
     }
+    let mut twiddle: Vec<(f64, f64)> = vec![(0.0, 0.0); n / 2];
     let mut len = 2;
     while len <= n {
+        let half = len / 2;
         let ang = -2.0 * std::f64::consts::PI / len as f64;
+        // `(sin, cos)` for each k in the stage; precomputed once instead of inside every
+        // butterfly (the same `sin_cos` values in the same arithmetic order).
+        for (k, slot) in twiddle[..half].iter_mut().enumerate() {
+            *slot = (ang * k as f64).sin_cos();
+        }
         for start in (0..n).step_by(len) {
-            for k in 0..len / 2 {
-                let (s, c) = (ang * k as f64).sin_cos();
+            for (k, &(s, c)) in twiddle[..half].iter().enumerate() {
                 let a = start + k;
                 let b = a + len / 2;
                 let tr = re[b] * c - im[b] * s;

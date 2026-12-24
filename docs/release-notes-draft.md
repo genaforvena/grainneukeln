@@ -4,6 +4,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **An absurd WAV header sample rate is refused instead of hanging beat tracking:** a WAV file whose
+  header declared 5.6-13 MHz took over 30 s (and near `u32::MAX` would allocate gigantic FFT buffers),
+  because the beat tracker's 8-second tempogram window is `8 s * rate / hop` frames and `gk-onset`'s
+  FFT recomputed `sin_cos` inside every butterfly. `gk-audio` now refuses a header sample rate above
+  `MAX_SAMPLE_RATE` = 768,000 Hz (the highest standard PCM rate) in `decode_wav`, `decode_aiff` and
+  after `read_source`/`read_audio_bytes` with
+  `the header declares N Hz, above the 768000 Hz (768 kHz) maximum sample rate gk supports`, and the
+  FFT precomputes stage twiddles once (identical values and arithmetic order, so output is
+  byte-identical; measured 13 MHz/4 MHz now exit 2 in ~20 ms, while the 12 s click fixture renders in
+  170 ms vs 301 ms before). Tests `an_absurd_header_sample_rate_is_refused_instead_of_hanging_beat_tracking`
+  and `the_sample_rate_limit_is_inclusive_at_768_khz` (`crates/gk-audio/src/lib.rs`); `README.md`,
+  `docs/language.md` and `docs/rust-port.md` updated.
+
 - **`gk --list-inputs` lists the native input first on macOS and Windows** (porter probe): the list says
   "capture backends (best first):" and `--record` picks the native cpal rung first there when no source or
   backend is pinned, but the native line was appended after the PATH ladder (`pw-record`, `parecord`, …),
