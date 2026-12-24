@@ -100,7 +100,9 @@ a script. `gk -e -` and `gk run - SOURCE OUT` read the script from standard inpu
 A script file, stdin script or REPL line is UTF-8 text and is capped at 16 MiB: `gk run` and
 `gk repl` refuse a larger file, line or device (such as `/dev/zero`) with exit 2, so passing a
 huge media file where the script belongs cannot exhaust memory (for `gk run` before resolving
-SOURCE; for `gk repl` no take is written).
+SOURCE; for `gk repl` no take is written). At most 100 notes are kept for one run; the rest are
+counted in one final `note: N more note(s) not shown: ...` line, so a script of thousands of bad
+statements cannot flood stderr.
 
 SOURCE is a local file when it names an existing path or looks like one (a path prefix such as `./`,
 `/` or `~/`, a trailing slash, or any file extension, not only audio). An existing path is read literally, including a name that begins or ends with a space (`" song.wav"`, `"song.wav "`), never trimmed into a different path; only URL and search text is trimmed. A leading `~/` (or a bare

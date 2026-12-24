@@ -908,7 +908,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      must be a regular file: `gk_audio::read_source` refuses a pipe/FIFO, device or socket before any
      open with `it is not a regular file (a pipe, device, socket or folder); gk reads audio from
      regular files` (test `a_pipe_source_is_refused_instead_of_hanging_when_it_is_reopened`,
-     2026-12-24), instead of hanging on `read_wav`'s second open of a FIFO (2026-12-24). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
+     2026-12-24), instead of hanging on `read_wav`'s second open of a FIFO (2026-12-24). Script notes are
+     bounded too: `gk_lang::parse` keeps at most `MAX_SCRIPT_NOTES` (100) notes and adds one `N more note(s)
+     not shown` summary (a 1 MiB junk script made 32 MB of stderr and 172 MB RSS), `evaluate_with_band` caps the
+     run's own notes the same way, and the `placement_before` / seed-loop scans that were quadratic (a 1 MiB
+     `mirror|` script timed out at 60 s) are linear. A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
      M4A edit-list trims drop the `media_time` prefix during accumulation and WebM/Ogg Opus pre-skip
      and granule/DiscardPadding trimming count only returned samples. Measured context (2026-12-24):
      a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded to 136 MB peak RSS, and the cap leaves a

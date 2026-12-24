@@ -4,6 +4,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A script of many bad or repeated statements can no longer flood notes or run quadratically:**
+  a 1 MiB script of dropped statements (`a|a|...`) printed a `note:` per statement (32 MB of stderr,
+  172 MB RSS, 11 s in a debug build), and a 1 MiB script of valid `mirror|mirror|...` timed out
+  after 60 s because `note_transform_before_placement` rescanned every earlier statement (O(n^2));
+  the seed-note loop had the same rescan. `gk_lang::parse` and `evaluate_with_band` now keep at
+  most `MAX_SCRIPT_NOTES` (100) notes and end with one summary line `N more note(s) not shown: the
+  script has more than 100 notes; fix the first ones or split the script`, while every statement is
+  still numbered and counted as dropped; the placement and seed scans run once. Tests
+  `parse_notes_are_capped_with_a_count_and_every_dropped_statement_counted` and
+  `evaluation_notes_are_capped_and_many_statements_stay_linear` (`crates/gk-lang/src/lib.rs`);
+  `README.md`, `docs/language.md` and `docs/rust-port.md` updated.
+
 - **A huge local source file is refused from its size instead of being buffered whole:** the
   whole-file decoders (`fs::read` in the WAV repair pass, MP3, Ogg, FLAC, M4A, AAC, WebM) read a
   source file into memory before `MAX_SOURCE_SAMPLES` could refuse it, so a multi-GiB file (for

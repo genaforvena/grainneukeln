@@ -784,6 +784,16 @@ pub fn evaluate_with_band(
             total_ms.round() as i64
         ));
     }
+    // Cap the notes the run itself raises, after every index-based edit above is done: a script
+    // of many valid statements that do nothing (`mirror|mirror|...`) would otherwise build one
+    // note per statement (2.4 million notes for 16 MiB) and flood stderr.
+    let suppressed = notes.len().saturating_sub(MAX_SCRIPT_NOTES);
+    if suppressed > 0 {
+        notes.truncate(MAX_SCRIPT_NOTES);
+        notes.push(format!(
+            "{suppressed} more note(s) not shown: the script has more than {MAX_SCRIPT_NOTES} notes; fix the first ones or split the script"
+        ));
+    }
     ((list, notes), mix.band)
 }
 
@@ -814,17 +824,13 @@ struct RunStart {
 /// is already named by the refusal, so only a transform with no earlier placement gets this note.
 fn note_transform_before_placement(
     notes: &mut Vec<String>,
-    script: &Script,
-    i: usize,
+    placement_before: bool,
+    number: usize,
     written: &str,
 ) {
-    let placement_before = script.statements[..i]
-        .iter()
-        .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
     if !placement_before {
         notes.push(format!(
-            "'{written}' (statement {}): no grains placed yet, so it changes nothing; put it after a placement (grid, euclid, pat, poly or mix)",
-            script.statements[i].number
+            "'{written}' (statement {number}): no grains placed yet, so it changes nothing; put it after a placement (grid, euclid, pat, poly or mix)"
         ));
     }
 }
@@ -925,7 +931,14 @@ fn run(
     // The first draw that found no grains (empty list or no source length), for the seed note
     // when this script is a `mix` layer whose inner draw did not use the enclosing seed.
     let mut drawless_draw: Option<String> = None;
+    // Whether a placement operator (`GRID_PLACEMENTS`) appeared before the current statement.
+    // Computed once while walking the statements so notes do not rescan the whole prefix per
+    // statement (a 1 MiB script of `mirror|` repeated was quadratic and took over a minute).
+    let mut placement_before = false;
     for (i, s) in script.statements.iter().enumerate() {
+        if i > 0 && GRID_PLACEMENTS.contains(&script.statements[i - 1].op.as_str()) {
+            placement_before = true;
+        }
         match s.op.as_str() {
             "seed" => {
                 if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
@@ -1033,9 +1046,6 @@ fn run(
                 let unit = if chained { length_ms } else { beat_ms };
                 // A placement before this slice fixed the grains' length: the new setting only
                 // reaches placements after it, so say so (`slice` silently did nothing).
-                let placement_before = script.statements[..i]
-                    .iter()
-                    .any(|t| GRID_PLACEMENTS.contains(&t.op.as_str()));
                 if let Some((mut g, length)) = parse_slice_length(&s.args, unit) {
                     // A grain longer than the source plays to the source's end: clamp it here, so
                     // the note is true and nothing downstream plans a buffer past the source for
@@ -1315,7 +1325,7 @@ fn run(
                 );
                 let placed = !list.is_empty();
                 if !placed {
-                    note_transform_before_placement(notes, script, i, "pick onset");
+                    note_transform_before_placement(notes, placement_before, s.number, "pick onset");
                 }
                 let used = pick_onset(&mut list, onsets, total_ms);
                 if placed {
@@ -1336,7 +1346,7 @@ fn run(
             }
             "pick" if s.args.first().map(String::as_str) == Some("random") => {
                 if list.is_empty() {
-                    note_transform_before_placement(notes, script, i, "pick random");
+                    note_transform_before_placement(notes, placement_before, s.number, "pick random");
                 }
                 // `pick_random` draws only when the list has grains and the source has at least
                 // one whole ms to pick from; otherwise the seed stream is untouched. When it does
@@ -1373,7 +1383,7 @@ fn run(
                         } else {
                             format!("backwards {}", s.args.join(" "))
                         };
-                        note_transform_before_placement(notes, script, i, &written);
+                        note_transform_before_placement(notes, placement_before, s.number, &written);
                     }
                     if !list.is_empty() {
                         drew[i] = true;
@@ -1436,7 +1446,7 @@ fn run(
             },
             "mirror" if s.args.is_empty() => {
                 if list.is_empty() {
-                    note_transform_before_placement(notes, script, i, "mirror");
+                    note_transform_before_placement(notes, placement_before, s.number, "mirror");
                 } else {
                     note_no_window_for_transform(notes, cycle, &list, s.number, "mirror");
                 }
@@ -1444,7 +1454,7 @@ fn run(
             }
             "snap" if s.args.is_empty() => {
                 if list.is_empty() {
-                    note_transform_before_placement(notes, script, i, "snap");
+                    note_transform_before_placement(notes, placement_before, s.number, "snap");
                 } else {
                     note_no_window_for_transform(notes, cycle, &list, s.number, "snap");
                 }
@@ -1458,7 +1468,7 @@ fn run(
                         } else {
                             format!("{} {}", s.op, s.args.join(" "))
                         };
-                        note_transform_before_placement(notes, script, i, &written);
+                        note_transform_before_placement(notes, placement_before, s.number, &written);
                     }
                     for e in list.iter_mut() {
                         e.speed_milli = r;
@@ -1473,7 +1483,7 @@ fn run(
                         } else {
                             format!("gain {}", s.args.join(" "))
                         };
-                        note_transform_before_placement(notes, script, i, &written);
+                        note_transform_before_placement(notes, placement_before, s.number, &written);
                     }
                     for e in list.iter_mut() {
                         e.gain = r;
@@ -1513,10 +1523,19 @@ fn run(
     for (position, _) in pending_slices.drain(..) {
         notes.push(position);
     }
+    let last_dropped = script.dropped.iter().copied().max().unwrap_or(0);
+    let first_operator = script
+        .statements
+        .iter()
+        .position(|t| OPERATORS.contains(&t.op.as_str()));
+    let last_operator = script
+        .statements
+        .iter()
+        .rposition(|t| OPERATORS.contains(&t.op.as_str()));
     for (i, v) in pending_seeds {
         let number = script.statements[i].number;
         let after = &script.statements[i + 1..];
-        let dropped_after = script.dropped.iter().any(|&n| n > number);
+        let dropped_after = last_dropped > number;
         // A later seed (at top level or inside a later mix, before any random draw in that
         // mix) replaces this seed before any operator uses it, so this seed changes nothing.
         // Stop scanning at that replacement: an operator after it cannot use this seed.
@@ -1577,10 +1596,8 @@ fn run(
             }
         }
         if !operator_after {
-            let placed_before = script.statements[..i]
-                .iter()
-                .any(|t| OPERATORS.contains(&t.op.as_str()));
-            let answered = after.iter().any(|t| OPERATORS.contains(&t.op.as_str()));
+            let placed_before = first_operator.is_some_and(|p| p < i);
+            let answered = last_operator.is_some_and(|p| p > i);
             if replaced_before_use && answered {
                 notes.push(format!(
                     "'seed {v}' (statement {}): a later seed replaces it before any operator uses it; remove one",
@@ -2428,10 +2445,51 @@ fn nested_inner_mix(args: &[String]) -> Option<(usize, String)> {
         .map(|(i, (_, text))| (i + 1, display_text(text.trim())))
 }
 
+/// Most notes kept for one script before the rest are counted into one summary note. A script of
+/// many bad statements would otherwise print a note for each (a 1 MiB junk script made 32 MB of
+/// stderr and 170 MB of memory); the limit is far above any ordinary script's few notes.
+pub const MAX_SCRIPT_NOTES: usize = 100;
+
+/// Keeps the first [`MAX_SCRIPT_NOTES`] notes and counts the rest, so a script of many bad
+/// statements does not build one string per statement. The closure only runs while there is room,
+/// so expensive diagnostics (`nearest` over the operator list) are skipped after the cap.
+struct NoteList {
+    kept: Vec<String>,
+    suppressed: usize,
+}
+
+impl NoteList {
+    fn new() -> Self {
+        NoteList {
+            kept: Vec::new(),
+            suppressed: 0,
+        }
+    }
+
+    fn add(&mut self, note: impl FnOnce() -> String) {
+        if self.kept.len() < MAX_SCRIPT_NOTES {
+            self.kept.push(note());
+        } else {
+            self.suppressed += 1;
+        }
+    }
+
+    fn finish(mut self) -> Vec<String> {
+        if self.suppressed > 0 {
+            self.kept.push(format!(
+                "{} more note(s) not shown: the script has more than {MAX_SCRIPT_NOTES} notes; fix the first ones or split the script",
+                self.suppressed
+            ));
+        }
+        self.kept
+    }
+}
+
 /// Parse a whole script. Never fails: a statement that cannot be named is dropped with a note.
 pub fn parse(src: &str) -> Script {
     let src = normalize_newlines(src);
     let mut script = Script::default();
+    let mut notes = NoteList::new();
     let is_file = src.lines().count() > 1;
     script.is_file = is_file;
     for (index, (line, text)) in split_statements(&src).into_iter().enumerate() {
@@ -2449,9 +2507,11 @@ pub fn parse(src: &str) -> Script {
             } else {
                 format!("'{written}' (statement {})", index + 1)
             };
-            script.notes.push(format!(
+            notes.add(|| {
+                format!(
                 "{at}: ';' is not a separator (dropped); separate statements with | or a newline"
-            ));
+            )
+            });
             script.dropped.push(index + 1);
             continue;
         }
@@ -2468,7 +2528,7 @@ pub fn parse(src: &str) -> Script {
                 // `pat list` is the natural guess for "show me the pattern names" (novice LANGUAGE
                 // #2828): answer with the table instead of a slot-character error.
                 if parts.as_slice() == ["list"] {
-                    script.notes.push(format!(
+                    notes.add(|| format!(
                         "{at}: pat list places no grains; the built-in pattern names and slot characters are:\n{}",
                         crate::pattern::pattern_help()
                     ));
@@ -2479,7 +2539,7 @@ pub fn parse(src: &str) -> Script {
                 // `pat` reads like a pattern name, so "did you mean 'tresillo'" would blame the
                 // wrong word (novice PROGRAM #2244: `pat tresillo mute 2`).
                 if parts.is_empty() {
-                    script.notes.push(format!(
+                    notes.add(|| format!(
                         "{at}: pat needs a pattern (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3"
                     ));
                     script.dropped.push(index + 1);
@@ -2516,7 +2576,7 @@ pub fn parse(src: &str) -> Script {
                             None => String::new(),
                         },
                     };
-                    script.notes.push(format!(
+                    notes.add(|| format!(
                         "{at}: bad pat option{reason} (dropped); check the pat options: cyc C, rot N, acc K1,K2,..."
                     ));
                     script.dropped.push(index + 1);
@@ -2528,7 +2588,7 @@ pub fn parse(src: &str) -> Script {
                     .first()
                     .is_some_and(|w| matches!(w.as_str(), "cyc" | "rot" | "acc"))
                 {
-                    script.notes.push(format!(
+                    notes.add(|| format!(
                         "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3; pat options (cyc, rot, acc) need a pattern before them (pat SPEC {})",
                         parts.join(" ")
                     ));
@@ -2558,7 +2618,7 @@ pub fn parse(src: &str) -> Script {
                         None => String::new(),
                     },
                 };
-                script.notes.push(format!(
+                notes.add(|| format!(
                     "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}; `gk patterns` (REPL `:patterns`) lists the built-in names and slot characters"
                 ));
                 script.dropped.push(index + 1);
@@ -2570,7 +2630,7 @@ pub fn parse(src: &str) -> Script {
                 // the outer `mix` text would point at the wrong statement (novice PROGRAM #2630).
                 let written = display_text(text.trim());
                 if let Some((inner_no, inner)) = nested_inner_mix(&parts) {
-                    script.notes.push(format!(
+                    notes.add(|| format!(
                         "'{inner}' (statement {}'s inner mix, inner statement {inner_no}): {problem} (dropped)",
                         index + 1
                     ));
@@ -2582,7 +2642,7 @@ pub fn parse(src: &str) -> Script {
                 } else {
                     format!("'{written}' (statement {})", index + 1)
                 };
-                script.notes.push(format!("{at}: {problem} (dropped)"));
+                notes.add(|| format!("{at}: {problem} (dropped)"));
                 if op == "slice" && slice_extra_split(&parts).is_some() {
                     script.glued_placement = true;
                 }
@@ -2604,7 +2664,7 @@ pub fn parse(src: &str) -> Script {
             } else {
                 format!("'{written}' (statement {})", index + 1)
             };
-            script.notes.push(match cut_hint(&op) {
+            notes.add(|| match cut_hint(&op) {
                 Some(hint) => format!("{at}: unknown operator '{op}' (dropped); {hint}"),
                 None => match nearest(&op) {
                     Some(s) => {
@@ -2616,6 +2676,7 @@ pub fn parse(src: &str) -> Script {
             script.dropped.push(index + 1);
         }
     }
+    script.notes = notes.finish();
     script
 }
 
@@ -8223,5 +8284,46 @@ mod tests {
             assert_eq!(end, 5100, "{name}: covers the source timeline");
         }
         assert_eq!(twice, original);
+    }
+
+    #[test]
+    fn parse_notes_are_capped_with_a_count_and_every_dropped_statement_counted() {
+        let script = parse(&"a|".repeat(MAX_SCRIPT_NOTES + 25));
+        assert_eq!(
+            script.notes.len(),
+            MAX_SCRIPT_NOTES + 1,
+            "{:?}",
+            script.notes
+        );
+        assert!(script.notes[0].contains("unknown operator 'a'"));
+        assert_eq!(
+            script.notes[MAX_SCRIPT_NOTES],
+            "25 more note(s) not shown: the script has more than 100 notes; fix the first ones or split the script"
+        );
+        assert_eq!(script.dropped.len(), MAX_SCRIPT_NOTES + 25);
+        // A script at the cap keeps every note with no summary line.
+        let at_cap = parse(&"a|".repeat(MAX_SCRIPT_NOTES));
+        assert_eq!(at_cap.notes.len(), MAX_SCRIPT_NOTES);
+        assert!(!at_cap.notes.iter().any(|n| n.contains("not shown")));
+    }
+
+    #[test]
+    fn evaluation_notes_are_capped_and_many_statements_stay_linear() {
+        // `mirror` before any placement raises one note per statement; the cap keeps the output
+        // bounded and the running `placement_before` flag keeps this from rescanning the prefix.
+        let script = parse(&"mirror|".repeat(2000));
+        assert_eq!(script.statements.len(), 2000);
+        let (list, notes) = evaluate_with_notes(&script, 500.0, 4000.0, &[]);
+        assert!(list.is_empty());
+        assert_eq!(notes.len(), MAX_SCRIPT_NOTES + 1, "{notes:?}");
+        assert!(notes[0].contains("'mirror' (statement 1): no grains placed yet"));
+        assert_eq!(
+            notes[MAX_SCRIPT_NOTES],
+            "1900 more note(s) not shown: the script has more than 100 notes; fix the first ones or split the script"
+        );
+        // The precomputed flag keeps the old meaning: after a placement the transform is quiet.
+        let (_, quiet) =
+            evaluate_with_notes(&parse("grid 1 | mirror | mirror"), 500.0, 4000.0, &[]);
+        assert!(quiet.is_empty(), "{quiet:?}");
     }
 }
