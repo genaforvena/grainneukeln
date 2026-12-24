@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A direct URL naming `.w64` or `.aifc` keeps its name, and extensionless Wave64 is sniffed; a WMA/ASF body is refused clearly:**
+  the download sniffer's extension list dropped the accepted decoder formats Wave64 and AIFC, so a
+  URL ending `.w64` (or an extensionless URL serving Wave64, whose magic was not sniffed) failed
+  with `the URL returned no recognised audio`, and `.aifc` was saved as `name.aifc.aiff`. Both
+  extensions and the Wave64 `riff`/`wave` GUID sniff are now recognised, while a WMA/ASF body (which
+  gk has no decoder for) is refused with `the URL returned WMA/ASF audio, which gk cannot decode`
+  instead of being saved as `.wma` and failing later. Test `direct_urls_keep_w64_and_aifc_and_refuse_wma`
+  (`crates/gk-youtube`); a localhost `/ref.w64` now saves `downloads/ref.w64` and renders. `README.md`
+  and `docs/language.md` updated.
+
 - **A direct-URL download of raw AAC (ADTS) is saved as `.aac`, not misnamed `.mp3`:**
   the magic-byte sniffer treated any `FF Fx` frame sync as MP3, but ADTS AAC starts with the same
   12-bit sync (`FF F1`/`FF F9`, layer bits `00`) as raw MP3 (`FF FB`/`FF F3`, non-zero layer), so a

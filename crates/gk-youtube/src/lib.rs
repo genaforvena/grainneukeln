@@ -77,9 +77,23 @@ fn is_youtube_host(host: &str) -> bool {
         || host == "www.youtu.be"
 }
 
-/// Extensions the decoder reads by name (`gk-audio` picks the decoder from the extension).
+/// Extensions the decoder reads by name (`gk-audio` picks the decoder from the extension), plus
+/// `.oga` (Ogg audio). Must match the accepted source formats: a URL naming one of them keeps
+/// that name, and one naming an undecodable format such as `.wma` is sniffed/refused instead.
 const DOWNLOAD_EXTS: &[&str] = &[
-    "wav", "mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "webm", "aiff", "aif", "wma",
+    "wav", "w64", "mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "webm", "aiff", "aif", "aifc",
+];
+
+/// Wave64 header GUIDs: the `riff` GUID, then a u64 total size, then the `wave` GUID at byte 24.
+const W64_RIFF_GUID: [u8; 16] = [
+    b'r', b'i', b'f', b'f', 0x2e, 0x91, 0xcf, 0x11, 0xa5, 0xd6, 0x28, 0xdb, 0x04, 0xc1, 0x00, 0x00,
+];
+const W64_WAVE_GUID: [u8; 16] = [
+    b'w', b'a', b'v', b'e', 0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a,
+];
+/// ASF/WMA header GUID (`30 26 B2 75 ...`); gk has no WMA decoder, so a WMA body is refused.
+const ASF_GUID: [u8; 16] = [
+    0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0x00, 0xaa, 0x00, 0x62, 0xce, 0x6c,
 ];
 
 /// Percent-decoding for a URL path (unlike a query value, `+` stays a plus).
@@ -141,6 +155,9 @@ fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
     if looks_like_html(body) {
         return Err("the URL returned an HTML page, not an audio file".to_string());
     }
+    if body.starts_with(&ASF_GUID) {
+        return Err("the URL returned WMA/ASF audio, which gk cannot decode; convert it to .wav, .mp3, .m4a, .flac or .ogg first".to_string());
+    }
     let path = split_url(url).map(|(_, p, _)| p).unwrap_or("");
     let raw = path.rsplit('/').find(|s| !s.is_empty()).unwrap_or("");
     let decoded = decode_path(raw);
@@ -184,6 +201,9 @@ fn direct_file_name(url: &str, body: &[u8]) -> Result<String, String> {
 fn sniff_audio_ext(body: &[u8]) -> Option<&'static str> {
     if body.starts_with(b"RIFF") && body.get(8..12) == Some(b"WAVE") {
         return Some("wav");
+    }
+    if body.starts_with(&W64_RIFF_GUID) && body.get(24..40) == Some(&W64_WAVE_GUID) {
+        return Some("w64");
     }
     if body.starts_with(b"fLaC") {
         return Some("flac");
@@ -554,6 +574,43 @@ mod tests {
         }
         let junk = direct_file_name("https://example.com/song", b"not audio").unwrap_err();
         assert!(junk.contains("no recognised audio"), "{junk}");
+    }
+
+    #[test]
+    fn direct_urls_keep_w64_and_aifc_and_refuse_wma() {
+        // Wave64 magic: `riff` GUID, u64 size, then the `wave` GUID at byte 24.
+        let mut w64 = W64_RIFF_GUID.to_vec();
+        w64.extend_from_slice(&[0u8; 8]);
+        w64.extend_from_slice(&W64_WAVE_GUID);
+        assert_eq!(
+            direct_file_name("https://example.com/song.w64", b"junk").unwrap(),
+            "song.w64"
+        );
+        assert_eq!(
+            direct_file_name("https://example.com/stream", &w64).unwrap(),
+            "stream.w64"
+        );
+        assert_eq!(
+            direct_file_name("https://example.com/song.aifc", b"junk").unwrap(),
+            "song.aifc"
+        );
+        let aifc = b"FORM\x00\x00\x00\x04AIFCCOMM";
+        assert_eq!(
+            direct_file_name("https://example.com/stream", aifc).unwrap(),
+            "stream.aiff"
+        );
+        // WMA/ASF is not a format gk decodes, whatever the URL path says.
+        let mut asf = ASF_GUID.to_vec();
+        asf.extend_from_slice(&[0u8; 16]);
+        for url in [
+            "https://example.com/stream.wma",
+            "https://example.com/stream",
+            "https://example.com/song.mp3",
+        ] {
+            let err = direct_file_name(url, &asf).unwrap_err();
+            assert!(err.contains("WMA/ASF"), "{url}: {err}");
+            assert!(err.contains("cannot decode"), "{url}: {err}");
+        }
     }
 
     #[test]
