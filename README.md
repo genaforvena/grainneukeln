@@ -97,9 +97,10 @@ preview, `:help` lists the commands and `:patterns` lists the built-in pattern n
 also plays each take). A line starting
 with `:` that is not one of these commands is refused with a note naming the commands, not run as
 a script. `gk -e -` and `gk run - SOURCE OUT` read the script from standard input.
-A script file or stdin script is UTF-8 text and is capped at 16 MiB: `gk run` refuses a larger
-file (or a device such as `/dev/zero`) with exit 2 before resolving SOURCE, so passing a huge
-media file where the script belongs cannot exhaust memory.
+A script file, stdin script or REPL line is UTF-8 text and is capped at 16 MiB: `gk run` and
+`gk repl` refuse a larger file, line or device (such as `/dev/zero`) with exit 2, so passing a
+huge media file where the script belongs cannot exhaust memory (for `gk run` before resolving
+SOURCE; for `gk repl` no take is written).
 
 SOURCE is a local file when it names an existing path or looks like one (a path prefix such as `./`,
 `/` or `~/`, a trailing slash, or any file extension, not only audio). An existing path is read literally, including a name that begins or ends with a space (`" song.wav"`, `"song.wav "`), never trimmed into a different path; only URL and search text is trimmed. A leading `~/` (or a bare

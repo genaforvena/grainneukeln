@@ -200,8 +200,18 @@ pub fn script_run_command(word: &str) -> String {
 
 /// Read one REPL line: LF, CRLF and a lone CR all end a line, like the statement splitter does
 /// for script files and stdin. A CRLF leaves the LF as an empty next line, which the REPL skips.
+/// A line past [`MAX_SCRIPT_BYTES`] (e.g. `/dev/zero` with no newline) is refused instead of
+/// buffering without bound.
 fn read_repl_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>> {
     let mut line = Vec::new();
+    let too_large = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "the line is larger than 16 MiB ({MAX_SCRIPT_BYTES} bytes); a script line must be shorter"
+            ),
+        )
+    };
     loop {
         let (n, end) = {
             let buf = reader.fill_buf()?;
@@ -214,10 +224,16 @@ fn read_repl_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>
             }
             match buf.iter().position(|&b| b == b'\n' || b == b'\r') {
                 Some(pos) => {
+                    if line.len().saturating_add(pos) > MAX_SCRIPT_BYTES {
+                        return Err(too_large());
+                    }
                     line.extend_from_slice(&buf[..pos]);
                     (pos + 1, true)
                 }
                 None => {
+                    if line.len().saturating_add(buf.len()) > MAX_SCRIPT_BYTES {
+                        return Err(too_large());
+                    }
                     line.extend_from_slice(buf);
                     (buf.len(), false)
                 }
@@ -702,7 +718,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
             Ok(None) => break,
             Err(e) => {
                 crate::errln!("cannot read the script line: {}", gk_audio::plain_io(&e));
-                break;
+                return ExitCode::from(2);
             }
         };
         let line = match String::from_utf8(raw) {

@@ -1,6 +1,6 @@
-//! A script file or stdin script larger than `MAX_SCRIPT_BYTES` is refused with exit 2 before the
-//! source is resolved or any output is written, instead of buffering an unlimited media file or
-//! `/dev/zero` until memory runs out.
+//! A script file, stdin script or REPL line larger than `MAX_SCRIPT_BYTES` is refused with exit 2
+//! before the source is resolved or any output is written, instead of buffering an unlimited
+//! media file or `/dev/zero` until memory runs out.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -76,6 +76,41 @@ fn a_stdin_script_over_the_cap_is_refused_in_run_and_record() {
         assert!(
             !out.exists() && !dir.join(format!("{tag}.mp3")).exists(),
             "{tag}: nothing written"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_repl_line_over_the_cap_is_refused() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = workdir("repl");
+    let oversized = dir.join("huge.bin");
+    oversized_sparse(&oversized);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/reference/seam2_click_120bpm_22050.wav");
+    let outdir = dir.join("takes");
+    let input = File::open(&oversized).expect("open oversized input");
+
+    let run = Command::new(cli)
+        .arg("repl")
+        .arg(&source)
+        .arg(&outdir)
+        .stdin(Stdio::from(input))
+        .output()
+        .expect("the CLI runs");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains("cannot read the script line")
+            && stderr.contains("the line is larger than 16 MiB"),
+        "stderr: {stderr}"
+    );
+    if outdir.exists() {
+        assert_eq!(
+            std::fs::read_dir(&outdir).expect("read takes").count(),
+            0,
+            "no take written"
         );
     }
     let _ = std::fs::remove_dir_all(&dir);

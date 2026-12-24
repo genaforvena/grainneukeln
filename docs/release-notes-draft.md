@@ -11,9 +11,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   files and stdin are now capped at 16 MiB (`MAX_SCRIPT_BYTES`), refused with exit 2 and
   `cannot read script …: the script is larger than 16 MiB (16777216 bytes); pass audio as SOURCE,
   not as the script` before SOURCE is resolved or any output is written; a regular file already
-  over the cap is refused from metadata without reading a byte. Tests
-  `a_script_file_over_the_cap_is_refused_before_source_or_output` and
-  `a_stdin_script_over_the_cap_is_refused_in_run_and_record`
+  over the cap is refused from metadata without reading a byte. The `gk repl` line reader uses the
+  same 16 MiB cap (`cannot read the script line: the line is larger than 16 MiB …`, exit 2, no take
+  written). Tests
+  `a_script_file_over_the_cap_is_refused_before_source_or_output`,
+  `a_stdin_script_over_the_cap_is_refused_in_run_and_record` and
+  `a_repl_line_over_the_cap_is_refused`
   (`crates/gk-cli/tests/script_size_cap.rs`); `README.md` and `docs/language.md` updated.
 
 - **A SOURCE filename that begins or ends with a space is read under its exact name:** `gk -e
