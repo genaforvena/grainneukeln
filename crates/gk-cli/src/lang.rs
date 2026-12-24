@@ -258,11 +258,13 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     if args.first().map(String::as_str) == Some("--help")
         || args.first().map(String::as_str) == Some("-h")
     {
-        println!("{usage}");
-        println!(
+        crate::outln!("{usage}");
+        crate::outln!(
             "Evaluates a gk script over SOURCE and writes OUT.wav and OUT.mp3 (the script is the whole program)."
         );
-        println!("--dump-grains PATH writes the edit list as `place_ms source_ms reversed` lines.");
+        crate::outln!(
+            "--dump-grains PATH writes the edit list as `place_ms source_ms reversed` lines."
+        );
         return ExitCode::SUCCESS;
     }
     // `--dump-grains PATH` (anywhere after the mode) writes the edit list as `place_ms source_ms reversed`
@@ -491,7 +493,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
             for note in &o.notes {
                 eprintln!("note: {note}");
             }
-            println!("{}", o.summary);
+            crate::outln!("{}", o.summary);
             ExitCode::SUCCESS
         }
         Err((code, msg)) => {
@@ -522,7 +524,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
     if args.first().map(String::as_str) == Some("--help")
         || args.first().map(String::as_str) == Some("-h")
     {
-        println!("{USAGE_REPL}");
+        crate::outln!("{USAGE_REPL}");
         return ExitCode::SUCCESS;
     }
     let mut play = false;
@@ -734,7 +736,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
                 for note in &o.notes {
                     eprintln!("note: {note}");
                 }
-                println!("{}", o.summary);
+                crate::outln!("{}", o.summary);
                 next += 1;
                 preview.play(&o.wav);
             }

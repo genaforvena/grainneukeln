@@ -4,6 +4,12 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **Closing gk's output pipe no longer panics:** `gk patterns | true`, `gk --help | true` and
+  `gk --list-inputs | true` printed Rust's `failed printing to stdout: Broken pipe (os error 32)`
+  and exited 101 because `println!` panics when stdout's reader is gone. All gk stdout now goes
+  through `gk_cli::out!`/`outln!`, which drop the write error; gk exits 0 with no panic text.
+  Test `closed_stdout_pipe_is_not_a_panic` (`crates/gk-cli/tests/broken_pipe.rs`).
+
 - **A pipe/FIFO, device or socket named as SOURCE is refused instead of hanging gk forever:**
   `gk -e 'grid 2' pipe.wav out.wav` with a FIFO at `pipe.wav` blocked indefinitely, even after a
   writer closed: `read_wav` opens the path twice (the chunk-plan pass, then the decode/repair

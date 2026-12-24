@@ -721,7 +721,7 @@ pub fn run(words: &[String]) -> ExitCode {
     // lib --help`, `gk lib --low-memory --help`); `gk lib -- --help` puts `--help` after `--`, where
     // every word is a literal positional path (same rule as `gk -e`, `gk run` and `gk repl`).
     if help_requested(words) {
-        println!("{HELP}");
+        crate::outln!("{HELP}");
         return ExitCode::SUCCESS;
     }
     let mut args = match parse_args(words) {
@@ -945,7 +945,7 @@ pub fn run(words: &[String]) -> ExitCode {
         args.dump.as_deref().zip(log),
     ) {
         Ok((_, summary)) => {
-            println!("{summary}");
+            crate::outln!("{summary}");
             ExitCode::SUCCESS
         }
         Err((code, msg)) => {

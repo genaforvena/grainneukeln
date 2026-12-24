@@ -7,6 +7,27 @@ pub mod source;
 
 use std::process::ExitCode;
 
+/// Write to stdout like `print!`, but a closed pipe (`gk patterns | head -1`) is not a panic:
+/// stdout's write error (BrokenPipe) is dropped instead of aborting with Rust's panic message
+/// and exit 101.
+#[macro_export]
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stdout().lock(), $($arg)*);
+    }};
+}
+
+/// Write a line to stdout like `println!`, but a closed pipe (`gk patterns | head -1`) is not a
+/// panic; see [`out`].
+#[macro_export]
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout().lock(), $($arg)*);
+    }};
+}
+
 /// `which_on_path`: the first PATH entry that holds `binary` (the recorder ladder's lookup).
 pub fn which_on_path(binary: &str) -> Option<String> {
     let path = std::env::var_os("PATH")?;
@@ -93,7 +114,7 @@ pub fn list_inputs_exit() -> ExitCode {
     let (lines, code) =
         gk_capture::list_inputs_report(which_on_path, gk_capture::run_stdout, &holders);
     for line in lines {
-        println!("{line}");
+        crate::outln!("{line}");
     }
     ExitCode::from(code as u8)
 }

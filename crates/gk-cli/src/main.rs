@@ -115,7 +115,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             .map(|(i, _)| i);
         if command_at.is_none_or(|c| h < c) {
             if recording {
-                println!("{USAGE_RECORD}");
+                gk_cli::outln!("{USAGE_RECORD}");
                 return ExitCode::SUCCESS;
             }
             let help = ["--help".to_string()];
@@ -124,15 +124,15 @@ pub fn main_args(raw: &[String]) -> ExitCode {
                 Some("run") => gk_cli::lang::run("run", &help, None),
                 Some("repl") => gk_cli::lang::repl(&help, None),
                 Some("lib") => {
-                    println!("{}", gk_cli::lib_cmd::HELP);
+                    gk_cli::outln!("{}", gk_cli::lib_cmd::HELP);
                     ExitCode::SUCCESS
                 }
                 Some("patterns") => {
-                    println!("{}", gk_cli::lang::USAGE_PATTERNS);
+                    gk_cli::outln!("{}", gk_cli::lang::USAGE_PATTERNS);
                     ExitCode::SUCCESS
                 }
                 _ => {
-                    print!("{HELP}");
+                    gk_cli::out!("{HELP}");
                     ExitCode::SUCCESS
                 }
             };
@@ -189,7 +189,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             .any(|(i, w)| !consumed[i] && matches!(w.as_str(), "-h" | "--help"));
         if help_after {
             if recording {
-                println!("{USAGE_RECORD}");
+                gk_cli::outln!("{USAGE_RECORD}");
                 return ExitCode::SUCCESS;
             }
             let mode = words[start].as_str();
@@ -232,11 +232,11 @@ pub fn main_args(raw: &[String]) -> ExitCode {
     if command_pos.as_deref() == Some("patterns")
         && first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some()
     {
-        println!("{}", gk_cli::lang::USAGE_PATTERNS);
+        gk_cli::outln!("{}", gk_cli::lang::USAGE_PATTERNS);
         return ExitCode::SUCCESS;
     }
     if first_flag_index(words, &consumed, dash, |w| matches!(w, "-h" | "--help")).is_some() {
-        print!("{HELP}");
+        gk_cli::out!("{HELP}");
         return ExitCode::SUCCESS;
     }
     let opts = match parse_options(words) {
@@ -289,7 +289,7 @@ pub fn main_args(raw: &[String]) -> ExitCode {
             );
             return ExitCode::from(2);
         }
-        print!("{}", gk_cli::lang::patterns_text());
+        gk_cli::out!("{}", gk_cli::lang::patterns_text());
         return ExitCode::SUCCESS;
     }
     // `--list-inputs`: backends, capture sources and holders, then exit (0 when a backend exists).
@@ -941,7 +941,7 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
     }
     let stamp = gk_cli::lang::player::stamp(SystemTime::now());
     let path = gk_cli::lang::unique_take_path(&rec_dir, &stamp);
-    println!("● Recording {secs}s… (ctrl-c to abort)");
+    gk_cli::outln!("● Recording {secs}s… (ctrl-c to abort)");
     let (rate, channels) = (44100, 1);
     let plan = gk_capture::plan_take(
         opts.record_backend.as_deref(),
@@ -989,15 +989,15 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
         }
     };
     let holders = gk_capture::who_holds_capture();
-    println!("{}", gk_capture::describe(&m, &holders));
+    gk_cli::outln!("{}", gk_capture::describe(&m, &holders));
     if m.silent || m.too_short {
-        println!(
+        gk_cli::outln!(
             "Refusing to grind it. Kept at {} — pass that path to use it anyway.",
             path.display()
         );
         return Err(ExitCode::from(1));
     }
-    println!("Source ← {}", path.display());
+    gk_cli::outln!("Source ← {}", path.display());
     Ok(path)
 }
 

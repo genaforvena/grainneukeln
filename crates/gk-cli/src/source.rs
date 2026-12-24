@@ -44,7 +44,7 @@ fn resolve_with(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     if gk_youtube::is_url(text) {
-        println!("Downloading {text}…");
+        crate::outln!("Downloading {text}…");
         return download(text, dest_dir);
     }
     // An existing directory is never an audio file or search text: refuse it before the path and search rules.
@@ -56,10 +56,10 @@ fn resolve_with(
     if source_is_path(text) {
         return Ok(PathBuf::from(text));
     }
-    println!("Searching YouTube for “{text}”…");
+    crate::outln!("Searching YouTube for “{text}”…");
     let results = search(text, SEARCH_N)?;
     if results.is_empty() {
-        println!("No results for “{text}”.");
+        crate::outln!("No results for “{text}”.");
         return Err(String::new());
     }
     // The reference: `pick = args.pick - 1 if args.pick and args.pick > 0 else 0`.
@@ -68,7 +68,7 @@ fn resolve_with(
         _ => 0,
     };
     if pick >= results.len() {
-        println!(
+        crate::outln!(
             "--pick {} is out of range (only {} results).",
             pick + 1,
             results.len()
@@ -77,15 +77,15 @@ fn resolve_with(
     }
     for (i, r) in results.iter().enumerate() {
         let marker = if i == pick { "▶" } else { " " };
-        println!("  {marker} {}. {}", i + 1, r.title);
-        println!(
+        crate::outln!("  {marker} {}. {}", i + 1, r.title);
+        crate::outln!(
             "       {} · {}",
             r.channel,
             gk_youtube::format_duration(r.duration)
         );
     }
     let chosen = &results[pick];
-    println!("Loading #{}: {}", pick + 1, chosen.title);
+    crate::outln!("Loading #{}: {}", pick + 1, chosen.title);
     download(&chosen.url, dest_dir)
 }
 
