@@ -305,7 +305,7 @@ pub fn on_path(name: &str) -> bool {
     } else {
         name.to_string()
     };
-    std::env::split_paths(&path).any(|dir| dir.join(&exe).is_file())
+    std::env::split_paths(&path).any(|dir| crate::executable_file(&dir.join(&exe)))
 }
 
 /// Start `program` with `args`, output discarded, and return the child to track.
@@ -540,6 +540,22 @@ mod tests {
     fn native_has_no_command_line() {
         assert_eq!(argv(Backend::Native, Path::new("a.wav"), 0.0), None);
         assert!(!Backend::Native.can_seek());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_non_executable_file_on_path_is_not_a_player() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("gk-player-on-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ffplay");
+        std::fs::write(&file, b"not a player").unwrap();
+        assert!(!crate::executable_file(&file));
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(crate::executable_file(&file));
+        assert!(!crate::executable_file(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

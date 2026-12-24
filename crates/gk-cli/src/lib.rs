@@ -5,6 +5,7 @@ pub mod lang;
 pub mod lib_cmd;
 pub mod source;
 
+use std::path::Path;
 use std::process::ExitCode;
 
 /// Write to stdout like `print!`, but a closed pipe (`gk patterns | head -1`) is not a panic:
@@ -48,12 +49,32 @@ macro_rules! errln {
     }};
 }
 
-/// `which_on_path`: the first PATH entry that holds `binary` (the recorder ladder's lookup).
+/// Whether `path` is a regular file the OS can execute. `is_file` alone accepts a stray
+/// non-executable file on PATH, which was then reported as a backend and failed on use instead of
+/// falling through to the next one.
+pub(crate) fn executable_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .map(|m| m.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// `which_on_path`: the first PATH entry that holds an executable `binary` (the recorder ladder's lookup).
 pub fn which_on_path(binary: &str) -> Option<String> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
         .map(|dir| dir.join(binary))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| executable_file(candidate))
         .map(|p| p.to_string_lossy().into_owned())
 }
 
