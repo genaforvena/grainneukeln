@@ -22,7 +22,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   MP3 measured 136 MB peak RSS, and a 512 MiB compressed URL would need tens of GB. `gk-audio` now
   defines `MAX_SOURCE_SAMPLES = 1 << 26` (67,108,864 interleaved f32 samples, 256 MiB) and checks
   incrementally before growing any decoder's sample vector (`decode_wav`, AIFF/W64, symphonia-based
-  decoders, chained Ogg joins, QCELP/QDMC/QDM2). A source past it is refused with
+  decoders, chained Ogg joins, QCELP/QDMC/QDM2), and WAV/W64 ADPCM and G.711 expansions check the
+  decoded sample count before allocating their expanded PCM (W64 propagates the refusal through
+  `rebuild_w64`). A source past it is refused with
   `cannot read source …: decoded source is too large: <N> interleaved samples in <C> channel(s)
   exceed the 67108864-sample limit (2^26 f32 samples, 256 MiB)` (exit 2, nothing written). A cut
   WAV/AIFF/W64 whose header claims more than the file is measured against the data actually present,
@@ -31,7 +33,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   44.1 kHz source fits while stereo 44.1 kHz hits the boundary at 12.68 minutes (the bot's largest gk
   input, 10-minute stereo 44.1 kHz, is 52,920,000 samples). Tests
   `source_cap_boundary_wav_8000hz_mono_8bit` (exactly 2^26 decodes, +1 refused naming the count/limit/
-  channels) and `cut_wav_with_oversize_data_claim_decodes_the_frames_present` (`crates/gk-audio`);
+  channels), `cut_wav_with_oversize_data_claim_decodes_the_frames_present`,
+  `oversize_adpcm_expansion_is_refused_before_allocating_samples`,
+  `oversize_ms_adpcm_expansion_is_refused_before_allocating_samples`,
+  `oversize_g711_expansion_is_refused_before_allocating_pcm` and
+  `oversize_w64_g711_is_refused_through_rebuild_w64` (`crates/gk-audio`);
   `README.md`, `docs/language.md` and `docs/rust-port.md` updated.
 
 - **The render frame ceiling is 2^26 (about 25 min at 44.1 kHz), not 2^29:**
