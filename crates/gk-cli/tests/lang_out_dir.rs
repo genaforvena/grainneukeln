@@ -93,6 +93,10 @@ fn serve_once(body: Vec<u8>) -> (String, std::thread::JoinHandle<bool>) {
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // Windows' accept inherits the listener's nonblocking mode, so a request
+                    // split across reads would hit WouldBlock, break out with headers still
+                    // unread, and make the close send an RST (CI error 10053 on the client).
+                    let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
                     let mut req = Vec::with_capacity(1024);
                     let mut chunk = [0u8; 1024];

@@ -435,6 +435,9 @@ fn a_repl_url_source_downloads_inside_the_outdir() {
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // Windows' accept inherits the listener's nonblocking mode; force blocking
+                    // so a split request is read to its end, not dropped as WouldBlock.
+                    let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
                     // Read the request headers to their end and close with a FIN only after the
                     // client leaves: closing with unread request bytes sends an RST on Windows
