@@ -786,14 +786,9 @@ pub fn evaluate_with_band(
     }
     // Cap the notes the run itself raises, after every index-based edit above is done: a script
     // of many valid statements that do nothing (`mirror|mirror|...`) would otherwise build one
-    // note per statement (2.4 million notes for 16 MiB) and flood stderr.
-    let suppressed = notes.len().saturating_sub(MAX_SCRIPT_NOTES);
-    if suppressed > 0 {
-        notes.truncate(MAX_SCRIPT_NOTES);
-        notes.push(format!(
-            "{suppressed} more note(s) not shown: the script has more than {MAX_SCRIPT_NOTES} notes; fix the first ones or split the script"
-        ));
-    }
+    // note per statement (2.4 million notes for 16 MiB) and flood stderr. `cap_notes` also folds
+    // in a capped inner-mix summary so the total stays one summary.
+    cap_notes(&mut notes);
     ((list, notes), mix.band)
 }
 
@@ -2289,9 +2284,9 @@ pub struct Script {
     /// A dropped `slice` statement glued a known operator onto a valid slice (`slice /2 grid 2`);
     /// the refusal must not ask for a placement after the note already named the separator.
     pub glued_placement: bool,
-    /// The script had a valid statement past [`MAX_SCRIPT_STATEMENTS`]; parsing stopped there and
-    /// the whole script must be refused (see [`Script::statement_limit_refusal`]) instead of
-    /// running a silently truncated script.
+    /// The script (including the statements of any quoted `mix` script) had a valid statement
+    /// past [`MAX_SCRIPT_STATEMENTS`]; parsing stopped there and the whole script must be refused
+    /// (see [`Script::statement_limit_refusal`]) instead of running a silently truncated script.
     pub too_many_statements: bool,
 }
 
@@ -2301,8 +2296,8 @@ impl Script {
         self.last_dropped = self.last_dropped.max(number);
     }
 
-    /// The refusal for a script with more than [`MAX_SCRIPT_STATEMENTS`] kept statements, with the
-    /// parse notes first, or `None` when the statement count is within the limit.
+    /// The refusal for a script with more than [`MAX_SCRIPT_STATEMENTS`] kept statements
+    /// (counting `mix` inner statements), with the parse notes first, or `None` within the limit.
     pub fn statement_limit_refusal(&self) -> Option<String> {
         if !self.too_many_statements {
             return None;
@@ -2565,10 +2560,56 @@ fn nested_inner_mix(args: &[String]) -> Option<(usize, String)> {
 /// stderr and 170 MB of memory); the limit is far above any ordinary script's few notes.
 pub const MAX_SCRIPT_NOTES: usize = 100;
 
-/// Most statements kept for one script. A 16 MiB script of valid no-op statements
-/// (`mirror|mirror|...`, 2.4 million statements) kept a `Stmt` and its strings per statement and
-/// peaked at 868 MB before the 60 s timeout; 100,000 is far beyond any real script (one render
-/// holds at most 65,536 grains). A script over the cap is refused before evaluation.
+/// The single summary line that stands in for notes past [`MAX_SCRIPT_NOTES`].
+pub fn note_summary(suppressed: usize) -> String {
+    format!(
+        "{suppressed} more note(s) not shown: the script has more than {MAX_SCRIPT_NOTES} notes; fix the first ones or split the script"
+    )
+}
+
+/// How many notes a line from [`note_summary`] says were suppressed, `None` for any other note.
+/// A summary keeps its count when a `mix` layer prefixes it (`statement 2's inner mix: …`), so a
+/// combined list counts those suppressed notes instead of treating the summary as one note.
+fn summary_suppressed(note: &str) -> Option<usize> {
+    let marker = format!(
+        " more note(s) not shown: the script has more than {MAX_SCRIPT_NOTES} notes; fix the first ones or split the script"
+    );
+    let before = note.strip_suffix(&marker)?;
+    let start = before
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |i| i + 1);
+    let digits = &before[start..];
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<usize>().ok()
+}
+
+/// Keep at most [`MAX_SCRIPT_NOTES`] ordinary notes and end with one [`note_summary`] carrying
+/// every suppressed count, folding in summaries already present from capped layers. Parse notes
+/// and evaluation notes meet in one run, so the cap is applied to their combined list: capping
+/// each layer separately showed up to 200 notes and two summary lines for one source.
+pub fn cap_notes(notes: &mut Vec<String>) {
+    let mut kept: Vec<String> = Vec::with_capacity(MAX_SCRIPT_NOTES.min(notes.len()) + 1);
+    let mut suppressed = 0usize;
+    for note in notes.drain(..) {
+        match summary_suppressed(&note) {
+            Some(more) => suppressed = suppressed.saturating_add(more),
+            None if kept.len() < MAX_SCRIPT_NOTES => kept.push(note),
+            None => suppressed = suppressed.saturating_add(1),
+        }
+    }
+    if suppressed > 0 {
+        kept.push(note_summary(suppressed));
+    }
+    *notes = kept;
+}
+
+/// Most statements kept for one script, counting the statements inside quoted `mix` scripts.
+/// A 16 MiB script of valid no-op statements (`mirror|mirror|...`, 2.4 million statements) kept
+/// a `Stmt` and its strings per statement and peaked at 868 MB before the 60 s timeout; 100,000
+/// is far beyond any real script (one render holds at most 65,536 grains). A script over the
+/// cap is refused before evaluation.
 pub const MAX_SCRIPT_STATEMENTS: usize = 100_000;
 
 /// Keeps the first [`MAX_SCRIPT_NOTES`] notes and counts the rest, so a script of many bad
@@ -2597,10 +2638,7 @@ impl NoteList {
 
     fn finish(mut self) -> Vec<String> {
         if self.suppressed > 0 {
-            self.kept.push(format!(
-                "{} more note(s) not shown: the script has more than {MAX_SCRIPT_NOTES} notes; fix the first ones or split the script",
-                self.suppressed
-            ));
+            self.kept.push(note_summary(self.suppressed));
         }
         self.kept
     }
@@ -2611,6 +2649,10 @@ pub fn parse(src: &str) -> Script {
     let src = normalize_newlines(src);
     let mut script = Script::default();
     let mut notes = NoteList::new();
+    // Valid statements kept so far, counting the statements of each quoted `mix` script: a run
+    // keeps at most `MAX_SCRIPT_STATEMENTS` statements in total, so a mix cannot smuggle past the
+    // cap (its inner parse used to be silently truncated at the cap and then run).
+    let mut counted_statements: usize = 0;
     let is_file = src.lines().count() > 1;
     script.is_file = is_file;
     for (index, (line, text)) in statements_lf(&src).enumerate() {
@@ -2770,10 +2812,25 @@ pub fn parse(src: &str) -> Script {
                 script.record_dropped(index + 1);
                 continue;
             }
-            if script.statements.len() >= MAX_SCRIPT_STATEMENTS {
+            let inner_statements = if op == "mix" {
+                match mix_script(&parts) {
+                    // An inner script past the cap was already truncated; refuse the whole script
+                    // instead of running the part that fit (`mix` used to bypass the cap).
+                    Some(sub) if sub.too_many_statements => {
+                        script.too_many_statements = true;
+                        break;
+                    }
+                    Some(sub) => sub.statements.len(),
+                    None => 0,
+                }
+            } else {
+                0
+            };
+            if counted_statements + 1 + inner_statements > MAX_SCRIPT_STATEMENTS {
                 script.too_many_statements = true;
                 break;
             }
+            counted_statements += 1 + inner_statements;
             script.statements.push(Stmt {
                 number: index + 1,
                 line,
@@ -8485,6 +8542,57 @@ mod tests {
         assert!(refused.too_many_statements);
         let msg = refused.statement_limit_refusal().expect("refusal");
         assert!(msg.contains("more than 100000 statements"), "{msg}");
+    }
+
+    #[test]
+    fn a_mix_inner_script_counts_toward_the_statement_cap_and_cannot_bypass_it() {
+        // The inner parse used to be truncated at 100000 statements and run, dropping `grid 2`.
+        let mut inner_over = String::from("mix \"");
+        inner_over.push_str(&"mirror|".repeat(MAX_SCRIPT_STATEMENTS));
+        inner_over.push_str("grid 2\"");
+        let refused = parse(&inner_over);
+        assert!(refused.too_many_statements);
+        let msg = refused.statement_limit_refusal().expect("refusal");
+        assert!(msg.contains("more than 100000 statements"), "{msg}");
+
+        // Outer and inner statements share one cap: 99998 slice fillers + 1 mix + 1 inner
+        // statement is exactly 100000 and runs; one more filler is refused before evaluation.
+        let mut at_cap = "slice 1|".repeat(MAX_SCRIPT_STATEMENTS - 2);
+        at_cap.push_str("mix \"grid 2\"");
+        let ok = parse(&at_cap);
+        assert!(!ok.too_many_statements, "{:?}", ok.notes);
+        assert_eq!(ok.statements.len(), MAX_SCRIPT_STATEMENTS - 1);
+        assert!(!evaluate(&ok, 500.0, 4000.0).is_empty());
+
+        let mut over = "slice 1|".repeat(MAX_SCRIPT_STATEMENTS - 1);
+        over.push_str("mix \"grid 2\"");
+        let refused = parse(&over);
+        assert!(refused.too_many_statements);
+        let msg = refused.statement_limit_refusal().expect("refusal");
+        assert!(msg.contains("more than 100000 statements"), "{msg}");
+    }
+
+    #[test]
+    fn cap_notes_folds_capped_layers_and_prefixed_summaries_into_one_summary() {
+        let mut first: Vec<String> = (0..150).map(|i| format!("parse {i}")).collect();
+        cap_notes(&mut first);
+        assert_eq!(first.len(), MAX_SCRIPT_NOTES + 1);
+        assert_eq!(first[MAX_SCRIPT_NOTES], note_summary(50));
+
+        let mut second: Vec<String> = (0..150).map(|i| format!("run {i}")).collect();
+        cap_notes(&mut second);
+        let mut combined: Vec<String> = first.into_iter().chain(second).collect();
+        cap_notes(&mut combined);
+        assert_eq!(combined.len(), MAX_SCRIPT_NOTES + 1, "{combined:?}");
+        assert!(combined[0].starts_with("parse 0"));
+        assert_eq!(combined[MAX_SCRIPT_NOTES], note_summary(200));
+
+        // A summary that a `mix` layer prefixed still counts its suppressed notes.
+        let mut notes: Vec<String> = (0..MAX_SCRIPT_NOTES).map(|i| format!("keep {i}")).collect();
+        notes.push(format!("statement 2's inner mix: {}", note_summary(50)));
+        cap_notes(&mut notes);
+        assert_eq!(notes.len(), MAX_SCRIPT_NOTES + 1);
+        assert_eq!(notes[MAX_SCRIPT_NOTES], note_summary(50));
     }
 
     #[test]

@@ -11,9 +11,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (100,000) valid statements; the 100,001st valid statement stops parsing and the whole script is
   refused with exit 2 and `the script has more than 100000 statements; split it or use fewer
   statements; nothing written`, before the source is resolved or any output is written (`gk run`),
-  before the mic opens (`gk --record`) and without writing a take (`gk repl`). Measured: the 16 MiB
-  `mirror|` script now exits 2 in 0.12 s at 67 MB peak RSS (debug build) with no output. Tests
-  `script_with_more_than_max_statements_is_flagged_and_refused` (`crates/gk-lang/src/lib.rs`) and
+  before the mic opens (`gk --record`) and without writing a take (`gk repl`). The cap counts the
+  statements of each quoted `mix` script together with the outer statements: an inner script past
+  the cap used to be silently truncated to 100,000 and run (for example dropping a trailing
+  `grid 2`), and is now refused with the whole script. Measured: the 16 MiB `mirror|` script now
+  exits 2 in 0.12 s at 67 MB peak RSS (debug build) with no output. Tests
+  `script_with_more_than_max_statements_is_flagged_and_refused` and
+  `a_mix_inner_script_counts_toward_the_statement_cap_and_cannot_bypass_it`
+  (`crates/gk-lang/src/lib.rs`) and
   `a_script_over_the_statement_cap_is_refused_before_source_or_output`
   (`crates/gk-cli/tests/script_size_cap.rs`); `docs/language.md` and `docs/rust-port.md` updated.
 
@@ -24,13 +29,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   the seed-note loop had the same rescan. `gk_lang::parse` and `evaluate_with_band` now keep at
   most `MAX_SCRIPT_NOTES` (100) notes and end with one summary line `N more note(s) not shown: the
   script has more than 100 notes; fix the first ones or split the script`, while every statement is
-  still numbered and counted as dropped; the placement and seed scans run once. Statements are
+  still numbered and counted as dropped; the placement and seed scans run once. `gk_lang::cap_notes`
+  caps the notes of one source as a whole (parse, evaluation and render notes together, folding
+  inner-mix summaries into one total), so a run no longer prints 202 lines and two summaries when
+  both layers pass 100. Statements are
   streamed as slices of the script text and dropped statements are counted rather than listed,
   so a 16 MiB single-line script of junk statements (`a|` repeated 8M times) finishes in ~41 MB
   peak RSS (exit 2, 5.9 KB of notes) instead of aborting at ~380 MB. Tests
   `parse_notes_are_capped_with_a_count_and_every_dropped_statement_counted`,
+  `cap_notes_folds_capped_layers_and_prefixed_summaries_into_one_summary`,
   `evaluation_notes_are_capped_and_many_statements_stay_linear` and
-  `streaming_statements_match_split_statements` (`crates/gk-lang/src/lib.rs`);
+  `streaming_statements_match_split_statements` (`crates/gk-lang/src/lib.rs`) and
+  `parse_and_run_notes_share_one_cap_for_one_source` (`crates/gk-eval/src/lib.rs`);
   `README.md`, `docs/language.md` and `docs/rust-port.md` updated.
 
 - **A huge local source file is refused from its size instead of being buffered whole:** the

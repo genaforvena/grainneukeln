@@ -255,6 +255,8 @@ pub fn run_script_window(
             (audio, kept_edits.len())
         }
     };
+    // Render notes join the parse and evaluation notes of the same run, so keep the one cap.
+    gk_lang::cap_notes(&mut notes);
     Ok(Outcome {
         audio,
         edits,
@@ -370,11 +372,15 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
             return None;
         }
     }
+    let mut all_notes: Vec<String> = script
+        .notes
+        .iter()
+        .chain(eval_notes.iter())
+        .cloned()
+        .collect();
+    gk_lang::cap_notes(&mut all_notes);
     let mut full = String::new();
-    for note in &script.notes {
-        full.push_str(&format!("note: {note}\n"));
-    }
-    for note in &eval_notes {
+    for note in &all_notes {
         full.push_str(&format!("note: {note}\n"));
     }
     if mute_removed_everything(&script, BEAT_MS, total_ms, &[]) {
@@ -486,6 +492,9 @@ pub fn evaluate(text: &str, source: &Audio, an: &Analysis) -> Result<Evaluated, 
     let ((edits, run_notes), band) =
         gk_lang::evaluate_with_band(&script, beat_ms, total_ms, &onsets);
     notes.extend(run_notes);
+    // Parse notes and run notes meet here for one source: cap the combined list so the run shows
+    // at most MAX_SCRIPT_NOTES notes and one summary, not one capped list per layer.
+    gk_lang::cap_notes(&mut notes);
     Ok(Evaluated {
         edits,
         band,
@@ -1507,6 +1516,43 @@ mod tests {
             glued.contains("glues two statements; separate them with '|'")
                 && !glued.contains("add a placement"),
             "{glued}"
+        );
+    }
+
+    #[test]
+    fn parse_and_run_notes_share_one_cap_for_one_source() {
+        // 150 dropped statements (parse notes) and 150 transforms before a placement (run notes)
+        // used to print 100 + summary twice: 202 note lines. One source keeps 100 notes, one
+        // summary, and the count covers both layers.
+        let filter = format!("{}{}{}", "a|".repeat(150), "mirror|".repeat(150), "grid 2");
+        let src = ramp(2000);
+        let an = Analysis {
+            total_ms: 2000.0,
+            beat_ms: 500.0,
+        };
+        let got = evaluate(&filter, &src, &an).expect("the script places grains");
+        assert_eq!(
+            got.notes.len(),
+            gk_lang::MAX_SCRIPT_NOTES + 1,
+            "{:?}",
+            got.notes
+        );
+        assert_eq!(
+            got.notes[gk_lang::MAX_SCRIPT_NOTES],
+            gk_lang::note_summary(200)
+        );
+
+        // The refusal path folds the same two layers the same way.
+        let no_place = format!("{}{}", "a|".repeat(150), "mirror|".repeat(150));
+        let refused = placement_error_for_seconds(&no_place, None).expect("no placement");
+        let note_lines: Vec<&str> = refused
+            .lines()
+            .filter(|l| l.starts_with("note: "))
+            .collect();
+        assert_eq!(note_lines.len(), gk_lang::MAX_SCRIPT_NOTES + 1, "{refused}");
+        assert_eq!(
+            note_lines[gk_lang::MAX_SCRIPT_NOTES],
+            format!("note: {}", gk_lang::note_summary(200))
         );
     }
 }

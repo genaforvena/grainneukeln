@@ -910,14 +910,17 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      regular files` (test `a_pipe_source_is_refused_instead_of_hanging_when_it_is_reopened`,
      2026-12-24), instead of hanging on `read_wav`'s second open of a FIFO (2026-12-24). Script notes are
      bounded too: `gk_lang::parse` keeps at most `MAX_SCRIPT_NOTES` (100) notes and adds one `N more note(s)
-     not shown` summary (a 1 MiB junk script made 32 MB of stderr and 172 MB RSS), `evaluate_with_band` caps the
-     run's own notes the same way, and the `placement_before` / seed-loop scans that were quadratic (a 1 MiB
+     not shown` summary (a 1 MiB junk script made 32 MB of stderr and 172 MB RSS), `gk_lang::cap_notes` caps the notes of one source as a whole (parse notes, evaluation notes and
+     render notes together fold any layer summaries into one `N more note(s) not shown` line; capping
+     each layer separately showed 202 lines and two summaries for one source), and the `placement_before` / seed-loop scans that were quadratic (a 1 MiB
      `mirror|` script timed out at 60 s) are linear. `parse` streams statements as slices of the input
      (`statements_lf`; `split_statements` and `gk_eval::script_is_empty` keep their signatures) and
      `Script` counts dropped statements instead of keeping a `Vec<usize>`, so a 16 MiB single-line junk
      script (`a|` repeated 8M times) finishes in ~41 MB peak RSS instead of aborting at ~380 MB
      (`streaming_statements_match_split_statements`, 2026-12-24). At most `MAX_SCRIPT_STATEMENTS`
-     (100,000) valid statements are kept: a 16 MiB script of valid `mirror|` statements (2.4 million)
+     (100,000) valid statements are kept in total, counting the statements of each quoted `mix`
+     script with the outer statements (an inner mix past the cap or pushing the total over it is
+     refused, never truncated and run): a 16 MiB script of valid `mirror|` statements (2.4 million)
      used to reach 868 MB and time out at 60 s; the 100,001st valid statement stops parsing and the
      whole script is refused with exit 2 (`the script has more than 100000 statements; split it or
      use fewer statements; nothing written`) before the source is resolved or any output written
