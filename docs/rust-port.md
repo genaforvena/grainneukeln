@@ -898,7 +898,9 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      a `cannot read source ...` error naming the count, channels and limit (exit 2, nothing written).
      WAV/W64 ADPCM and G.711 expansions compute the decoded sample count from the data present and
      refuse past the cap before allocating the expanded PCM or sample buffer (the W64 path carries
-     that refusal out through `rebuild_w64`). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
+     that refusal out through `rebuild_w64`); the plain PCM/64-bit/float rebuild branches of
+     `rebuild_wav` check the decoded count before copying the data chunk (test
+     `oversize_plain_pcm_is_refused_by_rebuild_before_copying_the_data_chunk`, 2026-12-24). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
      M4A edit-list trims drop the `media_time` prefix during accumulation and WebM/Ogg Opus pre-skip
      and granule/DiscardPadding trimming count only returned samples. Measured context (2026-12-24):
      a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded to 136 MB peak RSS, and the cap leaves a
@@ -952,7 +954,12 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    `LOGIN_REQUIRED: Sign in to confirm you're not a bot` on both clients (`XqZsoesa55w` was UNPLAYABLE on
    ANDROID_VR and LOGIN_REQUIRED on IOS). A 12-23 20:10Z repeat of the same 10-video sample
    (`spread2.py`: ANDROID_VR + IOS) refused 9 of 10 identically; only `dQw4w9WgXcQ` returned
-   plain-url audio (ANDROID_VR 4, IOS 5). No code regression: the current clients still work where
+   plain-url audio (ANDROID_VR 4, IOS 5). A 12-24 02:25Z live re-test (release gk 1739b22):
+   `jNQXAC9IVRw` and `aqz-KE-bpKQ` still exit 2 in 4 s each with LOGIN_REQUIRED on ANDROID, IOS and
+   ANDROID_VR. Next experiment: re-test the same URLs after this host's egress changes (the refusal
+   tracks the host IP, not gk); the only other pure-Rust path is a BotGuard PO token, which the
+   12-08 owner ruling keeps out of scope, so no code change is scheduled until the owner revisits it.
+   No code regression: the current clients still work where
    YouTube returns streamingData (dQw4w9WgXcQ); practically YouTube now refuses almost every video from
    this host with a bot check, so the 12-22 working `jNQXAC9IVRw` is a host/client-side refusal, not a gk
    bug; the PO token stays out of scope per the 12-08 ruling.

@@ -3057,6 +3057,10 @@ fn rebuild_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>, AudioError> {
                 if data.is_empty() && !raw_data_empty {
                     return None;
                 }
+                if let Err(e) = ensure_source_room(0, data.len() / 4, channels) {
+                    limit_error = Some(e);
+                    return None;
+                }
                 let mut out = Vec::with_capacity(data.len());
                 for sample in data.chunks_exact(4) {
                     let v = f32::from_le_bytes(sample.try_into().ok()?);
@@ -3078,6 +3082,10 @@ fn rebuild_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>, AudioError> {
                     if data.is_empty() && !raw_data_empty {
                         return None;
                     }
+                    if let Err(e) = ensure_source_room(0, data.len() / 8, channels) {
+                        limit_error = Some(e);
+                        return None;
+                    }
                     let scale = 1.0 / 9_223_372_036_854_775_808.0;
                     let mut out = Vec::with_capacity(data.len() / 2);
                     for sample in data.chunks_exact(8) {
@@ -3092,6 +3100,10 @@ fn rebuild_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>, AudioError> {
                     if data.is_empty() && !raw_data_empty {
                         return None;
                     }
+                    if let Err(e) = ensure_source_room(0, data.len() / (container / 8), channels) {
+                        limit_error = Some(e);
+                        return None;
+                    }
                     (1u16, container, data.to_vec())
                 }
             }
@@ -3104,6 +3116,10 @@ fn rebuild_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>, AudioError> {
             let block = channels.checked_mul(effective_bits / 8)?;
             let data = &data[..data.len() - data.len() % block];
             if data.is_empty() && !raw_data_empty {
+                return None;
+            }
+            if let Err(e) = ensure_source_room(0, data.len() / (effective_bits / 8), channels) {
+                limit_error = Some(e);
                 return None;
             }
             let data: Vec<u8> = if effective_bits == 32 {
@@ -13527,6 +13543,44 @@ mod source_sample_cap_tests {
         let msg = err.plain();
         assert!(msg.contains(&total.to_string()), "{msg}");
         assert!(msg.contains("1 channel"), "{msg}");
+    }
+
+    #[test]
+    fn oversize_plain_pcm_is_refused_by_rebuild_before_copying_the_data_chunk() {
+        // WAVE_FORMAT_EXTENSIBLE with valid bits 8 in a 16-bit container forces the rebuild
+        // path; the decoded count (one interleaved sample per data byte) is cap + 1, so
+        // rebuild_wav must refuse before copying the data chunk into its own buffer.
+        let cap = MAX_SOURCE_SAMPLES;
+        let data_len = cap + 1;
+        let mut out = Vec::with_capacity(68 + data_len);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&((60 + data_len) as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&0xFFFEu16.to_le_bytes()); // WAVE_FORMAT_EXTENSIBLE
+        out.extend_from_slice(&1u16.to_le_bytes()); // mono
+        out.extend_from_slice(&8000u32.to_le_bytes());
+        out.extend_from_slice(&8000u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // block align
+        out.extend_from_slice(&16u16.to_le_bytes()); // container bits
+        out.extend_from_slice(&22u16.to_le_bytes()); // cbSize
+        out.extend_from_slice(&8u16.to_le_bytes()); // valid bits per sample = 8
+        out.extend_from_slice(&4u32.to_le_bytes()); // channel mask
+        out.extend_from_slice(&[
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38,
+            0x9b, 0x71,
+        ]);
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(data_len as u32).to_le_bytes());
+        out.resize(68 + data_len, 0x80);
+        let err = rebuild_wav(&out).expect_err("plain PCM past the cap is refused");
+        let msg = err.plain();
+        assert!(msg.contains(&data_len.to_string()), "{msg}");
+        assert!(msg.contains(&cap.to_string()), "{msg}");
+        assert!(msg.contains("1 channel"), "{msg}");
+        let err = read_audio_bytes(out, "wav").expect_err("the whole read is refused too");
+        assert!(err.plain().contains(&data_len.to_string()));
     }
 
     #[test]

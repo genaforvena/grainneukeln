@@ -37,7 +37,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `oversize_adpcm_expansion_is_refused_before_allocating_samples`,
   `oversize_ms_adpcm_expansion_is_refused_before_allocating_samples`,
   `oversize_g711_expansion_is_refused_before_allocating_pcm` and
-  `oversize_w64_g711_is_refused_through_rebuild_w64` (`crates/gk-audio`);
+  `oversize_w64_g711_is_refused_through_rebuild_w64` (`crates/gk-audio`); the plain PCM/64-bit/float
+  rebuild path of `rebuild_wav` (WAVE_FORMATEXTENSIBLE valid bits, 64-bit PCM/float) checks the
+  decoded count before copying the data chunk (test
+  `oversize_plain_pcm_is_refused_by_rebuild_before_copying_the_data_chunk`);
   `README.md`, `docs/language.md` and `docs/rust-port.md` updated.
 
 - **The render frame ceiling is 2^26 (about 25 min at 44.1 kHz), not 2^29:**

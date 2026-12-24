@@ -227,8 +227,9 @@ stream that reaches 512 MiB) is refused with `response is too large` instead of 
 memory and nothing is saved. Decoding also expands compressed audio to f32 samples in memory
 (duration × rate × channels × 4 bytes), so a decoded source is separately capped at 2^26 = 67,108,864
 interleaved f32 samples (256 MiB, `MAX_SOURCE_SAMPLES`): a source that decodes past it is refused
-before its sample vector grows past the cap (WAV/W64 ADPCM and G.711 expansions also check the decoded
-count before allocating their PCM buffer), with `cannot read source …` naming the sample count,
+before its sample vector grows past the cap (WAV/W64 ADPCM and G.711 expansions, and the WAV rebuild path
+for WAVE_FORMATEXTENSIBLE/64-bit/float layouts, also check the decoded count before allocating an expanded
+PCM buffer or copying the data chunk), with `cannot read source …` naming the sample count,
 channels and the 67,108,864-sample limit (exit 2, nothing written). A cut WAV/AIFF/W64 whose header
 claims more than the file is measured against the data actually present, and M4A edit-list/WebM/Ogg
 Opus trims count only the samples returned. This is a deliberate divergence from the Python reference
