@@ -569,6 +569,47 @@ fn a_detached_suffix_with_missing_source_or_out_still_names_the_attached_form() 
 }
 
 #[test]
+fn a_detached_suffix_after_source_does_not_become_out() {
+    let base = temp_base("detached-out-slot");
+    let src = base.join("src.wav");
+    write_silent_wav(&src, 22050);
+    for (tag, args, bare, want) in [
+        (
+            "slice ms",
+            vec!["--slice", "250", "ms"],
+            "ms",
+            "write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)",
+        ),
+        (
+            "env percent",
+            vec!["--env", "8", "%"],
+            "%",
+            "write the '%' suffix attached: --env 8% (not --env 8 %)",
+        ),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+            .arg("lib")
+            .arg(&src)
+            .args(&args)
+            .current_dir(&base)
+            .output()
+            .expect("the CLI runs");
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
+        assert!(
+            !base.join(format!("{bare}.wav")).exists(),
+            "{tag}: no output named after the bare suffix"
+        );
+        assert!(
+            !base.join(format!("{bare}.mp3")).exists(),
+            "{tag}: no mp3 named after the bare suffix"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn lib_pick_rejects_fractional_non_finite_and_empty_words_with_the_reason() {
     let base = temp_base("pick-words");
     for (tag, extra, want) in [

@@ -465,10 +465,11 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         }
         i += 1;
     }
-    if let Some((bare, hint)) = detached_hint {
-        if positional.len() > 2 || positional.first().is_some_and(|w| w == bare) {
-            return Err(hint);
-        }
+    // The bare suffix word is always pushed into `positional`, in any slot: a flag before
+    // SOURCE/OUT, after SOURCE (bare lands in OUT), or with SOURCE/OUT missing. It can never be
+    // a real positional here, so name the attached form regardless of where it ended up.
+    if let Some((_bare, hint)) = detached_hint {
+        return Err(hint);
     }
     let (source, out) = match positional.as_slice() {
         [source, out] => (source.clone(), out.clone()),
