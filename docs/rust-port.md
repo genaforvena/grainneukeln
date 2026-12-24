@@ -912,7 +912,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      bounded too: `gk_lang::parse` keeps at most `MAX_SCRIPT_NOTES` (100) notes and adds one `N more note(s)
      not shown` summary (a 1 MiB junk script made 32 MB of stderr and 172 MB RSS), `evaluate_with_band` caps the
      run's own notes the same way, and the `placement_before` / seed-loop scans that were quadratic (a 1 MiB
-     `mirror|` script timed out at 60 s) are linear. A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
+     `mirror|` script timed out at 60 s) are linear. `parse` streams statements as slices of the input
+     (`statements_lf`; `split_statements` and `gk_eval::script_is_empty` keep their signatures) and
+     `Script` counts dropped statements instead of keeping a `Vec<usize>`, so a 16 MiB single-line junk
+     script (`a|` repeated 8M times) finishes in ~41 MB peak RSS instead of aborting at ~380 MB
+     (`streaming_statements_match_split_statements`, 2026-12-24). A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
      M4A edit-list trims drop the `media_time` prefix during accumulation and WebM/Ogg Opus pre-skip
      and granule/DiscardPadding trimming count only returned samples. Measured context (2026-12-24):
      a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded to 136 MB peak RSS, and the cap leaves a

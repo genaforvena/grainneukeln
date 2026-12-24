@@ -1523,7 +1523,7 @@ fn run(
     for (position, _) in pending_slices.drain(..) {
         notes.push(position);
     }
-    let last_dropped = script.dropped.iter().copied().max().unwrap_or(0);
+    let last_dropped = script.last_dropped;
     let first_operator = script
         .statements
         .iter()
@@ -2280,12 +2280,22 @@ pub struct Script {
     pub notes: Vec<String>,
     /// Whether the script spans more than one line, so notes name the line too.
     pub is_file: bool,
-    /// Statement numbers dropped at parse, so a seed note can tell that a statement followed
-    /// it and was dropped instead of saying no operator follows it.
-    pub dropped: Vec<usize>,
+    /// How many statements were dropped at parse.
+    pub dropped_count: usize,
+    /// Highest statement number dropped at parse (0 when none), so a seed note can tell that a
+    /// statement followed it and was dropped instead of saying no operator follows it. A
+    /// `Vec<usize>` here cost 64 MB on a 16 MiB script of junk statements.
+    pub last_dropped: usize,
     /// A dropped `slice` statement glued a known operator onto a valid slice (`slice /2 grid 2`);
     /// the refusal must not ask for a placement after the note already named the separator.
     pub glued_placement: bool,
+}
+
+impl Script {
+    fn record_dropped(&mut self, number: usize) {
+        self.dropped_count += 1;
+        self.last_dropped = self.last_dropped.max(number);
+    }
 }
 
 /// Scripts may arrive with Windows (CRLF) or classic-Mac (CR) line endings. `str::lines` only
@@ -2317,38 +2327,123 @@ fn normalize_newlines(src: &str) -> std::borrow::Cow<'_, str> {
 /// `grid 2; pat tresillo` used to blame `grid 2`, which is valid).
 pub fn split_statements(src: &str) -> Vec<(usize, String)> {
     let src = normalize_newlines(src);
-    let mut out = Vec::new();
-    for (idx, raw_line) in src.lines().enumerate() {
-        let line_no = idx + 1;
-        let mut cur = String::new();
-        let mut in_quotes = false;
-        let mut chars = raw_line.chars();
-        while let Some(ch) = chars.next() {
+    statements_lf(&src)
+        .map(|(line, text)| (line, text.to_string()))
+        .collect()
+}
+
+/// Whether `src` has at least one non-blank statement, without splitting the whole script.
+pub fn has_statements(src: &str) -> bool {
+    let src = normalize_newlines(src);
+    statements_lf(&src).next().is_some()
+}
+
+/// Stream `(line_number, statement_text)` pairs without building a `Vec` of statements.
+///
+/// `src` must have LF-only newlines (call [`normalize_newlines`] first). A script of millions of
+/// junk statements used to materialize a `String` per statement before parsing (a 16 MiB
+/// single-line script took ~380 MB); borrowing slices of the input keeps memory bounded by the
+/// input plus the kept statements.
+fn statements_lf(src: &str) -> Statements<'_> {
+    let line_end = src.find('\n').unwrap_or(src.len());
+    Statements {
+        src,
+        line_no: 1,
+        line_end,
+        pos: 0,
+        stmt_start: 0,
+        stmt_end: line_end,
+        in_quotes: false,
+        done: src.is_empty(),
+    }
+}
+
+struct Statements<'a> {
+    src: &'a str,
+    line_no: usize,
+    /// Byte offset just past the current line (at its `\n` or at the end of `src`).
+    line_end: usize,
+    /// Scan position within the current line.
+    pos: usize,
+    /// Start of the statement being scanned.
+    stmt_start: usize,
+    /// End of the statement being scanned (before a `#` comment or the line end).
+    stmt_end: usize,
+    in_quotes: bool,
+    done: bool,
+}
+
+impl<'a> Statements<'a> {
+    /// Move to the next line; returns false when the input is exhausted.
+    fn advance_line(&mut self) -> bool {
+        if self.line_end >= self.src.len() {
+            self.done = true;
+            return false;
+        }
+        self.line_no += 1;
+        self.pos = self.line_end + 1;
+        self.stmt_start = self.pos;
+        self.line_end = self.src[self.pos..]
+            .find('\n')
+            .map(|i| self.pos + i)
+            .unwrap_or(self.src.len());
+        self.stmt_end = self.line_end;
+        self.in_quotes = false;
+        true
+    }
+}
+
+impl<'a> Iterator for Statements<'a> {
+    type Item = (usize, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if self.done {
+                return None;
+            }
+            if self.pos >= self.line_end {
+                let line_no = self.line_no;
+                let stmt = &self.src[self.stmt_start..self.stmt_end];
+                self.advance_line();
+                if !stmt.trim().is_empty() {
+                    return Some((line_no, stmt));
+                }
+                continue;
+            }
+            let ch = self.src[self.pos..].chars().next().unwrap();
             // Inside quotes, `\"` and `\\` are an escaped character, not the closing quote:
             // `mix "a | mix \"b | c\""` must stay one quoted script (novice PROGRAM #2630).
-            if in_quotes && ch == '\\' {
-                cur.push(ch);
-                if let Some(next) = chars.next() {
-                    cur.push(next);
+            if self.in_quotes && ch == '\\' {
+                self.pos += ch.len_utf8();
+                if self.pos < self.line_end {
+                    let next = self.src[self.pos..].chars().next().unwrap();
+                    self.pos += next.len_utf8();
                 }
                 continue;
             }
             match ch {
-                '#' if !in_quotes => break,
+                '#' if !self.in_quotes => {
+                    self.stmt_end = self.pos;
+                    self.pos = self.line_end;
+                }
                 '"' => {
-                    in_quotes = !in_quotes;
-                    cur.push(ch);
+                    self.in_quotes = !self.in_quotes;
+                    self.pos += 1;
                 }
-                '|' if !in_quotes => {
-                    out.push((line_no, std::mem::take(&mut cur)));
+                '|' if !self.in_quotes => {
+                    let line_no = self.line_no;
+                    let stmt = &self.src[self.stmt_start..self.pos];
+                    self.pos += 1;
+                    self.stmt_start = self.pos;
+                    self.stmt_end = self.line_end;
+                    if !stmt.trim().is_empty() {
+                        return Some((line_no, stmt));
+                    }
                 }
-                _ => cur.push(ch),
+                _ => self.pos += ch.len_utf8(),
             }
         }
-        out.push((line_no, cur));
     }
-    out.retain(|(_, s)| !s.trim().is_empty());
-    out
 }
 
 /// Whether `stmt` holds a `;` outside quotes: a separator some other language taught, but here
@@ -2492,12 +2587,12 @@ pub fn parse(src: &str) -> Script {
     let mut notes = NoteList::new();
     let is_file = src.lines().count() > 1;
     script.is_file = is_file;
-    for (index, (line, text)) in split_statements(&src).into_iter().enumerate() {
-        let mut parts = words(&text);
+    for (index, (line, text)) in statements_lf(&src).enumerate() {
+        let mut parts = words(text);
         if parts.is_empty() {
             continue;
         }
-        if unquoted_semicolon(&text) {
+        if unquoted_semicolon(text) {
             // `;` is not a separator here: without this the statement reads as one operator with
             // the next statement glued into its arguments, and the note blames the first operator
             // even when it is valid (novice PROGRAM: `grid 2; pat tresillo` blamed `grid 2`).
@@ -2512,7 +2607,7 @@ pub fn parse(src: &str) -> Script {
                 "{at}: ';' is not a separator (dropped); separate statements with | or a newline"
             )
             });
-            script.dropped.push(index + 1);
+            script.record_dropped(index + 1);
             continue;
         }
         let op = parts.remove(0);
@@ -2532,7 +2627,7 @@ pub fn parse(src: &str) -> Script {
                         "{at}: pat list places no grains; the built-in pattern names and slot characters are:\n{}",
                         crate::pattern::pattern_help()
                     ));
-                    script.dropped.push(index + 1);
+                    script.record_dropped(index + 1);
                     continue;
                 }
                 // Point at the real trouble first: a known operator or a trailing number glued onto
@@ -2542,7 +2637,7 @@ pub fn parse(src: &str) -> Script {
                     notes.add(|| format!(
                         "{at}: pat needs a pattern (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3"
                     ));
-                    script.dropped.push(index + 1);
+                    script.record_dropped(index + 1);
                     continue;
                 }
                 let rest = parts.get(2..).map(|r| r.join(" ")).unwrap_or_default();
@@ -2579,7 +2674,7 @@ pub fn parse(src: &str) -> Script {
                     notes.add(|| format!(
                         "{at}: bad pat option{reason} (dropped); check the pat options: cyc C, rot N, acc K1,K2,..."
                     ));
-                    script.dropped.push(index + 1);
+                    script.record_dropped(index + 1);
                     continue;
                 }
                 // `pat acc 0,-6` wrote an option without a pattern; a library-name
@@ -2592,7 +2687,7 @@ pub fn parse(src: &str) -> Script {
                         "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3; pat options (cyc, rot, acc) need a pattern before them (pat SPEC {})",
                         parts.join(" ")
                     ));
-                    script.dropped.push(index + 1);
+                    script.record_dropped(index + 1);
                     continue;
                 }
                 let hint = match parts.as_slice() {
@@ -2621,7 +2716,7 @@ pub fn parse(src: &str) -> Script {
                 notes.add(|| format!(
                     "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}; `gk patterns` (REPL `:patterns`) lists the built-in names and slot characters"
                 ));
-                script.dropped.push(index + 1);
+                script.record_dropped(index + 1);
                 continue;
             }
             if let Some(problem) = bad_arguments(&op, &parts) {
@@ -2634,7 +2729,7 @@ pub fn parse(src: &str) -> Script {
                         "'{inner}' (statement {}'s inner mix, inner statement {inner_no}): {problem} (dropped)",
                         index + 1
                     ));
-                    script.dropped.push(index + 1);
+                    script.record_dropped(index + 1);
                     continue;
                 }
                 let at = if is_file {
@@ -2646,7 +2741,7 @@ pub fn parse(src: &str) -> Script {
                 if op == "slice" && slice_extra_split(&parts).is_some() {
                     script.glued_placement = true;
                 }
-                script.dropped.push(index + 1);
+                script.record_dropped(index + 1);
                 continue;
             }
             script.statements.push(Stmt {
@@ -2658,22 +2753,26 @@ pub fn parse(src: &str) -> Script {
             });
         } else {
             // Name the statement as written; a multi-line script also gets its line number.
+            // Formatting `at` only when the note is kept avoids allocating one String per
+            // statement on a script of millions of junk statements.
             let written = text.trim();
-            let at = if is_file {
-                format!("'{written}' (statement {}, line {line})", index + 1)
-            } else {
-                format!("'{written}' (statement {})", index + 1)
-            };
-            notes.add(|| match cut_hint(&op) {
-                Some(hint) => format!("{at}: unknown operator '{op}' (dropped); {hint}"),
-                None => match nearest(&op) {
-                    Some(s) => {
-                        format!("{at}: unknown operator '{op}' (dropped); did you mean '{s}'?")
-                    }
-                    None => format!("{at}: unknown operator '{op}' (dropped)"),
-                },
+            notes.add(|| {
+                let at = if is_file {
+                    format!("'{written}' (statement {}, line {line})", index + 1)
+                } else {
+                    format!("'{written}' (statement {})", index + 1)
+                };
+                match cut_hint(&op) {
+                    Some(hint) => format!("{at}: unknown operator '{op}' (dropped); {hint}"),
+                    None => match nearest(&op) {
+                        Some(s) => {
+                            format!("{at}: unknown operator '{op}' (dropped); did you mean '{s}'?")
+                        }
+                        None => format!("{at}: unknown operator '{op}' (dropped)"),
+                    },
+                }
             });
-            script.dropped.push(index + 1);
+            script.record_dropped(index + 1);
         }
     }
     script.notes = notes.finish();
@@ -6019,6 +6118,38 @@ mod tests {
     }
 
     #[test]
+    fn streaming_statements_match_split_statements() {
+        // `parse` streams statements as slices of the input instead of building a `Vec` of
+        // `String`s first; the stream must split exactly like `split_statements`.
+        for src in [
+            "",
+            "\n",
+            "a|b",
+            "a|",
+            "|a",
+            "a||b",
+            "a # c | d\nb",
+            "mix \"a | mix \\\"b | c\\\"\" | grid 2",
+            "a\\|b",
+            "a|\r\nb\r\n",
+            "grid 1\n# comment\npat tresillo\n",
+            "  |  \n\t| x ",
+            "é|ü # ö\nñ",
+        ] {
+            let normalized = normalize_newlines(src);
+            let streamed: Vec<(usize, String)> = statements_lf(&normalized)
+                .map(|(line, text)| (line, text.to_string()))
+                .collect();
+            assert_eq!(streamed, split_statements(src), "src={src:?}");
+            assert_eq!(
+                has_statements(src),
+                !split_statements(src).is_empty(),
+                "src={src:?}"
+            );
+        }
+    }
+
+    #[test]
     fn cr_and_crlf_line_endings_separate_statements_and_end_comments() {
         // Windows (CRLF) and classic Mac (lone CR) scripts must parse like LF scripts; `str::lines`
         // alone left a CR-only file as one statement, so a `#` comment swallowed the rest.
@@ -8300,7 +8431,8 @@ mod tests {
             script.notes[MAX_SCRIPT_NOTES],
             "25 more note(s) not shown: the script has more than 100 notes; fix the first ones or split the script"
         );
-        assert_eq!(script.dropped.len(), MAX_SCRIPT_NOTES + 25);
+        assert_eq!(script.dropped_count, MAX_SCRIPT_NOTES + 25);
+        assert_eq!(script.last_dropped, MAX_SCRIPT_NOTES + 25);
         // A script at the cap keeps every note with no summary line.
         let at_cap = parse(&"a|".repeat(MAX_SCRIPT_NOTES));
         assert_eq!(at_cap.notes.len(), MAX_SCRIPT_NOTES);

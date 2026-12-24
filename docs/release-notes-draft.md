@@ -11,9 +11,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   the seed-note loop had the same rescan. `gk_lang::parse` and `evaluate_with_band` now keep at
   most `MAX_SCRIPT_NOTES` (100) notes and end with one summary line `N more note(s) not shown: the
   script has more than 100 notes; fix the first ones or split the script`, while every statement is
-  still numbered and counted as dropped; the placement and seed scans run once. Tests
-  `parse_notes_are_capped_with_a_count_and_every_dropped_statement_counted` and
-  `evaluation_notes_are_capped_and_many_statements_stay_linear` (`crates/gk-lang/src/lib.rs`);
+  still numbered and counted as dropped; the placement and seed scans run once. Statements are
+  streamed as slices of the script text and dropped statements are counted rather than listed,
+  so a 16 MiB single-line script of junk statements (`a|` repeated 8M times) finishes in ~41 MB
+  peak RSS (exit 2, 5.9 KB of notes) instead of aborting at ~380 MB. Tests
+  `parse_notes_are_capped_with_a_count_and_every_dropped_statement_counted`,
+  `evaluation_notes_are_capped_and_many_statements_stay_linear` and
+  `streaming_statements_match_split_statements` (`crates/gk-lang/src/lib.rs`);
   `README.md`, `docs/language.md` and `docs/rust-port.md` updated.
 
 - **A huge local source file is refused from its size instead of being buffered whole:** the

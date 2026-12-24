@@ -289,7 +289,8 @@ fn mute_removed_everything(
             .collect(),
         notes: Vec::new(),
         is_file: script.is_file,
-        dropped: Vec::new(),
+        dropped_count: 0,
+        last_dropped: 0,
         glued_placement: false,
     };
     !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, onsets).is_empty()
@@ -308,7 +309,7 @@ pub struct Evaluated {
 /// evaluator refuses as `the script is empty`. Exposed so `gk --record` can refuse before it
 /// records a take.
 pub fn script_is_empty(text: &str) -> bool {
-    gk_lang::split_statements(text).is_empty()
+    !gk_lang::has_statements(text)
 }
 
 /// The refusal a script that cannot place any grain earns before a source is read or a take
