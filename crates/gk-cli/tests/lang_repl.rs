@@ -436,8 +436,17 @@ fn a_repl_url_source_downloads_inside_the_outdir() {
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-                    let mut req = [0u8; 1024];
-                    let _ = stream.read(&mut req);
+                    // Read the request headers to their end and close with a FIN only after the
+                    // client leaves: closing with unread request bytes sends an RST on Windows
+                    // (error 10053) that can abort the client before it reads the response.
+                    let mut req = Vec::with_capacity(1024);
+                    let mut chunk = [0u8; 1024];
+                    while !req.windows(4).any(|w| w == b"\r\n\r\n") && req.len() < 64 * 1024 {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => req.extend_from_slice(&chunk[..n]),
+                        }
+                    }
                     let head = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
@@ -445,6 +454,9 @@ fn a_repl_url_source_downloads_inside_the_outdir() {
                     let _ = stream.write_all(head.as_bytes());
                     let _ = stream.write_all(&body);
                     let _ = stream.flush();
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
+                    let mut sink = [0u8; 256];
+                    while matches!(stream.read(&mut sink), Ok(n) if n > 0) {}
                     return true;
                 }
                 Err(e)

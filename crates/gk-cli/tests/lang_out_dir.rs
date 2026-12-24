@@ -79,7 +79,9 @@ fn a_named_out_file_keeps_its_replaced_extension() {
 }
 
 /// Serve a WAV body on localhost once; returns its URL and a join handle reporting whether the
-/// request arrived.
+/// request arrived. The request headers are read to their end and the response is closed with a
+/// FIN after the client closes; closing with unread request bytes makes Windows send an RST that
+/// aborts the client before it reads the response (CI error 10053).
 fn serve_once(body: Vec<u8>) -> (String, std::thread::JoinHandle<bool>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind local server");
     listener
@@ -92,8 +94,14 @@ fn serve_once(body: Vec<u8>) -> (String, std::thread::JoinHandle<bool>) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-                    let mut req = [0u8; 1024];
-                    let _ = stream.read(&mut req);
+                    let mut req = Vec::with_capacity(1024);
+                    let mut chunk = [0u8; 1024];
+                    while !req.windows(4).any(|w| w == b"\r\n\r\n") && req.len() < 64 * 1024 {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => req.extend_from_slice(&chunk[..n]),
+                        }
+                    }
                     let head = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
@@ -101,6 +109,9 @@ fn serve_once(body: Vec<u8>) -> (String, std::thread::JoinHandle<bool>) {
                     let _ = stream.write_all(head.as_bytes());
                     let _ = stream.write_all(&body);
                     let _ = stream.flush();
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
+                    let mut sink = [0u8; 256];
+                    while matches!(stream.read(&mut sink), Ok(n) if n > 0) {}
                     return true;
                 }
                 Err(e)
