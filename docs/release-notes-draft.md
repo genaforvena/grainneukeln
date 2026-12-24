@@ -23,11 +23,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)` and
   `write the '%' suffix attached: --env 8% (not --env 8 %)`. The same hint fires when the
   flags come before SOURCE and OUT (`gk lib --slice 250 ms SRC OUT`), where the bare word became
-  positional[0] and the error used to name OUT, and when a positional is missing (`gk lib --slice
-  250 ms SRC` used to take `ms` as the source and search YouTube for it).
-  Tests `a_detached_ms_or_percent_suffix_names_the_attached_form` and
-  `a_detached_suffix_with_missing_source_or_out_still_names_the_attached_form`
-  (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` updated.
+  positional[0] and the error used to name OUT, when a positional is missing (`gk lib --slice
+  250 ms SRC` used to take `ms` as the source and search YouTube for it), and when flags follow
+  SOURCE (`gk lib SRC --slice 250 ms`, where the bare word landed in the OUT slot and wrote
+  `ms.wav`/`ms.mp3` with exit 0).
+  Tests `a_detached_ms_or_percent_suffix_names_the_attached_form`,
+  `a_detached_suffix_with_missing_source_or_out_still_names_the_attached_form` and
+  `a_detached_suffix_after_source_does_not_become_out` (`crates/gk-cli/tests/lib_limits.rs`);
+  `docs/language.md` updated.
 
 - **A placement refused at the 65536-grain cap no longer claims it put no hits in the source**
   (porter probe): `gk -e 'pat x cyc 0.00001' song.wav out.wav` (400000 slots on a 2 s clip) or
