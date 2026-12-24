@@ -2,11 +2,15 @@
 //! space (`" song.wav"`, `"song.wav "`) is read under that exact name, not trimmed into a
 //! different missing path. `gk -e`, `gk lib` and `gk repl` share the resolver.
 
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// Mono 16-bit 22050 Hz WAV of `frames` zero samples (44-byte header).
+#[cfg(unix)]
 fn write_silent_wav(path: &Path, frames: u32) {
     let data_len = frames * 2;
     let mut b: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
@@ -26,6 +30,7 @@ fn write_silent_wav(path: &Path, frames: u32) {
     std::fs::write(path, b).expect("write the fixture WAV");
 }
 
+#[cfg(unix)]
 fn workdir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gk-source-name-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
