@@ -746,10 +746,15 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   script/OUT/`--dump-grains` collision (`refusing to overwrite the script ...`,
   `refusing to overwrite the output ...`), and a grain-log path that names a folder, an existing
   directory or a path under a file (exit 3, `cannot write grain log ...`), before opening the mic
-  or creating `recordings/`. The `recordings/` folder itself is checked the same way: an existing
-  unwritable one or a file in its place is refused with exit 1 (`Record failed: cannot write in
-  ./recordings: ...; choose a writable folder` or `./recordings is a file, not a folder; ...`) before
-  `● Recording` or any capture. A take is saved as `recordings/rec-<YYYYMMDD-HHMMSS>.wav`;
+  or creating the take folder. The take folder is `recordings/` beside OUT: `OUT/recordings` when
+  OUT is an existing folder, otherwise `recordings/` in OUT's folder (`sub/recordings` for
+  `sub/out.wav`), or `./recordings` when OUT has no folder part; a `recordings` file or folder in
+  the current folder does not affect a take written under `sub/out.wav`. That folder is checked the
+  same way: an existing unwritable one or a file in its place is refused with exit 1
+  (`Record failed: cannot write in sub/recordings: ...; choose a writable folder` or
+  `Record failed: sub/recordings is a file, not a folder; remove it or choose another folder`;
+  `./recordings` when OUT has no folder part) before `● Recording` or any capture. A take is saved
+  as `<take folder>/rec-<YYYYMMDD-HHMMSS>.wav`;
   when that name is already occupied (two takes started in the same second, or a folder or
   dangling symlink sits there), the later take is saved as `rec-<stamp>-2.wav`, then `-3`, ...
   instead of overwriting it or writing through a link. An aborted take (Ctrl-C/SIGINT, SIGTERM or
