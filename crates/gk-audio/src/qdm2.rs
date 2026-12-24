@@ -3700,14 +3700,14 @@ impl Qdm2State {
         vlcs: &Qdm2Vlcs,
         chunk: &[u8],
         out: &mut Vec<i16>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Qdm2Error> {
         let checksum_size = self.checksum_size as usize;
         if chunk.len() < checksum_size {
-            return Err("frame shorter than checksum_size");
+            return Err(Qdm2Error::Invalid("frame shorter than checksum_size"));
         }
         let frame_size_i = self.frame_size.wrapping_mul(self.channels as i32);
         if frame_size_i == 0 || (frame_size_i as u32) > self.output_buffer.len() as u32 / 2 {
-            return Err("invalid QDM2 frame");
+            return Err(Qdm2Error::Invalid("invalid QDM2 frame"));
         }
         let frame_size = frame_size_i as usize;
 
@@ -3741,6 +3741,8 @@ impl Qdm2State {
 
             self.sub_packet = (self.sub_packet + 1) % 16;
 
+            crate::ensure_source_room(out.len(), frame_size, self.channels)
+                .map_err(Qdm2Error::TooLarge)?;
             for i in 0..frame_size {
                 let mut value = self.output_buffer[i] as i32;
                 if value > 27600 {
@@ -3767,6 +3769,11 @@ impl Qdm2State {
 // Public API
 // ---------------------------------------------------------------------------
 
+enum Qdm2Error {
+    Invalid(&'static str),
+    TooLarge(crate::AudioError),
+}
+
 pub(crate) struct Qdm2Output {
     pub samples: Vec<i16>,
     pub channels: u16,
@@ -3779,14 +3786,16 @@ pub(crate) fn decode_qdm2(
     audio: &[u8],
     extradata: &[u8],
     block_align: usize,
-) -> Result<Qdm2Output, &'static str> {
-    let mut state = Qdm2State::init(extradata)?;
+) -> Result<Qdm2Output, crate::AudioError> {
+    let aiff_err =
+        |msg: &'static str| crate::AudioError::Decode(format!("not a readable AIFF file: {msg}"));
+    let mut state = Qdm2State::init(extradata).map_err(aiff_err)?;
     let channels = state.channels as u16;
     let sample_rate = state.sample_rate;
     let mut out_s16: Vec<i16> = Vec::new();
 
     if block_align == 0 {
-        return Err("invalid block_align");
+        return Err(aiff_err("invalid block_align"));
     }
     if audio.is_empty() {
         return Ok(Qdm2Output {
@@ -3818,7 +3827,7 @@ pub(crate) fn decode_qdm2(
                     sample_rate,
                 });
             }
-            return Err("frame shorter than checksum_size");
+            return Err(aiff_err("frame shorter than checksum_size"));
         }
         let mut off = at;
         let mut chunks = packet_len / checksum_size;
@@ -3828,7 +3837,7 @@ pub(crate) fn decode_qdm2(
                 Ok(()) => {
                     decoded_any = true;
                 }
-                Err(msg) => {
+                Err(Qdm2Error::Invalid(msg)) => {
                     if decoded_any {
                         return Ok(Qdm2Output {
                             samples: out_s16,
@@ -3836,8 +3845,9 @@ pub(crate) fn decode_qdm2(
                             sample_rate,
                         });
                     }
-                    return Err(msg);
+                    return Err(aiff_err(msg));
                 }
+                Err(Qdm2Error::TooLarge(e)) => return Err(e),
             }
             off = end;
             chunks -= 1;

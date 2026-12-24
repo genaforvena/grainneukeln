@@ -110,11 +110,16 @@ URL's last path segment (capped at 150 UTF-8 bytes so long Unicode names still f
 URL that returns a web page, WMA/ASF audio (which gk cannot decode) or unrecognised content stops with `download from HOST failed: …` (an
 HTML page is refused even when the URL path has an audio extension). A response body over 512 MiB (by
 `Content-Length` or while streaming) is refused with `response is too large` before it is saved, so a
-huge link cannot make gk buffer the whole file in memory. That cap bounds the download, not the
-decoded source: decoding expands compressed audio to f32 samples in memory (duration × rate ×
-channels × 4 bytes), so a long compressed source can need far more RAM than its file size (a
-1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 measured 136 MB peak RSS with `gk -e 'grid 1'`). The
-bot trims sources with ffmpeg before gk; `gk-web` warns on long sources.
+huge link cannot make gk buffer the whole file in memory. Decoding also expands compressed audio to f32
+samples in memory (duration × rate × channels × 4 bytes), so a decoded source is separately capped at
+2^26 = 67,108,864 interleaved f32 samples (256 MiB, `MAX_SOURCE_SAMPLES`): a source that decodes past it
+is refused before its sample vector grows past the cap, with `cannot read source …` naming the sample
+count, channels and the 67,108,864-sample limit (exit 2, nothing written). A cut WAV/AIFF/W64 whose header
+claims more than the file is measured against the data actually present, and M4A edit-list/WebM/Ogg Opus
+trims count only the samples returned. This is a deliberate divergence from the Python reference (which
+reads unbounded): a 25-minute mono 44.1 kHz source fits, while the boundary is 12.68 minutes stereo at
+44.1 kHz (the bot's largest gk input, 10-minute stereo 44.1 kHz, is 52,920,000 samples). The bot also
+trims sources with ffmpeg before gk; `gk-web` warns on long sources.
 Accepted source formats are WAV (8- to 32-bit PCM, 32/64-bit float, G.711 A-law/μ-law (tags 6/7, one byte per sample regardless of declared width), IMA ADPCM or mono/stereo MS ADPCM, RF64 `ds64` sizes, one or more channels; a leading ID3v2 tag is skipped), Wave64 (`.w64`, same layouts as WAV; a leading ID3v2 tag is skipped), AIFF/AIFC (big-endian PCM or fixed-width AIFC tags `sowt` 16-bit little-endian, `in24`/`in32`, 8-bit unsigned `raw `, `fl32`/`fl64` float, 8-bit μ-law/A-law, QuickTime `ima4` IMA4 ADPCM, Westwood `ADP4` IMA ADPCM, `CBD2`/`SDX2` DPCM, `MAC3`/`MAC6` MACE, `G722` G.722 (mono), `G726` G.726 (mono), `GSM ` GSM 06.10 13 kbit/s (mono), `Qclp` QCELP (mono, full or half rate), `QDMC` QDesign Music 1 and `QDM2` QDesign Music 2 (mono or stereo from its `wave` chunk); FORM size, SSND offset/length and rates as ffmpeg; `.aiff`, `.aif`, `.aifc`; a leading ID3v2 tag is skipped), MP3, OGG
 (Vorbis or Opus; `.ogg`, `.oga` or `.opus`; a chained Ogg file's links are decoded and joined in order), FLAC (trailing ID3v1/APEv2/junk after the last FLAC frame is ignored), M4A, AAC (ADTS, `.aac`) and WebM (a leading ID3v2 tag is ignored); gk renders at the source's own sample rate. The decoder is chosen by the extension, not the content: a file with no extension or another extension is refused with a message naming these accepted extensions (rename the file if its content is one of them), and a file whose accepted extension does not match its content stops with `cannot read source …` saying it is not a readable file of that kind (for example `.mp3`) or that its content is not WAV, Wave64 or AIFF audio as that extension expects, instead of a parser error.
 

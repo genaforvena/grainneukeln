@@ -1580,18 +1580,22 @@ impl Qcelp {
 
 /// Decode AIFF-C `Qclp` packets (block_align 35 full rate or 17 half rate from the `wave`
 /// chunk; ffmpeg forces mono and 160 samples per packet, including a trailing short packet).
-pub(crate) fn decode_qcelp(audio: &[u8], block_align: usize) -> Vec<f32> {
+pub(crate) fn decode_qcelp(
+    audio: &[u8],
+    block_align: usize,
+) -> Result<Vec<f32>, crate::AudioError> {
     let mut ctx = Qcelp::new();
     let mut out = Vec::new();
     if audio.is_empty() {
-        return out;
+        return Ok(out);
     }
     let mut at = 0;
     while at < audio.len() {
         let end = (at + block_align).min(audio.len());
         let frame = ctx.decode_frame(&audio[at..end]);
+        crate::ensure_source_room(out.len(), frame.len(), 1)?;
         out.extend_from_slice(&frame);
         at = end;
     }
-    out
+    Ok(out)
 }

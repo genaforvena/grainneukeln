@@ -911,10 +911,15 @@ impl Qdmc {
         self.buffer_offset = 0;
     }
 
-    fn decode_frame(&mut self, data: &[u8], tables: &[VlcTable; 6], out: &mut Vec<i16>) -> bool {
+    fn decode_frame(
+        &mut self,
+        data: &[u8],
+        tables: &[VlcTable; 6],
+        out: &mut Vec<i16>,
+    ) -> Result<bool, crate::AudioError> {
         let mut br = BitReader::new(data);
         if !self.skip_label(data, &mut br) {
-            return false;
+            return Ok(false);
         }
         self.fft_offset = self.frame_size - self.fft_offset;
         for g in 0..5 {
@@ -922,10 +927,10 @@ impl Qdmc {
             self.cur_tone[g] = 0;
         }
         if !self.read_noise_data(tables, &mut br) {
-            return false;
+            return Ok(false);
         }
         if !self.read_wave_data(tables, &mut br) {
-            return false;
+            return Ok(false);
         }
         let channels = self.nb_channels;
         let sub = self.subframe_size;
@@ -961,6 +966,7 @@ impl Qdmc {
                 }
             }
             let emit = channels * (self.buffer_offset + n * sub);
+            crate::ensure_source_room(out.len(), channels * sub, channels)?;
             for i in 0..channels * sub {
                 let v = self.buffer[emit + i];
                 let clipped = if v.is_nan() {
@@ -991,7 +997,7 @@ impl Qdmc {
             self.buffer[..channels * frame_size].copy_from_slice(&dst);
             self.buffer_offset = 0;
         }
-        true
+        Ok(true)
     }
 }
 
@@ -1001,8 +1007,10 @@ pub(crate) fn decode_qdmc(
     audio: &[u8],
     extradata: &[u8],
     block_align: usize,
-) -> Result<QdmcOutput, &'static str> {
-    let qdmc = Qdmc::init(extradata)?;
+) -> Result<QdmcOutput, crate::AudioError> {
+    let aiff_err =
+        |msg: &'static str| crate::AudioError::Decode(format!("not a readable AIFF file: {msg}"));
+    let qdmc = Qdmc::init(extradata).map_err(aiff_err)?;
     let channels = qdmc.nb_channels;
     let sample_rate = qdmc.sample_rate;
     let checksum_size = qdmc.checksum_size;
@@ -1024,7 +1032,7 @@ pub(crate) fn decode_qdmc(
         });
     }
     if block_align == 0 {
-        return Err("invalid block_align");
+        return Err(aiff_err("invalid block_align"));
     }
     if block_align > 4096 {
         // aiff_read_packet computes (4096 / block_align) * block_align == 0 and fails
@@ -1054,19 +1062,23 @@ pub(crate) fn decode_qdmc(
                     });
                 }
                 decoder.flush();
-                return Err("frame shorter than checksum_size");
+                return Err(aiff_err("frame shorter than checksum_size"));
             }
             let frame = &audio[at..at + checksum_size];
-            if !decoder.decode_frame(frame, &tables, &mut out_s16) {
-                if decoded_any {
-                    return Ok(QdmcOutput {
-                        samples: out_s16,
-                        channels: channels as u16,
-                        sample_rate,
-                    });
+            match decoder.decode_frame(frame, &tables, &mut out_s16) {
+                Ok(true) => {}
+                Ok(false) => {
+                    if decoded_any {
+                        return Ok(QdmcOutput {
+                            samples: out_s16,
+                            channels: channels as u16,
+                            sample_rate,
+                        });
+                    }
+                    decoder.flush();
+                    return Err(aiff_err("invalid QDMC frame"));
                 }
-                decoder.flush();
-                return Err("invalid QDMC frame");
+                Err(e) => return Err(e),
             }
             decoded_any = true;
             at += checksum_size;

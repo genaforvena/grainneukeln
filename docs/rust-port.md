@@ -890,13 +890,20 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      without saving anything; a response body above 512 MiB (declared `Content-Length` or streamed
      bytes, `MAX_BODY_BYTES` in `http.rs`) is refused with `response is too large` instead of being
      buffered into memory (landed 2026-12-23, commits 3bc22b4/35105cc/5064138; verified end to end by oracle
-     against a localhost HTTP server at HEAD 5064138). The cap bounds the response body, not the
-     decoded source: decoding expands compressed audio to f32 samples in memory (duration x rate x
-     channels x 4 bytes) with no source-frame cap, so a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3
-     measured 136 MB peak RSS (`gk -e 'grid 1'`, 2026-12-24) and a 512 MiB 32 kbps MP3 URL would
-     need tens of GB. The bot is not exposed (ffmpeg trims to 5/10 min at 44.1 kHz before gk) and
-     `gk-web` warns on long sources; a decoded source-frame cap is the open follow-up (value to be
-     decided; `MAX_RENDER_FRAMES` 2^26 is 25 min at 44.1 kHz). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
+     against a localhost HTTP server at HEAD 5064138). Decoding also expands compressed audio to f32
+     samples in memory (duration x rate x channels x 4 bytes), so `MAX_SOURCE_SAMPLES` in `gk-audio`
+     caps a decoded source at 2^26 = 67,108,864 interleaved f32 samples (256 MiB): every decode path is
+     checked incrementally before its sample vector grows past the cap (`decode_wav`, AIFF/W64,
+     symphonia-based decoders, Ogg link joins, QCELP/QDMC/QDM2), and a source past it is refused with
+     a `cannot read source ...` error naming the count, channels and limit (exit 2, nothing written).
+     A cut WAV/AIFF/W64 whose header claims more than the file is checked against the data present;
+     M4A edit-list trims drop the `media_time` prefix during accumulation and WebM/Ogg Opus pre-skip
+     and granule/DiscardPadding trimming count only returned samples. Measured context (2026-12-24):
+     a 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded to 136 MB peak RSS, and the cap leaves a
+     25-minute mono 44.1 kHz source inside while placing stereo 44.1 kHz at 12.68 minutes (the bot's
+     largest gk input, 10-minute stereo 44.1 kHz = 52,920,000 samples, keeps 1.27x headroom). This is
+     a deliberate divergence from the Python reference (which reads unbounded); `docs/release-notes-draft.md`
+     records it. Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
      `live_audio_download_fetches_a_whole_stream` (13.5 s) and `gk <jNQXAC9IVRw> ... amc m rw` pass.
    Known limit (owner ruling 2026-12-08 #705): some videos are refused by YouTube with 403 on every candidate url;
    a proof-of-origin token (BotGuard PO token) is needed and is out of pure-Rust scope for this release. The block

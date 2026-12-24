@@ -224,10 +224,16 @@ Ogg/Opus, MP3, AAC (ADTS), M4A, WebM, AIFF); a URL whose path names an accepted 
 `download from HOST failed: …` without saving anything (an HTML page is refused even when the URL
 path ends in an audio extension); a response body over 512 MiB (a larger `Content-Length` or a
 stream that reaches 512 MiB) is refused with `response is too large` instead of being buffered in
-memory and nothing is saved. That cap bounds the download, not the decoded source: decoding
-expands compressed audio to f32 samples in memory (duration × rate × channels × 4 bytes), so a
-long compressed source can need far more RAM than its file size (a 1.2 MB 5-minute 32 kbps mono
-44.1 kHz MP3 measured 136 MB peak RSS); the bot trims sources with ffmpeg before gk. A YouTube
+memory and nothing is saved. Decoding also expands compressed audio to f32 samples in memory
+(duration × rate × channels × 4 bytes), so a decoded source is separately capped at 2^26 = 67,108,864
+interleaved f32 samples (256 MiB, `MAX_SOURCE_SAMPLES`): a source that decodes past it is refused
+before its sample vector grows past the cap, with `cannot read source …` naming the sample count,
+channels and the 67,108,864-sample limit (exit 2, nothing written). A cut WAV/AIFF/W64 whose header
+claims more than the file is measured against the data actually present, and M4A edit-list/WebM/Ogg
+Opus trims count only the samples returned. This is a deliberate divergence from the Python reference
+(which reads unbounded): a 25-minute mono 44.1 kHz source fits, while the boundary is 12.68 minutes
+stereo at 44.1 kHz (the bot's largest gk input, 10-minute stereo 44.1 kHz, is 52,920,000 samples);
+the bot also trims sources with ffmpeg before gk. A YouTube
 host URL that is not a video URL
 still stops with `not a YouTube video URL: …`. Accepted source
 formats are WAV (8- to 32-bit PCM, 32/64-bit float, G.711 A-law/μ-law (tags 6/7, one byte per sample regardless of declared width), IMA ADPCM or mono/stereo MS ADPCM, RF64 with a `ds64` chunk, one or more channels; a leading ID3v2 tag is skipped), Wave64 (`.w64`, same layouts as WAV; a leading ID3v2 tag is skipped; a malformed `fmt ` chunk reads its body size from the low 32 bits like ffmpeg and is refused when that body extends past the file), AIFF/AIFC (`NONE`/`twos`/`sowt`/`in24`/`in32` PCM, 8-bit unsigned `raw `, `fl32`/`fl64` float, 8-bit μ-law/A-law, `ima4` IMA4 ADPCM, `ADP4` Westwood IMA ADPCM, `CBD2`/`SDX2` DPCM, `MAC3`/`MAC6` MACE, `G722` G.722 (mono), `G726` G.726 (mono), `GSM ` GSM 06.10 13 kbit/s (mono), `Qclp` QCELP (mono), `QDMC` QDesign Music 1 and `QDM2` QDesign Music 2 (mono or stereo from its `wave` chunk); `.aiff`, `.aif`, `.aifc`), MP3, OGG (Vorbis or Opus; `.ogg`, `.oga` or `.opus`; a chained Ogg file's links are decoded and joined in order),

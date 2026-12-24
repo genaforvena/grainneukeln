@@ -24,6 +24,51 @@ use symphonia::core::formats::TrackType;
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 
+/// The most interleaved `f32` samples one decoded source may hold: 2^26 samples (256 MiB).
+/// A download is bounded by the 512 MiB URL body cap; decoding expands compressed audio to
+/// interleaved f32, so this caps the decoded source itself. A source that decodes past it is
+/// refused before the sample vector grows past the limit (deliberate divergence from the
+/// Python reference, which reads unbounded).
+pub const MAX_SOURCE_SAMPLES: usize = 1 << 26;
+
+/// The decode error for a source whose decoded samples would pass [`MAX_SOURCE_SAMPLES`].
+pub(crate) fn source_sample_limit(samples: usize, channels: usize) -> AudioError {
+    AudioError::Decode(format!(
+        "decoded source is too large: {samples} interleaved samples in {channels} channel(s) exceed the {MAX_SOURCE_SAMPLES}-sample limit (2^26 f32 samples, 256 MiB)"
+    ))
+}
+
+/// Refuse `current + add` interleaved samples before a decoder grows its sample vector past
+/// [`MAX_SOURCE_SAMPLES`]. `channels` is only used for the error message.
+pub(crate) fn ensure_source_room(
+    current: usize,
+    add: usize,
+    channels: usize,
+) -> Result<(), AudioError> {
+    ensure_source_samples_under(current, add, channels, MAX_SOURCE_SAMPLES)
+}
+
+/// Like [`ensure_source_room`], with an internal limit that can be `MAX_SOURCE_SAMPLES` plus
+/// room for samples a documented post-decode trim (WebM pre-skip/DiscardPadding) removes.
+pub(crate) fn ensure_source_samples_under(
+    current: usize,
+    add: usize,
+    channels: usize,
+    limit: usize,
+) -> Result<(), AudioError> {
+    let total = current.saturating_add(add);
+    if total > limit {
+        return Err(source_sample_limit(total, channels));
+    }
+    Ok(())
+}
+
+/// Initial capacity for a decoder's sample vector: the estimate clipped so a huge header or
+/// payload cannot make the allocation jump past the cap before samples are decoded.
+fn initial_sample_capacity(estimate: usize) -> usize {
+    estimate.min(MAX_SOURCE_SAMPLES).min(1 << 20)
+}
+
 /// Decoded audio: interleaved f32 samples plus the stream layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Audio {
@@ -132,15 +177,25 @@ pub fn decode_wav<R: Read + Seek>(reader: R) -> Result<Audio, AudioError> {
             "not a readable WAV: the header declares 0 Hz or 0 channels".to_string(),
         ));
     }
-    let samples = match (spec.sample_format, spec.bits_per_sample) {
-        (SampleFormat::Float, 32) => wav.samples::<f32>().collect::<Result<Vec<f32>, _>>()?,
+    let channels = spec.channels as usize;
+    let mut samples: Vec<f32> = Vec::new();
+    match (spec.sample_format, spec.bits_per_sample) {
+        (SampleFormat::Float, 32) => {
+            for sample in wav.samples::<f32>() {
+                let sample = sample?;
+                ensure_source_room(samples.len(), 1, channels)?;
+                samples.push(sample);
+            }
+        }
         (SampleFormat::Int, 8..=32) => {
             let scale = 2f32.powi(spec.bits_per_sample as i32 - 1);
             // Read as i32 so 8/16/24/32-bit PCM share one path; the division is exact
             // for every width up to 24 bits and matches soundfile's float32 scaling.
-            wav.samples::<i32>()
-                .map(|s| s.map(|v| v as f32 / scale))
-                .collect::<Result<Vec<f32>, _>>()?
+            for sample in wav.samples::<i32>() {
+                let sample = sample?;
+                ensure_source_room(samples.len(), 1, channels)?;
+                samples.push(sample as f32 / scale);
+            }
         }
         (fmt, bits) => return Err(AudioError::Unsupported(format!("{fmt:?} {bits}-bit WAV"))),
     };
@@ -419,7 +474,9 @@ fn aiff_ima4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
     const PACKET: usize = 34;
     const FRAMES: usize = 64;
     let block = PACKET * channels;
-    let mut out: Vec<f32> = Vec::with_capacity((audio.len() / block) * FRAMES * channels);
+    let mut out: Vec<f32> = Vec::with_capacity(initial_sample_capacity(
+        (audio.len() / block) * FRAMES * channels,
+    ));
     let mut pred = vec![0i32; channels];
     let mut idx = vec![0u8; channels];
     let mut packet_out = vec![0i16; FRAMES * channels];
@@ -464,6 +521,7 @@ fn aiff_ima4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
             }
         }
         if ok {
+            ensure_source_room(out.len(), FRAMES * channels, channels)?;
             out.extend(packet_out.iter().map(|&s| s as f32 / 32768.0));
         }
     }
@@ -489,7 +547,7 @@ fn aiff_adp4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
     }
     let groups = audio.len() / channels;
     let extra = (audio.len() % channels) * 2 / channels;
-    let mut out = Vec::with_capacity((groups * 2 + extra) * channels);
+    let mut out = Vec::with_capacity(initial_sample_capacity((groups * 2 + extra) * channels));
     let mut pred = [0i32; 2];
     let mut idx = [0usize; 2];
     let mut expand = |ch: usize, nib: u8| -> i16 {
@@ -509,6 +567,7 @@ fn aiff_adp4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
     for g in 0..groups {
         let base = g * channels;
         let start = out.len();
+        ensure_source_room(start, 2 * channels, channels)?;
         out.resize(start + 2 * channels, 0.0);
         for ch in 0..channels {
             let byte = audio[base + ch];
@@ -518,6 +577,7 @@ fn aiff_adp4_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
             out[start + channels + ch] = high as f32 / 32768.0;
         }
     }
+    ensure_source_room(out.len(), extra * channels, channels)?;
     out.resize(out.len() + extra * channels, 0.0);
     Ok(out)
 }
@@ -558,7 +618,8 @@ fn aiff_dpcm_to_f32(
             "not a readable AIFF file: the DPCM packet is too small".to_string(),
         ));
     }
-    let mut out = Vec::with_capacity(n);
+    ensure_source_room(0, n, channels)?;
+    let mut out = Vec::with_capacity(initial_sample_capacity(n));
     let mut sample = [0i32; 2];
     let mut ch = 0usize;
     for &byte in &audio[..n] {
@@ -945,10 +1006,11 @@ fn aiff_mace_to_f32(audio: &[u8], channels: usize, mace3: bool) -> Result<Vec<f3
         }
     }
     let frames = 3 * (buf_size * if mace3 { 1 } else { 2 }) / channels;
+    ensure_source_room(0, frames * channels, channels)?;
     let mut channels_data: Vec<Vec<i16>> = Vec::with_capacity(channels);
     for i in 0..channels {
         let mut chd = MaceChannel::default();
-        let mut data = Vec::with_capacity(frames);
+        let mut data = Vec::with_capacity(initial_sample_capacity(frames));
         if mace3 {
             for j in 0..buf_size / (channels * 2) {
                 for k in 0..2 {
@@ -972,7 +1034,7 @@ fn aiff_mace_to_f32(audio: &[u8], channels: usize, mace3: bool) -> Result<Vec<f3
         }
         channels_data.push(data);
     }
-    let mut out = Vec::with_capacity(frames * channels);
+    let mut out = Vec::with_capacity(initial_sample_capacity(frames * channels));
     for f in 0..frames {
         for chan in &channels_data {
             out.push(chan[f] as f32 / 32768.0);
@@ -1123,13 +1185,14 @@ fn g722_qmf(s: &[i16]) -> [i32; 2] {
 /// (`g722dec.c`/`g722.c`/`g722dsp.c`) with its default 8-bit codewords: the decoder forces
 /// a mono output regardless of the COMM channel count, each byte yields two samples, and the
 /// two-band adaptive predictor and QMF state persist across the whole stream.
-fn aiff_g722_to_f32(audio: &[u8]) -> Vec<f32> {
+fn aiff_g722_to_f32(audio: &[u8]) -> Result<Vec<f32>, AudioError> {
+    ensure_source_room(0, audio.len().saturating_mul(2), 1)?;
     let mut bands = [G722Band::default(), G722Band::default()];
     bands[0].scale_factor = 8;
     bands[1].scale_factor = 2;
     let mut prev_samples = [0i16; G722_PREV_SAMPLES_LEN];
     let mut pos = 22usize;
-    let mut out = Vec::with_capacity(audio.len() * 2);
+    let mut out = Vec::with_capacity(initial_sample_capacity(audio.len() * 2));
     for &byte in audio {
         let ihigh = (byte >> 6) as usize;
         let ilow = (byte & 0x3f) as usize;
@@ -1153,7 +1216,7 @@ fn aiff_g722_to_f32(audio: &[u8]) -> Vec<f32> {
             pos = 22;
         }
     }
-    out
+    Ok(out)
 }
 
 // G.726 40 kbit/s tables from ffmpeg 6.1.1 libavcodec/g726.c (`quant_tbl40`/`iquant_tbl40`/
@@ -1355,9 +1418,10 @@ fn aiff_g726_to_f32(audio: &[u8], channels: usize) -> Result<Vec<f32>, AudioErro
         ));
     }
     let mut ctx = G726Context::new();
-    let mut out = Vec::with_capacity(audio.len() * 8 / 5);
+    let mut out = Vec::with_capacity(initial_sample_capacity(audio.len() * 8 / 5));
     for packet in audio.chunks(4096) {
         let n = packet.len() * 8 / 5;
+        ensure_source_room(out.len(), n, channels)?;
         for k in 0..n {
             let bit = k * 5;
             let byte = bit / 8;
@@ -1627,7 +1691,8 @@ fn aiff_gsm_to_f32(audio: &[u8]) -> Result<Vec<f32>, AudioError> {
         ));
     }
     let mut ctx = GsmContext::default();
-    let mut out = Vec::with_capacity(blocks * 160);
+    ensure_source_room(0, blocks * 160, 1)?;
+    let mut out = Vec::with_capacity(initial_sample_capacity(blocks * 160));
     let mut frame = [0i16; 160];
     for block in audio.chunks_exact(33) {
         gsm_decode_block(&mut ctx, block, &mut frame);
@@ -1913,6 +1978,7 @@ fn extended80_to_u32(bytes: &[u8]) -> Option<u32> {
 fn aiff_pcm_to_f32(
     bytes: &[u8],
     count: usize,
+    channels: usize,
     bits: u16,
     big_endian: bool,
 ) -> Result<Vec<f32>, AudioError> {
@@ -1926,7 +1992,8 @@ fn aiff_pcm_to_f32(
     let width = (bits as usize).div_ceil(8);
     let bits = (width * 8) as u32;
     let scale = 2f32.powi(bits as i32 - 1);
-    let mut out = Vec::with_capacity(count);
+    ensure_source_room(0, count, channels)?;
+    let mut out = Vec::with_capacity(initial_sample_capacity(count));
     for chunk in bytes.chunks_exact(width).take(count) {
         let raw = if big_endian {
             chunk.iter().fold(0u32, |acc, &b| (acc << 8) | u32::from(b))
@@ -2199,7 +2266,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
     }
     if &compression == b"g722" {
         return Ok(Audio {
-            samples: aiff_g722_to_f32(audio),
+            samples: aiff_g722_to_f32(audio)?,
             channels: 1,
             sample_rate: rate,
         });
@@ -2223,7 +2290,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         // aiffdec: a `wave` chunk's 25th byte selects half rate (17-byte frames) when 'H';
         // otherwise full rate (35 bytes). The decoder always emits 160 mono samples per packet.
         return Ok(Audio {
-            samples: qcelp::decode_qcelp(audio, qcelp_block_align),
+            samples: qcelp::decode_qcelp(audio, qcelp_block_align)?,
             channels: 1,
             sample_rate: rate,
         });
@@ -2239,8 +2306,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 "not a readable AIFF file: QDMC has no valid block_align".to_string(),
             ));
         }
-        let decoded = qdmc::decode_qdmc(audio, &extra, qdmc_block_align)
-            .map_err(|msg| AudioError::Decode(format!("not a readable AIFF file: {msg}")))?;
+        let decoded = qdmc::decode_qdmc(audio, &extra, qdmc_block_align)?;
         let samples = decoded
             .samples
             .iter()
@@ -2263,8 +2329,7 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
                 "not a readable AIFF file: QDM2 has no valid block_align".to_string(),
             ));
         }
-        let decoded = qdm2::decode_qdm2(audio, &extra, qdmc_block_align)
-            .map_err(|msg| AudioError::Decode(format!("not a readable AIFF file: {msg}")))?;
+        let decoded = qdm2::decode_qdm2(audio, &extra, qdmc_block_align)?;
         let samples = decoded
             .samples
             .iter()
@@ -2329,8 +2394,9 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
         ));
     }
     let count = frames.saturating_mul(channels_usize);
+    ensure_source_room(0, count, channels_usize)?;
     let samples = if is_float {
-        let mut out = Vec::with_capacity(count);
+        let mut out = Vec::with_capacity(initial_sample_capacity(count));
         if width == 4 {
             for chunk in audio.chunks_exact(4).take(count) {
                 out.push(f32::from_be_bytes(chunk.try_into().unwrap()));
@@ -2360,13 +2426,13 @@ pub fn decode_aiff(bytes: &[u8]) -> Result<Audio, AudioError> {
             .map(|&b| (b as f32 - 128.0) / 128.0)
             .collect()
     } else if matches!(&compression, b"sowt") {
-        aiff_pcm_to_f32(audio, count, 16, false)?
+        aiff_pcm_to_f32(audio, count, channels_usize, 16, false)?
     } else if matches!(&compression, b"in24") {
-        aiff_pcm_to_f32(audio, count, 24, true)?
+        aiff_pcm_to_f32(audio, count, channels_usize, 24, true)?
     } else if matches!(&compression, b"in32") {
-        aiff_pcm_to_f32(audio, count, 32, true)?
+        aiff_pcm_to_f32(audio, count, channels_usize, 32, true)?
     } else {
-        aiff_pcm_to_f32(audio, count, bits, true)?
+        aiff_pcm_to_f32(audio, count, channels_usize, bits, true)?
     };
     Ok(Audio {
         samples,
@@ -3042,6 +3108,29 @@ fn codec_registry() -> CodecRegistry {
     codecs
 }
 
+/// Post-decode trim applied during symphonia accumulation, for streams whose caller trims
+/// samples from the returned audio: trimmed-out samples must not count against the cap, and
+/// a caller whose trim happens after decode (WebM DiscardPadding) can add bounded room for it.
+#[derive(Clone, Copy)]
+struct SymphoniaTrim {
+    /// Frames dropped from the start while accumulating (Ogg Opus pre-skip).
+    drop_frames: usize,
+    /// Frames kept after the drop, `None` for all remaining (Ogg Opus last granule).
+    keep_frames: Option<usize>,
+    /// Internal sample limit: [`MAX_SOURCE_SAMPLES`] plus any bounded post-decode trim room.
+    sample_limit: usize,
+}
+
+impl Default for SymphoniaTrim {
+    fn default() -> Self {
+        SymphoniaTrim {
+            drop_frames: 0,
+            keep_frames: None,
+            sample_limit: MAX_SOURCE_SAMPLES,
+        }
+    }
+}
+
 /// Decode a compressed stream with symphonia, a pure-Rust decoder.
 /// `extension` is a format hint such as "mp3". Output is interleaved f32 in [-1, 1]
 /// for the first decodable audio track; decode errors are returned.
@@ -3065,6 +3154,22 @@ fn decode_symphonia_with_edits(
     extension: Option<&str>,
     edits: Option<&[Mp4Edit]>,
     preferred_track_id: Option<u32>,
+) -> Result<Audio, AudioError> {
+    decode_symphonia_core(
+        source,
+        extension,
+        edits,
+        preferred_track_id,
+        SymphoniaTrim::default(),
+    )
+}
+
+fn decode_symphonia_core(
+    source: Box<dyn MediaSource>,
+    extension: Option<&str>,
+    edits: Option<&[Mp4Edit]>,
+    preferred_track_id: Option<u32>,
+    trim: SymphoniaTrim,
 ) -> Result<Audio, AudioError> {
     let mss = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
@@ -3140,6 +3245,10 @@ fn decode_symphonia_with_edits(
     } else {
         edits.iter().filter_map(|e| e.end_media_sample).max()
     };
+    let mut drop_remaining = trim.drop_frames;
+    let mut kept_frames = 0usize;
+    let mut skip_remaining: Option<usize> = None;
+    let mut kept_total = 0usize;
     loop {
         let packet = match format.next_packet() {
             Ok(Some(p)) => p,
@@ -3162,9 +3271,55 @@ fn decode_symphonia_with_edits(
             decoded.spec().rate(),
         ));
         decoded.copy_to_vec_interleaved(&mut tmp);
-        if !has_edit_list {
-            samples.extend_from_slice(&tmp);
+        let channels_now = layout.map(|l| l.0 as usize).unwrap_or(0);
+        if channels_now == 0 {
             continue;
+        }
+        if !has_edit_list {
+            let mut tmp_frames = tmp.len() / channels_now;
+            let mut start = 0usize;
+            if drop_remaining > 0 && tmp_frames > 0 {
+                let dropped = drop_remaining.min(tmp_frames);
+                drop_remaining -= dropped;
+                start = dropped * channels_now;
+                tmp_frames -= dropped;
+            }
+            let mut take_frames = tmp_frames;
+            let mut reached_keep = false;
+            if let Some(limit_frames) = trim.keep_frames {
+                let room = limit_frames.saturating_sub(kept_frames);
+                if take_frames > room {
+                    take_frames = room;
+                    reached_keep = true;
+                }
+            }
+            if take_frames > 0 {
+                let slice = &tmp[start..start + take_frames * channels_now];
+                ensure_source_samples_under(
+                    samples.len(),
+                    slice.len(),
+                    channels_now,
+                    trim.sample_limit,
+                )?;
+                samples.extend_from_slice(slice);
+                kept_frames += take_frames;
+            }
+            if reached_keep {
+                break;
+            }
+            continue;
+        }
+        if skip_remaining.is_none() {
+            skip_remaining = Some(
+                edits
+                    .first()
+                    .map(|e| {
+                        usize::try_from(e.media_time)
+                            .unwrap_or(0)
+                            .saturating_mul(channels_now)
+                    })
+                    .unwrap_or(0),
+            );
         }
         for (i, edit) in edits.iter().enumerate() {
             let wanted = match edit.end_media_sample {
@@ -3179,7 +3334,17 @@ fn decode_symphonia_with_edits(
                 None => i == 0 || pts >= i128::from(edit.media_time),
             };
             if wanted {
-                segments[i].extend_from_slice(&tmp);
+                let mut start = 0usize;
+                if i == 0 {
+                    let skip = skip_remaining.unwrap_or(0);
+                    let dropped = skip.min(tmp.len());
+                    skip_remaining = Some(skip - dropped);
+                    start = dropped;
+                }
+                let add = tmp.len() - start;
+                ensure_source_samples_under(kept_total, add, channels_now, trim.sample_limit)?;
+                segments[i].extend_from_slice(&tmp[start..]);
+                kept_total += add;
             }
         }
     }
@@ -3199,17 +3364,9 @@ fn decode_symphonia_with_edits(
         ));
     }
     if has_edit_list {
-        let mut joined = Vec::new();
-        for (i, edit) in edits.iter().enumerate() {
-            let mut segment = std::mem::take(&mut segments[i]);
-            if i == 0 {
-                let skip = usize::try_from(edit.media_time)
-                    .unwrap_or(0)
-                    .saturating_mul(channels as usize)
-                    .min(segment.len());
-                segment.drain(..skip);
-            }
-            joined.extend_from_slice(&segment);
+        let mut joined = Vec::with_capacity(kept_total.min(trim.sample_limit));
+        for segment in &mut segments {
+            joined.extend_from_slice(segment);
         }
         samples = joined;
     }
@@ -3678,6 +3835,11 @@ fn decode_ogg_data(data: &[u8]) -> Result<Audio, AudioError> {
                         first.sample_rate, first.channels, audio.sample_rate, audio.channels
                     )));
                 }
+                ensure_source_room(
+                    first.samples.len(),
+                    audio.samples.len(),
+                    first.channels as usize,
+                )?;
                 first.samples.extend_from_slice(&audio.samples);
             }
         }
@@ -3780,17 +3942,41 @@ fn decode_ogg_link(link: &[u8]) -> Result<Audio, AudioError> {
     let link = normalized.as_deref().unwrap_or(link);
     let tags = ogg_normalize_opus_tags(link);
     let link = tags.as_deref().unwrap_or(link);
-    match decode_symphonia(Box::new(std::io::Cursor::new(link.to_vec())), Some("ogg")) {
-        Ok(mut audio) => {
-            trim_ogg_opus(link, &mut audio);
-            Ok(audio)
+    let trim_for = |data: &[u8]| -> SymphoniaTrim {
+        match (ogg_opus_head(data), ogg_last_granule(data)) {
+            (Some(head), Some(granule)) => {
+                let pre_skip = head
+                    .get(10..12)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+                    .unwrap_or(0)
+                    .min(24000);
+                let end = usize::try_from(granule).unwrap_or(usize::MAX);
+                SymphoniaTrim {
+                    drop_frames: pre_skip,
+                    keep_frames: Some(end.saturating_sub(pre_skip)),
+                    sample_limit: MAX_SOURCE_SAMPLES,
+                }
+            }
+            _ => SymphoniaTrim::default(),
         }
+    };
+    match decode_symphonia_core(
+        Box::new(std::io::Cursor::new(link.to_vec())),
+        Some("ogg"),
+        None,
+        None,
+        trim_for(link),
+    ) {
+        Ok(audio) => Ok(audio),
         Err(err) => {
             if let Some(patched) = ogg_with_eos_if_truncated(link) {
-                if let Ok(mut audio) =
-                    decode_symphonia(Box::new(std::io::Cursor::new(patched.clone())), Some("ogg"))
-                {
-                    trim_ogg_opus(&patched, &mut audio);
+                if let Ok(audio) = decode_symphonia_core(
+                    Box::new(std::io::Cursor::new(patched.clone())),
+                    Some("ogg"),
+                    None,
+                    None,
+                    trim_for(&patched),
+                ) {
                     return Ok(audio);
                 }
             }
@@ -5529,11 +5715,31 @@ fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
         None => ebml_last_discard_padding(&data),
     };
     let preferred_track_id = selected.as_ref().and_then(|t| u32::try_from(t.number).ok());
-    let mut audio = decode_symphonia_with_edits(
+    // Trimmed-out samples do not count against the source cap. Opus pre-skip and the last
+    // block's DiscardPadding trim at most `pre_skip + block_samples` frames per channel; allow
+    // that bounded room during decode, then enforce the cap on the trimmed result below.
+    let channels_hint = selected
+        .as_ref()
+        .map(|t| t.channels as usize)
+        .or_else(|| {
+            webm_opus_head(&data)
+                .and_then(|h| h.get(9))
+                .map(|&c| c as usize)
+        })
+        .unwrap_or(2)
+        .clamp(1, 255);
+    let trim_frames = pre_skip.saturating_add(discard.map_or(0, |(_, block)| block));
+    let trim = SymphoniaTrim {
+        drop_frames: 0,
+        keep_frames: None,
+        sample_limit: MAX_SOURCE_SAMPLES.saturating_add(trim_frames.saturating_mul(channels_hint)),
+    };
+    let mut audio = decode_symphonia_core(
         Box::new(std::io::Cursor::new(data)),
         Some("webm"),
         None,
         preferred_track_id,
+        trim,
     )?;
     let channels = audio.channels as usize;
     let total = audio.samples.len() / channels.max(1);
@@ -5565,6 +5771,9 @@ fn decode_webm_data(mut data: Vec<u8>) -> Result<Audio, AudioError> {
     let keep_from = pre_skip.min(total);
     if keep_from > 0 {
         audio.samples.drain(..keep_from * channels);
+    }
+    if audio.samples.len() > MAX_SOURCE_SAMPLES {
+        return Err(source_sample_limit(audio.samples.len(), channels));
     }
     Ok(audio)
 }
@@ -6188,6 +6397,7 @@ fn ogg_last_granule(data: &[u8]) -> Option<u64> {
 /// `read_webm` already does for WebM Opus. ffmpeg's Ogg demuxer clamps the pre-skip to
 /// 24000 samples (0.5 s at 48 kHz; Ogg only, not WebM/Matroska): a 65535 pre-skip on
 /// `opus_trim.ogg` leaves 312 samples, not an empty stream.
+#[cfg(test)]
 fn trim_ogg_opus(data: &[u8], audio: &mut Audio) {
     const FFMPEG_OGG_OPUS_MAX_PRE_SKIP: usize = 24000;
     let Some(head) = ogg_opus_head(data) else {
@@ -6312,6 +6522,7 @@ fn webm_opus_head_pre_skip(data: &[u8]) -> Option<u16> {
 
 struct WebmAudioTrack {
     number: u64,
+    channels: u16,
     pre_skip: Option<u16>,
     discard: Option<(i64, usize)>,
 }
@@ -6502,6 +6713,7 @@ fn webm_default_audio_track(data: &[u8]) -> Option<WebmAudioTrack> {
     let track = &tracks[index];
     Some(WebmAudioTrack {
         number: track.number,
+        channels: track.channels,
         pre_skip: track.pre_skip,
         discard: track.discard,
     })
@@ -13124,5 +13336,61 @@ mod trailing_tag_tests {
             }
         }
         len
+    }
+}
+
+#[cfg(test)]
+mod source_sample_cap_tests {
+    use super::*;
+
+    /// A minimal 8-bit mono PCM WAV whose header declares `declared` data bytes while the
+    /// vector carries only `data_len` (0x80 is silence for unsigned 8-bit PCM).
+    fn wav_8bit_mono(rate: u32, data_len: usize, declared: u32) -> Vec<u8> {
+        let mut out = Vec::with_capacity(44 + data_len);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36u32.saturating_add(declared)).to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        out.extend_from_slice(&1u16.to_le_bytes()); // mono
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes()); // byte rate
+        out.extend_from_slice(&1u16.to_le_bytes()); // block align
+        out.extend_from_slice(&8u16.to_le_bytes()); // bits per sample
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&declared.to_le_bytes());
+        out.resize(44 + data_len, 0x80);
+        out
+    }
+
+    #[test]
+    fn source_cap_boundary_wav_8000hz_mono_8bit() {
+        const RATE: u32 = 8000;
+        let cap = MAX_SOURCE_SAMPLES;
+        assert_eq!(cap, 67_108_864);
+        let exact = wav_8bit_mono(RATE, cap, cap as u32);
+        let audio = decode_wav(std::io::Cursor::new(exact)).expect("exactly the cap decodes");
+        assert_eq!(audio.samples.len(), cap);
+        assert_eq!((audio.channels, audio.sample_rate), (1, RATE));
+        drop(audio);
+
+        let over = wav_8bit_mono(RATE, cap + 1, (cap + 1) as u32);
+        let err = decode_wav(std::io::Cursor::new(over)).expect_err("one past the cap is refused");
+        let msg = err.plain();
+        assert!(msg.contains(&cap.to_string()), "{msg}");
+        assert!(msg.contains(&(cap + 1).to_string()), "{msg}");
+        assert!(msg.contains("1 channel"), "{msg}");
+    }
+
+    #[test]
+    fn cut_wav_with_oversize_data_claim_decodes_the_frames_present() {
+        // The header claims past the cap, but the file carries only 16 samples: the cap is
+        // checked against the data actually available, not the header's claim.
+        let declared = (MAX_SOURCE_SAMPLES + 100) as u32;
+        let wav = wav_8bit_mono(8000, 16, declared);
+        let audio = read_audio_bytes(wav, "wav").expect("a cut WAV decodes the frames present");
+        assert_eq!(audio.frames(), 16);
+        assert_eq!(audio.channels, 1);
     }
 }

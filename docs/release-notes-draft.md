@@ -16,6 +16,24 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   25-minute 44.1 kHz stereo WAV. Test `oversized_body_is_refused_instead_of_buffered`
   (`crates/gk-youtube/src/http.rs`); README, `docs/language.md` and `docs/rust-port.md` updated.
 
+- **A decoded source past 2^26 interleaved f32 samples is refused before its sample vector grows
+  past the cap:** decoding expands compressed audio to f32 (duration × rate × channels × 4 bytes),
+  so the 512 MiB URL body cap alone did not bound memory; a 1.2 MB 5-minute 32 kbps mono 44.1 kHz
+  MP3 measured 136 MB peak RSS, and a 512 MiB compressed URL would need tens of GB. `gk-audio` now
+  defines `MAX_SOURCE_SAMPLES = 1 << 26` (67,108,864 interleaved f32 samples, 256 MiB) and checks
+  incrementally before growing any decoder's sample vector (`decode_wav`, AIFF/W64, symphonia-based
+  decoders, chained Ogg joins, QCELP/QDMC/QDM2). A source past it is refused with
+  `cannot read source …: decoded source is too large: <N> interleaved samples in <C> channel(s)
+  exceed the 67108864-sample limit (2^26 f32 samples, 256 MiB)` (exit 2, nothing written). A cut
+  WAV/AIFF/W64 whose header claims more than the file is measured against the data actually present,
+  and M4A edit-list, WebM DiscardPadding/pre-skip and Ogg Opus trims count only the samples returned.
+  This is a deliberate divergence from the Python reference (which reads unbounded); a 25-minute mono
+  44.1 kHz source fits while stereo 44.1 kHz hits the boundary at 12.68 minutes (the bot's largest gk
+  input, 10-minute stereo 44.1 kHz, is 52,920,000 samples). Tests
+  `source_cap_boundary_wav_8000hz_mono_8bit` (exactly 2^26 decodes, +1 refused naming the count/limit/
+  channels) and `cut_wav_with_oversize_data_claim_decodes_the_frames_present` (`crates/gk-audio`);
+  `README.md`, `docs/language.md` and `docs/rust-port.md` updated.
+
 - **The render frame ceiling is 2^26 (about 25 min at 44.1 kHz), not 2^29:**
   `gk -e 'grid 1 | stretch 0.0005'` on the 12 s 22050 Hz click fixture planned 517,304,245 frames and
   asked for a 2,069,216,980-byte f32 buffer; under a 300 MB memory cap it aborted with
@@ -1425,14 +1443,6 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **An invalid `slice` length is named before its `env` value** (porter note-ordering audit): `slice 0 env 60` / `slice 0 env xyz` / `slice 1e400 env 99` / `slice /0 env 60` / `slice /abc env xyz` used to blame the later `env` value; they now name the first bad word, the length. A valid length with a bad env (`slice 250 env 60`) still names the env. Test `invalid_slice_length_is_named_before_env`; `docs/language.md` says so.
 
 ## What does not work yet
-
-- **The 512 MiB URL body cap does not bound decoded source memory (open follow-up, measured
-  2026-12-24):** decoding expands compressed audio to f32 (duration × rate × channels × 4 bytes)
-  with no source-frame cap. A 1.2 MB 5-minute 32 kbps mono 44.1 kHz MP3 decoded with
-  `gk -e 'grid 1'` reached 136 MB peak RSS (`/usr/bin/time -v`), so a 512 MiB 32 kbps MP3 URL
-  would decode to tens of GB and abort on out-of-memory. The bot is not exposed (ffmpeg trims to
-  5/10 min at 44.1 kHz before gk); the CLI and `gk-web` (which warns on long sources) can hit it.
-  A decoded source-frame cap is the proposed fix; the limit value is undecided.
 
 - **YouTube download is refused by a bot check for almost every video from this host** (2026-12-23
   18:29Z, debug gk from 153a11b):
