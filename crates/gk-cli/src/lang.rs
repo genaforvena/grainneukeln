@@ -25,18 +25,57 @@ pub const USAGE_PATTERNS: &str =
 const REPL_HELP: &str =
     "REPL commands: :help (this list), :patterns (list built-in pattern names and slot characters), :q or :quit (quit), :stop (silence the preview)";
 
-/// Read a script's bytes (from a file or stdin) as UTF-8 text. A missing file or permission
-/// problem keeps the plain-io text; a binary source passed where the script belongs (e.g.
-/// `gk run take.wav SOURCE OUT`) says it is not text instead of Rust's "stream did not
-/// contain valid UTF-8".
-pub fn read_script_text(label: &str, read: std::io::Result<Vec<u8>>) -> Result<String, String> {
-    let bytes = read.map_err(|e| format!("cannot read {label}: {}", gk_audio::plain_io(&e)))?;
-    match String::from_utf8(bytes) {
-        Ok(text) => Ok(text),
-        Err(_) => Err(format!(
-            "cannot read {label}: it is not UTF-8 text (a script is text; pass audio as SOURCE, not as the script)"
-        )),
+/// Largest script file or standard-input script gk reads. One render holds at most 65,536 grains,
+/// so 16 MiB is far beyond any real script; the cap makes `gk run` on a huge media file or
+/// `/dev/zero` a refusal instead of copying gigabytes into memory.
+pub const MAX_SCRIPT_BYTES: usize = 16 * 1024 * 1024;
+
+fn script_too_large(label: &str) -> String {
+    format!(
+        "cannot read {label}: the script is larger than 16 MiB ({} bytes); pass audio as SOURCE, not as the script",
+        MAX_SCRIPT_BYTES
+    )
+}
+
+/// Read a script from `reader` as UTF-8 text. A missing file or permission problem keeps the
+/// plain-io text; a binary source passed where the script belongs (e.g. `gk run take.wav SOURCE
+/// OUT`) says it is not text instead of Rust's "stream did not contain valid UTF-8"; an input
+/// past the cap is refused after reading one byte beyond it.
+fn read_capped_script<R: Read>(label: &str, reader: R) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_SCRIPT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read {label}: {}", gk_audio::plain_io(&e)))?;
+    if bytes.len() > MAX_SCRIPT_BYTES {
+        return Err(script_too_large(label));
     }
+    String::from_utf8(bytes).map_err(|_| {
+        format!(
+            "cannot read {label}: it is not UTF-8 text (a script is text; pass audio as SOURCE, not as the script)"
+        )
+    })
+}
+
+/// Read a script from standard input (`-`), capped like [`read_script_file`].
+pub fn read_script_stdin() -> Result<String, String> {
+    read_capped_script("the script from stdin", std::io::stdin().lock())
+}
+
+/// Read a script file, capped at [`MAX_SCRIPT_BYTES`]. A regular file whose size is already over
+/// the cap is refused before any byte is read.
+pub fn read_script_file(path: &str) -> Result<String, String> {
+    let label = format!("script {path}");
+    let file =
+        File::open(path).map_err(|e| format!("cannot read {label}: {}", gk_audio::plain_io(&e)))?;
+    if file
+        .metadata()
+        .map(|m| m.len() > MAX_SCRIPT_BYTES as u64)
+        .unwrap_or(false)
+    {
+        return Err(script_too_large(&label));
+    }
+    read_capped_script(&label, file)
 }
 
 /// The built-in pattern table, slot alphabet and options (`gk patterns` and REPL `:patterns`).
@@ -399,9 +438,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
         }
     }
     let text = if text_arg == "-" {
-        let mut bytes = Vec::new();
-        let read = std::io::stdin().read_to_end(&mut bytes).map(|_| bytes);
-        match read_script_text("the script from stdin", read) {
+        match read_script_stdin() {
             Ok(t) => t,
             Err(msg) => {
                 crate::errln!("{msg}");
@@ -411,7 +448,7 @@ pub fn run(mode: &str, args: &[String], pick: Option<usize>) -> ExitCode {
     } else if mode == "-e" {
         text_arg.clone()
     } else {
-        match read_script_text(&format!("script {text_arg}"), fs::read(&text_arg)) {
+        match read_script_file(&text_arg) {
             Ok(t) => t,
             Err(msg) => {
                 crate::errln!("{msg}");

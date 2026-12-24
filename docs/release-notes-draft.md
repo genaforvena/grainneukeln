@@ -4,6 +4,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A huge or endless script input is refused instead of exhausting memory:** `gk run FILE` and the
+  stdin script forms (`gk run -`, `gk -e -`, `gk --record ...`) read the script with an unbounded
+  `fs::read`/`read_to_end`; a 1 GiB sparse file named as the script under a 256 MiB limit failed
+  with `cannot read script …: out of memory`, and `/dev/zero` read until memory ran out. Script
+  files and stdin are now capped at 16 MiB (`MAX_SCRIPT_BYTES`), refused with exit 2 and
+  `cannot read script …: the script is larger than 16 MiB (16777216 bytes); pass audio as SOURCE,
+  not as the script` before SOURCE is resolved or any output is written; a regular file already
+  over the cap is refused from metadata without reading a byte. Tests
+  `a_script_file_over_the_cap_is_refused_before_source_or_output` and
+  `a_stdin_script_over_the_cap_is_refused_in_run_and_record`
+  (`crates/gk-cli/tests/script_size_cap.rs`); `README.md` and `docs/language.md` updated.
+
 - **A SOURCE filename that begins or ends with a space is read under its exact name:** `gk -e
   'grid 2' " song.wav" out.wav` and `gk -e 'grid 2' "song.wav " out.wav` for real files trimmed
   the argument to `song.wav` and failed with `cannot read source song.wav: no such file` (the
