@@ -969,14 +969,17 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   matching the script's refusal of a zero-length `slice`. A malformed bare length is named with the
   script's reason (`--slice 1e400` and `--slice nan` say the length must be a finite whole number of
   ms, `--slice 2.5` and `--slice abc` a whole number of ms, `--slice 0` must be above 0), then
-  exits 2. `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
+  exits 2. A detached trailing `ms` after SOURCE and OUT (`--slice 250 ms`) exits 2 naming the
+  attached form (`write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)`) instead of
+  "unexpected extra word after OUT". `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
   grains would pass the script's stretch-work limit or the finished mix would pass its render-frame
   limit (`speed is too small ...` / `tempo is too small ...`), instead of allocating an impossible
   buffer; a speed so large that every grain rounds to 0 frames or a tempo so large that the finished
   mix rounds to 0 frames is also refused (`speed is too large ...` / `tempo is too large ...`)
   instead of writing a silent 0-frame WAV/MP3.
 - `--env PCT` is a whole number 0..50, as `slice`, with an optional `%` suffix; a fractional,
-  non-finite or out-of-range value is rejected (exit 2) instead of accepted or clamped.
+  non-finite or out-of-range value is rejected (exit 2) instead of accepted or clamped. A detached
+  trailing `%` (`--env 8 %`) exits 2 with `write the '%' suffix attached: --env 8% (not --env 8 %)`.
   `--env`, `--speed`, `--tempo`, `--backwards`, `--seed`, `--clusters` and `--policy` name a
   malformed, non-finite or out-of-range word with the script's own reason (`got 'abc'`,
   `must be a finite value > 0`, `must be above 0`, `is too large`); `--clusters` rejects

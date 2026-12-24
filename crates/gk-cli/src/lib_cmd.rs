@@ -262,6 +262,17 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     }
                     Slice::Ms(n)
                 };
+                // With SOURCE and OUT already given, a bare `ms` after the length cannot be a
+                // positional: name the attached-suffix mistake like the script's `slice` note.
+                if positional.len() >= 2
+                    && matches!(parsed, Slice::Ms(_))
+                    && !v.ends_with("ms")
+                    && words.get(i + 1).is_some_and(|w| w == "ms")
+                {
+                    return Err(format!(
+                        "write the 'ms' suffix attached: --slice {v}ms (not --slice {v} ms)"
+                    ));
+                }
                 slice = Some(parsed);
                 slice_written = Some(v);
             }
@@ -296,6 +307,14 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                         "--env takes a whole number 0-50, got '{word}' (try --env 8)"
                     ));
                 };
+                if positional.len() >= 2
+                    && !v.ends_with('%')
+                    && words.get(i + 1).is_some_and(|w| w == "%")
+                {
+                    return Err(format!(
+                        "write the '%' suffix attached: --env {v}% (not --env {v} %)"
+                    ));
+                }
                 env = Some((p, v));
             }
             "--speed" => {

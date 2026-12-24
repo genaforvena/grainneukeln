@@ -16,6 +16,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `a_relative_slice_too_tiny_at_the_real_beat_is_noted_not_silently_dropped`
   (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` updated.
 
+- **`gk lib` names a detached `ms`/`%` suffix like the script does**
+  (porter probe): `gk lib SRC OUT --slice 250 ms` and `--env 8 %` reported
+  "unexpected extra word after OUT: 'ms'/'%'" instead of the script's attached-suffix hint.
+  `parse_args` in `crates/gk-cli/src/lib_cmd.rs` now exits 2 with
+  `write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)` and
+  `write the '%' suffix attached: --env 8% (not --env 8 %)`.
+  Test `a_detached_ms_or_percent_suffix_names_the_attached_form`
+  (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` updated.
+
 - **A placement refused at the 65536-grain cap no longer claims it put no hits in the source**
   (porter probe): `gk -e 'pat x cyc 0.00001' song.wav out.wav` (400000 slots on a 2 s clip) or
   `gk -e 'euclid 1024 1024' long.wav out.wav` printed the cap note (`more than 65536 ...; the list

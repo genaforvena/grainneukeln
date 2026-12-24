@@ -487,6 +487,30 @@ fn malformed_lib_operator_flags_name_the_reason_like_the_script() {
 }
 
 #[test]
+fn a_detached_ms_or_percent_suffix_names_the_attached_form() {
+    let base = temp_base("detached-suffix");
+    for (tag, extra, want) in [
+        (
+            "slice ms",
+            &["--slice", "250", "ms"][..],
+            "write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)",
+        ),
+        (
+            "env percent",
+            &["--env", "8", "%"][..],
+            "write the '%' suffix attached: --env 8% (not --env 8 %)",
+        ),
+    ] {
+        let run = run_lib(&base, extra);
+        assert_eq!(run.status.code(), Some(2), "{tag}: {run:?}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(want), "{tag}: {stderr:?}");
+        assert!(!base.join("out.wav").exists(), "{tag}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn lib_pick_rejects_fractional_non_finite_and_empty_words_with_the_reason() {
     let base = temp_base("pick-words");
     for (tag, extra, want) in [
