@@ -679,8 +679,12 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         crate::errln!("{msg}");
         return ExitCode::from(2);
     }
-    // SOURCE may be a local file, a URL or search text: resolve it once, beside OUTDIR.
-    let resolved = match crate::source::resolve(&src, Path::new(&outdir), pick) {
+    // SOURCE may be a local file, a URL or search text: resolve it once. `resolve` downloads
+    // into the parent of its destination, so point it at a path inside OUTDIR: a REPL URL
+    // belongs in OUTDIR/downloads beside the takes, not beside OUTDIR (where an unwritable
+    // parent or an unrelated sibling folder would block or collect it).
+    let dest = Path::new(&outdir).join("out.wav");
+    let resolved = match crate::source::resolve(&src, &dest, pick) {
         Ok(p) => p,
         Err(msg) => {
             if !msg.is_empty() {

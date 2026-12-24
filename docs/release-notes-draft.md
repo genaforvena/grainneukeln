@@ -1679,3 +1679,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   hits the cap); a symlink to a regular script still works. Test
   `a_fifo_in_the_script_slot_is_refused_instead_of_blocking_the_open`
   (`crates/gk-cli/tests/lang_script_errors.rs`); README and `docs/language.md` updated.
+- **A `gk repl` URL or search source downloads into `OUTDIR/downloads/` beside the takes**
+  (porter probe): the REPL passed OUTDIR to `source::resolve` as if it were an output file, and
+  the resolver takes that path's parent, so the source landed in the parent of OUTDIR
+  (`takes/downloads/` for `gk repl URL takes/run`) instead of inside the folder the user chose;
+  a writable OUTDIR with a read-only parent could then not download at all. The REPL now resolves
+  against `OUTDIR/out.wav` so downloads go to `OUTDIR/downloads/`; test
+  `a_repl_url_source_downloads_inside_the_outdir` (`crates/gk-cli/tests/lang_repl.rs`) runs a
+  localhost server and pins the location. README and `docs/language.md` say so.

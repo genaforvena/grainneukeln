@@ -117,7 +117,7 @@ when quoted, so `'~/song.wav'` works like the unquoted shell path (repeated slas
 searched on YouTube: if it is missing or not audio, gk stops with `cannot read source …`. A source must be a regular file: a pipe/FIFO, device or socket is refused with `cannot read source …: it is not a regular file (a pipe, device, socket or folder); gk reads audio from regular files` before any open instead of blocking when the decoder reopens it. Other text
 is an `artist - track` search. YouTube `http://` or `https://` URLs (`watch?v=`,
 `youtu.be/`, `/shorts/`, `/embed/` and `/live/` links) are downloaded directly into `downloads/`
-beside OUT; any other `http://` or `https://` URL is fetched as an audio file there, named from the
+beside OUT (for `gk repl`, `OUTDIR/downloads/` beside the takes); any other `http://` or `https://` URL is fetched as an audio file there, named from the
 URL's last path segment (capped at 150 UTF-8 bytes so long Unicode names still fit the filesystem) or, when that has no audio extension, from the container's magic bytes; if the body's magic names a different container than the URL's audio extension (a `.mp3` link serving FLAC, an ID3v2-tagged FLAC included), the body's format wins and the saved file gets that extension. A
 URL that returns a web page, WMA/ASF audio (which gk cannot decode) or unrecognised content stops with `download from HOST failed: …` (an
 HTML page is refused even when the URL path has an audio extension). A response body over 512 MiB (by

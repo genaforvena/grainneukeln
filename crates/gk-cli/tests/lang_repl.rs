@@ -1,7 +1,7 @@
 //! `gk repl SOURCE OUTDIR` keeps the session going after a bad line: the bad line prints its note, the
 //! next script still renders as 001.wav (the numbering counts rendered scripts only), and `:q` leaves.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -411,6 +411,66 @@ fn a_take_number_that_names_the_source_skips_to_the_next_free_number() {
         stderr.contains("is the source; skipping to the next free take"),
         "the collision says why the number was skipped: {stderr}"
     );
+}
+
+#[test]
+fn a_repl_url_source_downloads_inside_the_outdir() {
+    // `source::resolve` downloads into the parent of its destination. Passing OUTDIR as if it
+    // were a file put the source beside OUTDIR (OUTDIR/../downloads) instead of with the takes;
+    // a writable OUTDIR with a read-only parent could not download at all.
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-url-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let fixture = dir.join("fixture.wav");
+    write_silent_wav(&fixture, 44100);
+    let body = std::fs::read(&fixture).expect("read fixture");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind local server");
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking listener");
+    let port = listener.local_addr().expect("server address").port();
+    let server = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                    let mut req = [0u8; 1024];
+                    let _ = stream.read(&mut req);
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&body);
+                    let _ = stream.flush();
+                    return true;
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => return false,
+            }
+        }
+    });
+    let outdir = dir.join("takes").join("run");
+    let url = format!("http://127.0.0.1:{port}/remote.wav");
+    let (ok, stderr) = run_repl(cli, &[], Path::new(&url), &outdir, b":q\n");
+    let served = server.join().unwrap_or(false);
+    let inside = outdir.join("downloads").join("remote.wav").exists();
+    let beside = dir.join("takes").join("downloads").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(served, "the local server received the download: {stderr}");
+    assert!(
+        inside,
+        "the URL source is saved in OUTDIR/downloads: {stderr}"
+    );
+    assert!(!beside, "the download is not beside OUTDIR in its parent");
 }
 
 #[test]
