@@ -23,8 +23,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   `write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)` and
   `write the '%' suffix attached: --env 8% (not --env 8 %)`. The same hint fires when the
   flags come before SOURCE and OUT (`gk lib --slice 250 ms SRC OUT`), where the bare word became
-  positional[0] and the error used to name OUT.
-  Test `a_detached_ms_or_percent_suffix_names_the_attached_form`
+  positional[0] and the error used to name OUT, and when a positional is missing (`gk lib --slice
+  250 ms SRC` used to take `ms` as the source and search YouTube for it).
+  Tests `a_detached_ms_or_percent_suffix_names_the_attached_form` and
+  `a_detached_suffix_with_missing_source_or_out_still_names_the_attached_form`
   (`crates/gk-cli/tests/lib_limits.rs`); `docs/language.md` updated.
 
 - **A placement refused at the 65536-grain cap no longer claims it put no hits in the source**

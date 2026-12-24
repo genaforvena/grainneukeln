@@ -970,7 +970,8 @@ Defaults match the removed lib mode: `--policy sim`, `--clusters 6`, `--seed 0`,
   script's reason (`--slice 1e400` and `--slice nan` say the length must be a finite whole number of
   ms, `--slice 2.5` and `--slice abc` a whole number of ms, `--slice 0` must be above 0), then
   exits 2. A detached trailing `ms` after the length (`--slice 250 ms`, whether the flags follow or
-  precede SOURCE and OUT) exits 2 naming the attached form
+  precede SOURCE and OUT, or SOURCE/OUT are missing so the bare `ms` would be taken as the source)
+  exits 2 naming the attached form
   (`write the 'ms' suffix attached: --slice 250ms (not --slice 250 ms)`) instead of a positional error. `--speed` and `--tempo` are refused with exit 2, before any stretching, when the stretched
   grains would pass the script's stretch-work limit or the finished mix would pass its render-frame
   limit (`speed is too small ...` / `tempo is too small ...`), instead of allocating an impossible

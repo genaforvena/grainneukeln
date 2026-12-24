@@ -91,7 +91,7 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
             .cloned()
             .ok_or_else(|| format!("{flag} needs a value"))
     };
-    let mut detached_hint: Option<String> = None;
+    let mut detached_hint: Option<(&'static str, String)> = None;
     while i < words.len() {
         let w = words[i].as_str();
         let (name, inline) = match w.split_once('=') {
@@ -271,8 +271,11 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     && words.get(i + 1).is_some_and(|w| w == "ms")
                     && detached_hint.is_none()
                 {
-                    detached_hint = Some(format!(
-                        "write the 'ms' suffix attached: --slice {v}ms (not --slice {v} ms)"
+                    detached_hint = Some((
+                        "ms",
+                        format!(
+                            "write the 'ms' suffix attached: --slice {v}ms (not --slice {v} ms)"
+                        ),
                     ));
                 }
                 slice = Some(parsed);
@@ -313,8 +316,9 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
                     && words.get(i + 1).is_some_and(|w| w == "%")
                     && detached_hint.is_none()
                 {
-                    detached_hint = Some(format!(
-                        "write the '%' suffix attached: --env {v}% (not --env {v} %)"
+                    detached_hint = Some((
+                        "%",
+                        format!("write the '%' suffix attached: --env {v}% (not --env {v} %)"),
                     ));
                 }
                 env = Some((p, v));
@@ -461,8 +465,8 @@ fn parse_args(words: &[String]) -> Result<Args, String> {
         }
         i += 1;
     }
-    if positional.len() > 2 {
-        if let Some(hint) = detached_hint {
+    if let Some((bare, hint)) = detached_hint {
+        if positional.len() > 2 || positional.first().is_some_and(|w| w == bare) {
             return Err(hint);
         }
     }
