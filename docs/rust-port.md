@@ -887,7 +887,9 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
      segment) is capped at 150 UTF-8 bytes on a character boundary so a long Unicode name no longer fails
      with `File name too long` (`long_unicode_download_names_stay_under_the_filesystem_name_limit`);
      an HTML page or unrecognised body is refused
-     without saving anything (landed 2026-12-23, commits 3bc22b4/35105cc/5064138; verified end to end by oracle
+     without saving anything; a response body above 512 MiB (declared `Content-Length` or streamed
+     bytes, `MAX_BODY_BYTES` in `http.rs`) is refused with `response is too large` instead of being
+     buffered into memory (landed 2026-12-23, commits 3bc22b4/35105cc/5064138; verified end to end by oracle
      against a localhost HTTP server at HEAD 5064138). Verified 12-08 (curl, dev): itag 139 fetched as the full 117526-byte file; live tests
      `live_audio_download_fetches_a_whole_stream` (13.5 s) and `gk <jNQXAC9IVRw> ... amc m rw` pass.
    Known limit (owner ruling 2026-12-08 #705): some videos are refused by YouTube with 403 on every candidate url;

@@ -4,6 +4,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A URL response over 512 MiB is refused instead of buffered until gk runs out of memory:**
+  the native downloader read the whole response into a `Vec` with no size limit, so a direct
+  `http(s)://` link serving a huge or endless body made gk grow until the kernel killed it
+  (reproduced on 2026-12-24: a 200 MiB localhost body under a 300 MB cap aborted with
+  `memory allocation of 268435456 bytes failed`, exit 134; on the public bot a user-supplied link
+  could exhaust the sandbox). `http::finish` now refuses a `Content-Length` above 512 MiB before
+  reading and stops a streamed body at 512 MiB with `response is too large: ... above the 512 MiB
+  limit` / `the response is larger than the 512 MiB limit`, saving nothing; the limit covers every
+  native HTTPS response (search/player JSON and streams too) and is still large enough for a
+  25-minute 44.1 kHz stereo WAV. Test `oversized_body_is_refused_instead_of_buffered`
+  (`crates/gk-youtube/src/http.rs`); README, `docs/language.md` and `docs/rust-port.md` updated.
+
 - **The render frame ceiling is 2^26 (about 25 min at 44.1 kHz), not 2^29:**
   `gk -e 'grid 1 | stretch 0.0005'` on the 12 s 22050 Hz click fixture planned 517,304,245 frames and
   asked for a 2,069,216,980-byte f32 buffer; under a 300 MB memory cap it aborted with

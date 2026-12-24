@@ -34,11 +34,43 @@ fn agent() -> ureq::Agent {
 /// body, so a stalled transfer would otherwise hold the caller for the full 600 s cap.
 const BODY_IDLE: Duration = Duration::from_secs(30);
 
+/// Largest response body accepted, in bytes (512 MiB). A public bot passes user-supplied URLs
+/// to the native downloader; without a cap a huge or endless body is buffered into memory until
+/// the process is killed. Large enough for a 25-minute stereo WAV at 44.1 kHz.
+const MAX_BODY_BYTES: usize = 512 * 1024 * 1024;
+
+/// A readable limit for error messages: `512 MiB`, or exact bytes when not a whole number of MiB.
+fn limit_text(max_bytes: usize) -> String {
+    if max_bytes.is_multiple_of(1024 * 1024) {
+        format!("{} MiB", max_bytes / (1024 * 1024))
+    } else {
+        format!("{max_bytes} bytes")
+    }
+}
+
 /// Reads the response; a non-2xx status is an error that carries the status line, so a YouTube
 /// consent or block page is visible to the caller.
 fn finish(url: &str, response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, String> {
     let status = response.status();
-    let body = read_idle_guarded(url, response.into_body().into_reader(), BODY_IDLE)?;
+    if let Some(len) = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+    {
+        if len > MAX_BODY_BYTES as u64 {
+            return Err(format!(
+                "GET {url} response is too large: Content-Length {len} bytes is above the {} limit",
+                limit_text(MAX_BODY_BYTES)
+            ));
+        }
+    }
+    let body = read_idle_guarded(
+        url,
+        response.into_body().into_reader(),
+        BODY_IDLE,
+        MAX_BODY_BYTES,
+    )?;
     if !status.is_success() {
         return Err(format!("GET {url} answered {status}"));
     }
@@ -52,6 +84,7 @@ fn read_idle_guarded(
     url: &str,
     mut reader: impl std::io::Read + Send + 'static,
     idle: Duration,
+    max_bytes: usize,
 ) -> Result<Vec<u8>, String> {
     use std::sync::mpsc::{sync_channel, RecvTimeoutError};
     let (tx, rx) = sync_channel::<std::io::Result<Vec<u8>>>(4);
@@ -75,7 +108,15 @@ fn read_idle_guarded(
     let mut out = Vec::new();
     loop {
         match rx.recv_timeout(idle) {
-            Ok(Ok(chunk)) => out.extend_from_slice(&chunk),
+            Ok(Ok(chunk)) => {
+                if out.len().saturating_add(chunk.len()) > max_bytes {
+                    return Err(format!(
+                        "reading {url} failed: the response is larger than the {} limit",
+                        limit_text(max_bytes)
+                    ));
+                }
+                out.extend_from_slice(&chunk);
+            }
             Ok(Err(e)) => return Err(format!("reading {url} failed: {e}")),
             Err(RecvTimeoutError::Disconnected) => return Ok(out),
             Err(RecvTimeoutError::Timeout) => {
@@ -148,8 +189,27 @@ mod tests {
     #[test]
     fn complete_body_is_returned() {
         let body = vec![7u8; 200_000];
-        let got = read_idle_guarded("u", io::Cursor::new(body.clone()), Duration::from_secs(5));
+        let got = read_idle_guarded(
+            "u",
+            io::Cursor::new(body.clone()),
+            Duration::from_secs(5),
+            1_000_000,
+        );
         assert_eq!(got.unwrap(), body);
+    }
+
+    #[test]
+    fn oversized_body_is_refused_instead_of_buffered() {
+        // 4 MiB stream with a 1 MiB-shaped limit: must fail cleanly and not collect the rest.
+        let body = vec![1u8; 4 * 1024 * 1024];
+        let err = read_idle_guarded(
+            "u",
+            io::Cursor::new(body),
+            Duration::from_secs(5),
+            1024 * 1024,
+        )
+        .unwrap_err();
+        assert!(err.contains("larger than the 1 MiB limit"), "{err}");
     }
 
     #[test]
@@ -160,7 +220,8 @@ mod tests {
             gate,
         };
         let started = Instant::now();
-        let err = read_idle_guarded("u", reader, Duration::from_millis(200)).unwrap_err();
+        let err =
+            read_idle_guarded("u", reader, Duration::from_millis(200), 1_000_000).unwrap_err();
         assert!(err.contains("stalled"), "{err}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }
