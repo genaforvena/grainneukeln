@@ -4,6 +4,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A SOURCE filename that begins or ends with a space is read under its exact name:** `gk -e
+  'grid 2' " song.wav" out.wav` and `gk -e 'grid 2' "song.wav " out.wav` for real files trimmed
+  the argument to `song.wav` and failed with `cannot read source song.wav: no such file` (the
+  same in `gk lib` and `gk repl`); only URL/search detection needed trimming. `source::resolve`
+  now returns an existing path (or broken symlink, which reaches the regular-file read error
+  under its own name) literally and trims only non-path URL/search text; `gk-audio`'s
+  `read_source`/`read_audio_bytes` trim whitespace around the extension so `"song.wav "` still
+  chooses the WAV decoder. Test
+  `a_source_filename_with_edge_spaces_is_read_under_its_exact_name`
+  (`crates/gk-cli/tests/source_names.rs`, Unix); `README.md` and `docs/language.md` updated.
+
 - **Closing gk's stdout or stderr pipe no longer panics:** `gk patterns | true`, `gk --help | true`
   and `gk --list-inputs | true` printed Rust's `failed printing to stdout: Broken pipe (os error 32)`
   and exited 101 because `println!` panics when stdout's reader is gone; the same panic hit

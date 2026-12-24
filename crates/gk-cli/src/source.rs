@@ -36,6 +36,18 @@ fn resolve_with(
     dest: &Path,
     pick: Option<usize>,
 ) -> Result<PathBuf, String> {
+    // An existing local path is SOURCE literally, never trimmed or treated as URL/search text:
+    // `" song.wav"` and `"song.wav "` are valid file names. `symlink_metadata` also sees a broken
+    // symlink, so it reaches read_source's `cannot read source` instead of being searched.
+    let raw = Path::new(source);
+    if raw.is_dir() {
+        return Err(format!(
+            "cannot read source {source}: it is a directory, not an audio file; give a file, a YouTube URL or search words"
+        ));
+    }
+    if std::fs::symlink_metadata(raw).is_ok() {
+        return Ok(PathBuf::from(source));
+    }
     let text = source.trim();
     // The downloader itself creates `<dest dir>/downloads/`; passing the already-joined subfolder
     // would double it (`downloads/downloads/`).
@@ -47,7 +59,8 @@ fn resolve_with(
         crate::outln!("Downloading {text}…");
         return download(text, dest_dir);
     }
-    // An existing directory is never an audio file or search text: refuse it before the path and search rules.
+    // An existing directory (e.g. a padded `" . "`) is never an audio file or search text: refuse
+    // it before the path and search rules.
     if Path::new(text).is_dir() {
         return Err(format!(
             "cannot read source {text}: it is a directory, not an audio file; give a file, a YouTube URL or search words"

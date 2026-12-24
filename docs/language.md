@@ -740,7 +740,9 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   refused with exit 2 before anything is written (`SOURCE is empty: ...`, `OUT is empty: ...`,
   `OUTDIR is empty: ...`, `--dump-grains needs a PATH`), so an empty or blank SOURCE never
   searches YouTube for an empty string and an empty path never writes hidden `.wav`/`.mp3` files
-  in the current folder. `gk --record` refuses an empty or missing OUT
+  in the current folder. An existing SOURCE path is read literally, including a file name that
+  begins or ends with a space (`" song.wav"`, `"song.wav "`); trimming applies only to URL and
+  search text that names no existing path. `gk --record` refuses an empty or missing OUT
   (`gk --record -e 'grid 2'` and `gk --record run tresillo.gk` print the usage instead of recording),
   an empty or missing `--dump-grains` path, or a missing, empty or unreadable script (including `run -` on empty stdin; a valid `--dump-grains` path writes the take's grain log after recording), any
   script/OUT/`--dump-grains` collision (`refusing to overwrite the script ...`,

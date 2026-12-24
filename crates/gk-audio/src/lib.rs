@@ -3479,7 +3479,9 @@ pub fn read_source(path: impl AsRef<Path>) -> Result<Audio, AudioError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
+        // A literal file name may end in whitespace after its extension (`"song.wav "`); the
+        // visible extension still chooses the decoder (`source::resolve` keeps the exact path).
+        .map(|e| e.trim().to_ascii_lowercase())
         .unwrap_or_default();
     match std::fs::metadata(path) {
         Ok(meta) => {
@@ -3541,7 +3543,7 @@ pub fn read_audio_bytes(data: Vec<u8>, extension: &str) -> Result<Audio, AudioEr
             "the file is empty (0 bytes), so there is no audio in it".to_string(),
         ));
     }
-    let ext = extension.to_ascii_lowercase();
+    let ext = extension.trim().to_ascii_lowercase();
     match ext.as_str() {
         "wav" => {
             let data = &data[skip_id3v2(&data)..];
@@ -9002,6 +9004,34 @@ mod empty_file_tests {
             .plain();
         assert!(text.contains("no extension"), "got: {text}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn whitespace_around_an_extension_still_chooses_the_decoder() {
+        // A literal source name may end in whitespace (`"song.wav "`); the visible extension
+        // still picks WAV for bytes and for a file. One 16-bit mono 22050 Hz sample.
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&38u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&22050u32.to_le_bytes());
+        wav.extend_from_slice(&44100u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&2u32.to_le_bytes());
+        wav.extend_from_slice(&0i16.to_le_bytes());
+        for ext in ["wav ", " WAV\t"] {
+            let audio = read_audio_bytes(wav.clone(), ext)
+                .unwrap_or_else(|e| panic!("bytes with extension {ext:?}: {}", e.plain()));
+            assert_eq!(
+                (audio.frames(), audio.channels, audio.sample_rate),
+                (1, 1, 22050)
+            );
+        }
     }
 
     #[test]

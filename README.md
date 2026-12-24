@@ -99,7 +99,7 @@ with `:` that is not one of these commands is refused with a note naming the com
 a script. `gk -e -` and `gk run - SOURCE OUT` read the script from standard input.
 
 SOURCE is a local file when it names an existing path or looks like one (a path prefix such as `./`,
-`/` or `~/`, a trailing slash, or any file extension, not only audio). A leading `~/` (or a bare
+`/` or `~/`, a trailing slash, or any file extension, not only audio). An existing path is read literally, including a name that begins or ends with a space (`" song.wav"`, `"song.wav "`), never trimmed into a different path; only URL and search text is trimmed. A leading `~/` (or a bare
 `~`) in SOURCE, OUT, OUTDIR, a script file or `--dump-grains` is expanded to your home folder even
 when quoted, so `'~/song.wav'` works like the unquoted shell path (repeated slashes after `~` stay in home); `~user` is not expanded. A path-like source is never
 searched on YouTube: if it is missing or not audio, gk stops with `cannot read source …`. A source must be a regular file: a pipe/FIFO, device or socket is refused with `cannot read source …: it is not a regular file (a pipe, device, socket or folder); gk reads audio from regular files` before any open instead of blocking when the decoder reopens it. Other text
