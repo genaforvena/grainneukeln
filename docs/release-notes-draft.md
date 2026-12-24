@@ -4,6 +4,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **`stretch` no longer claims to double the output** (novice PROGRAM #3055): `docs/language.md`
+  said `stretch 0.5` "doubles the output", but the novice measured 24.00 s -> 44.23 s on its
+  source (`grid 4 | pick random | stretch 0.5`, 11 grains) and the click fixture gives
+  275514 -> 539783 frames with `euclid 2 8` (1.96x, not 2x): starts are divided by R while each
+  grain keeps its length. `docs/language.md` and `README.md` now say the output grows to fit the
+  last grain, not exactly double.
+
 - **A script `slice /N` that rounds under 1 ms at the real beat is dropped with a note, not
   silently ignored** (porter probe, gk lib vs script flag edges): parse validated `/N` against a
   dummy 1000 ms unit, so `/1021`..`/2000` survived parsing; at the click fixture's 510 ms beat
@@ -448,7 +455,8 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 - **`stretch` moves the same grains, never adds or removes them:** `docs/language.md` and
   `README.md` now say the placement sets the grain count and `stretch` only changes their spacing
   and the output length (`seed 7 | euclid 2 8` gives 48 grains; adding `stretch 0.5` still gives
-  48, twice as long).
+  48; the output grows to fit the last grain, not exactly twice: 275514 -> 539783 frames on the
+  click fixture because each grain keeps its length).
 
 - **An escaped trailing quote no longer looks like a closing quote:** `pat "x..x\"` and
   `mix "grid 1\"` end in an escaped quote, so the string is unclosed; they now say `has no closing

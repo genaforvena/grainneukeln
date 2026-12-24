@@ -165,7 +165,7 @@ Statements fall into four kinds, and they run left to right:
   was placed before.
 - **Transforms** change each grain after it is placed: `pick`, `backwards`, `mirror`, `speed`, `snap`,
   `mute`, `mix`, `band`, `gain`.
-- **Whole mix**: `stretch R` moves every grain's start: `R > 1` is faster and shorter, `R < 1` is slower and longer (`stretch 2` does not make the file twice as long).
+- **Whole mix**: `stretch R` moves every grain's start: `R > 1` is faster and shorter, `R < 1` is slower and longer (`stretch 2` does not make the file twice as long; `stretch 0.5` also grows the output to fit the last grain rather than exactly doubling it).
 
 | operator | what it does | example |
 |---|---|---|
