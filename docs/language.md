@@ -220,7 +220,7 @@ YouTube and a missing or non-audio one stops with `cannot read source …`. Only
 after the video title or id); any other `http://` or `https://` URL is fetched directly as an audio
 file into `downloads/` beside OUT, named from the URL's last path segment (percent-decoded and
 sanitised, capped at 150 UTF-8 bytes on a character boundary) or, when that has no audio extension, from the container's magic bytes (WAV, FLAC,
-Ogg/Opus, MP3, M4A, WebM, AIFF); a URL returning an HTML page or unrecognised content stops with
+Ogg/Opus, MP3, AAC (ADTS), M4A, WebM, AIFF); a URL returning an HTML page or unrecognised content stops with
 `download from HOST failed: …` without saving anything (an HTML page is refused even when the URL
 path ends in an audio extension). A YouTube host URL that is not a video URL
 still stops with `not a YouTube video URL: …`. Accepted source

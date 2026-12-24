@@ -200,7 +200,15 @@ fn sniff_audio_ext(body: &[u8]) -> Option<&'static str> {
             },
         );
     }
-    if body.starts_with(b"ID3") || (body.len() >= 2 && body[0] == 0xFF && body[1] & 0xE0 == 0xE0) {
+    if body.starts_with(b"ID3") {
+        return Some("mp3");
+    }
+    // ADTS AAC and MPEG audio both start with an 0xFFF frame sync; MPEG audio sets a non-zero
+    // layer (bits 2..1), ADTS sets layer 00 and carries the syncword in the top 12 bits.
+    if body.len() >= 2 && body[0] == 0xFF && body[1] & 0xF6 == 0xF0 {
+        return Some("aac");
+    }
+    if body.len() >= 2 && body[0] == 0xFF && body[1] & 0xE0 == 0xE0 && body[1] & 0x06 != 0 {
         return Some("mp3");
     }
     if body.get(4..8) == Some(b"ftyp") {
@@ -546,6 +554,31 @@ mod tests {
         }
         let junk = direct_file_name("https://example.com/song", b"not audio").unwrap_err();
         assert!(junk.contains("no recognised audio"), "{junk}");
+    }
+
+    #[test]
+    fn direct_url_sniffs_adts_aac_separately_from_raw_mp3() {
+        // ADTS AAC starts FF Fx with layer bits 00; MP3 starts FF Fx with a non-zero layer.
+        let adts = b"\xff\xf1\x5c\x40\x3e\x1f\xfc\xde\x02\x00Lavc60";
+        assert_eq!(
+            direct_file_name("https://example.com/stream", adts).unwrap(),
+            "stream.aac"
+        );
+        let mp3 = b"\xff\xfb\x90\x64\x00\x00\x00\x00";
+        assert_eq!(
+            direct_file_name("https://example.com/stream", mp3).unwrap(),
+            "stream.mp3"
+        );
+        let id3_mp3 = b"ID3\x04\x00\x00\x00\x00\x00\x00";
+        assert_eq!(
+            direct_file_name("https://example.com/stream", id3_mp3).unwrap(),
+            "stream.mp3"
+        );
+        // A URL path that already names the extension wins.
+        assert_eq!(
+            direct_file_name("https://example.com/stream.aac", adts).unwrap(),
+            "stream.aac"
+        );
     }
 
     #[test]

@@ -4,6 +4,15 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A direct-URL download of raw AAC (ADTS) is saved as `.aac`, not misnamed `.mp3`:**
+  the magic-byte sniffer treated any `FF Fx` frame sync as MP3, but ADTS AAC starts with the same
+  12-bit sync (`FF F1`/`FF F9`, layer bits `00`) as raw MP3 (`FF FB`/`FF F3`, non-zero layer), so a
+  URL with no audio extension serving AAC was saved as `name.mp3` and then refused by the MP3
+  decoder. ADTS now sniffs as `.aac` and MP3 still as `.mp3`. Test
+  `direct_url_sniffs_adts_aac_separately_from_raw_mp3` (`crates/gk-youtube`); a localhost `/stream`
+  serving `tests/reference/decode/F1.aac` now saves `downloads/stream.aac` and renders. `docs/language.md`
+  lists AAC in the sniffed formats.
+
 - **A direct-URL download refuses an HTML page that starts with a BOM, comment or `<head>`:** the
   HTML check only matched bodies beginning `<!doctype html` or `<html`, so a page whose first bytes
   were a UTF-8 BOM, `<!-- … -->`, `<head>` or other markup at a `.wav`/`.mp3` URL was saved into
