@@ -1,8 +1,9 @@
 # gk language: reference (v1, rev 5)
 
 Status: implemented v1 reference, revised after oracle's skeptic review (973d480). Every operator below runs
-through `gk -e`, `gk run` and `gk repl`. Ranges (`@ A..B`, `from C..D`) are a design section below
-(2026-12-25), not implemented yet. The legacy `amc` command line, TUI and cutter were removed on
+through `gk -e`, `gk run` and `gk repl`. Ranges (`@ A..B`, `from C..D`) are a section below
+(2026-12-25): ranged placements (`grid`, `euclid`, `pat`, `poly`, `mix`) are implemented; ranged
+transforms and `from` are still dropped with a note. The legacy `amc` command line, TUI and cutter were removed on
 2026-12-16; the script language, REPL and browser build are the whole program. Decided points are marked
 **decided**; the earlier open questions and their resolutions are listed at the end.
 
@@ -611,16 +612,18 @@ Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: th
 Writing one of the cut words (`layer`, `repeat`, `shuffle`, `random`) drops the statement with a note
 saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `pick random`); it does not run as a no-op.
 
-## Ranges (design, 2026-12-25; not implemented yet)
+## Ranges (design, 2026-12-25; placements in, transforms and `from` pending)
 
-Status: design for the owner-approved ranges (`OPERATOR ARGS @ A..B`, `from C..D`), written before
-any code (brief: `.mishe-tauftauf/operator/ranges-brief.md`). Nothing in this section runs yet;
-scripts without `@` and `from` keep their current meaning and bytes. Oracle reviewed it as a
-skeptic (DM #3073, 2026-12-25) and approved the shape; the contradictions it named (mix RNG
-streams, ranged `slice`, filled-grain window rule, all-filled render length, cycle source, empty
-raw range) are fixed in this revision. Seam 1 (parse and range resolution) is in: range syntax
-and bad/misused ranges drop with their notes, and valid ranged statements are still dropped at
-evaluation with "ranges are not implemented yet" until the placement seam.
+Status: ranges are the owner-approved `OPERATOR ARGS @ A..B`, `from C..D` feature (brief:
+`.mishe-tauftauf/operator/ranges-brief.md`). Scripts without `@` and `from` keep their current
+meaning and bytes. Oracle reviewed the design as a skeptic (DM #3073, 2026-12-25) and approved
+the shape; the contradictions it named (mix RNG streams, ranged `slice`, filled-grain window
+rule, all-filled render length, cycle source, empty raw range) are fixed in this revision.
+Seam 1 (parse and range resolution) is in: range syntax and bad/misused ranges drop with their
+notes. Seam 2 (ranged placements) is in: `grid` (including `grid fill`), `euclid`, `pat`, `poly`
+and `mix` honor `@ A..B` by painting over the grains in `[A, B)`; ranged transforms (`pick`,
+`backwards`, `speed`, `snap`, `gain`, `band`, `mute`, `mirror`, `slice`) and `from` are still
+dropped at evaluation with "ranges are not implemented yet" / "from is not implemented yet".
 
 ### Syntax
 
@@ -781,11 +784,12 @@ have no overrides, so existing band goldens are unchanged.
   `@`, only offsets up to `B - A` are used (cut at the end of `@`). A non-filled grain plays
   forward from `src_ms` for its own length; a tail that crosses `D` rings on into the source (no
   mid-grain wrap; wrapping audio would split grains and is out of scope). Every filled grain
-  (`fill_ms`) in a placement with `from` uses the same fitting rule as `pick random`: its start
-  offset is drawn modulo `max(1, (D - C) - len_ms + 1)`, so the cut fits inside `from` when
-  `D - C >= len_ms`, and when `from` is shorter than the grain the pool has one start, `C` (no
-  wrap). The old "filled wrap modulo `D - C` when `from` is shorter" is gone: only non-filled
-  grains use the modulo-`window` wrap and ring on past the window end.
+  (`fill_ms`) in a placement with `from` is deterministic like the non-filled ones (`from` takes
+  no RNG draw): its start offset is `offset = (place_ms - A) mod max(1, (D - C) - len_ms + 1)`
+  and `src_ms = C + offset`, so the cut fits inside `from` when `D - C >= len_ms`, and when
+  `from` is shorter than the grain the pool has one start, `C` (no wrap). The old "filled wrap
+  modulo `D - C` when `from` is shorter" is gone: only non-filled grains use the
+  modulo-`window` wrap and ring on past the window end.
 - `pick random`: the pool is `[C, D)` when `from` is given, else `[A, B)`: `src_ms = pool_start +
   (u64 % pool_len)`; for a filled grain `pool_len = max(1, window - len_ms + 1)` (the same rule
   as un-ranged `pick random` fill, which is `total.saturating_sub(len_ms) + 1`, i.e. 1 when the
@@ -834,7 +838,7 @@ N): <reason> (dropped)`), and the rest of the script runs. Reasons name the faul
   beat 3 at 1530 ms)`;
 - no grid: `the source has no beat grid to snap the range to`;
 - `from` misuse: `from needs a range before it (write grid 1 @ 0..25 from 50..75)`, `from applies
-  only to grid, euclid, pat, poly and pick`, `put from inside the quoted script of mix`;
+  only to grid, euclid, pat, poly, pick random and pick onset`, `put from inside the quoted script of mix`;
 - `@` on `stretch`: `stretch takes no range yet: it moves every grain after it; a ranged stretch
   is not supported`; `@` on `seed`: `seed takes no range`;
 - more than one `@` or `from`: `one range per statement`;

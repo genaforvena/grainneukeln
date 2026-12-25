@@ -848,6 +848,24 @@ fn note_no_window_for_transform(
     }
 }
 
+/// Paint a ranged placement's full grain sequence into the edit list: remove existing grains
+/// whose start falls in `[range.start_ms, range.end_ms)`, insert the placement's grains there,
+/// and keep the list sorted (stable, so existing and new ties keep insertion order). Returns
+/// whether any grain of the placement was kept.
+fn apply_ranged_placement(list: &mut Vec<Edit>, edits: Vec<Edit>, range: ResolvedRange) -> bool {
+    let in_range = |ms: i64| range.start_ms <= ms && ms < range.end_ms;
+    list.retain(|e| !in_range(e.place_ms));
+    let mut added = false;
+    for edit in edits {
+        if in_range(edit.place_ms) {
+            list.push(edit);
+            added = true;
+        }
+    }
+    list.sort_by_key(|e| e.place_ms);
+    added
+}
+
 /// The script's statements in order. `start.seed` is the seed the stream starts from (0 for a
 /// script, the enclosing script's seed for a `mix`), and a `seed` statement changes it. `mix`
 /// collects the whole-mix settings of every `stretch` and `band` statement (a `mix` shares them,
@@ -934,32 +952,59 @@ fn run(
         if i > 0 && GRID_PLACEMENTS.contains(&script.statements[i - 1].op.as_str()) {
             placement_before = true;
         }
-        if s.range.is_some() || s.from.is_some() {
-            // The range syntax is parsed and validated; ranged placement/transform evaluation lands
-            // in the next seams. Until then a ranged statement is dropped, never run whole-track.
+        // Resolve the statement's range before running it. A bad range drops the whole statement
+        // and never falls back to the whole track. `from` and ranged transforms land in later
+        // seams and are still dropped with a note; ranged placements (grid, euclid, pat, poly,
+        // mix) are evaluated below.
+        let ranged: Option<ResolvedRange> = if let Some(range) = s.range.as_ref() {
+            let drop_note = |reason: &str, notes: &mut Vec<String>| {
+                let at = if script.is_file {
+                    format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
+                } else {
+                    format!("'{}' (statement {})", s.written, s.number)
+                };
+                notes.push(format!("{at}: {reason} (dropped)"));
+            };
+            match resolve_range(range, beat_ms, total_ms) {
+                Err(e) => {
+                    drop_note(&e, notes);
+                    continue;
+                }
+                Ok(resolved) => {
+                    if let Some(from) = s.from.as_ref() {
+                        match resolve_range(from, beat_ms, total_ms) {
+                            Err(e) => {
+                                drop_note(&e, notes);
+                                continue;
+                            }
+                            Ok(_) => {
+                                drop_note("from is not implemented yet", notes);
+                                continue;
+                            }
+                        }
+                    }
+                    let placement =
+                        matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix");
+                    if !placement {
+                        drop_note("ranges are not implemented yet", notes);
+                        continue;
+                    }
+                    Some(resolved)
+                }
+            }
+        } else if s.from.is_some() {
             let at = if script.is_file {
                 format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
             } else {
                 format!("'{}' (statement {})", s.written, s.number)
             };
-            let reason = match s.range.as_ref() {
-                Some(range) => match resolve_range(range, beat_ms, total_ms) {
-                    Err(e) => e,
-                    Ok(_) => match s.from.as_ref() {
-                        Some(from) => match resolve_range(from, beat_ms, total_ms) {
-                            Err(e) => e,
-                            Ok(_) => "ranges are not implemented yet".to_string(),
-                        },
-                        None => "ranges are not implemented yet".to_string(),
-                    },
-                },
-                None => {
-                    "from needs a range before it (write grid 1 @ 0..25 from 50..75)".to_string()
-                }
-            };
-            notes.push(format!("{at}: {reason} (dropped)"));
+            notes.push(format!(
+                "{at}: from needs a range before it (write grid 1 @ 0..25 from 50..75) (dropped)"
+            ));
             continue;
-        }
+        } else {
+            None
+        };
         match s.op.as_str() {
             "seed" => {
                 if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
@@ -994,6 +1039,16 @@ fn run(
                         &mut inner_mix,
                         &mut inner_notes,
                     );
+                    // `mix @ A..B` runs the inner script whole, then merges only the layer's
+                    // grains that start in the range; the inner stream and draws are unchanged.
+                    let inner_placed = !inner.is_empty();
+                    let inner: Vec<Edit> = match ranged {
+                        Some(range) => inner
+                            .into_iter()
+                            .filter(|e| range.start_ms <= e.place_ms && e.place_ms < range.end_ms)
+                            .collect(),
+                        None => inner,
+                    };
                     // A union shares the placed-grain cap: without it, many mix statements pile
                     // up past 65536 edits (each placement alone is capped) and render without bound.
                     if list.len() + inner.len() > PAT_MAX_SLOTS {
@@ -1035,7 +1090,7 @@ fn run(
                     // no-op like a transform before a placement. Say so, unless the inner script
                     // already explained it (a dropped statement, a failed draw) or only set the
                     // whole-mix `stretch`/`band`.
-                    if !added && inner_quiet && !settings_changed {
+                    if !added && !inner_placed && inner_quiet && !settings_changed {
                         let at = if script.is_file {
                             format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
                         } else {
@@ -1152,6 +1207,20 @@ fn run(
                     };
                     if fill {
                         if let Some((edits, clock)) = filled_grid(beats, beat_ms, length_ms, total_ms, grain) {
+                            if let Some(range) = ranged {
+                                let added = apply_ranged_placement(&mut list, edits, range);
+                                if bare {
+                                    push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
+                                }
+                                list_placement = None;
+                                list_owner = Some("grid");
+                                if added {
+                                    fruitful[i] = true;
+                                    consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
+                                }
+                                cycle = Some(clock);
+                                continue;
+                            }
                             note_grid_replaced(
                                 notes,
                                 &mut grid_overflow_note,
@@ -1199,6 +1268,32 @@ fn run(
                         ));
                         continue;
                     };
+                    if let Some(range) = ranged {
+                        let added = apply_ranged_placement(&mut list, edits, range);
+                        if bare {
+                            push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
+                        }
+                        list_placement = None;
+                        list_owner = Some("grid");
+                        if added {
+                            fruitful[i] = true;
+                            consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
+                        }
+                        if list.len() == 1 && beats * beat_ms >= total_ms {
+                            notes.push(format!(
+                                "grid {}: the window is longer than the source; 1 grain",
+                                if s.args.is_empty() { "2".to_string() } else { s.args.join(" ") }
+                            ));
+                            grid_overflow_note = Some(notes.len() - 1);
+                        }
+                        cycle = Some(Cycle {
+                            cycle_ms: beats * beat_ms,
+                            slot_ms: beats * beat_ms,
+                            cycle_beats: Some(beats),
+                            beat_ms,
+                        });
+                        continue;
+                    }
                     note_grid_replaced(
                         notes,
                         &mut grid_overflow_note,
@@ -1243,6 +1338,24 @@ fn run(
                 if let (Some(k), Some(n)) = (k, n) {
                     match euclid_places(k, n, beat_ms, total_ms, grain) {
                         Some(edits) => {
+                            if let Some(range) = ranged {
+                                let added = apply_ranged_placement(&mut list, edits, range);
+                                list_placement = Some(s.number);
+                                list_owner = Some("euclid");
+                                if added {
+                                    fruitful[i] = true;
+                                    consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
+                                }
+                                if n > 0 {
+                                    cycle = Some(Cycle {
+                                        cycle_ms: beat_ms,
+                                        slot_ms: beat_ms / n as f64,
+                                        cycle_beats: Some(1.0),
+                                        beat_ms,
+                                    });
+                                }
+                                continue;
+                            }
                             note_grid_replaced(
                                 notes,
                                 &mut grid_overflow_note,
@@ -1278,6 +1391,24 @@ fn run(
                 if let Some(counts) = poly_counts(&s.args) {
                     match poly_places(&counts, beat_ms, total_ms, grain) {
                         Some(edits) => {
+                            if let Some(range) = ranged {
+                                let added = apply_ranged_placement(&mut list, edits, range);
+                                list_placement = Some(s.number);
+                                list_owner = Some("poly");
+                                if added {
+                                    fruitful[i] = true;
+                                    consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
+                                }
+                                if let Some(l) = poly_lcm(&counts) {
+                                    cycle = Some(Cycle {
+                                        cycle_ms: beat_ms,
+                                        slot_ms: beat_ms / l as f64,
+                                        cycle_beats: Some(1.0),
+                                        beat_ms,
+                                    });
+                                }
+                                continue;
+                            }
                             note_grid_replaced(
                                 notes,
                                 &mut grid_overflow_note,
@@ -1315,6 +1446,17 @@ fn run(
                     if let Some((edits, c)) =
                         pat_grid(spec, cyc, rot, acc.as_deref(), beat_ms, total_ms, grain)
                     {
+                        if let Some(range) = ranged {
+                            let added = apply_ranged_placement(&mut list, edits, range);
+                            list_placement = Some(s.number);
+                            list_owner = Some("pat");
+                            if added {
+                                fruitful[i] = true;
+                                consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
+                            }
+                            cycle = Some(c);
+                            continue;
+                        }
                         note_grid_replaced(
                             notes,
                             &mut grid_overflow_note,
@@ -2894,7 +3036,9 @@ fn split_range_clause(op: &str, parts: &[String]) -> Result<RangeClause, String>
             return Err("put from inside the quoted script of mix".into());
         }
         if !matches!(op, "grid" | "euclid" | "pat" | "poly" | "pick") {
-            return Err("from applies only to grid, euclid, pat, poly and pick".into());
+            return Err(
+                "from applies only to grid, euclid, pat, poly, pick random and pick onset".into(),
+            );
         }
     }
     Ok(RangeClause {
@@ -4421,7 +4565,7 @@ mod tests {
             ),
             (
                 "gain 0.5 @ 0..25 from 50..75",
-                "from applies only to grid, euclid, pat, poly and pick",
+                "from applies only to grid, euclid, pat, poly, pick random and pick onset",
             ),
             ("seed 7 @ 0..25", "seed takes no range"),
             ("stretch 0.5 @ 0..25", "stretch takes no range yet"),
@@ -4515,22 +4659,166 @@ mod tests {
     }
 
     #[test]
-    fn ranged_statements_are_dropped_until_the_evaluation_seam_never_whole_track() {
-        let script = parse("grid 1 @ 25..50");
+    fn ranged_statements_that_are_not_placements_still_drop_never_whole_track() {
+        // Ranged transforms and `from` land in later seams; they are still dropped with a note.
+        let script = parse("grid 1 | backwards 0.5 @ 25..50");
         assert!(script.notes.is_empty(), "{:?}", script.notes);
-        let (edits, notes) = evaluate_with_notes(&script, 500.0, 12000.0, &[]);
-        assert!(edits.is_empty());
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        // The grid stays; the ranged backwards is dropped, never run on the whole list.
+        assert_eq!(edits.len(), 24, "{notes:?}");
+        assert!(edits.iter().all(|e| !e.reversed));
         assert!(
             notes
                 .iter()
                 .any(|n| n.contains("ranges are not implemented yet") && n.contains("(dropped)")),
             "{notes:?}"
         );
+        // `from` is dropped until its seam.
+        let script = parse("grid 1 @ 0..25 from 50..75");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(edits.is_empty());
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("from is not implemented yet") && n.contains("(dropped)")),
+            "{notes:?}"
+        );
         // A bad range reports its range error instead.
         let script = parse("grid 1 @ 50..25");
-        let (_, notes) = evaluate_with_notes(&script, 500.0, 12000.0, &[]);
+        let (_, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
         assert!(
             notes.iter().any(|n| n.contains("start is after its end")),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn ranged_grid_replaces_only_grains_inside_the_range() {
+        // Click fixture: 12 s, 510 ms beat. 25..50 is [3060, 6120), 75..100 is [9180, 12000).
+        // pat tresillo gives 36 grains; grid 4 @ 75..100 removes the 9 tresillo grains in
+        // [9180, 12000) and adds the one grid-4 window start in range (10200).
+        let script = parse("grid 1 | pat tresillo | grid 4 @ 75..100");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert_eq!(edits.len(), 28, "{notes:?}");
+        assert!(notes.is_empty(), "{notes:?}");
+        let at: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        assert!(at.contains(&8925) && at.contains(&10200));
+        assert_eq!(at.iter().filter(|&&ms| ms == 10200).count(), 1);
+        assert!(!at.contains(&9180) && !at.contains(&10710));
+        // Grains outside the range keep their tresillo times untouched.
+        assert_eq!(at[0], 0);
+        assert_eq!(at[27], 10200);
+    }
+
+    #[test]
+    fn ranged_pat_places_only_its_in_range_grains_on_an_empty_list() {
+        let full = evaluate_with_notes(&parse("pat tresillo"), 510.0, 12000.0, &[]).0;
+        let (ranged, notes) =
+            evaluate_with_notes(&parse("pat tresillo @ 25..50"), 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        let expected: Vec<Edit> = full
+            .into_iter()
+            .filter(|e| (3060..6120).contains(&e.place_ms))
+            .collect();
+        assert!(!expected.is_empty());
+        assert!(!expected.iter().any(|e| !(3060..6120).contains(&e.place_ms)));
+        assert_eq!(ranged, expected);
+    }
+
+    #[test]
+    fn ranged_placement_paints_over_earlier_grains_and_keeps_the_rest() {
+        // Two adjacent/overlapping ranges paint over an earlier grid; outside grains survive.
+        let full2 = evaluate_with_notes(&parse("grid 2"), 510.0, 12000.0, &[]).0;
+        let full1 = evaluate_with_notes(&parse("grid 1"), 510.0, 12000.0, &[]).0;
+        let script = parse("grid 2 | grid 1 @ 25..50 | grid 4 @ 75..100");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        let mut expected: Vec<Edit> = Vec::new();
+        expected.extend(full2.iter().copied().filter(|e| {
+            !(3060..6120).contains(&e.place_ms) && !(9180..12000).contains(&e.place_ms)
+        }));
+        expected.extend(
+            full1
+                .iter()
+                .copied()
+                .filter(|e| (3060..6120).contains(&e.place_ms)),
+        );
+        expected.extend(
+            full2.iter().copied().filter(|e| {
+                e.place_ms >= 9180 && e.place_ms < 12000 && e.place_ms % (4 * 510) == 0
+            }),
+        );
+        expected.sort_by_key(|e| e.place_ms);
+        assert_eq!(edits, expected);
+    }
+
+    #[test]
+    fn valid_ranged_placement_with_zero_in_range_grains_still_sets_the_cycle() {
+        // `grid 4 @ 7.65s..8.16s` is [7650, 8160): no 4-beat window starts there, so it places
+        // nothing in range, but it still sets the cycle to 4 beats (2040 ms) for a later mute.
+        let base = evaluate_with_notes(&parse("grid 2"), 510.0, 12000.0, &[]).0;
+        let script = parse("grid 2 | grid 4 @ 7.65s..8.16s");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(edits, base);
+
+        let script = parse("grid 1 | grid 4 @ 7.65s..8.16s | mute 2");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        let at: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        // With the 4-beat cycle, beat 2 is 510 ms into each 2040 ms window: 510, 2550, ...
+        assert!(!at.contains(&510) && !at.contains(&2550) && !at.contains(&4590));
+        assert!(at.contains(&1020) && at.contains(&2040) && at.contains(&3060));
+    }
+
+    #[test]
+    fn ranged_mix_adds_only_in_range_grains_and_still_applies_inner_settings() {
+        let full1 = evaluate_with_notes(&parse("grid 1"), 510.0, 12000.0, &[]).0;
+        let (edits, notes) =
+            evaluate_with_notes(&parse("mix \"grid 1\" @ 25..50"), 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        let expected: Vec<Edit> = full1
+            .iter()
+            .copied()
+            .filter(|e| (3060..6120).contains(&e.place_ms))
+            .collect();
+        assert!(!expected.is_empty());
+        assert_eq!(edits, expected);
+
+        // Additive: existing grains are never removed by a ranged mix, even at the same time.
+        let full2 = evaluate_with_notes(&parse("grid 2"), 510.0, 12000.0, &[]).0;
+        let (edits, notes) = evaluate_with_notes(
+            &parse("grid 2 | mix \"grid 1\" @ 25..50"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(edits.len(), full2.len() + expected.len());
+
+        // The outer range clips every inner grain, but the inner whole-mix `stretch` still
+        // applies to the outer list (grid 1's 510 ms becomes 1020 ms at stretch 0.5).
+        let script = parse("grid 1 | mix \"grid 4 | stretch 0.5\" @ 7.65s..8.16s");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(
+            !notes.iter().any(|n| n.contains("placed no grains")),
+            "{notes:?}"
+        );
+        let at: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
+        assert!(at.starts_with(&[0, 1020, 2040]));
+    }
+
+    #[test]
+    fn bad_range_drops_a_ranged_placement_whole_and_leaves_the_list_alone() {
+        let base = evaluate_with_notes(&parse("grid 1"), 510.0, 12000.0, &[]).0;
+        let script = parse("grid 1 | grid 4 @ 50..25");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert_eq!(edits, base);
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("start is after its end") && n.contains("(dropped)")),
             "{notes:?}"
         );
     }
