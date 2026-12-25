@@ -439,8 +439,10 @@ A pattern and a placement are capped so an absurd script returns instead of hang
 summing past 1048576 slots (`pat +9999999999,1`) is not understood, and a `pat` that would place more
 than 65536 slots over the source (`pat x cyc 0.00001`) is refused with a note and the list is unchanged.
 A cycle much longer than the source still places its first hit at 0 ms (`pat x cyc 1e290` places 1
-grain); a cycle whose length in ms overflows is dropped with a note naming the cycle (`pat x cyc 1e306`)
-and the list is unchanged.
+grain); a cycle whose length in ms overflows is refused with a note naming the cycle (`pat x cyc 1e306`)
+and the list is unchanged, and when it leaves the script with no grains the closing line says
+`'pat x cyc 1e306' was refused: its cycle is too long to represent at this tempo; nothing written`
+rather than claiming it put no hits inside the source.
 The same 65536-grain cap applies to the placed slots of `euclid`, `poly` and `grid` over the whole source
 (`poly` on a 20-minute source with many streams, or `grid` on a very long source), with a note naming the
 limit and the list unchanged. When that refusal leaves the whole script with no grains, the closing line

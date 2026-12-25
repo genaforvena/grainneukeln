@@ -309,6 +309,40 @@ fn a_cap_refused_placement_is_not_reported_as_putting_no_hits_inside_the_source(
 }
 
 #[test]
+fn a_cycle_too_long_is_not_reported_as_putting_no_hits_inside_the_source() {
+    // `pat x cyc 1e306` overflows the cycle in ms; the placement is refused, so the closing
+    // line must not add the false "'pat x cyc 1e306' put no hits inside this 2000 ms source".
+    let (code, err) = run("pat-cycle-overflow", &["-e", "pat x cyc 1e306"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("the cycle is too long to represent at this tempo"),
+        "{err}"
+    );
+    assert!(!err.contains("put no hits"), "{err}");
+    assert!(
+        err.contains(
+            "'pat x cyc 1e306' was refused: its cycle is too long to represent at this tempo"
+        ),
+        "{err}"
+    );
+    // A valid placement after the refused one that really has no hit in the source still gets
+    // the "put no hits" line, so the earlier refusal is not blamed for it.
+    let (code2, err2) = run(
+        "pat-cycle-overflow-then-empty",
+        &["-e", "pat x cyc 1e306 | pat .x.. cyc 1000"],
+    );
+    assert_eq!(code2, Some(2), "{err2}");
+    assert!(
+        err2.contains("the cycle is too long to represent at this tempo"),
+        "{err2}"
+    );
+    assert!(
+        err2.contains("'pat .x.. cyc 1000' put no hits inside this 2000 ms source"),
+        "{err2}"
+    );
+}
+
+#[test]
 fn poly_placement_past_the_slot_cap_is_refused_with_a_note() {
     // 64 streams of 1024 on a 2-second source: 4 beats x 64 x 1024 raw slots = 262144, past
     // 65536. It used to allocate and render them all; now the poly is refused, grid 1 stays.

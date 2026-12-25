@@ -203,9 +203,20 @@ pub fn run_script_window(
                     && (n.starts_with(&format!("'{stmt}':"))
                         || (p.op == "grid" && p.args.is_empty() && n.starts_with("'grid 2':")))
             });
+            // Likewise a cycle too long to represent never ran: do not claim it put no hits
+            // inside the source.
+            let cycle_refused = notes.iter().any(|n| {
+                n.contains("the cycle is too long to represent at this tempo")
+                    && n.contains("the list is unchanged")
+                    && n.starts_with(&format!("'{stmt}':"))
+            });
             if cap_refused {
                 format!(
                     "the script placed no grains: '{stmt}' was refused at the 65536-grain cap; nothing written"
+                )
+            } else if cycle_refused {
+                format!(
+                    "the script placed no grains: '{stmt}' was refused: its cycle is too long to represent at this tempo; nothing written"
                 )
             } else if p.op == "euclid"
                 && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0)

@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A pattern whose cycle is too long to represent no longer claims it "put no hits inside this source"**
+  (porter probe): `gk -e 'pat x cyc 1e306' src.wav out.wav` printed the refusal note (`the cycle is too
+  long to represent at this tempo; the list is unchanged`) and then the false closing line
+  `'pat x cyc 1e306' put no hits inside this 1000 ms source`. `run_script_window` in
+  `crates/gk-eval/src/lib.rs` now prints `'pat x cyc 1e306' was refused: its cycle is too long to
+  represent at this tempo; nothing written`, like the 65536-grain cap refusal; a later valid placement
+  that really places nothing still gets the "put no hits" line. Test
+  `a_cycle_too_long_is_not_reported_as_putting_no_hits_inside_the_source`
+  (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` updated.
+
 - **A failed capture plan no longer prints `● Recording` or leaves an empty `recordings/` folder**
   (porter probe): `gk --record 0.1 --record-device definitely-not-a-device -e 'grid 2' out.wav`
   (and a machine with no capture backend) created `recordings/`, announced `● Recording 0.1s…`,
