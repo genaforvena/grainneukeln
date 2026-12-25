@@ -4,6 +4,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **The `--dump-grains` log format is stated explicitly** (porter probe, release binary from HEAD
+  6f4eeda): `docs/language.md` named the three columns but never said they are space-separated
+  whole numbers with no header or that `reversed` prints `0`/`1`, and its worked example showed
+  `no`; the doc now states the format and the example matches the log (`0 0 0`). No code change.
+
 - **A dropped statement that glues two statements always gets the glue advice**
   (oracle review of the previous entry): `gk -e 'pat xyz | slice /2 grid 2'` and the same script
   with a trailing `| stretch 0.5` took different refusal paths (`placement_error_for_seconds`

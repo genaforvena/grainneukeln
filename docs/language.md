@@ -15,7 +15,10 @@ A script takes one source and produces one **edit list**: a sequence of grains, 
 - `speed`: per-grain speed, 1.0 unless `speed` (legacy alias `ss`) or `snap` sets it,
 - `gain`: per-grain amplitude factor, 1.0 unless `gain` sets it.
 
-`--dump-grains` logs the edit list for every script (`place_ms source_ms reversed`). The log is a
+`--dump-grains` logs the edit list for every script: one line per grain, no header, three
+space-separated whole numbers `place_ms source_ms reversed`, where `reversed` is `0` for forward and
+`1` for backwards (checked on the release binary from HEAD 6f4eeda, 2026-12-25: `grid 1 | pat tresillo`
+writes `0 0 0`, `383 383 0`, ...; `| backwards` writes `... 1`). The log is a
 projection of the render plan; it keeps three columns (oracle, 2026-12-15, "Open questions"), so `speed`,
 `snap`, `band`, `acc` and `gain` change the render without changing the log.
 
@@ -339,11 +342,11 @@ Identity source means `src_ms` equals the grain's own slot time in the source, u
 `slice /2 | grid 1 | euclid 3 8 | stretch 0.5`, at 120 BPM (one beat = 500 ms), so one window is 500 ms,
 `/2` gives 250 ms grains, and the 8 slots are 62.5 ms apart. `euclid 3 8` hits slots 0, 3, 6.
 
-| out_ms | src_ms | reversed |
+| place_ms | source_ms | reversed |
 |---|---|---|
-| 0 | 0 | no |
-| 376 | 188 | no |
-| 750 | 375 | no |
+| 0 | 0 | 0 |
+| 376 | 188 | 0 |
+| 750 | 375 | 0 |
 
 Edit times are whole milliseconds (i64). Rounding happens once per placement, before `stretch`, half a
 millisecond away from zero: the hit at slot 3 is 187.5 ms, stored as 188. So the placements are 0, 188 and 375 ms.
