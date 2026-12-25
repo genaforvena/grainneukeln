@@ -343,9 +343,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   saving, as no supported audio container starts with `<`. Test cases in
   `direct_urls_name_from_path_or_magic_and_refuse_html` (`crates/gk-youtube`).
 - **A long Unicode title or URL segment no longer fails to save after downloading:** YouTube titles
-  and direct-URL file names are capped at 150 UTF-8 bytes on a character boundary instead of 150
-  characters, so a 150-emoji path (600 bytes) no longer fails with `File name too long` on a
-  255-byte filesystem name limit. ASCII names are unchanged. Test
+  and direct-URL file names have their stems capped at 150 UTF-8 bytes on a character boundary
+  (the extension is appended after the cap) instead of 150 characters, so a 150-emoji path
+  (600 bytes) no longer fails with `File name too long` on a 255-byte filesystem name limit. ASCII names are unchanged. Test
   `long_unicode_download_names_stay_under_the_filesystem_name_limit` in `crates/gk-youtube`, and a
   localhost 150-emoji URL now saves and renders.
 

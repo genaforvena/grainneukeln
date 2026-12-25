@@ -119,7 +119,7 @@ searched on YouTube: if it is missing or not audio, gk stops with `cannot read s
 is an `artist - track` search. YouTube `http://` or `https://` URLs (`watch?v=`,
 `youtu.be/`, `/shorts/`, `/embed/` and `/live/` links) are downloaded directly into `downloads/`
 beside the output files (an existing-folder OUT gets `OUT/downloads/`; for `gk repl`, `OUTDIR/downloads/` beside the takes); any other `http://` or `https://` URL is fetched as an audio file there, named from the
-URL's last path segment (capped at 150 UTF-8 bytes so long Unicode names still fit the filesystem) or, when that has no audio extension, from the container's magic bytes; if the body's magic names a different container than the URL's audio extension (a `.mp3` link serving FLAC, an ID3v2-tagged FLAC included), the body's format wins and the saved file gets that extension. A
+URL's last path segment (its stem is capped at 150 UTF-8 bytes before the extension, so long Unicode names still fit the filesystem) or, when that has no audio extension, from the container's magic bytes; if the body's magic names a different container than the URL's audio extension (a `.mp3` link serving FLAC, an ID3v2-tagged FLAC included), the body's format wins and the saved file gets that extension. A
 URL that returns a web page, WMA/ASF audio (which gk cannot decode) or unrecognised content stops with `download from HOST failed: …` (an
 HTML page is refused even when the URL path has an audio extension). A response body over 512 MiB (by
 `Content-Length` or while streaming) is refused with `response is too large` before it is saved, so a
