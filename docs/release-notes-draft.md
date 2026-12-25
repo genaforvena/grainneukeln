@@ -4,6 +4,19 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A placement dropped at parse is named instead of being told to add a placement**
+  (porter probe): `gk -e 'pat +9999999999,1' src.wav out.wav` (also `pat xyz`, `pat x ccyc 2`,
+  `grid 2.5`, `euclid 3`) printed the parse note saying the statement was dropped and then
+  `the script placed no grains: add a placement (grid, euclid, pat, poly, ...)` although the user
+  wrote a placement. `Script.last_dropped_placement` records the last dropped `grid`/`euclid`/
+  `pat`/`poly`/`mix` statement; when no placement survives, `placement_error_for_seconds` and
+  `run_script_window` in `crates/gk-eval/src/lib.rs` now print
+  `the script placed no grains: 'pat +9999999999,1' was dropped above; fix it and run again; nothing written`.
+  An unknown operator (`bogus 3`) still gets the add-a-placement advice, and a surviving placement
+  that places nothing (`pat xyz | euclid 0 8`) still names itself. Test
+  `a_dropped_placement_is_named_instead_of_asking_for_a_placement`
+  (`crates/gk-cli/tests/lang_script_errors.rs`); `docs/language.md` updated.
+
 - **A pattern whose cycle is too long to represent no longer claims it "put no hits inside this source"**
   (porter probe): `gk -e 'pat x cyc 1e306' src.wav out.wav` printed the refusal note (`the cycle is too
   long to represent at this tempo; the list is unchanged`) and then the false closing line

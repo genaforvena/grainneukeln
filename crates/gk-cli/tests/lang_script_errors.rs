@@ -47,6 +47,38 @@ fn run(tag: &str, args: &[&str]) -> (Option<i32>, String) {
 }
 
 #[test]
+fn a_dropped_placement_is_named_instead_of_asking_for_a_placement() {
+    // The user wrote a placement; it was dropped at parse. The closing line names it instead of
+    // telling them to add a placement they already wrote. The `stretch` case skips the text-only
+    // pre-check, so it exercises the evaluator's own closing line too.
+    for (tag, script, dropped) in [
+        (
+            "pat-long",
+            "pat +9999999999,1",
+            "'pat +9999999999,1' was dropped above",
+        ),
+        ("grid-bad", "grid 2.5", "'grid 2.5' was dropped above"),
+        (
+            "pat-after-stretch",
+            "stretch 0.5 | pat xyz",
+            "'pat xyz' was dropped above",
+        ),
+    ] {
+        let (code, err) = run(tag, &["-e", script]);
+        assert_eq!(code, Some(2), "{tag}: {err}");
+        assert!(err.contains(dropped), "{tag}: {err}");
+        assert!(!err.contains("add a placement"), "{tag}: {err}");
+    }
+    // An unknown operator is not a placement; the advice stays.
+    let (code, err) = run("bogus", &["-e", "bogus 3"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("the script placed no grains: add a placement"),
+        "{err}"
+    );
+}
+
+#[test]
 fn pat_list_answers_with_the_pattern_table_and_drops() {
     // Novice LANGUAGE #2828: `pat list` was an unknown-pattern error with no in-program list.
     let (code, err) = run("pat-list", &["-e", "grid 2 | pat list"]);

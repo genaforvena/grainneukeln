@@ -2299,6 +2299,10 @@ pub struct Script {
     /// A dropped `slice` statement glued a known operator onto a valid slice (`slice /2 grid 2`);
     /// the refusal must not ask for a placement after the note already named the separator.
     pub glued_placement: bool,
+    /// Written text of the last dropped placement statement (`grid`, `euclid`, `pat`, `poly`,
+    /// `mix`): when no placement survives, the refusal names the dropped statement instead of
+    /// asking the user to add a placement they already wrote.
+    pub last_dropped_placement: Option<String>,
     /// The script (including the statements of any quoted `mix` script) had a valid statement
     /// past [`MAX_SCRIPT_STATEMENTS`]; parsing stopped there and the whole script must be refused
     /// (see [`Script::statement_limit_refusal`]) instead of running a silently truncated script.
@@ -2309,6 +2313,12 @@ impl Script {
     fn record_dropped(&mut self, number: usize) {
         self.dropped_count += 1;
         self.last_dropped = self.last_dropped.max(number);
+    }
+
+    fn record_dropped_placement(&mut self, op: &str, written: &str) {
+        if matches!(op, "grid" | "euclid" | "pat" | "poly" | "mix") {
+            self.last_dropped_placement = Some(display_text(written));
+        }
     }
 
     /// The refusal for a script with more than [`MAX_SCRIPT_STATEMENTS`] kept statements
@@ -2730,6 +2740,7 @@ pub fn parse(src: &str) -> Script {
             )
             });
             script.record_dropped(index + 1);
+            script.record_dropped_placement(&parts[0], text.trim());
             continue;
         }
         let op = parts.remove(0);
@@ -2760,6 +2771,7 @@ pub fn parse(src: &str) -> Script {
                         "{at}: pat needs a pattern (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3"
                     ));
                     script.record_dropped(index + 1);
+                    script.record_dropped_placement("pat", text.trim());
                     continue;
                 }
                 let rest = parts.get(2..).map(|r| r.join(" ")).unwrap_or_default();
@@ -2797,6 +2809,7 @@ pub fn parse(src: &str) -> Script {
                         "{at}: bad pat option{reason} (dropped); check the pat options: cyc C, rot N, acc K1,K2,..."
                     ));
                     script.record_dropped(index + 1);
+                    script.record_dropped_placement("pat", text.trim());
                     continue;
                 }
                 // `pat acc 0,-6` wrote an option without a pattern; a library-name
@@ -2810,6 +2823,7 @@ pub fn parse(src: &str) -> Script {
                         parts.join(" ")
                     ));
                     script.record_dropped(index + 1);
+                    script.record_dropped_placement("pat", text.trim());
                     continue;
                 }
                 let hint = match parts.as_slice() {
@@ -2839,6 +2853,7 @@ pub fn parse(src: &str) -> Script {
                     "{at}: pattern not understood (dropped); use a name like tresillo or a slot string like \"x..x\" or +2,2,3{hint}; `gk patterns` (REPL `:patterns`) lists the built-in names and slot characters"
                 ));
                 script.record_dropped(index + 1);
+                script.record_dropped_placement("pat", text.trim());
                 continue;
             }
             if let Some(problem) = bad_arguments(&op, &parts) {
@@ -2852,6 +2867,7 @@ pub fn parse(src: &str) -> Script {
                         index + 1
                     ));
                     script.record_dropped(index + 1);
+                    script.record_dropped_placement("mix", text.trim());
                     continue;
                 }
                 let at = if is_file {
@@ -2864,6 +2880,7 @@ pub fn parse(src: &str) -> Script {
                     script.glued_placement = true;
                 }
                 script.record_dropped(index + 1);
+                script.record_dropped_placement(&op, text.trim());
                 continue;
             }
             let inner_statements = if op == "mix" {

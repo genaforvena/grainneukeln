@@ -106,9 +106,10 @@ fn record_pre_check_uses_the_requested_length_for_dense_pat() {
     let err = String::from_utf8_lossy(&run.stderr);
     assert!(
         err.contains("pattern \"....\" has no hits")
-            && err.contains("the script placed no grains: add a placement"),
+            && err.contains("the script placed no grains: 'pat ....' was dropped above"),
         "{err}"
     );
+    assert!(!err.contains("add a placement"), "{err}");
     assert!(!err.contains("Recording"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }

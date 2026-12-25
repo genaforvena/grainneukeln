@@ -738,10 +738,12 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   `euclid 0 8` is a rest (`the script placed no grains: 'euclid 0 8' has 0 hits (a rest; write hits > 0 for grains); nothing written`),
   a `pat` whose hits all start past the source says how many ms the source has, and an empty `mix`
   layer says it added no grains. Only a script with no placement left keeps the
-  `add a placement (grid, euclid, pat, poly, ...)` advice, except when a dropped statement
-  glued two statements (`slice /2 grid 2`): the note names the split for the words actually
-  typed (`e.g. 'slice /2 | grid 2'`, `'slice /2 | speed 0.8'`) and the refusal says the glued
-  statement was dropped instead of asking for a placement; a `seed` before it gets no
+  `add a placement (grid, euclid, pat, poly, ...)` advice, except when the user wrote a placement
+  that was dropped at parse (bad pattern, bad arguments): the refusal names it instead
+  (`the script placed no grains: 'pat xyz' was dropped above; fix it and run again; nothing written`),
+  or when a dropped statement glued two statements (`slice /2 grid 2`): the note names the split for
+  the words actually typed (`e.g. 'slice /2 | grid 2'`, `'slice /2 | speed 0.8'`) and the refusal says
+  the glued statement was dropped instead of asking for a placement; a `seed` before it gets no
   no-operator note, so a seed the caller prepended is not blamed (#2816).
 - A source with no beat interval (under the 1 s floor grid, or an empty beat list) says so instead of asking for a placement: `no beat was found in a 0.2 s source; nothing written` (novice PROGRAM #2615). An unknown flag (`--bogus` or `-x`) anywhere in the script form is rejected with `unknown flag …` and exit 2, never taken as an output name or a source to search for (novice PROGRAM #2614).
 - An OUT or `--dump-grains` path that would overwrite the source file is refused with exit 2 and

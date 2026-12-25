@@ -232,6 +232,12 @@ pub fn run_script_window(
                     total_ms.round() as i64
                 )
             }
+        } else if let Some(dropped) = &script.last_dropped_placement {
+            // The user wrote a placement, but it was dropped at parse (bad pattern, bad args):
+            // do not tell them to add a placement they already wrote. The note above says why.
+            format!(
+                "the script placed no grains: '{dropped}' was dropped above; fix it and run again; nothing written"
+            )
         } else if script.glued_placement {
             "the script placed no grains: the dropped statement above glues two statements; separate them with '|'; nothing written"
                 .to_string()
@@ -320,6 +326,7 @@ fn mute_removed_everything(
         dropped_count: 0,
         last_dropped: 0,
         glued_placement: false,
+        last_dropped_placement: None,
         too_many_statements: false,
     };
     !gk_lang::evaluate_with_onsets(&unmuted, beat_ms, total_ms, onsets).is_empty()
@@ -445,8 +452,15 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
             "the script placed no grains: the dropped statement above glues two statements; separate them with '|'; nothing written"
                 .to_string()
         }
-        None => "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
-            .to_string(),
+        None => match &script.last_dropped_placement {
+            // The user wrote a placement, but it was dropped at parse (bad pattern, bad args):
+            // do not tell them to add a placement they already wrote. The note above says why.
+            Some(dropped) => format!(
+                "the script placed no grains: '{dropped}' was dropped above; fix it and run again; nothing written"
+            ),
+            None => "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
+                .to_string(),
+        },
     };
     full.push_str(&gk_lang::cap_note(reason));
     Some(full)
@@ -1528,12 +1542,34 @@ mod tests {
         assert!(placement_error_for_seconds("pat x cyc 0.0003", Some(1.0)).is_none());
         // A `pat` whose first hit lands past the synthetic clamp cannot be ruled out.
         assert!(placement_error("pat ..........x cyc 20000").is_none());
-        // A pattern with no hits in any cycle is dropped at parse and refused with its note.
+        // A pattern with no hits in any cycle is dropped at parse and refused with its note;
+        // the closing line names the dropped placement instead of asking to add one.
         let no_hits = placement_error("pat ....").expect("no hits in any cycle");
         assert!(
             no_hits.contains("pattern \"....\" has no hits")
-                && no_hits.contains("the script placed no grains: add a placement"),
+                && no_hits.contains("the script placed no grains: 'pat ....' was dropped above")
+                && !no_hits.contains("add a placement"),
             "{no_hits}"
+        );
+        // A dropped placement is named even when other statements exist; a surviving placement
+        // that places nothing still names itself.
+        for (script, dropped) in [
+            ("pat +9999999999,1", "'pat +9999999999,1' was dropped above"),
+            ("pat xyz", "'pat xyz' was dropped above"),
+            ("pat x ccyc 2", "'pat x ccyc 2' was dropped above"),
+            ("grid 2.5", "'grid 2.5' was dropped above"),
+            ("euclid 3", "'euclid 3' was dropped above"),
+        ] {
+            let err = placement_error(script).expect("a dropped placement places nothing");
+            assert!(
+                err.contains(dropped) && !err.contains("add a placement"),
+                "{script}: {err}"
+            );
+        }
+        let survivor = placement_error("pat xyz | euclid 0 8").expect("euclid 0 8 places nothing");
+        assert!(
+            survivor.contains("'euclid 0 8' has 0 hits") && !survivor.contains("was dropped above"),
+            "{survivor}"
         );
         // Two statements glued without `|` are refused for the missing separator, not told to add
         // a placement the user already typed (#2816).
