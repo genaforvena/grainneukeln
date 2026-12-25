@@ -85,12 +85,12 @@ fn record_pre_check_uses_the_requested_length_for_dense_pat() {
         .expect("run the CLI");
     let out_text = String::from_utf8_lossy(&run.stdout);
     let err = String::from_utf8_lossy(&run.stderr);
-    // Reaching `record_take` prints the Recording line before capture is planned; how capture
-    // then fails differs by platform (Linux: no backend on PATH, Windows: no input device from the
-    // native backend, macOS: a capture stream error or a real take).
+    // After the pre-check the command either plans and announces recording (a native backend)
+    // or fails planning for lack of a capture backend on PATH; on no platform may it be
+    // refused by the script pre-check.
     assert!(
-        out_text.contains("Recording 1s"),
-        "dense pat must pass the pre-check and reach recording: stdout={out_text} stderr={err}"
+        out_text.contains("Recording 1s") || err.contains("no capture backend found"),
+        "dense pat must pass the pre-check and reach capture planning: stdout={out_text} stderr={err}"
     );
     assert!(!err.contains("placed no grains"), "{err}");
     assert_ne!(run.status.code(), Some(2), "{err}");
@@ -198,6 +198,45 @@ fn record_rejects_empty_device_before_recording() {
         !dir.join("take.wav").exists(),
         "an empty --record-device must not write output"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn record_plan_failure_does_not_announce_recording_or_create_the_take_folder() {
+    // A missing capture backend or a `--record-device` the server does not offer used to create
+    // recordings/ and print `● Recording ...` before plan_take failed.
+    let dir = std::env::temp_dir().join(format!("gk-record-plan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("take.wav");
+    let out = out.to_string_lossy().into_owned();
+    let run = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .current_dir(&dir)
+        .env("PATH", "/nonexistent")
+        .args([
+            "--record",
+            "1",
+            "--record-device",
+            "definitely-not-a-capture-source",
+            "-e",
+            "grid 1",
+            &out,
+        ])
+        .output()
+        .expect("run the CLI");
+    let out_text = String::from_utf8_lossy(&run.stdout);
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(1), "{err}");
+    assert!(
+        err.contains("Record failed: no capture backend found"),
+        "{err}"
+    );
+    assert!(
+        !out_text.contains("Recording"),
+        "a failed capture plan must not announce recording: {out_text}"
+    );
+    assert!(!dir.join("recordings").exists(), "no take folder created");
+    assert!(!dir.join("take.wav").exists(), "no output written");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -328,12 +367,13 @@ fn record_dash_e_dash_reads_the_script_from_stdin_before_the_mic() {
     let run = child.wait_with_output().expect("the run ends");
     let out_text = String::from_utf8_lossy(&run.stdout);
     let err = String::from_utf8_lossy(&run.stderr);
-    // The stdin script is parsed as `grid 1`: the pre-check passes and the run reaches the mic
-    // announcement instead of dropping `-` as an unknown operator. How capture then fails (or
-    // succeeds) differs by platform: Linux has no backend on PATH, Windows has no input device,
-    // macOS may open a native take. A bad stdin script is refused before the mic.
+    // The stdin script is parsed as `grid 1`: the pre-check passes and the run reaches capture
+    // planning (which announces `Recording 0.1s` when a backend exists) instead of dropping `-`
+    // as an unknown operator. How planning fails (or succeeds) differs by platform: Linux has no
+    // backend on PATH, Windows has a native backend that then lacks an input device, macOS may
+    // open a native take. A bad stdin script is refused before the mic.
     assert!(
-        out_text.contains("Recording 0.1s"),
+        out_text.contains("Recording 0.1s") || err.contains("no capture backend found"),
         "stdin script was not read before the mic: stdout={out_text} stderr={err}"
     );
     assert!(

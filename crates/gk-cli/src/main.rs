@@ -985,15 +985,10 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
         gk_cli::errln!("Record failed: {msg}");
         return Err(ExitCode::from(1));
     }
-    if let Err(e) = fs::create_dir_all(&rec_dir) {
-        gk_cli::errln!("Record failed: {e}");
-        return Err(ExitCode::from(1));
-    }
     let stamp = gk_cli::lang::player::stamp(SystemTime::now());
     let path = gk_cli::lang::unique_take_path(&rec_dir, &stamp);
-    gk_cli::outln!("● Recording {secs}s… (ctrl-c to abort)");
     let (rate, channels) = (44100, 1);
-    let plan = gk_capture::plan_take(
+    let plan = match gk_capture::plan_take(
         opts.record_backend.as_deref(),
         opts.record_device.as_deref(),
         rate,
@@ -1001,19 +996,28 @@ fn record_take(secs: f64, out: &Path, opts: &Options) -> Result<PathBuf, ExitCod
         &path.to_string_lossy(),
         gk_cli::which_on_path,
         gk_capture::run_stdout,
-    );
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            gk_cli::errln!("Record failed: {}", e.0);
+            return Err(ExitCode::from(1));
+        }
+    };
+    if let Err(e) = fs::create_dir_all(&rec_dir) {
+        gk_cli::errln!("Record failed: {e}");
+        return Err(ExitCode::from(1));
+    }
+    gk_cli::outln!("● Recording {secs}s… (ctrl-c to abort)");
     gk_capture::install_abort_handler();
-    let m = plan.and_then(|p| {
-        gk_capture::record_take(
-            p.rung.name,
-            &p.argv,
-            path.clone(),
-            secs,
-            rate,
-            channels,
-            gk_capture::abort_flag(),
-        )
-    });
+    let m = gk_capture::record_take(
+        plan.rung.name,
+        &plan.argv,
+        path.clone(),
+        secs,
+        rate,
+        channels,
+        gk_capture::abort_flag(),
+    );
     gk_capture::restore_abort_handlers();
     if let Some(sig) = gk_capture::abort_signal() {
         // An aborted recording is not a take: delete the partial file like `Take::cancel`, and

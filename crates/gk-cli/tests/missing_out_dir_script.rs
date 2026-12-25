@@ -480,10 +480,14 @@ fn a_file_named_recordings_is_refused_before_recording() {
 }
 
 #[test]
-fn a_record_out_ending_in_dotdot_writes_its_take_without_creating_the_missing_folder() {
+fn a_record_out_ending_in_dotdot_resolves_the_take_folder_without_creating_the_missing_folder() {
     let base = std::env::temp_dir().join(format!("gk-rec-dotdot-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).expect("temp base");
+    // A file at ./recordings blocks the resolved take folder; the error names ./recordings,
+    // proving `newdir/..` resolved to `.` lexically without creating `newdir`. (No capture
+    // backend is planned here, so with no blocker no take folder would be created either.)
+    std::fs::write(base.join("recordings"), b"keep").expect("recordings file");
     let rec = Command::new(env!("CARGO_BIN_EXE_gk"))
         .current_dir(&base)
         .env("PATH", "/nonexistent")
@@ -493,12 +497,16 @@ fn a_record_out_ending_in_dotdot_writes_its_take_without_creating_the_missing_fo
     let stderr = String::from_utf8_lossy(&rec.stderr);
     assert_eq!(rec.status.code(), Some(1), "record exit: {rec:?}");
     assert!(
-        base.join("recordings").is_dir(),
+        stderr.contains("./recordings is a file, not a folder"),
         "the take folder is beside the resolved output (./recordings): {stderr}"
     );
     assert!(
         !base.join("newdir").exists(),
         "newdir/.. must not create a missing newdir: {stderr}"
+    );
+    assert_eq!(
+        std::fs::read(base.join("recordings")).expect("read file"),
+        b"keep"
     );
     let _ = std::fs::remove_dir_all(&base);
 }

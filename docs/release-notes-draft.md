@@ -4,6 +4,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A failed capture plan no longer prints `● Recording` or leaves an empty `recordings/` folder**
+  (porter probe): `gk --record 0.1 --record-device definitely-not-a-device -e 'grid 2' out.wav`
+  (and a machine with no capture backend) created `recordings/`, announced `● Recording 0.1s…`,
+  then exited 1 with `Record failed: capture source ... is not one this audio server offers` or
+  `Record failed: no capture backend found`. `record_take` in `crates/gk-cli/src/main.rs` now
+  calls `gk_capture::plan_take` before `create_dir_all` and the `● Recording` line; the folder is
+  created and the banner printed only for a valid backend and source. Test
+  `record_plan_failure_does_not_announce_recording_or_create_the_take_folder`
+  (`crates/gk-cli/tests/lang_flag_position.rs`); README and `docs/language.md` updated.
+
 - **A `.`/`..` in OUT, a grain log or a REPL/record take folder no longer creates a missing
   folder or replaces a same-named file** (porter probe): `gk -e 'grid 2' SRC missing/../out.wav`
   created `./missing/`; worse, `missing/../victim.wav/` skipped the folder-style refusal and

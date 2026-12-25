@@ -785,7 +785,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   same way: an existing unwritable one or a file in its place is refused with exit 1
   (`Record failed: cannot write in sub/recordings: ...; choose a writable folder` or
   `Record failed: sub/recordings is a file, not a folder; remove it or choose another folder`;
-  `./recordings` when OUT has no folder part) before `● Recording` or any capture. A take is saved
+  `./recordings` when OUT has no folder part) before `● Recording` or any capture. After the folder
+  check the capture backend and source are planned before anything is created: a missing capture
+  backend or a `--record-device` name this audio server does not offer fails with
+  `Record failed: ...` (exit 1), without creating the take folder or printing `● Recording`. A take is saved
   as `<take folder>/rec-<YYYYMMDD-HHMMSS>.wav`;
   when that name is already occupied (two takes started in the same second, or a folder or
   dangling symlink sits there), the later take is saved as `rec-<stamp>-2.wav`, then `-3`, ...
