@@ -618,7 +618,9 @@ any code (brief: `.mishe-tauftauf/operator/ranges-brief.md`). Nothing in this se
 scripts without `@` and `from` keep their current meaning and bytes. Oracle reviewed it as a
 skeptic (DM #3073, 2026-12-25) and approved the shape; the contradictions it named (mix RNG
 streams, ranged `slice`, filled-grain window rule, all-filled render length, cycle source, empty
-raw range) are fixed in this revision, and the first seam may begin.
+raw range) are fixed in this revision. Seam 1 (parse and range resolution) is in: range syntax
+and bad/misused ranges drop with their notes, and valid ranged statements are still dropped at
+evaluation with "ranges are not implemented yet" until the placement seam.
 
 ### Syntax
 

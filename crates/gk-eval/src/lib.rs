@@ -322,6 +322,8 @@ fn mute_removed_everything(
                 op: s.op.clone(),
                 args: s.args.clone(),
                 written: s.written.clone(),
+                range: s.range.clone(),
+                from: s.from.clone(),
             })
             .collect(),
         notes: Vec::new(),

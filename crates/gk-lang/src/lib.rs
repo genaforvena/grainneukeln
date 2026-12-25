@@ -934,6 +934,32 @@ fn run(
         if i > 0 && GRID_PLACEMENTS.contains(&script.statements[i - 1].op.as_str()) {
             placement_before = true;
         }
+        if s.range.is_some() || s.from.is_some() {
+            // The range syntax is parsed and validated; ranged placement/transform evaluation lands
+            // in the next seams. Until then a ranged statement is dropped, never run whole-track.
+            let at = if script.is_file {
+                format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
+            } else {
+                format!("'{}' (statement {})", s.written, s.number)
+            };
+            let reason = match s.range.as_ref() {
+                Some(range) => match resolve_range(range, beat_ms, total_ms) {
+                    Err(e) => e,
+                    Ok(_) => match s.from.as_ref() {
+                        Some(from) => match resolve_range(from, beat_ms, total_ms) {
+                            Err(e) => e,
+                            Ok(_) => "ranges are not implemented yet".to_string(),
+                        },
+                        None => "ranges are not implemented yet".to_string(),
+                    },
+                },
+                None => {
+                    "from needs a range before it (write grid 1 @ 0..25 from 50..75)".to_string()
+                }
+            };
+            notes.push(format!("{at}: {reason} (dropped)"));
+            continue;
+        }
         match s.op.as_str() {
             "seed" => {
                 if let Some(v) = s.args.first().and_then(|w| w.parse::<u64>().ok()) {
@@ -2268,8 +2294,41 @@ pub const OPERATORS: &[&str] = &[
 /// Settings are statements too (docs/language.md: `seed` is a setting, not an operator).
 pub const SETTINGS: &[&str] = &["seed"];
 
+/// One edge of a written range: a number and its unit (`%` or bare = percent of the source,
+/// `s` = seconds, `b` = beats of the script's beat grid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RangeUnit {
+    Percent,
+    Seconds,
+    Beats,
+}
+
+/// A parsed range edge, keeping its written text for notes (`25s`, `50`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RangeEdge {
+    pub value: f64,
+    pub unit: RangeUnit,
+    pub written: String,
+}
+
+/// A written range `A..B`, syntax-checked at parse; numeric bounds against the track are checked
+/// by [`resolve_range`] when the range is evaluated.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RangeSpec {
+    pub start: RangeEdge,
+    pub end: RangeEdge,
+    pub written: String,
+}
+
+/// A range snapped to the track's beat grid, whole milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedRange {
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
 /// One statement: the operator name and its raw argument words (quotes kept for `mix`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Stmt {
     /// 1-based position in the script as written, counting dropped statements too. Notes that
     /// name a statement must use this, not the surviving-statement index: `bogus 3 | grid 1 |
@@ -2281,10 +2340,14 @@ pub struct Stmt {
     /// The statement text as written (trimmed), so an evaluation-time note can quote it the
     /// same way the parser does.
     pub written: String,
+    /// The written `@ A..B` range, if any.
+    pub range: Option<RangeSpec>,
+    /// The written `from C..D` material window, if any (requires `range`).
+    pub from: Option<RangeSpec>,
 }
 
 /// Result of parsing: the statements that will run, and one note per dropped statement.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Script {
     pub statements: Vec<Stmt>,
     pub notes: Vec<String>,
@@ -2708,6 +2771,226 @@ impl NoteList {
     }
 }
 
+fn malformed_range(got: &str) -> String {
+    format!(
+        "range must be A..B with numbers and an optional unit % (percent), s (seconds) or b (beats), got '{got}'"
+    )
+}
+
+fn parse_range_edge(text: &str, whole: &str) -> Result<RangeEdge, String> {
+    let (num, unit) = if let Some(v) = text.strip_suffix('%') {
+        (v, RangeUnit::Percent)
+    } else if let Some(v) = text.strip_suffix('s') {
+        (v, RangeUnit::Seconds)
+    } else if let Some(v) = text.strip_suffix('b') {
+        (v, RangeUnit::Beats)
+    } else {
+        (text, RangeUnit::Percent)
+    };
+    let value: f64 = num.parse().map_err(|_| malformed_range(whole))?;
+    if !value.is_finite() {
+        return Err(malformed_range(whole));
+    }
+    Ok(RangeEdge {
+        value,
+        unit,
+        written: text.to_string(),
+    })
+}
+
+fn parse_range_spec(tok: &str) -> Result<RangeSpec, String> {
+    let mut pieces = tok.split("..");
+    let (a, b) = match (pieces.next(), pieces.next(), pieces.next()) {
+        (Some(a), Some(b), None) if !a.is_empty() && !b.is_empty() => (a, b),
+        _ => return Err(malformed_range(tok)),
+    };
+    let start = parse_range_edge(a, tok)?;
+    let end = parse_range_edge(b, tok)?;
+    if start.unit != end.unit {
+        return Err(format!(
+            "range edges must use the same unit, got '{}' and '{}'",
+            start.written, end.written
+        ));
+    }
+    Ok(RangeSpec {
+        start,
+        end,
+        written: tok.to_string(),
+    })
+}
+
+struct RangeClause {
+    args: Vec<String>,
+    range: Option<RangeSpec>,
+    from: Option<RangeSpec>,
+}
+
+/// Split `parts` into the operator's arguments and its written `@ A..B` / `from C..D` clause,
+/// syntax-checking the range and the operator rules that do not depend on the track.
+fn split_range_clause(op: &str, parts: &[String]) -> Result<RangeClause, String> {
+    let cut = parts
+        .iter()
+        .position(|w| w == "from" || w.starts_with('@'))
+        .unwrap_or(parts.len());
+    if cut == parts.len() {
+        return Ok(RangeClause {
+            args: parts.to_vec(),
+            range: None,
+            from: None,
+        });
+    }
+    let args = parts[..cut].to_vec();
+    let tokens = &parts[cut..];
+    let mut at: Option<RangeSpec> = None;
+    let mut from: Option<RangeSpec> = None;
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = &tokens[i];
+        if tok == "@" {
+            if at.is_some() {
+                return Err("one range per statement".into());
+            }
+            let Some(range_tok) = tokens.get(i + 1) else {
+                return Err(malformed_range(""));
+            };
+            at = Some(parse_range_spec(range_tok)?);
+            i += 2;
+        } else if let Some(rest) = tok.strip_prefix('@') {
+            if at.is_some() {
+                return Err("one range per statement".into());
+            }
+            at = Some(parse_range_spec(rest)?);
+            i += 1;
+        } else if tok == "from" {
+            if from.is_some() {
+                return Err("one range per statement".into());
+            }
+            let Some(range_tok) = tokens.get(i + 1) else {
+                return Err(malformed_range(""));
+            };
+            from = Some(parse_range_spec(range_tok)?);
+            i += 2;
+        } else {
+            return Err(malformed_range(tok));
+        }
+    }
+    if from.is_some() && at.is_none() {
+        return Err("from needs a range before it (write grid 1 @ 0..25 from 50..75)".into());
+    }
+    if at.is_some() {
+        match op {
+            "stretch" => {
+                return Err(
+                    "stretch takes no range yet: it moves every grain after it; a ranged stretch is not supported"
+                        .into(),
+                );
+            }
+            "seed" => return Err("seed takes no range".into()),
+            _ => {}
+        }
+    }
+    if from.is_some() {
+        if op == "mix" {
+            return Err("put from inside the quoted script of mix".into());
+        }
+        if !matches!(op, "grid" | "euclid" | "pat" | "poly" | "pick") {
+            return Err("from applies only to grid, euclid, pat, poly and pick".into());
+        }
+    }
+    Ok(RangeClause {
+        args,
+        range: at,
+        from,
+    })
+}
+
+fn format_track_seconds(total_ms: f64) -> String {
+    let mut text = format!("{:.3}", total_ms / 1000.0);
+    while text.ends_with('0') && !text.ends_with(".0") {
+        text.pop();
+    }
+    text
+}
+
+/// Resolve a written range against the track: raw units to milliseconds, bounds and raw order,
+/// then snap both edges to the nearest beat of the uniform grid and clamp to the track end.
+/// Returns the note reason on any bad range; the caller drops the whole statement.
+pub fn resolve_range(
+    spec: &RangeSpec,
+    beat_ms: f64,
+    total_ms: f64,
+) -> Result<ResolvedRange, String> {
+    if !beat_ms.is_finite() || beat_ms <= 0.0 {
+        return Err("the source has no beat grid to snap the range to".into());
+    }
+    let to_ms = |edge: &RangeEdge| match edge.unit {
+        RangeUnit::Percent => total_ms * edge.value / 100.0,
+        RangeUnit::Seconds => edge.value * 1000.0,
+        RangeUnit::Beats => edge.value * beat_ms,
+    };
+    let raw_a = to_ms(&spec.start);
+    let raw_b = to_ms(&spec.end);
+    let outside = || {
+        if spec.start.unit == RangeUnit::Percent {
+            format!("range {} is outside the track (0..100%)", spec.written)
+        } else {
+            format!(
+                "range {} is outside the track (0..{}s)",
+                spec.written,
+                format_track_seconds(total_ms)
+            )
+        }
+    };
+    let tolerance = total_ms.abs() * 1e-9;
+    if !raw_a.is_finite()
+        || !raw_b.is_finite()
+        || raw_a < 0.0
+        || raw_b < 0.0
+        || raw_b > total_ms + tolerance
+    {
+        return Err(outside());
+    }
+    if spec.start.unit == RangeUnit::Percent
+        && (spec.start.value < 0.0
+            || spec.start.value > 100.0
+            || spec.end.value < 0.0
+            || spec.end.value > 100.0)
+    {
+        return Err(outside());
+    }
+    if spec.start.value > spec.end.value {
+        return Err(format!(
+            "range start is after its end (write 25..50, got {})",
+            spec.written
+        ));
+    }
+    if spec.start.value == spec.end.value {
+        return Err(format!(
+            "range is empty (write A..B with A < B, got {})",
+            spec.written
+        ));
+    }
+    let track_end_ms = total_ms.round() as i64;
+    let snap = |raw: f64| {
+        let k = (raw / beat_ms).round();
+        let snapped = (k * beat_ms).round() as i64;
+        (k, snapped.clamp(0, track_end_ms))
+    };
+    let (beat_a, a) = snap(raw_a);
+    let (_, b) = snap(raw_b);
+    if a >= b {
+        return Err(format!(
+            "range {} snaps to an empty range on this track (both edges land on beat {} at {a} ms)",
+            spec.written,
+            beat_a.round() as i64
+        ));
+    }
+    Ok(ResolvedRange {
+        start_ms: a,
+        end_ms: b,
+    })
+}
+
 /// Parse a whole script. Never fails: a statement that cannot be named is dropped with a note.
 pub fn parse(src: &str) -> Script {
     let src = normalize_newlines(src);
@@ -2745,6 +3028,23 @@ pub fn parse(src: &str) -> Script {
         }
         let op = parts.remove(0);
         if OPERATORS.contains(&op.as_str()) || SETTINGS.contains(&op.as_str()) {
+            let (parts, range_spec, from_spec) = match split_range_clause(&op, &parts) {
+                Ok(clause) => (clause.args, clause.range, clause.from),
+                Err(reason) => {
+                    let written = display_text(text.trim());
+                    notes.add(|| {
+                        let at = if is_file {
+                            format!("'{written}' (statement {}, line {line})", index + 1)
+                        } else {
+                            format!("'{written}' (statement {})", index + 1)
+                        };
+                        format!("{at}: {reason} (dropped)")
+                    });
+                    script.record_dropped(index + 1);
+                    script.record_dropped_placement(&op, text.trim());
+                    continue;
+                }
+            };
             if op == "pat" && !pat_resolves(&parts) {
                 // A pattern that does not resolve used to vanish without a word; say what was dropped.
                 let written = text.trim();
@@ -2908,6 +3208,8 @@ pub fn parse(src: &str) -> Script {
                 op,
                 args: parts,
                 written: text.trim().to_string(),
+                range: range_spec,
+                from: from_spec,
             });
         } else {
             // Name the statement as written; a multi-line script also gets its line number.
@@ -4043,6 +4345,195 @@ fn edit_distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_clauses_parse_into_the_statement_arguments_are_kept() {
+        let script = parse("grid 1 @ 25..50");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        let s = &script.statements[0];
+        assert_eq!(s.args, vec!["1"]);
+        let range = s.range.as_ref().expect("range");
+        assert_eq!(range.written, "25..50");
+        assert_eq!(
+            (range.start.value, range.start.unit),
+            (25.0, RangeUnit::Percent)
+        );
+        assert_eq!(
+            (range.end.value, range.end.unit),
+            (50.0, RangeUnit::Percent)
+        );
+        assert!(s.from.is_none());
+
+        let script = parse("grid 1 @25..50 from 50..75");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        let s = &script.statements[0];
+        assert_eq!(s.args, vec!["1"]);
+        assert_eq!(s.range.as_ref().unwrap().written, "25..50");
+        assert_eq!(s.from.as_ref().unwrap().written, "50..75");
+
+        let script = parse("grid 1 @ 30s..45s");
+        let range = script.statements[0].range.as_ref().unwrap();
+        assert_eq!(
+            (range.start.value, range.start.unit),
+            (30.0, RangeUnit::Seconds)
+        );
+        let script = parse("grid 1 @ 16b..32b");
+        let range = script.statements[0].range.as_ref().unwrap();
+        assert_eq!((range.end.value, range.end.unit), (32.0, RangeUnit::Beats));
+
+        let script = parse("pat \"x..x\" @ 25..50");
+        assert_eq!(script.statements[0].args, vec!["\"x..x\""]);
+        assert!(script.statements[0].range.is_some());
+
+        // A range inside a quoted mix belongs to the inner script, not the outer statement.
+        let script = parse("grid 1 | mix \"grid 1 @ 25..50\"");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        assert!(script.statements[1].range.is_none());
+        let inner = mix_script(&script.statements[1].args).expect("inner script");
+        assert!(inner.notes.is_empty(), "{:?}", inner.notes);
+        assert_eq!(
+            inner.statements[0].range.as_ref().unwrap().written,
+            "25..50"
+        );
+    }
+
+    #[test]
+    fn bad_or_misused_ranges_drop_the_whole_statement_with_a_note() {
+        for (src, expected) in [
+            ("grid 1 @ 25..50..75", "range must be A..B"),
+            ("grid 1 @ 25", "range must be A..B"),
+            ("grid 1 @ 0..", "range must be A..B"),
+            ("grid 1 @ nan..50", "range must be A..B"),
+            ("grid 1 @ 25s..50b", "range edges must use the same unit"),
+            ("grid 1 @ 25..50 @ 60..70", "one range per statement"),
+            (
+                "grid 1 @ 0..25 from 50..75 from 60..70",
+                "one range per statement",
+            ),
+            ("grid 1 from 50..75", "from needs a range before it"),
+            (
+                "grid 1 @ 0..25 from 50s..75b",
+                "range edges must use the same unit",
+            ),
+            (
+                "mix \"grid 1\" @ 0..25 from 50..75",
+                "put from inside the quoted script of mix",
+            ),
+            (
+                "gain 0.5 @ 0..25 from 50..75",
+                "from applies only to grid, euclid, pat, poly and pick",
+            ),
+            ("seed 7 @ 0..25", "seed takes no range"),
+            ("stretch 0.5 @ 0..25", "stretch takes no range yet"),
+        ] {
+            let script = parse(src);
+            assert!(
+                script.statements.is_empty(),
+                "{src}: kept {:?}",
+                script.statements
+            );
+            assert_eq!(script.notes.len(), 1, "{src}: {:?}", script.notes);
+            assert!(
+                script.notes[0].contains(expected) && script.notes[0].contains("(dropped)"),
+                "{src}: {:?}",
+                script.notes
+            );
+        }
+    }
+
+    #[test]
+    fn resolve_range_checks_bounds_order_and_snaps_to_the_beat() {
+        let spec = |src: &str| {
+            let script = parse(src);
+            script
+                .statements
+                .first()
+                .unwrap_or_else(|| panic!("parse dropped {src}: {:?}", script.notes))
+                .range
+                .clone()
+                .unwrap()
+        };
+        // Click fixture: 12 s, 510 ms beat; 25% -> beat 6 = 3060, 50% -> beat 12 = 6120,
+        // 75% -> beat 18 = 9180, 100% snaps to beat 24 = 12240 and clamps to 12000.
+        assert_eq!(
+            resolve_range(&spec("grid 1 @ 25..50"), 510.0, 12000.0).unwrap(),
+            ResolvedRange {
+                start_ms: 3060,
+                end_ms: 6120
+            }
+        );
+        assert_eq!(
+            resolve_range(&spec("grid 1 @ 75..100"), 510.0, 12000.0).unwrap(),
+            ResolvedRange {
+                start_ms: 9180,
+                end_ms: 12000
+            }
+        );
+        // 24 beats at 500 ms is exactly 12 s (the 1e-9 relative tolerance accepts it).
+        assert_eq!(
+            resolve_range(&spec("grid 1 @ 0b..24b"), 500.0, 12000.0).unwrap(),
+            ResolvedRange {
+                start_ms: 0,
+                end_ms: 12000
+            }
+        );
+        // A track end that is not a beat multiple stays the track end.
+        assert_eq!(
+            resolve_range(&spec("grid 1 @ 0..100"), 500.0, 12345.0)
+                .unwrap()
+                .end_ms,
+            12345
+        );
+
+        for (src, expected) in [
+            (
+                "grid 1 @ 50..25",
+                "range start is after its end (write 25..50, got 50..25)",
+            ),
+            (
+                "grid 1 @ 25..25",
+                "range is empty (write A..B with A < B, got 25..25)",
+            ),
+            (
+                "grid 1 @ 0..0",
+                "range is empty (write A..B with A < B, got 0..0)",
+            ),
+            ("grid 1 @ 0s..30s", "outside the track (0..24.0s)"),
+            ("grid 1 @ 0..120", "outside the track (0..100%)"),
+            ("grid 1 @ -1..50", "outside the track"),
+        ] {
+            let err = resolve_range(&spec(src), 500.0, 24000.0).unwrap_err();
+            assert!(err.contains(expected), "{src}: {err}");
+        }
+        // Two edges that land on the same beat are an empty range after snapping.
+        let err = resolve_range(&spec("grid 1 @ 24.9..25.1"), 500.0, 12000.0).unwrap_err();
+        assert!(err.contains("snaps to an empty range"), "{err}");
+        assert!(err.contains("beat 6 at 3000 ms"), "{err}");
+        // No grid: even @ 0..100 is dropped.
+        let err = resolve_range(&spec("grid 1 @ 0..100"), 0.0, 900.0).unwrap_err();
+        assert!(err.contains("no beat grid"), "{err}");
+    }
+
+    #[test]
+    fn ranged_statements_are_dropped_until_the_evaluation_seam_never_whole_track() {
+        let script = parse("grid 1 @ 25..50");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        let (edits, notes) = evaluate_with_notes(&script, 500.0, 12000.0, &[]);
+        assert!(edits.is_empty());
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("ranges are not implemented yet") && n.contains("(dropped)")),
+            "{notes:?}"
+        );
+        // A bad range reports its range error instead.
+        let script = parse("grid 1 @ 50..25");
+        let (_, notes) = evaluate_with_notes(&script, 500.0, 12000.0, &[]);
+        assert!(
+            notes.iter().any(|n| n.contains("start is after its end")),
+            "{notes:?}"
+        );
+    }
 
     #[test]
     fn malformed_euclid_poly_mute_stretch_and_mix_say_so() {
