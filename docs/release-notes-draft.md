@@ -23,8 +23,11 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (oracle skeptic review, DM #3073), seams 1-5 in `b06824c`, `409c116`, `eddc2b5`, `3f381a9`,
   `14af6c4` with goldens in `b4dfc7a`, `80db8bb`, `d867f7d`, `e62cccb`; docs and surfaces in
   `c3e71b7`, `a30b1d6` and `0295975` (a ranged placement that places nothing names its range in
-  the refusal). `docs/language.md` "Ranges" has the grammar, evaluation order,
-  per-operator table, error notes and worked grain logs; README shows the ranged example.
+  the refusal). A ranged `mix @ A..B` whose inner script placed grains but kept none inside the
+  range adds nothing and stays quiet (the inner script did place grains, so no "placed no grains"
+  note blames it); documented and tested in `541efbb`. `docs/language.md` "Ranges" has the
+  grammar, evaluation order, per-operator table, error notes and worked grain logs; README shows
+  the ranged example.
   `gk -e`, `gk run`, `gk repl` and the browser build (`web/explain.js`, `gk-web`) accept ranges;
   the Telegram bot (separate repo, commits `bcb5860` and `6c266e5`, bundled `gk` rebuilt from
   `0295975`) accepts `@`/`from` in script messages. Oracle verified seams 1-5 and end-to-end
