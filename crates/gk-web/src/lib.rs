@@ -243,6 +243,41 @@ mod tests {
     }
 
     #[test]
+    fn a_ranged_script_changes_only_its_part_of_the_take() {
+        // Ranges (docs/language.md Ranges) ride through gk-eval unchanged in the browser session:
+        // a ranged placement and a ranged transform render, with no dropped statement, and the
+        // take differs from the un-ranged one.
+        let session = Session::load(SOURCE.to_vec(), "real_rhythm_100bpm.wav").unwrap();
+        let plain = session.eval("seed 7 | grid 1 | pat tresillo");
+        let ranged = session
+            .eval("seed 7 | grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50");
+        let plain: serde_json::Value = serde_json::from_str(&plain).unwrap();
+        let ranged: serde_json::Value = serde_json::from_str(&ranged).unwrap();
+        assert_eq!(plain["ok"], true, "{plain}");
+        assert_eq!(ranged["ok"], true, "{ranged}");
+        assert_eq!(
+            ranged["notes"].as_array().map(Vec::len),
+            Some(0),
+            "ranged script drops nothing: {ranged}"
+        );
+        assert_ne!(plain["wav"], ranged["wav"], "the range changed the take");
+        let plain_grains = plain["grains"].as_u64().unwrap();
+        let ranged_grains = ranged["grains"].as_u64().unwrap();
+        assert!(ranged_grains > 0 && ranged_grains != plain_grains);
+        // A ranged transform with no grains in its range prints the note instead of failing.
+        let empty: serde_json::Value =
+            serde_json::from_str(&session.eval("seed 7 | grid 4 @ 0..50 | backwards 0.5 @ 60..90"))
+                .unwrap();
+        assert_eq!(empty["ok"], true, "{empty}");
+        assert!(
+            empty["notes"].as_array().is_some_and(|n| n.iter().any(|x| x
+                .as_str()
+                .is_some_and(|t| t.contains("no grains start in that range")))),
+            "{empty}"
+        );
+    }
+
+    #[test]
     fn a_bad_script_reports_its_notes_and_error() {
         let session = Session::load(SOURCE.to_vec(), "real_rhythm_100bpm.wav").unwrap();
         // A bad statement is dropped with a note and the rest runs; with no placement left, nothing renders.

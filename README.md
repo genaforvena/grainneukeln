@@ -167,6 +167,23 @@ Statements fall into four kinds, and they run left to right:
   `mute`, `mix`, `band`, `gain`.
 - **Whole mix**: `stretch R` moves every grain's start: `R > 1` is faster and shorter, `R < 1` is slower and longer (`stretch 2` does not make the file twice as long; `stretch 0.5` also grows the output to fit the last grain rather than exactly doubling it).
 
+**Ranges** grind different parts of the track differently. Write `@ A..B` after a statement to
+touch only that part: without a unit the edges are percent of the track (`@ 25..50` is the second
+quarter); with a unit they are seconds (`@ 30s..45s`) or beats (`@ 16b..32b`). Statements paint
+left to right, a ranged placement replaces only the grains inside its range, and `from C..D`
+reads material from another part (`grid 1 @ 0..25 from 50..75`). A bad range drops the whole
+statement with a note; scripts without `@` or `from` behave exactly as before.
+
+```text
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50
+```
+
+That keeps the tresillo groove, puts a plain 4-beat grid in the last quarter, and plays about
+half of the second quarter's grains backwards. Every operator that acts on grains takes a range
+(`grid`, `euclid`, `pat`, `poly`, `mix`, `pick`, `backwards`, `speed`/`ss`, `snap`, `gain`,
+`mute`, `mirror`, `slice`, `band`); `seed` takes none and `stretch` with a range is dropped for
+now. The full rules are in [docs/language.md](docs/language.md) under **Ranges**.
+
 | operator | what it does | example |
 |---|---|---|
 | `grid N` | one grain at the start of each N-beat window (default 2); `grid N fill` packs several grains into each window | `grid 2`, `slice /3 \| grid 1 fill` |

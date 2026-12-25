@@ -42,6 +42,63 @@ function words(seg) {
 
 function num(s) { const n = Number(s); return Number.isFinite(n) ? n : null; }
 
+// Split the optional `@ A..B` / `from C..D` range suffix off an operator's arguments.
+// Returns { args, range } where `range` is the raw suffix tokens joined, or null.
+function splitRange(toks) {
+  for (let i = 1; i < toks.length; i++) {
+    const t = toks[i];
+    if (t === "@" || t.startsWith("@") || t.toLowerCase() === "from") {
+      return { args: toks.slice(1, i), range: toks.slice(i).join(" ") };
+    }
+  }
+  return { args: toks.slice(1), range: null };
+}
+
+const EDGE = "(\\d+(?:\\.\\d+)?)(%|s|b)?";
+const RANGE_SPEC = new RegExp(`^${EDGE}\\.\\.${EDGE}$`);
+
+function edgeText(value, unit) {
+  if (unit === "s") return `${value} s`;
+  if (unit === "b") return `beat ${value}`;
+  return `${value}%`;
+}
+
+// Plain-language range: returns { at, from } descriptions or { bad: reason }.
+function describeRange(raw) {
+  let at = null, from = null;
+  const m = /^@\s*(\S+)(?:\s+from\s+(\S+))?$/i.exec(raw.trim());
+  if (m) { at = m[1]; from = m[2] ?? null; }
+  else {
+    const f = /^from\s+(\S+)$/i.exec(raw.trim());
+    if (!f) return { bad: "it is not written @ A..B or from C..D" };
+    return { bad: "`from` needs an `@ A..B` range on the same statement" };
+  }
+  const parse = (spec, label) => {
+    const mm = RANGE_SPEC.exec(spec);
+    if (!mm) return `${label} ${spec} is not two numbers A..B (percent, s or b)`;
+    const [, a, ua, b, ub] = mm;
+    if ((ua || "%") !== (ub || "%")) return `${label} ${spec} mixes units`;
+    if (Number(a) >= Number(b)) return `${label} ${spec} is reversed or empty (A must be below B)`;
+    return null;
+  };
+  const badAt = at && parse(at, "@");
+  const badFrom = from && parse(from, "from");
+  if (badAt) return { bad: badAt };
+  if (badFrom) return { bad: badFrom };
+  const span = (spec) => {
+    const [, a, ua, b] = RANGE_SPEC.exec(spec);
+    return ua === "b" ? `beats ${a} to ${b}` : `the part from ${edgeText(a, ua)} to ${edgeText(b, ua)} of the track`;
+  };
+  const read = (spec) => {
+    const [, a, ua, b] = RANGE_SPEC.exec(spec);
+    return ua === "b" ? `beats ${a} to ${b}` : `${edgeText(a, ua)} to ${edgeText(b, ua)}`;
+  };
+  return {
+    at: at ? span(at) : null,
+    from: from ? read(from) : null,
+  };
+}
+
 // Beat fraction like *2, /2, *0.5 (slice) or a bare ms/factor number.
 function sliceLenMs(arg, beatMs) {
   if (arg == null) return null;
@@ -62,13 +119,33 @@ export function explainScript(script, result) {
   const lines = [];
   let havePlacement = false;
   for (const seg of segs) {
-    const toks = words(seg);
-    const op = (toks[0] || "").toLowerCase();
-    const args = toks.slice(1);
+    const allToks = words(seg);
+    const op = (allToks[0] || "").toLowerCase();
     if (!KNOWN.has(op)) {
-      lines.push(`\u201C${seg}\u201D: I don't know an operator called \u201C${toks[0]}\u201D, so this statement is dropped and the rest still runs.`);
+      lines.push(`\u201C${seg}\u201D: I don't know an operator called \u201C${allToks[0]}\u201D, so this statement is dropped and the rest still runs.`);
       continue;
     }
+    const { args, range } = splitRange(allToks);
+    let rangeNote = null;
+    if (range != null) {
+      const d = describeRange(range);
+      if (d.bad) {
+        lines.push(`\u201C${seg}\u201D: its range ${d.bad}, so gk drops this statement whole (it never falls back to the whole track).`);
+        continue;
+      }
+      if (op === "seed" || op === "stretch") {
+        lines.push(`\u201C${seg}\u201D: ${op} takes no range, so gk drops this statement.`);
+        continue;
+      }
+      if (d.from && !["grid", "euclid", "pat", "poly", "pick"].includes(op)) {
+        lines.push(`\u201C${seg}\u201D: only grid, euclid, pat, poly and pick take \u201Cfrom C..D\u201D, so gk drops this statement.`);
+        continue;
+      }
+      if (d.at && d.from) rangeNote = ` It applies only to ${d.at}, and reads its material from ${d.from}.`;
+      else if (d.at) rangeNote = ` It applies only to ${d.at}.`;
+      else rangeNote = ` It reads its material from ${d.from}.`;
+    }
+    const before = lines.length;
     switch (op) {
       case "seed": {
         const n = num(args[0]);
@@ -175,6 +252,7 @@ export function explainScript(script, result) {
       default:
         lines.push(`${op}: ${seg.slice(op.length).trim()}`.trim());
     }
+    if (rangeNote && lines.length > before) lines[lines.length - 1] += rangeNote;
   }
   if (result && result.edits) {
     const rev = result.edits.filter((e) => e.reversed).length;

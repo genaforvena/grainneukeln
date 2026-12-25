@@ -63,4 +63,21 @@ assert.ok(bad[2].includes("0 to 1"), bad[2]);
 assert.deepEqual(explainScript("", null), explainScript("  \n ", null));
 assert.ok(explainScript("", null)[0].includes("empty"));
 
+// Ranges: ranged statements explain with the range in plain words; bad or misused
+// ranges say the statement is dropped (docs/language.md Ranges).
+const rl = explainScript("grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50", null);
+assert.ok(rl[2].includes("75%") && rl[2].includes("100%"), rl[2]);
+assert.ok(rl[3].includes("25%") && rl[3].includes("50%"), rl[3]);
+const fr = explainScript("grid 1 @ 0..25 from 50..75", null);
+assert.ok(fr[0].includes("0%") && fr[0].includes("25%") && fr[0].includes("50%") && fr[0].includes("75%"), fr[0]);
+const units = explainScript("grid 4 @ 30s..45s | grid 4 @ 16b..32b | grid 1 @25..50", null);
+assert.ok(units[0].includes("30 s") && units[0].includes("45 s"), units[0]);
+assert.ok(units[1].includes("16") && units[1].includes("32"), units[1]);
+assert.ok(units[2].includes("25%") && units[2].includes("50%"), units[2]);
+assert.ok(explainScript("grid 1 @ 50..25", null)[0].includes("drops"), "reversed range dropped");
+assert.ok(explainScript("grid 1 @ 25s..50b", null)[0].includes("drops"), "mixed units dropped");
+assert.ok(explainScript("grid 1 from 0..25", null)[0].includes("drops"), "from without @ dropped");
+assert.ok(explainScript("stretch 0.5 @ 25..50", null)[0].includes("drops"), "ranged stretch dropped");
+assert.ok(explainScript("backwards 0.5 @ 25..50 from 50..75", null)[0].includes("drops"), "from on transform dropped");
+
 console.log("examples-explain.test: ok");
