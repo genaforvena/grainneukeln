@@ -81,9 +81,10 @@ ported. The Python implementation was deleted in `ba13e5e` (tag `python-final` o
 One Python side effect is part of the draw order. The first `change_audioseg_tempo` in a process loads
 `librosa.effects` lazily, and that import draws exactly one `getrandbits(32)` from Python's global `random`
 (numpy is untouched). A seeded fresh process therefore draws it at its first tempo change (a snapped grain or
-any grain with `ss` other than 1). `m q` models it in `plan_q` (`PyRandom::consume_effects_import`); the
-snapped m1_F1 render matches the in-process Python output (max 1 LSB), and `SRC2_SNAP` matches its golden
-(max 2 LSB). A second mix in the same process (the removed TUI did this) would not draw it in Python; Rust does not model that yet.
+any grain with `ss` other than 1). The removed amc `q`/`poly` plan functions modeled it (`PyRandom::consume_effects_import`):
+the snapped m1_F1 render matched the in-process Python output (max 1 LSB), and `SRC2_SNAP` matched its golden
+(max 2 LSB). Those plan functions and the amc modes were removed on 2026-12-16; the current script path has no
+caller of `consume_effects_import`, so it does not model that draw. A second mix in the same process (the removed TUI did this) would not draw it in Python; Rust does not model that yet.
 
 1. **Feature oracle.** A script runs librosa on `tests/fixtures` and stores tempo, beat times
    and onset envelope as golden JSON. The Rust beat tracker must match within tolerance (tempo
@@ -107,12 +108,12 @@ What the Python does, and so what the Rust must do, in order:
 
 1. **Mono, source rate, no resampling.** Stereo is averaged to mono for beats and onsets only; samples are
    int16/32768 float32 at the file's own rate (`cutter/sample_cut_tool.py`, `beat_track(y=y, sr=sr, units="frames")`).
-   The `m q` mixer keeps the source's channels: one plan on the mono mix, every channel cut from the same starts,
+   The removed amc `m q` mixer kept the source's channels: one plan on the mono mix, every channel cut from the same starts,
    a reversed grain swapping channels (pydub `reverse` is `audioop.reverse` on the interleaved bytes), and grains
    placed on the flat interleaved canvas at `floor(ms * channels * rate / 1000)`. Checked bit-exact against Python
-   for stereo at env 0 and with `rv 0.5` (porter 2026-12-07, probe outside the repo). `ss` on stereo is ported for
-   `m q`, `m poly` and `m lib` (porter 2026-12-08: the interleaved grain gets the tempo change, as `q` does). No
-   Python golden checks stereo `ss` on `m poly` or `m lib` yet; the 3-tick gong closed loop renders (q, poly, lib).
+   for stereo at env 0 and with `rv 0.5` (porter 2026-12-07, probe outside the repo). `ss` on stereo was ported for
+   the removed amc `m q`, `m poly` and `m lib` modes (porter 2026-12-08: the interleaved grain gets the tempo change, as `q` does). No
+   Python golden checks stereo `ss` on `m poly` or `m lib`; the 3-tick gong closed loop rendered on q, poly, lib.
 2. **`librosa.beat.beat_track` with its defaults:** mel-spectrogram onset strength (hop 512), tempo estimate
    from the onset autocorrelation weighted by the **log-normal prior centred on 120 BPM (`start_bpm=120`)**,
    dynamic-programming beat tracking with `tightness=100`, then `trim=True`. Port this faithfully, including
@@ -736,9 +737,10 @@ tolerances and version pins in them still hold.
   `plan_rw_shaped`). The reverse draw follows `_create_chunk`'s order (choice, then uniform when snapping, then
   `random()` when `rv > 0`). The envelope is pydub's fade_in/fade_out, which drops the last frame of a sub-100 ms
   fade-out, so a 120 ms grain is 2645 frames. `rw_env8_rv50_d4` head is exact (max 0 LSB, 74060 frames) on the
-  CLI. The same shape runs on `m q` and `m poly` (mono, int16; `cut_grain_i16` in `shape.rs`, reverse draw
-  in `q_plan::pick_grain`): default env 8 is the default there too. Checked bit-identical to the Python render
-  (env 8 rv 0.5, env 8 rv 0, env 0 rv 0.5 on F1: 72720 frames for `m q` ek 3 en 8, 70560 for `m poly` 4;3). pydub
+  CLI. The same shape ran on the removed amc `m q` and `m poly` modes (mono, int16; `cut_grain_i16` in `shape.rs`,
+  reverse draw in the since-removed `q_plan::pick_grain`): default env 8 was the default there too. Checked
+  bit-identical to the Python render (env 8 rv 0.5, env 8 rv 0, env 0 rv 0.5 on F1: 72720 frames for `m q` ek 3
+  en 8, 70560 for `m poly` 4;3). pydub
   cuts `[floor(start), floor(start + len))`, one frame longer than the slot sometimes; a reversed grain reverses
   that whole chunk and keeps the slot's first frames. `ss` with env/rv landed later (parity row Grain
   envelope: frames equal, max 3 LSB by hand, no oracle golden).
