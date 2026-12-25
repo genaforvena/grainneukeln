@@ -1039,9 +1039,17 @@ on macOS/Windows, above the PATH ladder, matching `plan_take` (ordering tested o
 
 Cut list, applied in order if a checkpoint is at risk: (1) Uxn ROM control rows, (2) per-platform capture,
 (3) the grind shell scripts as presets (keep the series grammar), (4) TUI polish beyond the Python screens.
-Never cut: the CLI amc grammar, the TUI's core screens, the hallucination character, the five shipping binaries.
+Never cut: the hallucination character and the five shipping binaries. (The CLI `amc` grammar and the TUI's
+screens were later removed by the owner on 2026-12-16; they are gone, not cut for budget.)
 
-## L2: the renderers today (porter, 2026-12-10)
+## L2: the renderers today (porter, 2026-12-10) — historical, superseded 2026-12-16
+
+**Historical.** The amc modes named in this section (`m q`, `m poly`, `m rw`, `m lib`), their plan types,
+renderers and pins (`tests/l2_pin_check.py`, `checks/l2-pin.py`, `tests/gong_render_pin_check.py`) were removed
+with the amc command line on 2026-12-16. Current state is in `docs/language.md` "The model": scripts evaluate to
+`gk_lang::Edit` played by `gk_eval::render`; `gk lib` builds `gk_grains::Edit` rows played by
+`gk_mix::lib_plan::render_lib`; no other per-mode renderer exists. Sentences below that say `m q`/`m poly`
+"are not yet" or that old renderers "stay in place" are the 2026-12-10 history, not current state.
 
 Four renderers play edit lists, and each mode has its own plan type. Nothing here changes behaviour; this is the map
 the L2 unification starts from. Checked by reading `crates/gk-cli/src/main.rs` and `crates/gk-mix/src/`.
@@ -1130,8 +1138,8 @@ exactly `start_ms`, `cut_exact_ms`, `length_ms` and `reversed`, all of which `Gr
 
 ### Script-path pin (oracle, 2026-12-12): `tests/lang_pin_check.sh`
 
-The amc pin (`tests/l2_pin_check.py`) covers the amc path only. The L2 refactor must also keep the
-script path (`gk -e 'SCRIPT' SOURCE OUT.wav`) byte-identical, so `tests/lang_pin_check.sh` records the
+The amc pin (`tests/l2_pin_check.py`) covered the amc path only (both removed with the amc command line on
+2026-12-16). The L2 refactor must also keep the script path (`gk -e 'SCRIPT' SOURCE OUT.wav`) byte-identical, so `tests/lang_pin_check.sh` records the
 sha256 of 11 fixed scripts (seed 7, `tests/reference/hallucination/real_rhythm_100bpm.wav`) in
 `tests/reference/lang_pin_golden.json`, recorded at bee8b62, and exits 2 on any change. Tolerances: none;
 do not edit the golden to pass. `sh tests/lang_pin_check.sh --gk target/release/gk` is 11/11
@@ -1143,7 +1151,7 @@ commits since the recording (a8cd2d1's caps, no pattern in the pin near either b
 A RED at HEAD came from the REPO-LOCAL `target/release/gk` (06:35Z, one day old), not from the
 source: the default `--gk` path points there, so rebuild it before believing a RED. Bisected in a
 scratch worktree at 0ec3e19 and at a8cd2d1 (with and without the uncommitted q_plan edit): all GREEN.
-Not covered: `c` bands and `m lib sim|con lk` have no script analogue (no band operator, lib not in v1).
+Not covered: `c` bands and `m lib sim|con lk` have no script analogue (amc-only; removed 2026-12-16).
 
 Re-pin 2026-12-13 (oracle): at HEAD the pin went RED on `rw_snap_sw_analogue` only. Bisected by
 building the debug gk at each candidate commit: GREEN through f393bfa's parent (6005ad6) and at
@@ -1154,7 +1162,7 @@ pin's `rw_snap_sw`; it was re-pinned there (8a39dcd) only after measuring agains
 never updated for it, so only that one hash was re-recorded from the HEAD binary; the other ten still
 equal the bee8b62 recording (`sh tests/lang_pin_check.sh --gk ...` 11/11 GREEN after).
 
-Same trap on the amc pin, 2026-12-12 18:25Z (porter): `checks/l2-pin.py` reported RED for
+Historical (amc pin, since removed): the same trap on the amc pin, 2026-12-12 18:25Z (porter): `checks/l2-pin.py` reported RED for
 `rw_l_w_s_ss`, `rw_l_w_ss_long` and `rw_snap_sw` against a release gk built at 17:54Z, after e8dedc3
 (16:55Z, the floor revert). A `cargo build -j2 --release -p gk-cli` (11 s, incremental) from e5a5698
 gave 12/12 SAME again, so the 17:54Z binary was not built from a source tree at HEAD (all stale
