@@ -4,6 +4,17 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A `.`/`..` in OUT, a grain log or a REPL/record take folder no longer creates a missing
+  folder or replaces a same-named file** (porter probe): `gk -e 'grid 2' SRC missing/../out.wav`
+  created `./missing/`; worse, `missing/../victim.wav/` skipped the folder-style refusal and
+  replaced an existing `victim.wav` with audio. `lang::resolve_folder_path` resolves `.` and
+  `..` lexically without creating anything (keeping symlink targets and blocked non-folders),
+  and `output_paths`, `preflight_out`, `preflight_grain_log`, the REPL OUTDIR, `--record` take
+  paths and `gk lib` OUT use it. A missing folder-style OUT such as `newdir/` or `newdir/.` now
+  writes `newdir.wav` / `newdir.mp3` (not a new folder); an existing folder still gets
+  `out.wav` / `out.mp3` inside it. Tests in `output_name.rs`, `lang_repl.rs` and
+  `missing_out_dir_script.rs`; `docs/language.md` updated.
+
 - **`stretch` no longer claims to double the output** (novice PROGRAM #3055): `docs/language.md`
   said `stretch 0.5` "doubles the output", but the novice measured 24.00 s -> 44.23 s on its
   source (`grid 4 | pick random | stretch 0.5`, 11 grains) and the click fixture gives
