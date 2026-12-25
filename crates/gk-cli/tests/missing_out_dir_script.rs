@@ -496,9 +496,11 @@ fn a_record_out_ending_in_dotdot_resolves_the_take_folder_without_creating_the_m
         .expect("run the CLI");
     let stderr = String::from_utf8_lossy(&rec.stderr);
     assert_eq!(rec.status.code(), Some(1), "record exit: {rec:?}");
+    let resolved = std::path::Path::new(".").join("recordings");
+    let expected = format!("{} is a file, not a folder", resolved.display());
     assert!(
-        stderr.contains("./recordings is a file, not a folder"),
-        "the take folder is beside the resolved output (./recordings): {stderr}"
+        stderr.contains(&expected),
+        "the take folder is beside the resolved output ({expected}): {stderr}"
     );
     assert!(
         !base.join("newdir").exists(),
