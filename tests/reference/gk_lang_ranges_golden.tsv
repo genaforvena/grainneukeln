@@ -1,0 +1,111 @@
+# script	total_ms	place_ms	src_ms	reversed	len_ms	fill_ms
+# Written by hand from the rules in docs/language.md ("Ranges", seam 2: ranged placements), not
+# from gk-lang. beat_ms = 500 for every row; percent edges snap to the 500 ms beat grid
+# (25% = 500, 50% = 1000, 75% = 1500, 100% = 2000) and every range is half-open [A, B).
+# fill_ms is '-' when the grain is not filled.
+#
+# T1 paint over: grid 1 | pat tresillo | grid 1 @ 50..75
+# tresillo: 0 375 750 1000 1375 1750. Range [1000, 1500) removes 1000 and 1375; grid 1's starts
+# are 0 500 1000 1500, only 1000 is in range and is inserted.
+grid 1 | pat tresillo | grid 1 @ 50..75	2000	0	0	0	500	-
+grid 1 | pat tresillo | grid 1 @ 50..75	2000	375	375	0	500	-
+grid 1 | pat tresillo | grid 1 @ 50..75	2000	750	750	0	500	-
+grid 1 | pat tresillo | grid 1 @ 50..75	2000	1000	1000	0	500	-
+grid 1 | pat tresillo | grid 1 @ 50..75	2000	1750	1750	0	500	-
+#
+# T2 euclid ranged: grid 1 | pat tresillo | euclid 3 8 @ 25..50
+# euclid 3 8 on 500 ms beat: x..x..x. per 500 ms beat, hits 0 188 375 500 688 875 1000 1188
+# 1375 1500 1688 1875. Range [500, 1000) removes tresillo's 750 and inserts 500 688 875.
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	0	0	0	500	-
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	375	375	0	500	-
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	500	500	0	500	-
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	688	688	0	500	-
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	875	875	0	500	-
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	1000	1000	0	500	-
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	1375	1375	0	500	-
+grid 1 | pat tresillo | euclid 3 8 @ 25..50	2000	1750	1750	0	500	-
+#
+# T3 beats unit: grid 2 | pat tresillo @ 2b..3b
+# 2b..3b is [1000, 1500). grid 2: 0 1000; tresillo hits in range: 1000 1375.
+grid 2 | pat tresillo @ 2b..3b	2000	0	0	0	500	-
+grid 2 | pat tresillo @ 2b..3b	2000	1000	1000	0	500	-
+grid 2 | pat tresillo @ 2b..3b	2000	1375	1375	0	500	-
+#
+# T4 seconds unit: grid 1 | pat tresillo | grid 2 @ 1s..1.5s
+# 1s..1.5s is [1000, 1500). Removes tresillo's 1000 and 1375; grid 2's starts 0 1000 leave 1000.
+grid 1 | pat tresillo | grid 2 @ 1s..1.5s	2000	0	0	0	500	-
+grid 1 | pat tresillo | grid 2 @ 1s..1.5s	2000	375	375	0	500	-
+grid 1 | pat tresillo | grid 2 @ 1s..1.5s	2000	750	750	0	500	-
+grid 1 | pat tresillo | grid 2 @ 1s..1.5s	2000	1000	1000	0	500	-
+grid 1 | pat tresillo | grid 2 @ 1s..1.5s	2000	1750	1750	0	500	-
+#
+# T5 poly ranged: grid 1 | poly 2 against 3 @ 25..50
+# poly 2 3 on 500 ms beat, 4 cycles, lcm 6: 2-stream at 0 250 500 750 1000 1250 1500 1750,
+# 3-stream at 0 167 333 500 667 833 1000 1167 1333 1500 1667 1833. Range [500, 1000) removes
+# grid 1's 500 and inserts 500 667 750 833.
+grid 1 | poly 2 against 3 @ 25..50	2000	0	0	0	500	-
+grid 1 | poly 2 against 3 @ 25..50	2000	500	500	0	500	-
+grid 1 | poly 2 against 3 @ 25..50	2000	667	667	0	500	-
+grid 1 | poly 2 against 3 @ 25..50	2000	750	750	0	500	-
+grid 1 | poly 2 against 3 @ 25..50	2000	833	833	0	500	-
+grid 1 | poly 2 against 3 @ 25..50	2000	1000	1000	0	500	-
+grid 1 | poly 2 against 3 @ 25..50	2000	1500	1500	0	500	-
+#
+# T6 filled grid ranged: grid 2 fill @ 25..50
+# grid 2 fill on 500 ms beat: filled slots 0 500 1000 1500, each 500 ms. Range [500, 1000) keeps
+# only the slot at 500, still filling 500 ms.
+grid 2 fill @ 25..50	2000	500	500	0	500	500
+#
+# T7 filled grid paints over: grid 1 | pat tresillo | grid 2 fill @ 25..50
+# Removes tresillo's 750; inserts the filled slot at 500.
+grid 1 | pat tresillo | grid 2 fill @ 25..50	2000	0	0	0	500	-
+grid 1 | pat tresillo | grid 2 fill @ 25..50	2000	375	375	0	500	-
+grid 1 | pat tresillo | grid 2 fill @ 25..50	2000	500	500	0	500	500
+grid 1 | pat tresillo | grid 2 fill @ 25..50	2000	1000	1000	0	500	-
+grid 1 | pat tresillo | grid 2 fill @ 25..50	2000	1375	1375	0	500	-
+grid 1 | pat tresillo | grid 2 fill @ 25..50	2000	1750	1750	0	500	-
+#
+# T8 mix ranged is additive: grid 1 | mix "pat tresillo" @ 25..50
+# Keeps grid 1's grains whole and adds only the inner grains in [500, 1000): 750.
+grid 1 | mix "pat tresillo" @ 25..50	2000	0	0	0	500	-
+grid 1 | mix "pat tresillo" @ 25..50	2000	500	500	0	500	-
+grid 1 | mix "pat tresillo" @ 25..50	2000	750	750	0	500	-
+grid 1 | mix "pat tresillo" @ 25..50	2000	1000	1000	0	500	-
+grid 1 | mix "pat tresillo" @ 25..50	2000	1500	1500	0	500	-
+#
+# T9 mix tie keeps the existing grain before the inserted one:
+# grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75
+# Range [1000, 1500): the inner grid 1's only in-range grain is at 1000 (reversed); the tresillo
+# grain already at 1000 stays first (stable sort).
+grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75	2000	0	0	0	500	-
+grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75	2000	375	375	0	500	-
+grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75	2000	750	750	0	500	-
+grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75	2000	1000	1000	0	500	-
+grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75	2000	1000	1000	1	500	-
+grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75	2000	1375	1375	0	500	-
+grid 1 | pat tresillo | mix "grid 1 | backwards 1" @ 50..75	2000	1750	1750	0	500	-
+#
+# T10 valid ranged placement with zero in-range grains still sets the cycle:
+# grid 1 | grid 4 @ 75..100 | mute 2
+# grid 4's only window start on 2000 ms is 0, outside [1500, 2000); it removes grid 1's 1500 and
+# sets the cycle to 4 beats = 2000 ms. mute 2 then removes 500 (beat 2 = one beat into the cycle).
+grid 1 | grid 4 @ 75..100 | mute 2	2000	0	0	0	500	-
+grid 1 | grid 4 @ 75..100 | mute 2	2000	1000	1000	0	500	-
+#
+# T11 range starts at 0: grid 1 | pat tresillo | grid 2 @ 0..25
+# Range [0, 500) removes tresillo's 0 and 375 and inserts grid 2's start at 0.
+grid 1 | pat tresillo | grid 2 @ 0..25	2000	0	0	0	500	-
+grid 1 | pat tresillo | grid 2 @ 0..25	2000	750	750	0	500	-
+grid 1 | pat tresillo | grid 2 @ 0..25	2000	1000	1000	0	500	-
+grid 1 | pat tresillo | grid 2 @ 0..25	2000	1375	1375	0	500	-
+grid 1 | pat tresillo | grid 2 @ 0..25	2000	1750	1750	0	500	-
+#
+# T12 half-open B edge: grid 1 | pat tresillo | grid 1 @ 25..50
+# Range [500, 1000): A is included (grid 1's 500 inserted), B is excluded (the tresillo grain at
+# 1000 stays, grid 1's 1000 is not inserted).
+grid 1 | pat tresillo | grid 1 @ 25..50	2000	0	0	0	500	-
+grid 1 | pat tresillo | grid 1 @ 25..50	2000	375	375	0	500	-
+grid 1 | pat tresillo | grid 1 @ 25..50	2000	500	500	0	500	-
+grid 1 | pat tresillo | grid 1 @ 25..50	2000	1000	1000	0	500	-
+grid 1 | pat tresillo | grid 1 @ 25..50	2000	1375	1375	0	500	-
+grid 1 | pat tresillo | grid 1 @ 25..50	2000	1750	1750	0	500	-
