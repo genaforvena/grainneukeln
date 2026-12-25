@@ -615,8 +615,10 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
 
 Status: design for the owner-approved ranges (`OPERATOR ARGS @ A..B`, `from C..D`), written before
 any code (brief: `.mishe-tauftauf/operator/ranges-brief.md`). Nothing in this section runs yet;
-scripts without `@` and `from` keep their current meaning and bytes. Oracle reviews this section
-as a skeptic before the first seam.
+scripts without `@` and `from` keep their current meaning and bytes. Oracle reviewed it as a
+skeptic (DM #3073, 2026-12-25) and approved the shape; the contradictions it named (mix RNG
+streams, ranged `slice`, filled-grain window rule, all-filled render length, cycle source, empty
+raw range) are fixed in this revision, and the first seam may begin.
 
 ### Syntax
 
@@ -642,16 +644,21 @@ as a skeptic before the first seam.
 ### The track timeline and snapping
 
 - The track timeline is the source: length `total_ms`, and the script's beat grid `k * beat_ms`,
-  `k = 0, 1, 2, ...`, where `beat_ms` is the beat interval the engine already uses for placements
-  (median of the M1 beat list after `beat_grid_floor`: 500 ms on noise and on fewer than 4 beats;
-  tracked beats untouched on sources shorter than two grid periods). Beat index `k` is time
-  `k * beat_ms`. This is the same uniform grid `grid`, `pat`, `euclid` and `poly` place on; "the
-  grid" below means this grid, not the raw tracked beat list.
+  `k = 0, 1, 2, ...`, where `beat_ms` is `gk_grains::beat_interval` over the M1 beat list after
+  `beat_grid_floor` (the median of consecutive positive gaps; `beat_grid_floor` substitutes the
+  500 ms floor grid only when the source is at least 1000 ms long and the tracker found fewer than
+  4 beats, so a source shorter than 1 s keeps its raw beats; `beat_interval` returns 0 when the
+  grid has fewer than 2 beats). Beat index `k` is time `k * beat_ms`. This is the same uniform grid
+  `grid`, `pat`, `euclid` and `poly` place on; "the grid" below means this grid, not the raw
+  tracked beat list.
 - Resolve raw edges: percent `p` -> `total_ms * p / 100`; seconds `s` -> `s * 1000`; beats `b` ->
   `b * beat_ms`.
-- Validate raw edges: finite; `0 <= A <= B`; `B <= total_ms` (with a 1e-9 relative tolerance so
-  `24b` on a 24-beat track is accepted); percent within `0..100`; `A < B`. Reversed, outside the
-  track, unit mismatch, malformed or empty raw range drops the whole statement.
+- Validate raw edges, before any snapping, in this order: finite; `0 <= A` and `0 <= B`; `B <=
+  total_ms` (with a 1e-9 relative tolerance so `24b` on a 24-beat track is accepted); percent
+  within `0..100`; then `A < B` on the raw edges. `A > B` is **reversed**; `A == B` (`@ 0..0`,
+  `@ 25..25`) is an **empty raw range**. Reversed, empty raw, outside the track, unit mismatch or
+  malformed drops the whole statement. Empty *after snapping* (a non-empty raw range whose two
+  edges land on the same beat) is checked next and has its own note below.
 - Snap each edge to the nearest grid beat: `k = round(raw / beat_ms)` (half away from zero, the
   same `round()` placements use), `snapped = round(k * beat_ms)` whole ms, then clamp to
   `[0, end_ms]` where `end_ms = total_ms.round() as i64` (the whole-ms track end the engine uses,
@@ -661,41 +668,49 @@ as a skeptic before the first seam.
   after snapping and the whole statement is dropped with a note naming the beat both edges landed
   on. Never fall back to the whole track.
 - No grid: when `beat_ms` is not finite or `<= 0` (fewer than two grid beats, e.g. a source under
-  1 s with no tracked beats), there is no beat to snap to: any ranged statement is dropped with a
+  1 s with no usable beats), there is no beat to snap to: any ranged statement is dropped with a
   note ("the source has no beat grid to snap the range to"); it never applies to the whole track.
-  Un-ranged scripts on such a source behave as today.
+  Even `@ 0..100` is dropped on such a source (strict: no snapping without a grid). Un-ranged
+  scripts on such a source behave as today.
 - Membership: a grain belongs to range `[A, B)` by its start time `place_ms`: `A <= place_ms < B`.
   Half-open, so adjacent ranges partition at a shared edge and later statements paint over earlier
   ones. A grain that rounds to start exactly at the track end is outside a range ending at the
   track end (it plays nothing anyway). A grain's tail that crosses an edge rings on: lengths are
   never clipped to a range edge.
-- Ranges are always source-track time (pre-stretch). `stretch` is a whole-mix factor applied after
-  evaluation (it divides every `place_ms` and fill span at render planning), so a range written
-  before or after `stretch` selects the same source grains; a percent range keeps the same
-  fractional position in the uniformly stretched output, and `s`/`b` edges name source time, not
-  stretched output time. `speed` changes grain length, not start times, so it does not move range
-  membership.
+- Ranges select source-timeline time before `stretch`. `stretch` is a whole-mix factor applied
+  afterwards (it divides `place_ms` and fill spans at render planning, and the output length floors
+  at the source length), so a range written before or after `stretch` selects the same source
+  grains; percent, `s` and `b` edges all name pre-stretch source time, not stretched output time.
+  `speed` changes grain length, not start times, so it does not move range membership.
 
 ### Evaluation: painting left to right
 
 - The edit list is the same single list as today. Statements run left to right. An un-ranged
   placement replaces the whole list (today's meaning). A ranged placement computes its full grain
   sequence exactly as the un-ranged placement would (same global grid, cycles anchored at track
-  time 0, same rounding, same cap), keeps only grains with `A <= place_ms < B`, removes existing
-  grains with `A <= place_ms < B`, and inserts the kept grains. Grains outside the range are
-  untouched. The result is sorted by `place_ms`; ties keep existing grains before newly inserted
-  ones (stable, as `mix` already appends its layer and the final sort is stable). A ranged
-  placement on an empty list adds only its in-range grains; a script that places grains only in
-  one quarter renders the full source length with silence elsewhere (the render length rule is
-  unchanged: source length, or later if a grain or `stretch` extends it).
+  time 0, same rounding, same `PAT_MAX_SLOTS` cap; the cap applies to the full sequence, so a
+  ranged placement over a source whose full pattern exceeds the cap is refused even if only one
+  grain would be kept), keeps only grains with `A <= place_ms < B`, removes existing grains with
+  `A <= place_ms < B`, and inserts the kept grains. Grains outside the range are untouched. The
+  result is sorted by `place_ms`; ties keep existing grains before newly inserted ones (stable, as
+  `mix` already appends its layer and the final sort is stable). A ranged placement on an empty
+  list adds only its in-range grains. The render length rule is unchanged: an ordinary list
+  renders the full source length with silence elsewhere, but a list made only of filled grains
+  renders only to its own last fill's end (`planned_frames` takes minimum 0 when every edit has
+  `fill_ms`). So `grid 1 fill @ 25..50` alone ends at the last in-range fill's end (about `B`),
+  with leading silence from 0, not at the source end; `stretch` and grains past the source end can
+  still extend the output.
 - Patterns stay on the song's beat grid: cycles are anchored at track time 0 and do not restart at
   a range edge. `pat tresillo @ 25..50` uses the global 2-beat cycles; `grid 4 @ 75..100` uses the
   global 4-beat windows (only windows whose start falls in the range are placed). A range edge
   cuts a cycle; hits inside the range are kept and hits outside are not placed (or not replaced).
 - The current cycle used by later `mute`, `mirror` and `snap` is still the cycle of the last
-  placement statement that ran (ranged or not), with its cycles anchored at track time 0. A
-  dropped statement changes nothing, including the cycle. A valid ranged placement that places
-  zero grains inside its range still sets the cycle, like an un-ranged `euclid 0 8` does today.
+  `grid`, `euclid`, `pat` or `poly` statement that ran (ranged or not), with its cycles anchored
+  at track time 0. `mix` never sets the cycle: a placement inside the quoted script changes only
+  the inner cycle, and the outer list keeps the cycle from the last `grid`/`euclid`/`pat`/`poly`
+  before it (so `grid 1 | mix "pat tresillo" | mirror` uses grid's cycle). A dropped statement
+  changes nothing, including the cycle. A valid ranged placement that places zero grains inside
+  its range still sets the cycle, like an un-ranged `euclid 0 8` does today.
 - Transforms (`pick`, `backwards`, `speed`, `snap`, `gain`, `band`, `mute`, `mirror`, and ranged
   `slice`) act only on grains with `A <= place_ms < B`; grains outside are untouched. A ranged
   transform that selects no grains changes nothing and prints a note ("no grains start in that
@@ -703,31 +718,44 @@ as a skeptic before the first seam.
   takes no draw from the seed stream (the seed note logic treats it as a drawless draw, naming the
   statement). `mix @ A..B` is additive, not replacing: the inner script runs whole as today (with
   its own draws and ranges), then only its grains with `A <= place_ms < B` are merged; grains
-  outside are dropped; existing grains are never removed by `mix`.
+  outside are dropped; existing grains are never removed by `mix`. Whole-mix settings in the inner
+  script (`stretch`, `band`) still replace the outer mix state exactly as un-ranged `mix` does,
+  even when the outer range clips every inner grain to empty (the evaluator applies the inner mix
+  settings after the merge-cap check regardless of what the range kept); ranged draws inside the
+  quotes consume only the inner stream.
 - A ranged `slice` is a transform on existing grains, not a setting: it sets `len_ms` (and
-  `env_pct`) on the grains in the range, clamped to the source length as an un-ranged slice is,
-  and does not change the slice setting for later placements. On a filled grain (`grid N fill`) it
-  changes the cut length `len_ms` and keeps `fill_ms` (the slot reservation), so the grain is still
-  fit to its slot. Before any placement it has no grains and notes like other transforms before a
-  placement. Un-ranged `slice` keeps today's meaning (a setting for later placements, no effect on
-  grains already placed).
+  `env_pct` when written) on the grains in the range and does not change the slice setting for
+  later placements. So `slice 250 @ 25..50 | grid 1` leaves the slice setting as it was before the
+  ranged slice; the ranged slice selects no grains (empty list) and `grid 1` uses the earlier
+  setting (open question for operator below). `/N` and `*N` anchor to `beat_ms`; under the
+  existing chained rule, when the immediately previous statement is a `slice` (ranged or not), a
+  relative `/N` or `*N` uses the slice length setting in effect (the last un-ranged slice's
+  clamped length, default one beat) as its unit. When `env` is omitted, each selected grain keeps
+  its current `env_pct` (the ranged transform changes only the length); `env PCT` sets it. A
+  length past `total_ms` clamps to the source end and prints the existing long-slice note. On a
+  filled grain (`grid N fill`) it changes the cut length `len_ms` and keeps `fill_ms` (the slot
+  reservation), so the grain is still fit to its slot. Before any placement it has no grains and
+  notes like other ranged transforms. A ranged `slice` never triggers the implicit 2-beat filled
+  grid: `slice 250 @ 25..50` alone places nothing, while un-ranged `slice 250` alone still
+  triggers implicit fill as today. Un-ranged `slice` keeps today's meaning (a setting for later
+  placements, no effect on grains already placed).
 
 ### Each operator under a range
 
 | operator | with `@ A..B` | with `from C..D` |
 |---|---|---|
 | `grid`, `euclid`, `pat`, `poly` | replace grains in the range with the placement's grains in the range | remap source starts into `C..D` (below) |
-| `pick random` | draws only for in-range grains, pool `A..B` (or `C..D` with `from`) | pool `C..D` |
-| `pick onset` | acts on in-range grains; candidate onsets restricted to `A..B` | candidate onsets restricted to `C..D` |
+| `pick random` | draws only for in-range grains, pool `A..B` (or `C..D` with `from`); a filled grain uses the same `max(1, window - len_ms + 1)` pool rule | pool `C..D` |
+| `pick onset` | acts on in-range grains; candidate onsets in `[A, B)`, searched from `max(grain source, A)`; a filled grain needs `o + len_ms <= B`; a grain whose source time is already past the window keeps it, with the existing no-onset note | candidate onsets in `[C, D)`, searched from `max(grain source, C)`, filled needs `o + len_ms <= D` |
 | `mute` | removes in-range grains that start on the listed beats of the current cycle | refused |
-| `mirror` | reflects in-range grains within their cycle; a reflected grain may land outside the range (cycles are global); at/past source end dropped as today | refused |
-| `backwards` | one probability draw per in-range grain in list order; only those grains' `reversed` changes; the sound-vs-hits note prints when bare `backwards` selects at least 2 grains | refused |
+| `mirror` | reflects in-range grains within their cycle; a reflected grain may land outside the range (cycles are global) and may collide with a grain already there (both stay; no dedup), so a second `mirror @` does not restore the list; at/past source end dropped as today | refused |
+| `backwards` | one probability draw per in-range grain in list order (one per selected grain whatever `P`); only those grains' `reversed` changes; the bare-`backwards` sound-vs-hits note prints when the selected grains number at least 2 | refused |
 | `speed` | sets speed on in-range grains | refused |
 | `snap` | sets speed on in-range grains using the current cycle; no cycle leaves the list alone with today's note | refused |
 | `gain` | sets gain on in-range grains | refused |
 | `band` | sets a per-grain band override on in-range grains (`band raw @` = explicitly no band) | refused |
-| `slice` | sets `len_ms`/`env_pct` on in-range grains (transform, not setting) | refused |
-| `mix` | adds only the inner layer's grains that start in the range; never removes; inner draws unaffected by the outer range | refused (put `from` inside the quotes) |
+| `slice` | sets `len_ms` on in-range grains, and `env_pct` only when `env` is written (transform, not setting; never triggers implicit fill) | refused |
+| `mix` | adds only the inner layer's grains that start in the range; never removes; inner draws unaffected by the outer range; inner whole-mix `stretch`/`band` still apply even if the range keeps no inner grain | refused (put `from` inside the quotes) |
 | `stretch` | dropped with a note (proposed rule below) | refused |
 | `seed` | dropped with a note (takes no range) | refused |
 
@@ -735,7 +763,11 @@ as a skeptic before the first seam.
 clears it) and applies to grains with no explicit override. A ranged `band` sets an explicit
 per-grain override; an explicit override wins over the render-wide band, and a later un-ranged
 `band` does not undo it. A later ranged `band` overwrites the override on its in-range grains.
-Scripts without ranges have no overrides, so existing band goldens are unchanged.
+The per-grain field is `Option<Option<Band>>`: outer `None` = no override (use the render-wide
+setting), `Some(None)` = explicit `band raw`, `Some(Some(band))` = explicit band; that makes
+`band raw @` distinguishable from "no override". An un-ranged `band` inside `mix` remains the
+shared whole-mix setting (existing behavior, not a per-grain override). Scripts without ranges
+have no overrides, so existing band goldens are unchanged.
 
 ### `from`: reading material from another part
 
@@ -744,36 +776,44 @@ Scripts without ranges have no overrides, so existing band goldens are unchanged
 - Placements: each kept grain at `place_ms` gets `src_ms = C + ((place_ms - A) mod (D - C))` in
   whole ms, where `A`, `C`, `D` are the snapped edges. Track time `A` maps to source `C`. If
   `from` is shorter than `@`, the offset wraps and the material repeats; if `from` is longer than
-  `@`, only offsets up to `B - A` are used (cut at the end of `@`). The grain plays forward from
-  `src_ms` for its own length; a tail that crosses `D` rings on into the source (no mid-grain
-  wrap; wrapping audio would split grains and is out of scope). For a filled grain (`fill_ms`), if
-  `D - C >= len_ms` the start wraps modulo `D - C - len_ms + 1` so the whole cut fits inside
-  `from` (the same fit rule `pick random` uses for fills); if `from` is shorter than the grain, it
-  wraps modulo `D - C` and the tail rings on.
+  `@`, only offsets up to `B - A` are used (cut at the end of `@`). A non-filled grain plays
+  forward from `src_ms` for its own length; a tail that crosses `D` rings on into the source (no
+  mid-grain wrap; wrapping audio would split grains and is out of scope). Every filled grain
+  (`fill_ms`) in a placement with `from` uses the same fitting rule as `pick random`: its start
+  offset is drawn modulo `max(1, (D - C) - len_ms + 1)`, so the cut fits inside `from` when
+  `D - C >= len_ms`, and when `from` is shorter than the grain the pool has one start, `C` (no
+  wrap). The old "filled wrap modulo `D - C` when `from` is shorter" is gone: only non-filled
+  grains use the modulo-`window` wrap and ring on past the window end.
 - `pick random`: the pool is `[C, D)` when `from` is given, else `[A, B)`: `src_ms = pool_start +
-  (u64 % pool_len)`; for a filled grain `pool_len = max(1, window - len_ms + 1)`. So
-  `pick random @ 25..50` draws only from 25..50, and `pick random @ 25..50 from 50..75` draws only
-  from 50..75.
+  (u64 % pool_len)`; for a filled grain `pool_len = max(1, window - len_ms + 1)` (the same rule
+  as un-ranged `pick random` fill, which is `total.saturating_sub(len_ms) + 1`, i.e. 1 when the
+  source is shorter than the grain). So `pick random @ 25..50` draws only from 25..50, and
+  `pick random @ 25..50 from 50..75` draws only from 50..75.
 - `pick onset`: candidate onsets are restricted to `[C, D)` when `from` is given, else `[A, B)`;
-  the search starts at the first onset at or after the grain's current source time within that
-  window; a filled grain's onset must leave the cut inside the window; no usable onset keeps the
-  grain's source time (the existing "no onsets" note appears, naming the range/window when the
-  source has onsets elsewhere).
+  the search starts at the first onset at or after `max(grain current source time, window start)`
+  within that window; a filled grain's onset `o` must satisfy `o + len_ms <= window end` (`D` or
+  `B`, not `total_ms`); an onset set with no candidate keeps the grain's source time, even when
+  the grain's current source time is already past the window end (the existing "no onsets" note
+  appears, naming the range/window when the source has onsets elsewhere).
 - `from` without `@`, on `mix`, or on a non-material operator drops the whole statement with a
   note.
 
 ### Random draws and seed order
 
-One seed, one RNG stream, drawn in statement order as today. A ranged draw takes one draw per
-selected grain in **list order** (the order the list has at that point: placements produce
-ascending time; `mix` appends its layer; the final sort happens at the end), and takes no draw for
-grains outside the range. So editing a range changes how many draws that statement takes and
-therefore the values later draws see; the same script, source and seed still give the same bytes.
+One seed, one RNG stream per (sub)script. The top-level script has one stream; each `mix` quoted
+script runs with its own fresh stream seeded at the outer `seed` value in effect at that
+statement, inner draws do not advance the outer stream, and the outer stream continues as if the
+mix drew nothing (today's behavior; do not unify this into one continuous stream, existing mix
+goldens would move). A ranged draw consumes only its own stream: one draw per selected grain in
+**list order** (the order the list has at that point: placements produce ascending time; `mix`
+appends its layer; the final sort happens at the end), and no draw for grains outside the range.
+So editing a range changes how many draws that statement takes and therefore the values later
+draws in the same stream see; the same script, source and seed still give the same bytes.
 `backwards` takes one draw per selected grain whatever `P` is (as today); `pick random` takes one
 draw per selected grain when the pool has at least one whole ms (as today). A ranged draw that
 selects no grains draws nothing and triggers the existing seed warning logic (naming the
-statement). `mix @` does not change the draws inside its quoted script: the inner script runs
-whole, then the outer range clips the result.
+statement). Ranged draws inside a `mix` quoted script consume only the inner stream; the outer
+range takes no draw and `mix @` clips the inner result without changing the inner draws.
 
 ### Errors and notes
 
@@ -784,6 +824,8 @@ N): <reason> (dropped)`), and the rest of the script runs. Reasons name the faul
   or b (beats), got '...'`;
 - unit mismatch: `range edges must use the same unit, got '25s' and '50b'`;
 - reversed: `range start is after its end (write 25..50, got 50..25)`;
+- empty raw range: `range is empty (write A..B with A < B, got 25..25)`, checked on raw edges
+  before snapping (so `@ 0..0` and `@ 25..25` get this note, not the after-snapping one);
 - outside the track: `range 0s..30s is outside the track (0..24.0s)` or `range 0..120 is outside
   the track (0..100%)`;
 - empty after snapping: `range 25..50 snaps to an empty range on this track (both edges land on
@@ -891,8 +933,11 @@ grains. The 9 lines in that range become:
 5993 5100 0
 ```
 
-The other 27 grains are unchanged. If a cycle straddled a range edge, a reflected grain could
-land outside the range: cycles are global, not restarted at the edge.
+The other 27 grains are unchanged. If a cycle straddles a range edge, a reflected grain can land
+outside the range (cycles are global, not restarted at the edge) and can collide with a grain
+already there; both grains stay in the list (no dedup). `mirror @` is therefore not an involution
+on a ranged list: a second `mirror @ 25..50` will not restore the original order when a reflected
+grain left the range.
 
 **E. `mute 1 @ 50..75`:** `grid 1 | pat tresillo | mute 1 @ 50..75` removes beat 1 of each global
 2-beat cycle in `[6120, 9180)`: places 6120, 7140 and 8160; 33 grains remain.
@@ -901,29 +946,25 @@ land outside the range: cycles are global, not restarted at the edge.
 `gain 0.5 @ 25..50` and `band 300 4000 @ 25..50` leave the `--dump-grains` log identical to
 `grid 1 | pat tresillo` (the log has three columns); the rendered bytes change.
 
-### Open questions for oracle and operator
+### Open questions for operator
+
+Oracle review (DM #3073, 2026-12-25) resolved the earlier open questions about `from` tails,
+`pick onset @`, snapping at the track end, `mix @` draw isolation and ranged `band` precedence;
+the pins above are the agreed design. Two questions remain for operator:
 
 - **Ranged `stretch` (proposed, not built):** scale the start times of grains in the range about
   the range start (`t' = A + (t - A) / R`), leaving grains outside untouched; gaps or overlaps can
   appear at `B`, and output length does not grow past the source (out of scope this round). The
   alternative is a splice-like stretch that shifts everything after `B`, which changes output
   length. Dropped with a note until operator answers.
-- **Ranged `slice`:** designed as a transform on existing grains, not a setting for later
-  placements. If `slice 250 @ 25..50 | grid 1` should mean "place grid 1 with 250 ms grains only
-  in 25..50", that needs per-range slice settings instead; operator to confirm.
-- **`from` tails:** designed so a grain's tail rings on past `D` (no mid-grain wrap). Wrapping
-  audio inside a grain would split grains and is out of scope.
-- **`pick onset @`:** designed to restrict candidate onsets to the material window (`A..B` or
-  `C..D`); the brief only states this for `pick random`.
-- **Snapping at the track end:** designed as snap to nearest beat then clamp to `end_ms`, so
-  `100%` stays the track end on tracks whose length is not a beat multiple.
-- **`@ 0..100` vs un-ranged:** half-open membership excludes a grain that rounded to start exactly
-  at the track end; un-ranged includes it. It plays nothing either way, but `--dump-grains` shows
-  the difference.
-- **`mix @`:** designed to run the inner script whole and clip afterwards, so the outer range does
-  not change draws inside the quotes.
-- **Ranged `band` precedence:** designed so an explicit per-grain override wins over a later
-  un-ranged `band`; the alternative is that a later un-ranged `band` resets everything.
+- **Ranged `slice` as transform, not setting:** pinned above as a transform on existing grains,
+  so `slice 250 @ 25..50 | grid 1` does not set a slice for the later grid (the ranged slice
+  selects no grains, and the grid uses the earlier slice setting). Operator to confirm; the
+  alternative is per-range slice settings for later placements.
+
+Known consequence, not open: half-open membership means `@ 0..100` excludes a grain that rounded
+to start exactly at the track end while un-ranged includes it; it plays nothing either way, but
+`--dump-grains` shows the difference.
 
 ## Errors (decided)
 
