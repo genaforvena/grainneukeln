@@ -5866,6 +5866,15 @@ mod tests {
         );
         let at: Vec<i64> = edits.iter().map(|e| e.place_ms).collect();
         assert!(at.starts_with(&[0, 1020, 2040]));
+
+        // The outer range keeps no inner grain and no inner setting changes: the mix adds
+        // nothing, removes nothing and stays quiet (the inner script did place grains, so no
+        // "placed no grains" note may blame it).
+        let base = evaluate_with_notes(&parse("grid 1"), 510.0, 12000.0, &[]).0;
+        let script = parse("grid 1 | mix \"grid 2 @ 0s..1s\" @ 75..100");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(edits, base);
     }
 
     #[test]
