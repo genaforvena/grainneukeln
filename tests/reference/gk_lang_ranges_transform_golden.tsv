@@ -1,0 +1,193 @@
+# script	beat_ms	total_ms	place_ms	src_ms	reversed	len_ms	fill_ms	env_pct	speed_milli	gain
+# Golden edit lists for ranged transforms (seam 3: pick, backwards, speed/ss, snap, gain, mute,
+# mirror, slice). Written from the rules and worked examples in docs/language.md ("Ranges"),
+# not from gk-lang. Half-open ranges [A, B); a transform acts on grains whose place_ms is in it.
+# Worked examples A, C, D, E use the design fixture: beat 510 ms, total 12000 ms.
+# A. worked example A (ranged placement + ranged backwards): 28 grains, 6 reversed
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	0	0	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	383	383	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	765	765	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	1020	1020	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	1403	1403	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	1785	1785	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	2040	2040	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	2423	2423	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	2805	2805	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	3060	3060	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	3443	3443	1	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	3825	3825	1	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	4080	4080	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	4463	4463	1	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	4845	4845	1	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	5100	5100	1	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	5483	5483	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	5865	5865	1	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	6120	6120	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	6503	6503	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	6885	6885	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	7140	7140	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	7523	7523	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	7905	7905	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	8160	8160	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	8543	8543	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	8925	8925	0	510	-	8	1000	1
+grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50	510	12000	10200	10200	0	510	-	8	1000	1
+# C. worked example C (ranged pick random): 36 grains, 9 sources redrawn from the pool
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	0	0	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	383	383	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	765	765	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	1020	1020	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	1403	1403	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	1785	1785	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	2040	2040	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	2423	2423	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	2805	2805	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	3060	4075	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	3443	4500	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	3825	5959	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	4080	5884	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	4463	4927	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	4845	5430	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	5100	4973	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	5483	4940	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	5865	3959	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	6120	6120	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	6503	6503	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	6885	6885	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	7140	7140	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	7523	7523	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	7905	7905	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	8160	8160	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	8543	8543	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	8925	8925	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	9180	9180	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	9563	9563	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	9945	9945	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	10200	10200	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	10583	10583	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	10965	10965	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	11220	11220	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	11603	11603	0	510	-	8	1000	1
+grid 1 | pat tresillo | pick random @ 25..50	510	12000	11985	11985	0	510	-	8	1000	1
+# D. worked example D (ranged mirror): 36 grains, 9 reflected inside [3060, 6120)
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	0	0	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	383	383	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	765	765	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	1020	1020	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	1403	1403	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	1785	1785	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	2040	2040	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	2423	2423	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	2805	2805	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	3188	3825	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	3570	3443	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	3953	3060	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	4208	4845	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	4590	4463	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	4973	4080	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	5228	5865	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	5610	5483	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	5993	5100	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	6120	6120	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	6503	6503	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	6885	6885	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	7140	7140	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	7523	7523	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	7905	7905	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	8160	8160	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	8543	8543	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	8925	8925	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	9180	9180	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	9563	9563	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	9945	9945	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	10200	10200	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	10583	10583	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	10965	10965	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	11220	11220	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	11603	11603	0	510	-	8	1000	1
+grid 1 | pat tresillo | mirror @ 25..50	510	12000	11985	11985	0	510	-	8	1000	1
+# E. worked example E (ranged mute 1): 33 grains, 6120/7140/8160 removed
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	0	0	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	383	383	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	765	765	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	1020	1020	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	1403	1403	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	1785	1785	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	2040	2040	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	2423	2423	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	2805	2805	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	3060	3060	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	3443	3443	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	3825	3825	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	4080	4080	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	4463	4463	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	4845	4845	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	5100	5100	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	5483	5483	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	5865	5865	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	6503	6503	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	6885	6885	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	7523	7523	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	7905	7905	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	8543	8543	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	8925	8925	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	9180	9180	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	9563	9563	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	9945	9945	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	10200	10200	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	10583	10583	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	10965	10965	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	11220	11220	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	11603	11603	0	510	-	8	1000	1
+grid 1 | pat tresillo | mute 1 @ 50..75	510	12000	11985	11985	0	510	-	8	1000	1
+# slice ranged is a transform: only the grains in [1000, 2000) change length
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	0	0	0	100	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	500	500	0	100	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	1000	1000	0	250	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	1500	1500	0	250	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	2000	2000	0	100	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	2500	2500	0	100	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	3000	3000	0	100	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50	500	4000	3500	3500	0	100	-	8	1000	1
+# ranged slice keeps the slice setting: the later grid 4 uses 100 ms, not 250
+slice 100 | grid 1 | slice 250 @ 25..50 | grid 4	500	4000	0	0	0	100	-	8	1000	1
+slice 100 | grid 1 | slice 250 @ 25..50 | grid 4	500	4000	2000	2000	0	100	-	8	1000	1
+# ranged slice on filled grains keeps fill_ms while len_ms changes
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	0	0	0	250	250	8	1000	1
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	250	250	0	250	250	8	1000	1
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	500	500	0	100	250	8	1000	1
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	750	750	0	100	250	8	1000	1
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	1000	1000	0	250	250	8	1000	1
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	1250	1250	0	250	250	8	1000	1
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	1500	1500	0	250	250	8	1000	1
+slice 250 | grid 1 fill | slice 100 @ 25..50	500	2000	1750	1750	0	250	250	8	1000	1
+# ranged speed changes only grains in [500, 1000)
+grid 1 | speed 0.5 @ 25..50	500	2000	0	0	0	500	-	8	1000	1
+grid 1 | speed 0.5 @ 25..50	500	2000	500	500	0	500	-	8	500	1
+grid 1 | speed 0.5 @ 25..50	500	2000	1000	1000	0	500	-	8	1000	1
+grid 1 | speed 0.5 @ 25..50	500	2000	1500	1500	0	500	-	8	1000	1
+# ranged gain changes only grains in [500, 1000)
+grid 1 | gain 0.5 @ 25..50	500	2000	0	0	0	500	-	8	1000	1
+grid 1 | gain 0.5 @ 25..50	500	2000	500	500	0	500	-	8	1000	0.5
+grid 1 | gain 0.5 @ 25..50	500	2000	1000	1000	0	500	-	8	1000	1
+grid 1 | gain 0.5 @ 25..50	500	2000	1500	1500	0	500	-	8	1000	1
+# ranged snap stretches only grains in [500, 1000) to the 500 ms slot
+slice 100 | grid 1 | snap @ 25..50	500	2000	0	0	0	100	-	8	1000	1
+slice 100 | grid 1 | snap @ 25..50	500	2000	500	500	0	100	-	8	200	1
+slice 100 | grid 1 | snap @ 25..50	500	2000	1000	1000	0	100	-	8	1000	1
+slice 100 | grid 1 | snap @ 25..50	500	2000	1500	1500	0	100	-	8	1000	1
+# ranged slice without env keeps the grain's env_pct (20) and changes only the length
+slice 100 env 20 | grid 1 | slice 250 @ 25..50	500	2000	0	0	0	100	-	20	1000	1
+slice 100 env 20 | grid 1 | slice 250 @ 25..50	500	2000	500	500	0	250	-	20	1000	1
+slice 100 env 20 | grid 1 | slice 250 @ 25..50	500	2000	1000	1000	0	100	-	20	1000	1
+slice 100 env 20 | grid 1 | slice 250 @ 25..50	500	2000	1500	1500	0	100	-	20	1000	1
+# ranged slice with env sets env_pct only on grains in the range
+slice 100 env 20 | grid 1 | slice 250 env 33 @ 25..50	500	2000	0	0	0	100	-	20	1000	1
+slice 100 env 20 | grid 1 | slice 250 env 33 @ 25..50	500	2000	500	500	0	250	-	33	1000	1
+slice 100 env 20 | grid 1 | slice 250 env 33 @ 25..50	500	2000	1000	1000	0	100	-	20	1000	1
+slice 100 env 20 | grid 1 | slice 250 env 33 @ 25..50	500	2000	1500	1500	0	100	-	20	1000	1
+# chained relative slice /4 uses the previous un-ranged slice setting (500/2 = 250 ms), not the grain length 80
+slice 80 | grid 1 | slice /2 | slice /4 @ 25..50	500	2000	0	0	0	80	-	8	1000	1
+slice 80 | grid 1 | slice /2 | slice /4 @ 25..50	500	2000	500	500	0	63	-	8	1000	1
+slice 80 | grid 1 | slice /2 | slice /4 @ 25..50	500	2000	1000	1000	0	80	-	8	1000	1
+slice 80 | grid 1 | slice /2 | slice /4 @ 25..50	500	2000	1500	1500	0	80	-	8	1000	1
