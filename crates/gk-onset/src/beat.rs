@@ -308,12 +308,14 @@ mod tests {
     #[test]
     fn huge_sample_rate_tempo_is_fast() {
         // 1 MHz makes the tempogram window 15625 frames; the old O(win^2) per-frame
-        // autocorrelation took ~9 s in debug on a 2 ms clip.
+        // autocorrelation took ~9 s in debug on a 2 ms clip (~0.09 s here on Linux with the FFT;
+        // the macos-15-intel CI runner measured 1.14 s, so 5 s leaves headroom for slow runners
+        // while still catching the quadratic regression).
         let env = vec![1.0f32, 0.0, 0.5, 0.0, 0.25, 0.0];
         let start = std::time::Instant::now();
         let bpm = tempo_bpm(&env, 1_000_000);
         assert!(
-            start.elapsed() < std::time::Duration::from_secs(1),
+            start.elapsed() < std::time::Duration::from_secs(5),
             "tempo_bpm at 1 MHz took {:?}",
             start.elapsed()
         );
