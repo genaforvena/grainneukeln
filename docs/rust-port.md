@@ -998,7 +998,11 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    ANDROID_VR. A 12-24 02:57Z re-test (release gk 9bdc114, `-e 'grid 1'`): `jNQXAC9IVRw` exits 2 in
    4.5 s with the same LOGIN_REQUIRED on ANDROID, IOS and ANDROID_VR. A 12-24 13:54Z re-test
    (release gk 57a1b17, `-e 'grid 1'`): `jNQXAC9IVRw` exits 2 in 3.8 s with the same LOGIN_REQUIRED
-   on ANDROID, IOS and ANDROID_VR. Next experiment: re-test the
+   on ANDROID, IOS and ANDROID_VR. A 12-25 11:07Z live re-test (release gk from master ab4ac05,
+   `-e 'grid 1'`, logs `/mnt/mishe-scratch/grainneukeln/yt-retest-20261225/`): `jNQXAC9IVRw` still
+   exits 2 in 5 s with the same LOGIN_REQUIRED on ANDROID, IOS and ANDROID_VR; `dQw4w9WgXcQ` still
+   downloaded its webm and rendered (exit 0 in 122 s: 408 grains, 10242432 frames at 48 kHz, out.wav
+   40969772 bytes, out.mp3 8537280 bytes). Next experiment: re-test the
    same URLs after this host's egress changes (the refusal
    tracks the host IP, not gk); the only other pure-Rust path is a BotGuard PO token, which the
    12-08 owner ruling keeps out of scope, so no code change is scheduled until the owner revisits it.

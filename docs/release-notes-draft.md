@@ -1716,7 +1716,10 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   streamingData for any client today. Re-tested on 2026-12-24 02:25Z, 02:57Z and 13:54Z (release gk
   1739b22, 9bdc114 and 57a1b17, `-e 'grid 1'`): `jNQXAC9IVRw` (and `aqz-KE-bpKQ` on the first)
   still exit 2 in ~4 s with the same LOGIN_REQUIRED on ANDROID, IOS and ANDROID_VR
-  (`docs/rust-port.md`). Not literally host-wide: the same probe and release gk on
+  (`docs/rust-port.md`). Re-tested on 2026-12-25 11:07Z (release gk from master ab4ac05,
+  `-e 'grid 1'`): `jNQXAC9IVRw` again exited 2 in 5 s with LOGIN_REQUIRED on ANDROID, IOS and
+  ANDROID_VR, while `dQw4w9WgXcQ` still downloaded and rendered (exit 0 in 122 s; 408 grains,
+  10242432 frames at 48 kHz). Not literally host-wide: the same probe and release gk on
   `dQw4w9WgXcQ` got plain-url audio from the existing ANDROID/IOS/ANDROID_VR clients and downloaded
   the 3433755-byte webm (the stream was throttled to ~108 s for 3.4 MB); release gk rendered it
   locally (`-e 'grid 1'`: 408 grains, 10242432 frames at 48 kHz). A 12-23 18:58Z sample of 14 public
