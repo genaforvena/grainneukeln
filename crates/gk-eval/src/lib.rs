@@ -195,6 +195,13 @@ pub fn run_script_window(
             } else {
                 format!("{} {}", p.op, p.args.join(" "))
             };
+            // Notes for a refused ranged placement quote only its arguments, so keep that text
+            // for matching them; the closing line names the statement as written (with its range).
+            let written = if p.range.is_some() {
+                p.written.clone()
+            } else {
+                stmt.clone()
+            };
             // A placement refused at the 65536-grain cap never ran: its note above says the list
             // is unchanged, so do not add the false "put no hits inside this source" claim.
             let cap_refused = notes.iter().any(|n| {
@@ -212,23 +219,28 @@ pub fn run_script_window(
             });
             if cap_refused {
                 format!(
-                    "the script placed no grains: '{stmt}' was refused at the 65536-grain cap; nothing written"
+                    "the script placed no grains: '{written}' was refused at the 65536-grain cap; nothing written"
                 )
             } else if cycle_refused {
                 format!(
-                    "the script placed no grains: '{stmt}' was refused: its cycle is too long to represent at this tempo; nothing written"
+                    "the script placed no grains: '{written}' was refused: its cycle is too long to represent at this tempo; nothing written"
                 )
             } else if p.op == "euclid"
                 && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0)
             {
                 format!(
-                    "the script placed no grains: '{stmt}' has 0 hits (a rest; write hits > 0 for grains); nothing written"
+                    "the script placed no grains: '{written}' has 0 hits (a rest; write hits > 0 for grains); nothing written"
                 )
             } else if p.op == "mix" {
-                format!("the script placed no grains: '{stmt}' added no grains; nothing written")
+                format!("the script placed no grains: '{written}' added no grains; nothing written")
+            } else if p.range.is_some() {
+                format!(
+                    "the script placed no grains: '{written}' put no hits inside its range in this {} ms source; nothing written",
+                    total_ms.round() as i64
+                )
             } else {
                 format!(
-                    "the script placed no grains: '{stmt}' put no hits inside this {} ms source; nothing written",
+                    "the script placed no grains: '{written}' put no hits inside this {} ms source; nothing written",
                     total_ms.round() as i64
                 )
             }
