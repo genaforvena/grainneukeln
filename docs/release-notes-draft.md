@@ -4,6 +4,18 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
 
 ## New since rust-rc5
 
+- **A dropped statement that glues two statements always gets the glue advice**
+  (oracle review of the previous entry): `gk -e 'pat xyz | slice /2 grid 2'` and the same script
+  with a trailing `| stretch 0.5` took different refusal paths (`placement_error_for_seconds`
+  checked `glued_placement` first, `run_script_window` checked `last_dropped_placement` first),
+  so the closing line changed with the trailing statement (`the dropped statement above glues two
+  statements; separate them with '|'` vs `'pat xyz' was dropped above`). Both paths now check
+  `glued_placement` first and say `the dropped statement above glues two statements; separate them
+  with '|'; nothing written`; `pat xyz` alone and `bogus 3` keep their prior lines. Commit
+  `ab4ac05`; tests in `crates/gk-cli/tests/lang_script_errors.rs` (`glued_placement`, with and
+  without `stretch`); oracle verified on the release binary and CI run 51706807278 (all targets);
+  `docs/language.md` already covered both sentences.
+
 - **A placement dropped at parse is named instead of being told to add a placement**
   (porter probe): `gk -e 'pat +9999999999,1' src.wav out.wav` (also `pat xyz`, `pat x ccyc 2`,
   `grid 2.5`, `euclid 3`) printed the parse note saying the statement was dropped and then
