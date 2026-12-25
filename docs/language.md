@@ -333,7 +333,7 @@ Statements run left to right. Each one is a setting, a placement, or a transform
   changes nothing; put it after a placement (grid, euclid, pat, poly or mix)`) instead of being
   dropped silently; after a placement it is quiet. A transform between two placements still runs on
   the intermediate list, and the later placement replaces it silently as described above.
-- **Whole-mix** (`stretch`) divides every `out_ms` by R once at the end, so `stretch 0.5` doubles the times (checked: `grid 2 | pick random` starts at 0, 1092, 2184 ms; with `| stretch 0.5` they start at 0, 2184, 4368). It commutes with the other statements.
+- **Whole-mix** (`stretch`) divides every `out_ms` by R once at the end, so `stretch 0.5` doubles the times (checked on the 510 ms click fixture, `grid 2 | pick random` starts at 0, 1020, 2040 ms; with `| stretch 0.5` they start at 0, 2040, 4080). It commutes with the other statements.
 
 Identity source means `src_ms` equals the grain's own slot time in the source, until `pick` changes it.
 
