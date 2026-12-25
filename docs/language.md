@@ -3,8 +3,9 @@
 Status: implemented v1 reference, revised after oracle's skeptic review (973d480). Every operator below runs
 through `gk -e`, `gk run` and `gk repl`. Ranges (`@ A..B`, `from C..D`) are a section below
 (2026-12-25): ranged placements (`grid`, `euclid`, `pat`, `poly`, `mix`), ranged transforms
-(`pick`, `backwards`, `speed`/`ss`, `snap`, `gain`, `mute`, `mirror`, `slice`) and `from C..D`
-material windows are implemented; ranged `band` is still dropped with a note. The legacy `amc` command line, TUI and cutter were removed on
+(`pick`, `backwards`, `speed`/`ss`, `snap`, `gain`, `mute`, `mirror`, `slice`), `from C..D`
+material windows and ranged `band` (a per-grain override) are implemented; ranged `stretch` is
+dropped with a note pending the operator's rule. The legacy `amc` command line, TUI and cutter were removed on
 2026-12-16; the script language, REPL and browser build are the whole program. Decided points are marked
 **decided**; the earlier open questions and their resolutions are listed at the end.
 
@@ -613,7 +614,7 @@ Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: th
 Writing one of the cut words (`layer`, `repeat`, `shuffle`, `random`) drops the statement with a note
 saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `pick random`); it does not run as a no-op.
 
-## Ranges (2026-12-25; placements, transforms and `from` in, ranged `band` pending)
+## Ranges (2026-12-25; placements, transforms, `from` and `band` in)
 
 Status: ranges are the owner-approved `OPERATOR ARGS @ A..B`, `from C..D` feature (brief:
 `.mishe-tauftauf/operator/ranges-brief.md`). Scripts without `@` and `from` keep their current
@@ -627,8 +628,10 @@ in: `pick random`, `pick onset`, `backwards`, `speed`/`ss`, `snap`, `gain`, `mut
 `slice` act only on grains starting in `[A, B)`, and a ranged transform selecting no grains
 prints "no grains start in that range, so it changes nothing". Seam 4 (`from C..D`) is in:
 material placements remap kept grains into `C..D` (filled grains deterministically, no draw),
-and `pick random`/`pick onset` draw or search only inside `C..D`. Ranged `band` is still dropped
-at evaluation with "ranges are not implemented yet".
+and `pick random`/`pick onset` draw or search only inside `C..D`. Seam 5 (ranged `band`) is in:
+it sets a per-grain band override on the grains starting in `[A, B)`, which wins over the
+render-wide band and is not undone by a later un-ranged `band`; ranged `stretch` is still
+dropped with a note pending the operator's rule.
 
 ### Syntax
 

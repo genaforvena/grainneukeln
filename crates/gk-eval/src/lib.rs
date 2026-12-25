@@ -784,7 +784,11 @@ pub fn render(
                 *sample *= factor;
             }
         }
-        if let Some(b) = band {
+        let grain_band = match e.band {
+            Some(override_band) => override_band,
+            None => band,
+        };
+        if let Some(b) = grain_band {
             // The band is per grain, on the cut and shaped piece, as amc's `c` filters each slice.
             match gk_filter::band_pass(&grain, b.low, b.high) {
                 Ok(g) => grain = g,
@@ -893,7 +897,11 @@ pub fn render_window(
                 *sample *= factor;
             }
         }
-        if let Some(b) = band {
+        let grain_band = match e.band {
+            Some(override_band) => override_band,
+            None => band,
+        };
+        if let Some(b) = grain_band {
             match gk_filter::band_pass(&grain, b.low, b.high) {
                 Ok(g) => grain = g,
                 Err(msg) => notes.push(format!("band not applied to a grain: {msg}")),
@@ -976,6 +984,7 @@ mod tests {
             speed_milli: 1000,
             accent_db: 0.0,
             gain: 1.0,
+            band: None,
         }
     }
 
@@ -1329,6 +1338,63 @@ mod tests {
         let before = energy(&plain.samples, 5000.0);
         let after = energy(&banded.samples, 5000.0);
         assert!(after < before / 100.0, "5000 Hz energy {before} -> {after}");
+    }
+
+    #[test]
+    fn a_grain_band_override_wins_over_the_render_band() {
+        let rate = 22050;
+        let samples: Vec<f32> = (0..rate)
+            .map(|i| {
+                let t = i as f32 / rate as f32;
+                (t * 200.0 * std::f32::consts::TAU).sin() * 0.5
+                    + (t * 5000.0 * std::f32::consts::TAU).sin() * 0.5
+            })
+            .collect();
+        let src = Audio {
+            samples,
+            channels: 1,
+            sample_rate: rate,
+        };
+        let low = gk_lang::Band {
+            low: 100.0,
+            high: 500.0,
+        };
+        let high = gk_lang::Band {
+            low: 3000.0,
+            high: 8000.0,
+        };
+        let mut notes = Vec::new();
+        let plain = render(&src, &[edit(0, 0, 500, false)], None, &mut notes).unwrap();
+        let render_low = render(&src, &[edit(0, 0, 500, false)], Some(low), &mut notes).unwrap();
+        assert_ne!(
+            plain.samples, render_low.samples,
+            "the render band must filter"
+        );
+
+        // `band raw @` on the grain: explicit no band overrides the render-wide band.
+        let mut raw = edit(0, 0, 500, false);
+        raw.band = Some(None);
+        let got = render(&src, &[raw], Some(low), &mut notes).unwrap();
+        assert_eq!(
+            got.samples, plain.samples,
+            "explicit raw skips the render band"
+        );
+        let mut window_notes = Vec::new();
+        let window = render_window(&src, &[raw], Some(low), 500, &mut window_notes).unwrap();
+        assert_eq!(
+            window.samples[..],
+            plain.samples[..window.samples.len()],
+            "render_window applies the override"
+        );
+        assert!(window_notes.is_empty(), "{window_notes:?}");
+
+        // Explicit band override wins over the render-wide band in either direction.
+        let mut over = edit(0, 0, 500, false);
+        over.band = Some(Some(high));
+        let got = render(&src, &[over], Some(low), &mut notes).unwrap();
+        let high_ref = render(&src, &[edit(0, 0, 500, false)], Some(high), &mut notes).unwrap();
+        assert_eq!(got.samples, high_ref.samples, "explicit band wins");
+        assert!(notes.is_empty(), "{notes:?}");
     }
 
     #[test]

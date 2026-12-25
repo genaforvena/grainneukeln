@@ -52,6 +52,9 @@ pub struct Edit {
     pub accent_db: f64,
     /// Per-grain linear amplitude factor before the mix sum (1.0 = unity), set by `gain`.
     pub gain: f64,
+    /// Per-grain band override set by a ranged `band`: outer `None` = use the render-wide band,
+    /// `Some(None)` = explicit `band raw` (no band), `Some(Some(band))` = explicit band.
+    pub band: Option<Option<Band>>,
 }
 
 /// The `slice` setting: grain length and edge taper for the grids and placements that follow it.
@@ -309,6 +312,7 @@ fn slot_edit(ms: i64, grain: Grain) -> Edit {
         speed_milli: 1000,
         accent_db: 0.0,
         gain: 1.0,
+        band: None,
     }
 }
 
@@ -618,6 +622,7 @@ pub fn grid_starts(
             speed_milli: 1000,
             accent_db: 0.0,
             gain: 1.0,
+            band: None,
         });
         i += 1;
     }
@@ -663,6 +668,7 @@ fn filled_grid(
                 speed_milli: 1000,
                 accent_db: 0.0,
                 gain: 1.0,
+                band: None,
             })
         })
         .collect();
@@ -1025,7 +1031,7 @@ fn run(
         }
         // Resolve the statement's range before running it. A bad range drops the whole statement
         // and never falls back to the whole track. A resolved `from C..D` material window rides
-        // with its `@ A..B` range; ranged `band` lands in a later seam and is still dropped.
+        // with its `@ A..B` range.
         let (ranged, from_range): (Option<ResolvedRange>, Option<ResolvedRange>) =
             if let Some(range) = s.range.as_ref() {
                 let drop_note = |reason: &str, notes: &mut Vec<String>| {
@@ -1069,6 +1075,7 @@ fn run(
                                 | "mute"
                                 | "mirror"
                                 | "slice"
+                                | "band"
                         );
                         if !supported {
                             drop_note("ranges are not implemented yet", notes);
@@ -2046,7 +2053,19 @@ fn run(
             }
             "band" => {
                 if let Some(b) = parse_band(&s.args) {
-                    mix.band = b;
+                    if let Some(range) = ranged {
+                        if ranged_selected_count(&list, range) == 0 {
+                            note_ranged_transform_no_grains(script, s, notes);
+                        } else {
+                            for e in list.iter_mut() {
+                                if in_resolved_range(e.place_ms, range) {
+                                    e.band = Some(b);
+                                }
+                            }
+                        }
+                    } else {
+                        mix.band = b;
+                    }
                 }
             }
             _ => {}
@@ -5118,15 +5137,78 @@ mod tests {
                 "{src}: {notes:?}"
             );
         }
-        // Ranged `band` is a later seam and still drops, never runs on the whole list.
+        // A ranged `band` sets an explicit per-grain override on the grains inside the range;
+        // the render-wide band stays unset (docs/language.md, "band precedence").
         let script = parse("grid 1 | band 300 4000 @ 25..50");
         assert!(script.notes.is_empty(), "{:?}", script.notes);
-        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        let ((edits, notes), band) = evaluate_with_band(&script, 510.0, 12000.0, &[]);
         assert_eq!(edits.len(), 24, "{notes:?}");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(band, None);
+        let halo = Band {
+            low: 300.0,
+            high: 4000.0,
+        };
+        for e in &edits {
+            let inside = (3060..6120).contains(&e.place_ms);
+            assert_eq!(
+                e.band,
+                inside.then_some(Some(halo)),
+                "override at {} ms",
+                e.place_ms
+            );
+        }
+        // `band raw @` sets an explicit no-band override; a later un-ranged `band` does not undo
+        // an override and sets only the render-wide default.
+        let script = parse("grid 1 | band raw @ 25..50 | band 300 4000");
+        let ((edits, notes), band) = evaluate_with_band(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(
+            band,
+            Some(Band {
+                low: 300.0,
+                high: 4000.0
+            })
+        );
+        for e in &edits {
+            let inside = (3060..6120).contains(&e.place_ms);
+            assert_eq!(
+                e.band,
+                inside.then_some(None),
+                "explicit raw at {} ms",
+                e.place_ms
+            );
+        }
+        // A later ranged `band` overwrites the override on its own in-range grains only.
+        let script = parse("grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25");
+        let ((edits, notes), band) = evaluate_with_band(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(band, None);
+        for e in &edits {
+            let want = if (3060..6120).contains(&e.place_ms) {
+                Some(Some(Band {
+                    low: 100.0,
+                    high: 500.0,
+                }))
+            } else if e.place_ms < 3060 {
+                Some(Some(Band {
+                    low: 300.0,
+                    high: 4000.0,
+                }))
+            } else {
+                None
+            };
+            assert_eq!(e.band, want, "override at {} ms", e.place_ms);
+        }
+        // A ranged `band` selecting no grains changes nothing and says so.
+        let script = parse("band 300 4000 @ 90..100 | grid 1");
+        let ((edits, notes), band) = evaluate_with_band(&script, 510.0, 12000.0, &[]);
+        assert_eq!(band, None);
+        assert!(edits.iter().all(|e| e.band.is_none()), "{edits:?}");
         assert!(
             notes
                 .iter()
-                .any(|n| n.contains("ranges are not implemented yet") && n.contains("(dropped)")),
+                .any(|n| n.contains("no grains start in that range, so it changes nothing")),
             "{notes:?}"
         );
         // A bad range reports its range error instead.
