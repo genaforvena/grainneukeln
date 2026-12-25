@@ -242,7 +242,11 @@ video can be cut with the same timing as the sound.
 Windows, no external tool needed); `--record-backend` pins one, including `native` on macOS and
 Windows. Ctrl-C (or SIGTERM/SIGHUP, or SIGINT sent to gk alone) stops the recorder child before gk
 exits (130/143/129), so the microphone is not left held; the partial take is deleted (`partial
-take discarded`), and if it cannot be removed gk names the path and the error instead. YouTube links and `artist - track`
+take discarded`), and if it cannot be removed gk names the path and the error instead. A recorded
+take shorter than 0.5 s or silent (RMS below 8) is kept at its path but not rendered: gk prints
+`TOO SHORT — …` or `SILENT capture — …`, then
+`Refusing to grind it. Kept at PATH — pass that path to use it anyway.`, and exits 1; a usable
+take prints `✓ …` and `Source ← PATH` before the render. YouTube links and `artist - track`
 searches are fetched by gk itself, though YouTube refuses some videos.
 
 ## More

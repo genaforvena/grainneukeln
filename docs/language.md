@@ -807,7 +807,20 @@ saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `p
   bad take left at PATH` (the file is kept, not silently deleted, and named so it can be found). A
   chunk before `data` that declares more bytes than the take holds names the chunk instead of only
   `capture has no data chunk` (`chunk 'LIST' at byte 12 declares 9999 bytes but the capture is only
-  48 bytes — bad take left at PATH`). A non-empty script whose surviving statements cannot
+  48 bytes — bad take left at PATH`). A take file shorter than a 44-byte WAV header fails with
+  `Record failed: <backend> wrote no audio to PATH` (empty or missing file) or
+  `Record failed: <backend> wrote only N bytes to PATH (too short for a WAV header)` (nonzero
+  bytes; the file is kept). Either message appends the recorder's last stderr line after ` — `
+  when there is one; a quiet empty exit 0 adds ` (and said nothing)`, and a nonzero exit with no
+  stderr adds ` (exited with status N, and said nothing)`. A valid
+  RIFF/WAVE take shorter than 0.5 s prints `TOO SHORT — … (under 0.5s: no pulse to latch)` on
+  stdout, and otherwise one with RMS below 8 (16-bit scale) prints
+  `SILENT capture — … (below rms 8: nothing was on the input)` (naming a contending holder when
+  another process holds the input), followed by
+  `Refusing to grind it. Kept at PATH — pass that path to use it anyway.`; gk exits 1 without
+  rendering and the take stays on disk for use as SOURCE (so `--record 0.2` records and keeps a
+  take but renders nothing). A usable take prints `✓ …` and `Source ← PATH` before the script
+  renders it. A non-empty script whose surviving statements cannot
   place grains (`bogus 3`, `pick random`, `;`, an empty or dropped `mix ""` layer, `euclid 0 8`,
   a placement that empties itself like `pat x... | mute 1` or `grid 2 | mute 1`, or a `slice`
   after such a placement — a `slice` fills the implicit grid only when no placement statement
