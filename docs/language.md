@@ -2,8 +2,9 @@
 
 Status: implemented v1 reference, revised after oracle's skeptic review (973d480). Every operator below runs
 through `gk -e`, `gk run` and `gk repl`. Ranges (`@ A..B`, `from C..D`) are a section below
-(2026-12-25): ranged placements (`grid`, `euclid`, `pat`, `poly`, `mix`) are implemented; ranged
-transforms and `from` are still dropped with a note. The legacy `amc` command line, TUI and cutter were removed on
+(2026-12-25): ranged placements (`grid`, `euclid`, `pat`, `poly`, `mix`) and ranged transforms
+(`pick`, `backwards`, `speed`/`ss`, `snap`, `gain`, `mute`, `mirror`, `slice`) are implemented;
+`from` and ranged `band` are still dropped with a note. The legacy `amc` command line, TUI and cutter were removed on
 2026-12-16; the script language, REPL and browser build are the whole program. Decided points are marked
 **decided**; the earlier open questions and their resolutions are listed at the end.
 
@@ -612,7 +613,7 @@ Not in v1: `layer` (replaced by `mix`, which needs no braces), `repeat` (cut: th
 Writing one of the cut words (`layer`, `repeat`, `shuffle`, `random`) drops the statement with a note
 saying what to write instead (`mix "..."`, doubled slots and cycle, `seed N`, `pick random`); it does not run as a no-op.
 
-## Ranges (design, 2026-12-25; placements in, transforms and `from` pending)
+## Ranges (2026-12-25; placements and transforms in, `from` and `band` pending)
 
 Status: ranges are the owner-approved `OPERATOR ARGS @ A..B`, `from C..D` feature (brief:
 `.mishe-tauftauf/operator/ranges-brief.md`). Scripts without `@` and `from` keep their current
@@ -621,9 +622,11 @@ the shape; the contradictions it named (mix RNG streams, ranged `slice`, filled-
 rule, all-filled render length, cycle source, empty raw range) are fixed in this revision.
 Seam 1 (parse and range resolution) is in: range syntax and bad/misused ranges drop with their
 notes. Seam 2 (ranged placements) is in: `grid` (including `grid fill`), `euclid`, `pat`, `poly`
-and `mix` honor `@ A..B` by painting over the grains in `[A, B)`; ranged transforms (`pick`,
-`backwards`, `speed`, `snap`, `gain`, `band`, `mute`, `mirror`, `slice`) and `from` are still
-dropped at evaluation with "ranges are not implemented yet" / "from is not implemented yet".
+and `mix` honor `@ A..B` by painting over the grains in `[A, B)`. Seam 3 (ranged transforms) is
+in: `pick random`, `pick onset`, `backwards`, `speed`/`ss`, `snap`, `gain`, `mute`, `mirror` and
+`slice` act only on grains starting in `[A, B)`, and a ranged transform selecting no grains
+prints "no grains start in that range, so it changes nothing". `from` and ranged `band` are still
+dropped at evaluation with "from is not implemented yet" / "ranges are not implemented yet".
 
 ### Syntax
 

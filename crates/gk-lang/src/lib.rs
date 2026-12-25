@@ -848,16 +848,62 @@ fn note_no_window_for_transform(
     }
 }
 
+/// Whether a grain belongs to a resolved range by its start time (`[A, B)`, half-open).
+fn in_resolved_range(place_ms: i64, range: ResolvedRange) -> bool {
+    range.start_ms <= place_ms && place_ms < range.end_ms
+}
+
+/// How many grains in the list currently start inside the range.
+fn ranged_selected_count(list: &[Edit], range: ResolvedRange) -> usize {
+    list.iter()
+        .filter(|e| in_resolved_range(e.place_ms, range))
+        .count()
+}
+
+/// A ranged transform that selects no grains changes nothing; say why instead of leaving the
+/// statement silent (docs/language.md, "Ranges").
+fn note_ranged_transform_no_grains(script: &Script, s: &Stmt, notes: &mut Vec<String>) {
+    let at = if script.is_file {
+        format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
+    } else {
+        format!("'{}' (statement {})", s.written, s.number)
+    };
+    notes.push(format!(
+        "{at}: no grains start in that range, so it changes nothing"
+    ));
+}
+
+/// A ranged placement that removes the lone grain an un-ranged long-window grid described makes
+/// that note stale; drop it with its tracked indices.
+fn clear_grid_overflow_note(
+    notes: &mut Vec<String>,
+    overflow: &mut Option<usize>,
+    clamped: &mut [usize],
+    pick_onset: &mut [usize],
+    bare: &mut Option<usize>,
+) {
+    let Some(idx) = overflow.take() else { return };
+    if notes.get(idx).is_some() {
+        notes.remove(idx);
+        shift_after(clamped, idx);
+        shift_after(pick_onset, idx);
+        if let Some(b) = bare.as_mut() {
+            if *b > idx {
+                *b -= 1;
+            }
+        }
+    }
+}
+
 /// Paint a ranged placement's full grain sequence into the edit list: remove existing grains
 /// whose start falls in `[range.start_ms, range.end_ms)`, insert the placement's grains there,
 /// and keep the list sorted (stable, so existing and new ties keep insertion order). Returns
 /// whether any grain of the placement was kept.
 fn apply_ranged_placement(list: &mut Vec<Edit>, edits: Vec<Edit>, range: ResolvedRange) -> bool {
-    let in_range = |ms: i64| range.start_ms <= ms && ms < range.end_ms;
-    list.retain(|e| !in_range(e.place_ms));
+    list.retain(|e| !in_resolved_range(e.place_ms, range));
     let mut added = false;
     for edit in edits {
-        if in_range(edit.place_ms) {
+        if in_resolved_range(edit.place_ms, range) {
             list.push(edit);
             added = true;
         }
@@ -953,9 +999,8 @@ fn run(
             placement_before = true;
         }
         // Resolve the statement's range before running it. A bad range drops the whole statement
-        // and never falls back to the whole track. `from` and ranged transforms land in later
-        // seams and are still dropped with a note; ranged placements (grid, euclid, pat, poly,
-        // mix) are evaluated below.
+        // and never falls back to the whole track. `from` and ranged `band` land in later seams
+        // and are still dropped with a note; ranged placements and transforms are evaluated below.
         let ranged: Option<ResolvedRange> = if let Some(range) = s.range.as_ref() {
             let drop_note = |reason: &str, notes: &mut Vec<String>| {
                 let at = if script.is_file {
@@ -983,9 +1028,24 @@ fn run(
                             }
                         }
                     }
-                    let placement =
-                        matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix");
-                    if !placement {
+                    let supported = matches!(
+                        s.op.as_str(),
+                        "grid"
+                            | "euclid"
+                            | "pat"
+                            | "poly"
+                            | "mix"
+                            | "pick"
+                            | "backwards"
+                            | "speed"
+                            | "ss"
+                            | "snap"
+                            | "gain"
+                            | "mute"
+                            | "mirror"
+                            | "slice"
+                    );
+                    if !supported {
                         drop_note("ranges are not implemented yet", notes);
                         continue;
                     }
@@ -1117,7 +1177,10 @@ fn run(
                 }
             }
             "slice" => {
-                let relative = s.args.first().is_some_and(|word| word.starts_with(['/', '*']));
+                let relative = s
+                    .args
+                    .first()
+                    .is_some_and(|word| word.starts_with(['/', '*']));
                 let chained = relative && i > 0 && script.statements[i - 1].op == "slice";
                 let unit = if chained { length_ms } else { beat_ms };
                 // A placement before this slice fixed the grains' length: the new setting only
@@ -1142,6 +1205,30 @@ fn run(
                             total_ms.floor() as i64
                         )
                     });
+                    if let Some(range) = ranged {
+                        // A ranged `slice` is a transform on grains already placed, not a
+                        // setting: it never changes the length for later placements and never
+                        // triggers the implicit two-beat filled grid.
+                        if ranged_selected_count(&list, range) == 0 {
+                            note_ranged_transform_no_grains(script, s, notes);
+                        } else {
+                            if let Some(note) = clamped_note {
+                                clamped_notes.push(notes.len());
+                                notes.push(note);
+                            }
+                            let env_written = s.args.get(1).is_some_and(|w| w == "env");
+                            for e in list.iter_mut() {
+                                if !in_resolved_range(e.place_ms, range) {
+                                    continue;
+                                }
+                                e.len_ms = g.len_ms;
+                                if env_written {
+                                    e.env_pct = g.env_pct;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if let Some(note) = &clamped_note {
                         if !placement_before {
                             clamped_notes.push(notes.len());
@@ -1183,12 +1270,21 @@ fn run(
                     ));
                     continue;
                 }
-                if implicit_fill && script.statements.get(i + 1).is_none_or(|next| next.op != "slice") {
-                    if let Some((edits, clock)) = filled_grid(2.0, beat_ms, length_ms, total_ms, grain) {
+                if implicit_fill
+                    && script
+                        .statements
+                        .get(i + 1)
+                        .is_none_or(|next| next.op != "slice")
+                {
+                    if let Some((edits, clock)) =
+                        filled_grid(2.0, beat_ms, length_ms, total_ms, grain)
+                    {
                         list = edits;
                         cycle = Some(clock);
                     } else if beat_ms.is_finite() && beat_ms > 0.0 && length_ms > 0.0 {
-                        notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
+                        notes.push(format!(
+                            "filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"
+                        ));
                     }
                 }
             }
@@ -1198,16 +1294,31 @@ fn run(
                     let beats = n.and_then(|w| w.parse::<f64>().ok()).unwrap_or(2.0);
                     // Say what a bare `grid` means: the docs default was a real point of confusion (novice PROGRAM #2548).
                     // `grid fill` with no number is `grid 2 fill`, not `grid 2`: say which statement it is.
-                    let push_bare = |notes: &mut Vec<String>,
-                                     bare_grid_note: &mut Option<usize>,
-                                     bare_grid_fill: &mut bool| {
-                        notes.push(bare_grid_note_text(fill));
-                        *bare_grid_note = Some(notes.len() - 1);
-                        *bare_grid_fill = fill;
-                    };
+                    let push_bare =
+                        |notes: &mut Vec<String>,
+                         bare_grid_note: &mut Option<usize>,
+                         bare_grid_fill: &mut bool| {
+                            notes.push(bare_grid_note_text(fill));
+                            *bare_grid_note = Some(notes.len() - 1);
+                            *bare_grid_fill = fill;
+                        };
                     if fill {
-                        if let Some((edits, clock)) = filled_grid(beats, beat_ms, length_ms, total_ms, grain) {
+                        if let Some((edits, clock)) =
+                            filled_grid(beats, beat_ms, length_ms, total_ms, grain)
+                        {
                             if let Some(range) = ranged {
+                                if range.start_ms == 0
+                                    && grid_overflow_note.is_some()
+                                    && list.iter().any(|e| e.place_ms == 0)
+                                {
+                                    clear_grid_overflow_note(
+                                        notes,
+                                        &mut grid_overflow_note,
+                                        &mut clamped_notes,
+                                        &mut pick_onset_notes,
+                                        &mut bare_grid_note,
+                                    );
+                                }
                                 let added = apply_ranged_placement(&mut list, edits, range);
                                 if bare {
                                     push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
@@ -1216,7 +1327,11 @@ fn run(
                                 list_owner = Some("grid");
                                 if added {
                                     fruitful[i] = true;
-                                    consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
+                                    consume_slice_notes(
+                                        &mut pending_slices,
+                                        notes,
+                                        &mut clamped_notes,
+                                    );
                                 }
                                 cycle = Some(clock);
                                 continue;
@@ -1233,13 +1348,7 @@ fn run(
                             if bare {
                                 push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
                             }
-                            note_grid_replaces_placement(
-                                notes,
-                                script,
-                                s,
-                                &list,
-                                list_placement,
-                            );
+                            note_grid_replaces_placement(notes, script, s, &list, list_placement);
                             list = edits;
                             list_placement = None;
                             list_owner = Some("grid");
@@ -1252,7 +1361,12 @@ fn run(
                             if bare {
                                 push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
                             }
-                            if beats.is_finite() && beats > 0.0 && beat_ms.is_finite() && beat_ms > 0.0 && length_ms > 0.0 {
+                            if beats.is_finite()
+                                && beats > 0.0
+                                && beat_ms.is_finite()
+                                && beat_ms > 0.0
+                                && length_ms > 0.0
+                            {
                                 notes.push(format!("filled grid exceeds {PAT_MAX_SLOTS} grains; use a longer slice"));
                             }
                         }
@@ -1269,6 +1383,21 @@ fn run(
                         continue;
                     };
                     if let Some(range) = ranged {
+                        if range.start_ms == 0
+                            && grid_overflow_note.is_some()
+                            && list.iter().any(|e| e.place_ms == 0)
+                        {
+                            clear_grid_overflow_note(
+                                notes,
+                                &mut grid_overflow_note,
+                                &mut clamped_notes,
+                                &mut pick_onset_notes,
+                                &mut bare_grid_note,
+                            );
+                        }
+                        // The long-window note describes this grid's own single grain, not the
+                        // whole list (which may still hold surviving grains outside the range).
+                        let lone_grain = edits.len() == 1;
                         let added = apply_ranged_placement(&mut list, edits, range);
                         if bare {
                             push_bare(notes, &mut bare_grid_note, &mut bare_grid_fill);
@@ -1279,10 +1408,14 @@ fn run(
                             fruitful[i] = true;
                             consume_slice_notes(&mut pending_slices, notes, &mut clamped_notes);
                         }
-                        if list.len() == 1 && beats * beat_ms >= total_ms {
+                        if added && lone_grain && beats * beat_ms >= total_ms {
                             notes.push(format!(
                                 "grid {}: the window is longer than the source; 1 grain",
-                                if s.args.is_empty() { "2".to_string() } else { s.args.join(" ") }
+                                if s.args.is_empty() {
+                                    "2".to_string()
+                                } else {
+                                    s.args.join(" ")
+                                }
                             ));
                             grid_overflow_note = Some(notes.len() - 1);
                         }
@@ -1300,7 +1433,7 @@ fn run(
                         &mut bare_grid_note,
                         bare_grid_fill,
                         &mut clamped_notes,
-                                &mut pick_onset_notes,
+                        &mut pick_onset_notes,
                         "grid",
                     );
                     if bare {
@@ -1320,7 +1453,11 @@ fn run(
                     if list.len() == 1 && beats * beat_ms >= total_ms {
                         notes.push(format!(
                             "grid {}: the window is longer than the source; 1 grain",
-                            if s.args.is_empty() { "2".to_string() } else { s.args.join(" ") }
+                            if s.args.is_empty() {
+                                "2".to_string()
+                            } else {
+                                s.args.join(" ")
+                            }
                         ));
                         grid_overflow_note = Some(notes.len() - 1);
                     }
@@ -1339,6 +1476,18 @@ fn run(
                     match euclid_places(k, n, beat_ms, total_ms, grain) {
                         Some(edits) => {
                             if let Some(range) = ranged {
+                                if range.start_ms == 0
+                                    && grid_overflow_note.is_some()
+                                    && list.iter().any(|e| e.place_ms == 0)
+                                {
+                                    clear_grid_overflow_note(
+                                        notes,
+                                        &mut grid_overflow_note,
+                                        &mut clamped_notes,
+                                        &mut pick_onset_notes,
+                                        &mut bare_grid_note,
+                                    );
+                                }
                                 let added = apply_ranged_placement(&mut list, edits, range);
                                 list_placement = Some(s.number);
                                 list_owner = Some("euclid");
@@ -1392,6 +1541,18 @@ fn run(
                     match poly_places(&counts, beat_ms, total_ms, grain) {
                         Some(edits) => {
                             if let Some(range) = ranged {
+                                if range.start_ms == 0
+                                    && grid_overflow_note.is_some()
+                                    && list.iter().any(|e| e.place_ms == 0)
+                                {
+                                    clear_grid_overflow_note(
+                                        notes,
+                                        &mut grid_overflow_note,
+                                        &mut clamped_notes,
+                                        &mut pick_onset_notes,
+                                        &mut bare_grid_note,
+                                    );
+                                }
                                 let added = apply_ranged_placement(&mut list, edits, range);
                                 list_placement = Some(s.number);
                                 list_owner = Some("poly");
@@ -1447,6 +1608,18 @@ fn run(
                         pat_grid(spec, cyc, rot, acc.as_deref(), beat_ms, total_ms, grain)
                     {
                         if let Some(range) = ranged {
+                            if range.start_ms == 0
+                                && grid_overflow_note.is_some()
+                                && list.iter().any(|e| e.place_ms == 0)
+                            {
+                                clear_grid_overflow_note(
+                                    notes,
+                                    &mut grid_overflow_note,
+                                    &mut clamped_notes,
+                                    &mut pick_onset_notes,
+                                    &mut bare_grid_note,
+                                );
+                            }
                             let added = apply_ranged_placement(&mut list, edits, range);
                             list_placement = Some(s.number);
                             list_owner = Some("pat");
@@ -1463,7 +1636,7 @@ fn run(
                             &mut bare_grid_note,
                             bare_grid_fill,
                             &mut clamped_notes,
-                                &mut pick_onset_notes,
+                            &mut pick_onset_notes,
                             "pat",
                         );
                         list = edits;
@@ -1475,10 +1648,11 @@ fn run(
                         }
                         cycle = Some(c);
                     } else if beat_ms.is_finite() && beat_ms > 0.0 && pat_resolves(&s.args) {
-                        let cycle_too_long = crate::pattern::resolve_pattern(
-                            spec, cyc, rot, acc.as_deref(),
-                        )
-                        .is_ok_and(|(_, cycle_beats, _)| !(beat_ms * cycle_beats).is_finite());
+                        let cycle_too_long =
+                            crate::pattern::resolve_pattern(spec, cyc, rot, acc.as_deref())
+                                .is_ok_and(|(_, cycle_beats, _)| {
+                                    !(beat_ms * cycle_beats).is_finite()
+                                });
                         if cycle_too_long {
                             notes.push(format!(
                                 "'pat {}': the cycle is too long to represent at this tempo; the list is unchanged",
@@ -1494,19 +1668,19 @@ fn run(
                 }
             }
             "pick" if s.args.first().map(String::as_str) == Some("onset") => {
-                drop_pick_onset_notes(
-                    notes,
-                    &mut pick_onset_notes,
-                    &mut clamped_notes,
-                    &mut grid_overflow_note,
-                    &mut bare_grid_note,
-                );
-                let placed = !list.is_empty();
-                if !placed {
-                    note_transform_before_placement(notes, placement_before, s.number, "pick onset");
-                }
-                let used = pick_onset(&mut list, onsets, total_ms);
-                if placed {
+                if let Some(range) = ranged {
+                    if ranged_selected_count(&list, range) == 0 {
+                        note_ranged_transform_no_grains(script, s, notes);
+                        continue;
+                    }
+                    drop_pick_onset_notes(
+                        notes,
+                        &mut pick_onset_notes,
+                        &mut clamped_notes,
+                        &mut grid_overflow_note,
+                        &mut bare_grid_note,
+                    );
+                    let used = pick_onset(&mut list, onsets, total_ms, Some(range));
                     if onsets.is_empty() {
                         notes.push(format!(
                             "'pick onset' (statement {}): no onsets were detected in the source (silence or no sharp attacks), so the grains keep their own source times",
@@ -1515,22 +1689,53 @@ fn run(
                         pick_onset_notes.push(notes.len() - 1);
                     } else if !used {
                         notes.push(format!(
-                            "'pick onset' (statement {}): no onset at or after any grain's source time could be used, so the grains keep their own source times",
-                            s.number
+                            "'pick onset' (statement {}): no onset at or after any grain's source time could be used in range {}..{} ms, so the grains keep their own source times",
+                            s.number, range.start_ms, range.end_ms
                         ));
                         pick_onset_notes.push(notes.len() - 1);
+                    }
+                } else {
+                    drop_pick_onset_notes(
+                        notes,
+                        &mut pick_onset_notes,
+                        &mut clamped_notes,
+                        &mut grid_overflow_note,
+                        &mut bare_grid_note,
+                    );
+                    let placed = !list.is_empty();
+                    if !placed {
+                        note_transform_before_placement(
+                            notes,
+                            placement_before,
+                            s.number,
+                            "pick onset",
+                        );
+                    }
+                    let used = pick_onset(&mut list, onsets, total_ms, None);
+                    if placed {
+                        if onsets.is_empty() {
+                            notes.push(format!(
+                                "'pick onset' (statement {}): no onsets were detected in the source (silence or no sharp attacks), so the grains keep their own source times",
+                                s.number
+                            ));
+                            pick_onset_notes.push(notes.len() - 1);
+                        } else if !used {
+                            notes.push(format!(
+                                "'pick onset' (statement {}): no onset at or after any grain's source time could be used, so the grains keep their own source times",
+                                s.number
+                            ));
+                            pick_onset_notes.push(notes.len() - 1);
+                        }
                     }
                 }
             }
             "pick" if s.args.first().map(String::as_str) == Some("random") => {
-                if list.is_empty() {
-                    note_transform_before_placement(notes, placement_before, s.number, "pick random");
-                }
-                // `pick_random` draws only when the list has grains and the source has at least
-                // one whole ms to pick from; otherwise the seed stream is untouched. When it does
-                // draw, every grain gets a new source time, so an earlier `pick onset` note that
-                // the grains kept their own source times is stale.
-                if !list.is_empty() && total_ms.floor() as u64 > 0 {
+                if let Some(range) = ranged {
+                    if ranged_selected_count(&list, range) == 0 {
+                        note_ranged_transform_no_grains(script, s, notes);
+                        drawless_draw.get_or_insert_with(|| "pick random".to_string());
+                        continue;
+                    }
                     drop_pick_onset_notes(
                         notes,
                         &mut pick_onset_notes,
@@ -1542,10 +1747,37 @@ fn run(
                     if !first_seed_seen {
                         drew_before_seed = true;
                     }
+                    pick_random(&mut list, &mut rng, total_ms, Some(range));
                 } else {
-                    drawless_draw.get_or_insert_with(|| "pick random".to_string());
+                    if list.is_empty() {
+                        note_transform_before_placement(
+                            notes,
+                            placement_before,
+                            s.number,
+                            "pick random",
+                        );
+                    }
+                    // `pick_random` draws only when the list has grains and the source has at least
+                    // one whole ms to pick from; otherwise the seed stream is untouched. When it does
+                    // draw, every grain gets a new source time, so an earlier `pick onset` note that
+                    // the grains kept their own source times is stale.
+                    if !list.is_empty() && total_ms.floor() as u64 > 0 {
+                        drop_pick_onset_notes(
+                            notes,
+                            &mut pick_onset_notes,
+                            &mut clamped_notes,
+                            &mut grid_overflow_note,
+                            &mut bare_grid_note,
+                        );
+                        drew[i] = true;
+                        if !first_seed_seen {
+                            drew_before_seed = true;
+                        }
+                    } else {
+                        drawless_draw.get_or_insert_with(|| "pick random".to_string());
+                    }
+                    pick_random(&mut list, &mut rng, total_ms, None);
                 }
-                pick_random(&mut list, &mut rng, total_ms);
             }
             "backwards" => {
                 // A bare `backwards` means every grain (P = 1); the number is optional.
@@ -1555,116 +1787,211 @@ fn run(
                     parse_probability(&s.args)
                 };
                 if let Some(p) = p {
-                    if list.is_empty() {
-                        let written = if s.args.is_empty() {
-                            "backwards".to_string()
+                    let label = if s.args.is_empty() {
+                        "backwards".to_string()
+                    } else {
+                        format!("backwards {}", s.args.join(" "))
+                    };
+                    if let Some(range) = ranged {
+                        let selected = ranged_selected_count(&list, range);
+                        if selected == 0 {
+                            note_ranged_transform_no_grains(script, s, notes);
+                            drawless_draw.get_or_insert(label);
                         } else {
-                            format!("backwards {}", s.args.join(" "))
-                        };
-                        note_transform_before_placement(notes, placement_before, s.number, &written);
-                    }
-                    if !list.is_empty() {
-                        drew[i] = true;
-                        if !first_seed_seen {
-                            drew_before_seed = true;
+                            drew[i] = true;
+                            if !first_seed_seen {
+                                drew_before_seed = true;
+                            }
+                            backwards(&mut list, &mut rng, p, Some(range));
+                            // A bare `backwards` says which operator moves the hits without
+                            // changing bytes, when the selected grains number at least two.
+                            if s.args.is_empty() && selected > 1 {
+                                notes.push("'backwards' reverses each grain's sound, not the order of hits; add 'mirror' to the script to reverse the order of hits".to_string());
+                            }
                         }
                     } else {
-                        let label = if s.args.is_empty() {
-                            "backwards".to_string()
+                        if list.is_empty() {
+                            note_transform_before_placement(
+                                notes,
+                                placement_before,
+                                s.number,
+                                &label,
+                            );
+                        }
+                        if !list.is_empty() {
+                            drew[i] = true;
+                            if !first_seed_seen {
+                                drew_before_seed = true;
+                            }
                         } else {
-                            format!("backwards {}", s.args.join(" "))
-                        };
-                        drawless_draw.get_or_insert(label);
-                    }
-                    backwards(&mut list, &mut rng, p);
-                    // A bare `backwards` is the usual way someone asks for "the same rhythm
-                    // backwards": the sound reverses but the hits keep their order (novice
-                    // LANGUAGE #2730). Say which operator moves the hits, without changing bytes.
-                    if s.args.is_empty() && list.len() > 1 {
-                        notes.push("'backwards' reverses each grain's sound, not the order of hits; add 'mirror' to the script to reverse the order of hits".to_string());
+                            drawless_draw.get_or_insert(label);
+                        }
+                        backwards(&mut list, &mut rng, p, None);
+                        // A bare `backwards` is the usual way someone asks for "the same rhythm
+                        // backwards": the sound reverses but the hits keep their order (novice
+                        // LANGUAGE #2730). Say which operator moves the hits, without changing bytes.
+                        if s.args.is_empty() && list.len() > 1 {
+                            notes.push("'backwards' reverses each grain's sound, not the order of hits; add 'mirror' to the script to reverse the order of hits".to_string());
+                        }
                     }
                 }
             }
             "mute" => match (cycle, mute_beats(&s.args)) {
                 (Some(c), Some(beats)) => {
-                    // A beat at or past the window's end matches no grain: say so, the others still apply.
-                    // A window with no length (a source shorter than a beat) is `mute`'s own no-op: no note.
-                    let sized = c.cycle_ms.is_finite() && c.cycle_ms > 0.0;
-                    let window = (c.cycle_ms / beat_ms).round() as i64;
-                    let before = list.len();
-                    mute(&mut list, c, beat_ms, &beats);
-                    let past: Vec<i64> = beats
-                        .iter()
-                        .copied()
-                        .filter(|&k| (k - 1) as f64 * beat_ms >= c.cycle_ms)
-                        .collect();
-                    for k in past.iter().filter(|_| sized) {
-                        notes.push(format!(
-                            "'mute {}': beat {k} is past the window (it has beats 1 to {window}); that beat is ignored",
-                            s.args.join(" ")
-                        ));
+                    if ranged.is_some_and(|r| ranged_selected_count(&list, r) == 0) {
+                        note_ranged_transform_no_grains(script, s, notes);
+                    } else {
+                        // A beat at or past the window's end matches no grain: say so, the others still apply.
+                        // A window with no length (a source shorter than a beat) is `mute`'s own no-op: no note.
+                        let sized = c.cycle_ms.is_finite() && c.cycle_ms > 0.0;
+                        let window = (c.cycle_ms / beat_ms).round() as i64;
+                        let selected_before =
+                            ranged.map_or(list.len(), |r| ranged_selected_count(&list, r));
+                        mute(&mut list, c, beat_ms, &beats, ranged);
+                        let selected_after =
+                            ranged.map_or(list.len(), |r| ranged_selected_count(&list, r));
+                        let past: Vec<i64> = beats
+                            .iter()
+                            .copied()
+                            .filter(|&k| (k - 1) as f64 * beat_ms >= c.cycle_ms)
+                            .collect();
+                        for k in past.iter().filter(|_| sized) {
+                            notes.push(format!(
+                                "'mute {}': beat {k} is past the window (it has beats 1 to {window}); that beat is ignored",
+                                s.args.join(" ")
+                            ));
+                        }
+                        // A beat inside the window that removed nothing is the other silent case:
+                        // the list has no hit exactly there (novice LANGUAGE #2230 expected mute 2
+                        // to take the tresillo's second hit, which is at half a beat, not on
+                        // beat 2).
+                        let removed = selected_before - selected_after;
+                        let inside = beats.iter().filter(|k| !past.contains(k)).count();
+                        if sized && inside > 0 && removed == 0 {
+                            let where_ = if ranged.is_some() {
+                                " in that range"
+                            } else {
+                                ""
+                            };
+                            notes.push(format!(
+                                "'mute {}': no grain starts on that beat{where_}, so nothing was removed (the window has beats 1 to {window}; a hit between beats stays)",
+                                s.args.join(" ")
+                            ));
+                        }
                     }
-                    // A beat inside the window that removed nothing is the other silent case: the list
-                    // has no hit exactly there (novice LANGUAGE #2230 expected mute 2 to take the
-                    // tresillo's second hit, which is at half a beat, not on beat 2).
-                    let removed = before - list.len();
-                    let inside = beats.iter().filter(|k| !past.contains(k)).count();
-                    if sized && inside > 0 && removed == 0 {
+                }
+                (None, Some(_)) => {
+                    if ranged.is_some_and(|r| ranged_selected_count(&list, r) == 0) {
+                        note_ranged_transform_no_grains(script, s, notes);
+                    } else {
                         notes.push(format!(
-                            "'mute {}': no grain starts on that beat, so nothing was removed (the window has beats 1 to {window}; a hit between beats stays)",
+                            "'mute {}': mute needs a grid, euclid, poly or pat before it; the list is unchanged",
                             s.args.join(" ")
                         ));
                     }
                 }
-                (None, Some(_)) => notes.push(format!(
-                    "'mute {}': mute needs a grid, euclid, poly or pat before it; the list is unchanged",
-                    s.args.join(" ")
-                )),
                 _ => {}
             },
             "mirror" if s.args.is_empty() => {
-                if list.is_empty() {
-                    note_transform_before_placement(notes, placement_before, s.number, "mirror");
+                if let Some(range) = ranged {
+                    if ranged_selected_count(&list, range) == 0 {
+                        note_ranged_transform_no_grains(script, s, notes);
+                    } else {
+                        note_no_window_for_transform(notes, cycle, &list, s.number, "mirror");
+                        mirror(&mut list, cycle, total_ms, Some(range));
+                    }
                 } else {
-                    note_no_window_for_transform(notes, cycle, &list, s.number, "mirror");
+                    if list.is_empty() {
+                        note_transform_before_placement(
+                            notes,
+                            placement_before,
+                            s.number,
+                            "mirror",
+                        );
+                    } else {
+                        note_no_window_for_transform(notes, cycle, &list, s.number, "mirror");
+                    }
+                    mirror(&mut list, cycle, total_ms, None);
                 }
-                mirror(&mut list, cycle, total_ms);
             }
             "snap" if s.args.is_empty() => {
-                if list.is_empty() {
-                    note_transform_before_placement(notes, placement_before, s.number, "snap");
+                if let Some(range) = ranged {
+                    if ranged_selected_count(&list, range) == 0 {
+                        note_ranged_transform_no_grains(script, s, notes);
+                    } else {
+                        note_no_window_for_transform(notes, cycle, &list, s.number, "snap");
+                        snap(&mut list, cycle, Some(range));
+                    }
                 } else {
-                    note_no_window_for_transform(notes, cycle, &list, s.number, "snap");
+                    if list.is_empty() {
+                        note_transform_before_placement(notes, placement_before, s.number, "snap");
+                    } else {
+                        note_no_window_for_transform(notes, cycle, &list, s.number, "snap");
+                    }
+                    snap(&mut list, cycle, None);
                 }
-                snap(&mut list, cycle);
             }
             "ss" | "speed" => {
                 if let Some(r) = parse_ratio(&s.args) {
-                    if list.is_empty() {
-                        let written = if s.args.is_empty() {
-                            s.op.clone()
+                    if let Some(range) = ranged {
+                        if ranged_selected_count(&list, range) == 0 {
+                            note_ranged_transform_no_grains(script, s, notes);
                         } else {
-                            format!("{} {}", s.op, s.args.join(" "))
-                        };
-                        note_transform_before_placement(notes, placement_before, s.number, &written);
-                    }
-                    for e in list.iter_mut() {
-                        e.speed_milli = r;
+                            for e in list.iter_mut() {
+                                if in_resolved_range(e.place_ms, range) {
+                                    e.speed_milli = r;
+                                }
+                            }
+                        }
+                    } else {
+                        if list.is_empty() {
+                            let written = if s.args.is_empty() {
+                                s.op.clone()
+                            } else {
+                                format!("{} {}", s.op, s.args.join(" "))
+                            };
+                            note_transform_before_placement(
+                                notes,
+                                placement_before,
+                                s.number,
+                                &written,
+                            );
+                        }
+                        for e in list.iter_mut() {
+                            e.speed_milli = r;
+                        }
                     }
                 }
             }
             "gain" => {
                 if let Some(r) = parse_factor(&s.args) {
-                    if list.is_empty() {
-                        let written = if s.args.is_empty() {
-                            "gain".to_string()
+                    if let Some(range) = ranged {
+                        if ranged_selected_count(&list, range) == 0 {
+                            note_ranged_transform_no_grains(script, s, notes);
                         } else {
-                            format!("gain {}", s.args.join(" "))
-                        };
-                        note_transform_before_placement(notes, placement_before, s.number, &written);
-                    }
-                    for e in list.iter_mut() {
-                        e.gain = r;
+                            for e in list.iter_mut() {
+                                if in_resolved_range(e.place_ms, range) {
+                                    e.gain = r;
+                                }
+                            }
+                        }
+                    } else {
+                        if list.is_empty() {
+                            let written = if s.args.is_empty() {
+                                "gain".to_string()
+                            } else {
+                                format!("gain {}", s.args.join(" "))
+                            };
+                            note_transform_before_placement(
+                                notes,
+                                placement_before,
+                                s.number,
+                                &written,
+                            );
+                        }
+                        for e in list.iter_mut() {
+                            e.gain = r;
+                        }
                     }
                 }
             }
@@ -2115,18 +2442,39 @@ fn next_u64(state: &mut u64) -> u64 {
 
 /// `pick random`: each grain's source time is a whole-ms position drawn uniformly from the source
 /// (`0..total_ms`), one draw per grain in list order. A source with no length draws nothing.
-fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64) {
+/// With a range, only grains starting in `[A, B)` draw, in list order, from the pool `[A, B)`.
+fn pick_random(list: &mut [Edit], rng: &mut u64, total_ms: f64, range: Option<ResolvedRange>) {
     let total = total_ms.floor() as u64;
-    if total == 0 {
+    if range.is_none() && total == 0 {
         return;
     }
     for e in list.iter_mut() {
-        let positions = if e.fill_ms.is_some() {
-            total.saturating_sub(e.len_ms as u64) + 1
-        } else {
-            total
+        let (start, positions) = match range {
+            Some(r) => {
+                if !in_resolved_range(e.place_ms, r) {
+                    continue;
+                }
+                let window = (r.end_ms - r.start_ms) as u64;
+                let positions = if e.fill_ms.is_some() {
+                    window.saturating_sub(e.len_ms as u64) + 1
+                } else {
+                    window
+                };
+                (r.start_ms, positions.max(1))
+            }
+            None => {
+                let positions = if e.fill_ms.is_some() {
+                    total.saturating_sub(e.len_ms as u64) + 1
+                } else {
+                    total
+                };
+                (0, positions)
+            }
         };
-        e.source_ms = Some((next_u64(rng) % positions) as i64);
+        if positions == 0 {
+            continue;
+        }
+        e.source_ms = Some(start + (next_u64(rng) % positions) as i64);
     }
 }
 
@@ -2155,8 +2503,14 @@ fn parse_probability(args: &[String]) -> Option<f64> {
 
 /// `backwards P`: each grain plays backwards with probability P. One draw per grain in list order
 /// from the script's stream, taken whatever P is, so later random statements do not shift.
-fn backwards(list: &mut [Edit], rng: &mut u64, p: f64) {
+/// With a range, only grains starting in `[A, B)` draw and change.
+fn backwards(list: &mut [Edit], rng: &mut u64, p: f64, range: Option<ResolvedRange>) {
     for e in list.iter_mut() {
+        if let Some(r) = range {
+            if !in_resolved_range(e.place_ms, r) {
+                continue;
+            }
+        }
         let u = (next_u64(rng) >> 11) as f64 / (1u64 << 53) as f64;
         e.reversed = u < p;
     }
@@ -2166,23 +2520,53 @@ fn backwards(list: &mut [Edit], rng: &mut u64, p: f64) {
 /// (identity source: its slot time). A grain with no onset after it keeps its source time.
 /// `snap`: each grain is stretched (pitch kept, so `speed` only) to land exactly in its slot: speed is
 /// the grain's length over the list's slot length. No cycle (nothing placed yet) leaves the list alone.
-fn snap(list: &mut [Edit], cycle: Option<Cycle>) {
+fn snap(list: &mut [Edit], cycle: Option<Cycle>, range: Option<ResolvedRange>) {
     let Some(c) = cycle else { return };
     if c.slot_ms <= 0.0 {
         return;
     }
     for e in list.iter_mut() {
+        if let Some(r) = range {
+            if !in_resolved_range(e.place_ms, r) {
+                continue;
+            }
+        }
         e.speed_milli = ((e.len_ms as f64) * 1000.0 / c.slot_ms).round().max(1.0) as i64;
     }
 }
 
-fn pick_onset(list: &mut [Edit], onsets: &[i64], total_ms: f64) -> bool {
+fn pick_onset(
+    list: &mut [Edit],
+    onsets: &[i64],
+    total_ms: f64,
+    range: Option<ResolvedRange>,
+) -> bool {
     let mut used = false;
     for e in list.iter_mut() {
+        if let Some(r) = range {
+            if !in_resolved_range(e.place_ms, r) {
+                continue;
+            }
+        }
         let at = e.source_ms.unwrap_or(e.place_ms);
-        let i = onsets.partition_point(|&o| o < at);
-        let last = (total_ms.floor() as i64 - e.len_ms).max(0);
-        if let Some(&o) = onsets.get(i).filter(|&&o| e.fill_ms.is_none() || o <= last) {
+        let candidate = match range {
+            Some(r) => {
+                let from = at.max(r.start_ms);
+                let i = onsets.partition_point(|&o| o < from);
+                onsets.get(i).copied().filter(|&o| {
+                    o < r.end_ms && (e.fill_ms.is_none() || o.saturating_add(e.len_ms) <= r.end_ms)
+                })
+            }
+            None => {
+                let i = onsets.partition_point(|&o| o < at);
+                let last = (total_ms.floor() as i64 - e.len_ms).max(0);
+                onsets
+                    .get(i)
+                    .copied()
+                    .filter(|&o| e.fill_ms.is_none() || o <= last)
+            }
+        };
+        if let Some(o) = candidate {
             e.source_ms = Some(o);
             used = true;
         } else {
@@ -2238,7 +2622,13 @@ fn mute_beats(args: &[String]) -> Option<Vec<i64>> {
 
 /// `mute`: drop the grains that start on a listed beat of each window (the window is the cycle, the
 /// beats are `beat_ms` apart from its start). Grains on other beats stay; no random draws.
-fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
+fn mute(
+    list: &mut Vec<Edit>,
+    cycle: Cycle,
+    beat_ms: f64,
+    beats: &[i64],
+    range: Option<ResolvedRange>,
+) {
     if !(cycle.cycle_ms.is_finite() && cycle.cycle_ms > 0.0 && cycle.slot_ms > 0.0) {
         return;
     }
@@ -2273,6 +2663,11 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
         .collect();
     list.retain(|e| {
         let place = e.place_ms;
+        if let Some(r) = range {
+            if !in_resolved_range(place, r) {
+                return true;
+            }
+        }
         let mut k = ((place as f64 + 0.5) / period).floor().max(0.0) as i64;
         while k > 0 && first_ms(k) > place {
             k -= 1;
@@ -2297,7 +2692,7 @@ fn mute(list: &mut Vec<Edit>, cycle: Cycle, beat_ms: f64, beats: &[i64]) {
 /// hits past the source's end (`pat tresillo | mirror` on 12 s at a 510 ms beat moved a hit to
 /// 12113 ms and extended the render). A filled grain whose reflection moves its end past the
 /// source end has its fill clipped there for the same reason.
-fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
+fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64, range: Option<ResolvedRange>) {
     let Some(c) = cycle else { return };
     if !(c.cycle_ms.is_finite() && c.cycle_ms > 0.0 && c.slot_ms > 0.0) {
         return;
@@ -2318,6 +2713,14 @@ fn mirror(list: &mut Vec<Edit>, cycle: Option<Cycle>, total_ms: f64) {
     let mut kept = Vec::with_capacity(list.len());
     for mut e in list.drain(..) {
         let place_in = e.place_ms;
+        if let Some(r) = range {
+            if !in_resolved_range(place_in, r) {
+                // A ranged mirror reflects only grains starting in the range; the rest stay
+                // exactly where they are (a reflected grain may still land outside the range).
+                kept.push(e);
+                continue;
+            }
+        }
         let t = place_in as f64;
         // The cycle interval in whole ms is [round(k*n*slot), round((k+1)*n*slot)): the rounded
         // boundaries the placements use. A fractional cycle (e.g. 131.535 ms) rounded each slot
@@ -4659,20 +5062,7 @@ mod tests {
     }
 
     #[test]
-    fn ranged_statements_that_are_not_placements_still_drop_never_whole_track() {
-        // Ranged transforms and `from` land in later seams; they are still dropped with a note.
-        let script = parse("grid 1 | backwards 0.5 @ 25..50");
-        assert!(script.notes.is_empty(), "{:?}", script.notes);
-        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
-        // The grid stays; the ranged backwards is dropped, never run on the whole list.
-        assert_eq!(edits.len(), 24, "{notes:?}");
-        assert!(edits.iter().all(|e| !e.reversed));
-        assert!(
-            notes
-                .iter()
-                .any(|n| n.contains("ranges are not implemented yet") && n.contains("(dropped)")),
-            "{notes:?}"
-        );
+    fn ranged_from_band_and_bad_ranges_still_drop_never_whole_track() {
         // `from` is dropped until its seam.
         let script = parse("grid 1 @ 0..25 from 50..75");
         let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
@@ -4683,11 +5073,330 @@ mod tests {
                 .any(|n| n.contains("from is not implemented yet") && n.contains("(dropped)")),
             "{notes:?}"
         );
+        // Ranged `band` is a later seam and still drops, never runs on the whole list.
+        let script = parse("grid 1 | band 300 4000 @ 25..50");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert_eq!(edits.len(), 24, "{notes:?}");
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("ranges are not implemented yet") && n.contains("(dropped)")),
+            "{notes:?}"
+        );
         // A bad range reports its range error instead.
         let script = parse("grid 1 @ 50..25");
         let (_, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
         assert!(
             notes.iter().any(|n| n.contains("start is after its end")),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn worked_example_a_ranged_backwards_draws_only_for_selected_grains() {
+        // docs/language.md worked example A, seed 0 (the default).
+        let script = parse("grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(edits.len(), 28);
+        let reversed: Vec<i64> = edits
+            .iter()
+            .filter(|e| e.reversed)
+            .map(|e| e.place_ms)
+            .collect();
+        assert_eq!(reversed, vec![3443, 3825, 4463, 4845, 5100, 5865]);
+        // Grains outside the range are untouched (forward).
+        assert!(!edits
+            .iter()
+            .any(|e| e.reversed && !(3060..6120).contains(&e.place_ms)));
+    }
+
+    #[test]
+    fn worked_example_c_ranged_pick_random_draws_only_selected_grains() {
+        let script = parse("grid 1 | pat tresillo | pick random @ 25..50");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(edits.len(), 36);
+        let selected: Vec<(i64, i64)> = edits
+            .iter()
+            .filter(|e| (3060..6120).contains(&e.place_ms))
+            .map(|e| (e.place_ms, e.source_ms.unwrap()))
+            .collect();
+        assert_eq!(
+            selected,
+            vec![
+                (3060, 4075),
+                (3443, 4500),
+                (3825, 5959),
+                (4080, 5884),
+                (4463, 4927),
+                (4845, 5430),
+                (5100, 4973),
+                (5483, 4940),
+                (5865, 3959),
+            ]
+        );
+        for e in edits.iter().filter(|e| !(3060..6120).contains(&e.place_ms)) {
+            assert_eq!(e.source_ms, Some(e.place_ms), "outside grain moved");
+        }
+    }
+
+    #[test]
+    fn worked_example_d_ranged_mirror_reflects_only_selected_grains() {
+        let base = evaluate_with_notes(&parse("grid 1 | pat tresillo"), 510.0, 12000.0, &[]).0;
+        let script = parse("grid 1 | pat tresillo | mirror @ 25..50");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        let pairs = [
+            (3188, 3825),
+            (3570, 3443),
+            (3953, 3060),
+            (4208, 4845),
+            (4590, 4463),
+            (4973, 4080),
+            (5228, 5865),
+            (5610, 5483),
+            (5993, 5100),
+        ];
+        let mut expected: Vec<Edit> = base
+            .iter()
+            .copied()
+            .filter(|e| !(3060..6120).contains(&e.place_ms))
+            .collect();
+        for (new_place, src) in pairs {
+            let mut e = base
+                .iter()
+                .copied()
+                .find(|e| e.place_ms == src)
+                .expect("mirror source grain");
+            e.place_ms = new_place;
+            expected.push(e);
+        }
+        expected.sort_by_key(|e| e.place_ms);
+        assert_eq!(edits, expected);
+    }
+
+    #[test]
+    fn worked_example_e_ranged_mute_removes_only_selected_cycle_beats() {
+        let base = evaluate_with_notes(&parse("grid 1 | pat tresillo"), 510.0, 12000.0, &[]).0;
+        let script = parse("grid 1 | pat tresillo | mute 1 @ 50..75");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        let expected: Vec<Edit> = base
+            .iter()
+            .copied()
+            .filter(|e| !matches!(e.place_ms, 6120 | 7140 | 8160))
+            .collect();
+        assert_eq!(expected.len(), 33);
+        assert_eq!(edits, expected);
+    }
+
+    #[test]
+    fn ranged_speed_snap_and_gain_change_only_grains_in_the_range() {
+        let (edits, notes) =
+            evaluate_with_notes(&parse("grid 1 | speed 0.5 @ 25..50"), 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        for e in &edits {
+            let want = if (3060..6120).contains(&e.place_ms) {
+                500
+            } else {
+                1000
+            };
+            assert_eq!(e.speed_milli, want, "speed at {}", e.place_ms);
+        }
+
+        let (edits, notes) = evaluate_with_notes(
+            &parse("slice 100 | grid 1 | snap @ 25..50"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+        let snapped = (100.0_f64 * 1000.0 / 510.0).round() as i64;
+        for e in &edits {
+            let want = if (3060..6120).contains(&e.place_ms) {
+                snapped
+            } else {
+                1000
+            };
+            assert_eq!(e.speed_milli, want, "snap at {}", e.place_ms);
+        }
+
+        let (edits, notes) =
+            evaluate_with_notes(&parse("grid 1 | gain 0.5 @ 25..50"), 510.0, 12000.0, &[]);
+        assert!(notes.is_empty(), "{notes:?}");
+        for e in &edits {
+            let want = if (3060..6120).contains(&e.place_ms) {
+                0.5
+            } else {
+                1.0
+            };
+            assert_eq!(e.gain, want, "gain at {}", e.place_ms);
+        }
+    }
+
+    #[test]
+    fn ranged_slice_is_a_transform_that_keeps_env_and_never_implicit_fills() {
+        // Env omitted keeps each selected grain's taper; a later placement keeps the old setting.
+        let (edits, notes) = evaluate_with_notes(
+            &parse("slice 100 env 20 | grid 1 | slice 250 @ 25..50"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+        for e in &edits {
+            let inside = (3060..6120).contains(&e.place_ms);
+            assert_eq!(e.len_ms, if inside { 250 } else { 100 });
+            assert_eq!(e.env_pct, 20);
+        }
+        let (edits, notes) = evaluate_with_notes(
+            &parse("slice 100 env 20 | grid 1 | slice 250 env 33 @ 25..50"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+        for e in &edits {
+            let inside = (3060..6120).contains(&e.place_ms);
+            assert_eq!(e.len_ms, if inside { 250 } else { 100 });
+            assert_eq!(e.env_pct, if inside { 33 } else { 20 });
+        }
+        let (edits, notes) = evaluate_with_notes(
+            &parse("grid 1 | slice 250 @ 25..50 | grid 4"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(edits.iter().all(|e| e.len_ms == 510));
+
+        // A filled grain keeps its fill reservation while its cut length changes.
+        let base = evaluate_with_notes(&parse("slice 250 | grid 1 fill"), 510.0, 12000.0, &[]).0;
+        let (edits, notes) = evaluate_with_notes(
+            &parse("slice 250 | grid 1 fill | slice 100 @ 25..50"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+        for (e, b) in edits.iter().zip(&base) {
+            assert_eq!(e.place_ms, b.place_ms);
+            assert_eq!(e.fill_ms, b.fill_ms);
+            let inside = (3060..6120).contains(&e.place_ms);
+            assert_eq!(e.len_ms, if inside { 100 } else { b.len_ms });
+        }
+
+        // Chained relative `/N` uses the previous slice statement's length setting (255 ms).
+        let (edits, notes) = evaluate_with_notes(
+            &parse("slice 80 | grid 1 | slice /2 | slice /4 @ 25..50"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        for e in &edits {
+            if (3060..6120).contains(&e.place_ms) {
+                assert_eq!(e.len_ms, 64, "{notes:?}");
+            } else {
+                assert_eq!(e.len_ms, 80, "{notes:?}");
+            }
+        }
+
+        // A ranged slice never triggers the implicit two-beat filled grid.
+        let (edits, notes) = evaluate_with_notes(&parse("slice 250 @ 25..50"), 510.0, 12000.0, &[]);
+        assert!(edits.is_empty(), "{edits:?}");
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("no grains start in that range")),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn ranged_pick_onset_uses_only_onsets_inside_the_range() {
+        let onsets = [100i64, 4000, 5500, 7000];
+        let script = parse("grid 1 | pick onset @ 25..50");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &onsets);
+        assert!(notes.is_empty(), "{notes:?}");
+        let source_at = |ms: i64| edits.iter().find(|e| e.place_ms == ms).unwrap().source_ms;
+        assert_eq!(source_at(0), Some(0), "grain outside the range stays");
+        assert_eq!(source_at(2550), Some(2550));
+        assert_eq!(source_at(3060), Some(4000));
+        assert_eq!(source_at(3570), Some(4000));
+        assert_eq!(source_at(4080), Some(5500));
+        assert_eq!(source_at(4590), Some(5500));
+        assert_eq!(source_at(5100), Some(5500));
+        assert_eq!(source_at(5610), Some(5610), "7000 is outside the window");
+        assert_eq!(source_at(6120), Some(6120), "grain at the end edge stays");
+
+        // A filled grain needs o + len_ms <= B: 5800 + 510 > 6120 is refused.
+        let onsets = [4000i64, 5800];
+        let script = parse("grid 1 fill | pick onset @ 25..50");
+        let (edits, notes) = evaluate_with_notes(&script, 510.0, 12000.0, &onsets);
+        assert!(notes.is_empty(), "{notes:?}");
+        let source_at = |ms: i64| edits.iter().find(|e| e.place_ms == ms).unwrap().source_ms;
+        assert_eq!(source_at(3060), Some(4000));
+        assert_eq!(source_at(3570), Some(4000));
+        assert_eq!(source_at(4080), Some(4080));
+        assert_eq!(source_at(4590), Some(4590));
+        assert_eq!(source_at(5100), Some(5100));
+        assert_eq!(source_at(5610), Some(5610));
+    }
+
+    #[test]
+    fn ranged_transform_selecting_no_grains_notes_and_takes_no_draw() {
+        let (edits, notes) = evaluate_with_notes(
+            &parse("grid 1 @ 0..25 | backwards 1 @ 75..100"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert_eq!(edits.len(), 6);
+        assert!(edits.iter().all(|e| !e.reversed));
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("no grains start in that range")),
+            "{notes:?}"
+        );
+
+        // A ranged draw selecting no grains takes no draw from the seed stream: the later
+        // un-ranged draw sees the stream as if the ranged statement had not drawn at all.
+        let expected = evaluate_with_notes(
+            &parse("grid 1 @ 0..25 | seed 5 | pick random"),
+            510.0,
+            12000.0,
+            &[],
+        )
+        .0;
+        let (edits, notes) = evaluate_with_notes(
+            &parse("grid 1 @ 0..25 | seed 5 | pick random @ 75..100 | pick random"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert_eq!(edits, expected);
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("no grains start in that range")),
+            "{notes:?}"
+        );
+
+        // With no later draw, the seed warning names the drawless ranged draw.
+        let (_, notes) = evaluate_with_notes(
+            &parse("grid 1 @ 0..25 | seed 5 | pick random @ 75..100"),
+            510.0,
+            12000.0,
+            &[],
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("the later 'pick random' draws no grains")),
             "{notes:?}"
         );
     }
