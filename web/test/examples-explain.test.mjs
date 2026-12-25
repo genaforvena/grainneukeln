@@ -79,5 +79,17 @@ assert.ok(explainScript("grid 1 @ 25s..50b", null)[0].includes("drops"), "mixed 
 assert.ok(explainScript("grid 1 from 0..25", null)[0].includes("drops"), "from without @ dropped");
 assert.ok(explainScript("stretch 0.5 @ 25..50", null)[0].includes("drops"), "ranged stretch dropped");
 assert.ok(explainScript("backwards 0.5 @ 25..50 from 50..75", null)[0].includes("drops"), "from on transform dropped");
+// Static bounds and parser details that mirror gk-lang (docs/language.md Ranges): percent
+// outside 0..100, negative edges, empty range, uppercase FROM (gk only knows lowercase from),
+// `from` before `@` (gk accepts either order), glued @ and decimal edges without a leading digit.
+assert.ok(explainScript("grid 1 @ 0..150", null)[0].includes("drops"), "percent past 100 dropped");
+assert.ok(explainScript("grid 1 @ -5..50", null)[0].includes("drops"), "negative edge dropped");
+assert.ok(explainScript("grid 1 @ 50..50", null)[0].includes("drops"), "empty range dropped");
+assert.ok(explainScript("grid 1 @ 0..25 FROM 50..75", null)[0].includes("drops"), "uppercase FROM dropped");
+assert.ok(explainScript("grid 1 @ 0..25 from 50..75 extra", null)[0].includes("drops"), "extra range token dropped");
+const fb = explainScript("grid 1 from 50..75 @ 0..25", null)[0];
+assert.ok(fb.includes("0%") && fb.includes("25%") && fb.includes("50%") && fb.includes("75%"), fb);
+assert.ok(explainScript("grid 1 @ .25..50", null)[0].includes("0.25%"), "leading-dot decimal accepted");
+assert.ok(explainScript("grid 1 @25..50", null)[0].includes("25%"), "glued @ accepted");
 
 console.log("examples-explain.test: ok");

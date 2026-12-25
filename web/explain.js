@@ -42,20 +42,22 @@ function words(seg) {
 
 function num(s) { const n = Number(s); return Number.isFinite(n) ? n : null; }
 
-// Split the optional `@ A..B` / `from C..D` range suffix off an operator's arguments.
-// Returns { args, range } where `range` is the raw suffix tokens joined, or null.
+// Split the optional `@ A..B` / `from C..D` range suffix off an operator's arguments,
+// mirroring gk-lang's split_range_clause: the suffix starts at the first token that is
+// exactly lowercase `from` or starts with `@` (outside double quotes; words() keeps a
+// quoted mix script as one token so its own ranges stay inside).
 function splitRange(toks) {
   for (let i = 1; i < toks.length; i++) {
     const t = toks[i];
-    if (t === "@" || t.startsWith("@") || t.toLowerCase() === "from") {
-      return { args: toks.slice(1, i), range: toks.slice(i).join(" ") };
+    if (t === "from" || t.startsWith("@")) {
+      return { args: toks.slice(1, i), rangeTokens: toks.slice(i) };
     }
   }
-  return { args: toks.slice(1), range: null };
+  return { args: toks.slice(1), rangeTokens: null };
 }
 
-const EDGE = "(\\d+(?:\\.\\d+)?)(%|s|b)?";
-const RANGE_SPEC = new RegExp(`^${EDGE}\\.\\.${EDGE}$`);
+// A number gk's f64 parser accepts: optional sign, digits or a decimal point, optional exponent.
+const RANGE_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 function edgeText(value, unit) {
   if (unit === "s") return `${value} s`;
@@ -63,40 +65,77 @@ function edgeText(value, unit) {
   return `${value}%`;
 }
 
-// Plain-language range: returns { at, from } descriptions or { bad: reason }.
-function describeRange(raw) {
-  let at = null, from = null;
-  const m = /^@\s*(\S+)(?:\s+from\s+(\S+))?$/i.exec(raw.trim());
-  if (m) { at = m[1]; from = m[2] ?? null; }
-  else {
-    const f = /^from\s+(\S+)$/i.exec(raw.trim());
-    if (!f) return { bad: "it is not written @ A..B or from C..D" };
-    return { bad: "`from` needs an `@ A..B` range on the same statement" };
+function parseEdge(text) {
+  let num = text, unit = "%";
+  if (text.endsWith("%")) { num = text.slice(0, -1); unit = "%"; }
+  else if (text.endsWith("s")) { num = text.slice(0, -1); unit = "s"; }
+  else if (text.endsWith("b")) { num = text.slice(0, -1); unit = "b"; }
+  if (!RANGE_NUMBER.test(num)) return null;
+  const value = Number(num);
+  if (!Number.isFinite(value)) return null;
+  return { value, unit, written: text };
+}
+
+// One `A..B` spec, syntax-checked like gk's parse_range_spec and the static bounds
+// of resolve_range (percent 0..100, non-negative edges, A < B). The track-length bound
+// for s/b and the snapped-empty case need the source and stay with the engine.
+function parseRangeSpec(tok, label) {
+  const pieces = tok.split("..");
+  if (pieces.length !== 2 || !pieces[0] || !pieces[1]) {
+    return { bad: `${label} ${tok} is not two numbers A..B (percent, s or b)` };
   }
-  const parse = (spec, label) => {
-    const mm = RANGE_SPEC.exec(spec);
-    if (!mm) return `${label} ${spec} is not two numbers A..B (percent, s or b)`;
-    const [, a, ua, b, ub] = mm;
-    if ((ua || "%") !== (ub || "%")) return `${label} ${spec} mixes units`;
-    if (Number(a) >= Number(b)) return `${label} ${spec} is reversed or empty (A must be below B)`;
-    return null;
-  };
-  const badAt = at && parse(at, "@");
-  const badFrom = from && parse(from, "from");
-  if (badAt) return { bad: badAt };
-  if (badFrom) return { bad: badFrom };
-  const span = (spec) => {
-    const [, a, ua, b] = RANGE_SPEC.exec(spec);
-    return ua === "b" ? `beats ${a} to ${b}` : `the part from ${edgeText(a, ua)} to ${edgeText(b, ua)} of the track`;
-  };
-  const read = (spec) => {
-    const [, a, ua, b] = RANGE_SPEC.exec(spec);
-    return ua === "b" ? `beats ${a} to ${b}` : `${edgeText(a, ua)} to ${edgeText(b, ua)}`;
-  };
-  return {
-    at: at ? span(at) : null,
-    from: from ? read(from) : null,
-  };
+  const a = parseEdge(pieces[0]), b = parseEdge(pieces[1]);
+  if (!a || !b) return { bad: `${label} ${tok} is not two numbers A..B (percent, s or b)` };
+  if (a.unit !== b.unit) return { bad: `${label} ${tok} mixes units` };
+  if (a.unit === "%" && (a.value < 0 || b.value < 0 || a.value > 100 || b.value > 100)) {
+    return { bad: `${label} ${tok} is outside the track (0..100%)` };
+  }
+  if (a.value < 0 || b.value < 0) return { bad: `${label} ${tok} is outside the track` };
+  if (a.value >= b.value) return { bad: `${label} ${tok} is reversed or empty (A must be below B)` };
+  return { spec: { a, b, unit: a.unit, written: tok } };
+}
+
+// Plain-language range: returns { at, from } descriptions or { bad: reason }.
+function describeRange(tokens) {
+  let at = null, from = null;
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (tok === "@" || tok.startsWith("@")) {
+      if (at) return { bad: "has more than one @ range (one range per statement)" };
+      let raw, step;
+      if (tok === "@") {
+        raw = tokens[i + 1];
+        step = 2;
+        if (raw == null) return { bad: "@ has no A..B range after it" };
+      } else {
+        raw = tok.slice(1);
+        step = 1;
+      }
+      const r = parseRangeSpec(raw, "@");
+      if (r.bad) return { bad: r.bad };
+      at = r.spec;
+      i += step;
+    } else if (tok === "from") {
+      if (from) return { bad: "has more than one from range (one range per statement)" };
+      const raw = tokens[i + 1];
+      if (raw == null) return { bad: "`from` needs an `@ A..B` range on the same statement" };
+      const r = parseRangeSpec(raw, "from");
+      if (r.bad) return { bad: r.bad };
+      from = r.spec;
+      i += 2;
+    } else {
+      return { bad: `is not written @ A..B or from C..D (unexpected '${tok}')` };
+    }
+  }
+  if (from && !at) return { bad: "`from` needs an `@ A..B` range on the same statement" };
+  const span = (r) => r.unit === "b"
+    ? `beats ${r.a.value} to ${r.b.value}`
+    : `the part from ${edgeText(r.a.value, r.unit)} to ${edgeText(r.b.value, r.unit)} of the track`;
+  const read = (r) => r.unit === "b"
+    ? `beats ${r.a.value} to ${r.b.value}`
+    : `${edgeText(r.a.value, r.unit)} to ${edgeText(r.b.value, r.unit)}`;
+  return { at: at ? span(at) : null, from: from ? read(from) : null };
 }
 
 // Beat fraction like *2, /2, *0.5 (slice) or a bare ms/factor number.
@@ -125,10 +164,10 @@ export function explainScript(script, result) {
       lines.push(`\u201C${seg}\u201D: I don't know an operator called \u201C${allToks[0]}\u201D, so this statement is dropped and the rest still runs.`);
       continue;
     }
-    const { args, range } = splitRange(allToks);
+    const { args, rangeTokens } = splitRange(allToks);
     let rangeNote = null;
-    if (range != null) {
-      const d = describeRange(range);
+    if (rangeTokens != null) {
+      const d = describeRange(rangeTokens);
       if (d.bad) {
         lines.push(`\u201C${seg}\u201D: its range ${d.bad}, so gk drops this statement whole (it never falls back to the whole track).`);
         continue;
