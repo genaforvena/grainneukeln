@@ -246,9 +246,11 @@ build_cli() {
   mkdir -p "$SCRATCH" 2>/dev/null || true
   copy="$SCRATCH/gk"
   cp -p "$built" "$copy"
-  head=$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null)
-  if [ $? -ne 0 ]; then sha=unknown; else sha=$(printf '%s' "$head" | awk '{ sub(/^[ \t\r\n\f\v]+/, ""); sub(/[ \t\r\n\f\v]+$/, ""); printf "%s", $0 }'); fi
-  printf 'built %s from HEAD %s\n' "$copy" "$sha"
+  # No commit sha here: the producer deduplicates UNKNOWN causes across runs, and a
+  # moving sha made every commit look like a new cause and woke both subscribers
+  # even when the local PASS results were identical. The build above is always
+  # from the checkout's HEAD.
+  printf 'built %s from HEAD\n' "$copy"
   BUILD_CLI=$copy
 }
 
