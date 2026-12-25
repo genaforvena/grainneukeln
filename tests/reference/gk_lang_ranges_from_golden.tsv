@@ -1,0 +1,336 @@
+# script	beat_ms	total_ms	place_ms	src_ms	reversed	len_ms	fill_ms	env_pct	speed_milli	gain
+# Golden edit lists for `from C..D` material windows (seam 4). Written from the rules and
+# worked examples in docs/language.md ("Ranges" -> from), not from gk-lang. Fixture:
+# beat 510 ms, total 12000 ms. Percent edges snap: 25%=3060, 50%=6120, 55%=6630,
+# 75%=9180, 100%=12000 (beat 24 clamped). `from` remaps kept grains deterministically
+# (no RNG draw); pick random draws only inside the from pool in list order (seed 0).
+#
+# grid 1 @ 0..25 from 50..75 (6 grains)
+grid 1 @ 0..25 from 50..75	510.0	12000.0	0	6120	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..75	510.0	12000.0	510	6630	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..75	510.0	12000.0	1020	7140	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..75	510.0	12000.0	1530	7650	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..75	510.0	12000.0	2040	8160	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..75	510.0	12000.0	2550	8670	0	510	-	8	1000	1.0
+#
+# grid 1 @ 0..50 from 50..75 (12 grains)
+grid 1 @ 0..50 from 50..75	510.0	12000.0	0	6120	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	510	6630	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	1020	7140	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	1530	7650	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	2040	8160	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	2550	8670	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	3060	6120	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	3570	6630	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	4080	7140	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	4590	7650	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	5100	8160	0	510	-	8	1000	1.0
+grid 1 @ 0..50 from 50..75	510.0	12000.0	5610	8670	0	510	-	8	1000	1.0
+#
+# grid 1 @ 0..25 from 50..100 (6 grains)
+grid 1 @ 0..25 from 50..100	510.0	12000.0	0	6120	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..100	510.0	12000.0	510	6630	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..100	510.0	12000.0	1020	7140	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..100	510.0	12000.0	1530	7650	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..100	510.0	12000.0	2040	8160	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 50..100	510.0	12000.0	2550	8670	0	510	-	8	1000	1.0
+#
+# grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75 (29 grains)
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	0	6120	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	2040	8160	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	3060	3060	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	3443	3443	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	3825	3825	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	4080	4080	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	4463	4463	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	4845	4845	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	5100	5100	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	5483	5483	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	5865	5865	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	6120	6120	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	6503	6503	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	6885	6885	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	7140	7140	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	7523	7523	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	7905	7905	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	8160	8160	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	8543	8543	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	8925	8925	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	9180	9180	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	9563	9563	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	9945	9945	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	10200	10200	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	10583	10583	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	10965	10965	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	11220	11220	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	11603	11603	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | grid 4 @ 0..25 from 50..75	510.0	12000.0	11985	11985	0	510	-	8	1000	1.0
+#
+# pat tresillo @ 0..25 from 50..75 (9 grains)
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	0	6120	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	383	6503	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	765	6885	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	1020	7140	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	1403	7523	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	1785	7905	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	2040	8160	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	2423	8543	0	510	-	8	1000	1.0
+pat tresillo @ 0..25 from 50..75	510.0	12000.0	2805	8925	0	510	-	8	1000	1.0
+#
+# euclid 2 4 @ 0..25 from 50..75 (12 grains)
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	0	6120	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	255	6375	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	510	6630	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	765	6885	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	1020	7140	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	1275	7395	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	1530	7650	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	1785	7905	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	2040	8160	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	2295	8415	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	2550	8670	0	510	-	8	1000	1.0
+euclid 2 4 @ 0..25 from 50..75	510.0	12000.0	2805	8925	0	510	-	8	1000	1.0
+#
+# grid 1 | pat tresillo | pick random @ 25..50 from 50..75 (36 grains)
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	0	0	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	383	383	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	765	765	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	1020	1020	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	1403	1403	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	1785	1785	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	2040	2040	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	2423	2423	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	2805	2805	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	3060	7135	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	3443	7560	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	3825	9019	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	4080	8944	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	4463	7987	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	4845	8490	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	5100	8033	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	5483	8000	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	5865	7019	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	6120	6120	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	6503	6503	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	6885	6885	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	7140	7140	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	7523	7523	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	7905	7905	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	8160	8160	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	8543	8543	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	8925	8925	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	9180	9180	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	9563	9563	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	9945	9945	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	10200	10200	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	10583	10583	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	10965	10965	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	11220	11220	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	11603	11603	0	510	-	8	1000	1.0
+grid 1 | pat tresillo | pick random @ 25..50 from 50..75	510.0	12000.0	11985	11985	0	510	-	8	1000	1.0
+#
+# slice 100 | grid 1 fill @ 0..25 from 50..55 (36 grains)
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	0	6120	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	85	6205	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	170	6290	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	255	6375	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	340	6460	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	425	6545	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	510	6204	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	595	6289	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	680	6374	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	765	6459	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	850	6544	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	935	6203	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1020	6288	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1105	6373	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1190	6458	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1275	6543	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1360	6202	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1445	6287	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1530	6372	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1615	6457	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1700	6542	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1785	6201	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1870	6286	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1955	6371	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2040	6456	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2125	6541	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2210	6200	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2295	6285	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2380	6370	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2465	6455	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2550	6540	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2635	6199	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2720	6284	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2805	6369	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2890	6454	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2975	6539	0	85	85	8	1000	1.0
+#
+# slice 100 | grid 1 fill | pick random @ 0..25 from 50..55 (142 grains)
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	0	6121	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	85	6330	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	170	6223	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	255	6418	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	340	6409	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	425	6198	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	510	6341	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	595	6476	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	680	6203	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	765	6524	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	850	6505	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	935	6256	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1020	6339	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1105	6399	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1190	6443	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1275	6307	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1360	6333	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1445	6338	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1530	6318	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1615	6142	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1700	6153	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1785	6309	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1870	6252	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	1955	6448	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2040	6309	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2125	6215	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2210	6272	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2295	6148	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2380	6400	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2465	6514	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2550	6277	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2635	6371	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2720	6264	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2805	6429	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2890	6463	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	2975	6313	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3060	3060	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3145	3145	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3230	3230	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3315	3315	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3400	3400	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3485	3485	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3570	3570	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3655	3655	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3740	3740	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3825	3825	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3910	3910	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	3995	3995	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4080	4080	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4165	4165	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4250	4250	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4335	4335	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4420	4420	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4505	4505	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4590	4590	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4675	4675	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4760	4760	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4845	4845	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	4930	4930	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5015	5015	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5100	5100	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5185	5185	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5270	5270	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5355	5355	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5440	5440	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5525	5525	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5610	5610	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5695	5695	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5780	5780	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5865	5865	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	5950	5950	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6035	6035	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6120	6120	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6205	6205	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6290	6290	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6375	6375	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6460	6460	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6545	6545	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6630	6630	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6715	6715	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6800	6800	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6885	6885	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	6970	6970	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7055	7055	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7140	7140	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7225	7225	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7310	7310	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7395	7395	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7480	7480	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7565	7565	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7650	7650	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7735	7735	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7820	7820	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7905	7905	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	7990	7990	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8075	8075	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8160	8160	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8245	8245	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8330	8330	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8415	8415	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8500	8500	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8585	8585	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8670	8670	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8755	8755	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8840	8840	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	8925	8925	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9010	9010	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9095	9095	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9180	9180	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9265	9265	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9350	9350	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9435	9435	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9520	9520	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9605	9605	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9690	9690	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9775	9775	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9860	9860	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	9945	9945	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10030	10030	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10115	10115	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10200	10200	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10285	10285	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10370	10370	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10455	10455	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10540	10540	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10625	10625	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10710	10710	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10795	10795	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10880	10880	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	10965	10965	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11050	11050	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11135	11135	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11220	11220	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11305	11305	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11390	11390	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11475	11475	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11560	11560	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11645	11645	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11730	11730	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11815	11815	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11900	11900	0	85	85	8	1000	1.0
+slice 100 | grid 1 fill | pick random @ 0..25 from 50..55	510.0	12000.0	11985	11985	0	15	15	8	1000	1.0
+#
+# slice 600 | grid 1 fill @ 0..25 from 50..55 (6 grains)
+slice 600 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	0	6120	0	600	600	8	1000	1.0
+slice 600 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	600	6120	0	600	600	8	1000	1.0
+slice 600 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1200	6120	0	600	600	8	1000	1.0
+slice 600 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	1800	6120	0	600	600	8	1000	1.0
+slice 600 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	2400	6120	0	600	600	8	1000	1.0
+slice 600 | grid 1 fill @ 0..25 from 50..55	510.0	12000.0	3000	6120	0	600	600	8	1000	1.0
+#
+# grid 1 @ 0..25 from 10b..15b (6 grains)
+grid 1 @ 0..25 from 10b..15b	510.0	12000.0	0	5100	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10b..15b	510.0	12000.0	510	5610	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10b..15b	510.0	12000.0	1020	6120	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10b..15b	510.0	12000.0	1530	6630	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10b..15b	510.0	12000.0	2040	7140	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10b..15b	510.0	12000.0	2550	5100	0	510	-	8	1000	1.0
+#
+# grid 1 @ 0..25 from 10s..11s (6 grains)
+grid 1 @ 0..25 from 10s..11s	510.0	12000.0	0	10200	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10s..11s	510.0	12000.0	510	10710	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10s..11s	510.0	12000.0	1020	10200	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10s..11s	510.0	12000.0	1530	10710	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10s..11s	510.0	12000.0	2040	10200	0	510	-	8	1000	1.0
+grid 1 @ 0..25 from 10s..11s	510.0	12000.0	2550	10710	0	510	-	8	1000	1.0
