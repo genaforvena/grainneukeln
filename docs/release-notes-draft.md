@@ -22,12 +22,14 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   (6 reversed) where `grid 1 | pat tresillo` writes 36. Commits: design in `76434b7`/`294ee9d`
   (oracle skeptic review, DM #3073), seams 1-5 in `b06824c`, `409c116`, `eddc2b5`, `3f381a9`,
   `14af6c4` with goldens in `b4dfc7a`, `80db8bb`, `d867f7d`, `e62cccb`; docs and surfaces in
-  `c3e71b7` and `a30b1d6`. `docs/language.md` "Ranges" has the grammar, evaluation order,
+  `c3e71b7`, `a30b1d6` and `0295975` (a ranged placement that places nothing names its range in
+  the refusal). `docs/language.md` "Ranges" has the grammar, evaluation order,
   per-operator table, error notes and worked grain logs; README shows the ranged example.
   `gk -e`, `gk run`, `gk repl` and the browser build (`web/explain.js`, `gk-web`) accept ranges;
-  the Telegram bot (separate repo, commit `bcb5860`, bundled `gk` rebuilt from `e62cccb`)
-  accepts `@`/`from` in script messages. Oracle verified seams 1-5 and end-to-end delivery
-  (28 vs 36 grains, same bytes through the REPL, wasm eval, and a sandboxed bot `--local` render).
+  the Telegram bot (separate repo, commits `bcb5860` and `6c266e5`, bundled `gk` rebuilt from
+  `0295975`) accepts `@`/`from` in script messages. Oracle verified seams 1-5 and end-to-end
+  delivery (28 vs 36 grains, same bytes through the REPL, wasm eval, and a sandboxed bot
+  `--local` render).
 
 - **The `--dump-grains` log format is stated explicitly** (porter probe, release binary from HEAD
   6f4eeda): `docs/language.md` named the three columns but never said they are space-separated
