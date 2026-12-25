@@ -1,0 +1,284 @@
+# script	beat_ms	total_ms	place_ms	src_ms	len_ms	override	render_band
+# Golden edit lists and per-grain band overrides for ranged `band` (seam 5). Written from
+# the rules in docs/language.md ("Ranges" -> `band` precedence and the operator table), not
+# from gk-lang. Fixture: beat 510 ms, total 12000 ms. Percent edges snap: 0%=0, 25%=3060,
+# 50%=6120, 75%=9180, 100%=12000; 7s=7140, 8s=8160. `override` is the per-grain field:
+# `none` = no override (use render_band), `raw` = explicit band raw (no band), `LOW HIGH`
+# = explicit band. `render_band` is the un-ranged render-wide setting (last un-ranged wins;
+# un-ranged inside mix is shared; a later un-ranged band does not undo an override).
+grid 1 | band 300 4000 @ 25..50	510	12000	0	0	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	510	510	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	1020	1020	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	1530	1530	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	2040	2040	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	2550	2550	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	3060	3060	510	300 4000	none
+grid 1 | band 300 4000 @ 25..50	510	12000	3570	3570	510	300 4000	none
+grid 1 | band 300 4000 @ 25..50	510	12000	4080	4080	510	300 4000	none
+grid 1 | band 300 4000 @ 25..50	510	12000	4590	4590	510	300 4000	none
+grid 1 | band 300 4000 @ 25..50	510	12000	5100	5100	510	300 4000	none
+grid 1 | band 300 4000 @ 25..50	510	12000	5610	5610	510	300 4000	none
+grid 1 | band 300 4000 @ 25..50	510	12000	6120	6120	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	6630	6630	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	7140	7140	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	7650	7650	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	8160	8160	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	8670	8670	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	9180	9180	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	9690	9690	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	10200	10200	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	10710	10710	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	11220	11220	510	none	none
+grid 1 | band 300 4000 @ 25..50	510	12000	11730	11730	510	none	none
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	0	0	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	510	510	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	1020	1020	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	1530	1530	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	2040	2040	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	2550	2550	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	3060	3060	510	raw	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	3570	3570	510	raw	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	4080	4080	510	raw	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	4590	4590	510	raw	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	5100	5100	510	raw	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	5610	5610	510	raw	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	6120	6120	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	6630	6630	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	7140	7140	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	7650	7650	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	8160	8160	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	8670	8670	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	9180	9180	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	9690	9690	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	10200	10200	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	10710	10710	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	11220	11220	510	none	300 4000
+grid 1 | band raw @ 25..50 | band 300 4000	510	12000	11730	11730	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	0	0	510	300 4000	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	510	510	510	300 4000	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	1020	1020	510	300 4000	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	1530	1530	510	300 4000	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	2040	2040	510	300 4000	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	2550	2550	510	300 4000	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	3060	3060	510	100 500	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	3570	3570	510	100 500	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	4080	4080	510	100 500	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	4590	4590	510	100 500	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	5100	5100	510	100 500	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	5610	5610	510	100 500	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	6120	6120	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	6630	6630	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	7140	7140	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	7650	7650	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	8160	8160	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	8670	8670	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	9180	9180	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	9690	9690	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	10200	10200	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	10710	10710	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	11220	11220	510	none	none
+grid 1 | band 100 500 @ 25..50 | band 300 4000 @ 0..25	510	12000	11730	11730	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	0	0	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	510	510	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	1020	1020	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	1530	1530	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	2040	2040	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	2550	2550	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	3060	3060	510	100 500	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	3570	3570	510	100 500	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	4080	4080	510	100 500	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	4590	4590	510	100 500	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	5100	5100	510	100 500	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	5610	5610	510	100 500	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	6120	6120	510	raw	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	6630	6630	510	raw	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	7140	7140	510	raw	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	7650	7650	510	raw	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	8160	8160	510	raw	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	8670	8670	510	raw	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	9180	9180	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	9690	9690	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	10200	10200	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	10710	10710	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	11220	11220	510	none	none
+grid 1 | band 100 500 @ 25..75 | band raw @ 50..75	510	12000	11730	11730	510	none	none
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	0	0	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	510	510	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	1020	1020	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	1530	1530	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	2040	2040	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	2550	2550	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	3060	3060	510	300 4000	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	3570	3570	510	300 4000	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	4080	4080	510	300 4000	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	4590	4590	510	300 4000	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	5100	5100	510	300 4000	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	5610	5610	510	300 4000	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	6120	6120	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	6630	6630	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	7140	7140	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	7650	7650	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	8160	8160	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	8670	8670	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	9180	9180	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	9690	9690	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	10200	10200	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	10710	10710	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	11220	11220	510	none	100 500
+grid 1 | band 300 4000 @ 25..50 | band 100 500	510	12000	11730	11730	510	none	100 500
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	0	0	510	raw	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	510	510	510	raw	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	1020	1020	510	raw	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	1530	1530	510	raw	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	2040	2040	510	raw	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	2550	2550	510	raw	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	3060	3060	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	3570	3570	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	4080	4080	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	4590	4590	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	5100	5100	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	5610	5610	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	6120	6120	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	6630	6630	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	7140	7140	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	7650	7650	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	8160	8160	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	8670	8670	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	9180	9180	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	9690	9690	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	10200	10200	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	10710	10710	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	11220	11220	510	none	300 4000
+band 300 4000 | grid 1 | band raw @ 0..25	510	12000	11730	11730	510	none	300 4000
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	0	0	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	510	510	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	1020	1020	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	1530	1530	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	2040	2040	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	2550	2550	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	3060	3060	510	100 500	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	3570	3570	510	100 500	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	4080	4080	510	100 500	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	4590	4590	510	100 500	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	5100	5100	510	100 500	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	5610	5610	510	100 500	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	6120	6120	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	6630	6630	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	7140	7140	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	7650	7650	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	8160	8160	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	8670	8670	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	9180	9180	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	9690	9690	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	10200	10200	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	10710	10710	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	11220	11220	510	none	none
+band 300 4000 | grid 1 | band 100 500 @ 25..50 | mix "band raw"	510	12000	11730	11730	510	none	none
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	0	0	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	0	0	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	510	510	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	510	510	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	1020	1020	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	1020	1020	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	1530	1530	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	1530	1530	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	2040	2040	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	2040	2040	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	2550	2550	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	2550	2550	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	3060	3060	510	100 500	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	3060	3060	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	3570	3570	510	100 500	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	3570	3570	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	4080	4080	510	100 500	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	4080	4080	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	4590	4590	510	100 500	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	4590	4590	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	5100	5100	510	100 500	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	5100	5100	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	5610	5610	510	100 500	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	5610	5610	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	6120	6120	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	6120	6120	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	6630	6630	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	6630	6630	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	7140	7140	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	7140	7140	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	7650	7650	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	7650	7650	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	8160	8160	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	8160	8160	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	8670	8670	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	8670	8670	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	9180	9180	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	9180	9180	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	9690	9690	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	9690	9690	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	10200	10200	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	10200	10200	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	10710	10710	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	10710	10710	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	11220	11220	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	11220	11220	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	11730	11730	510	none	300 4000
+grid 1 | band 100 500 @ 25..50 | mix "grid 1 | band 300 4000"	510	12000	11730	11730	510	none	300 4000
+grid 4 | band 300 4000 @ 7s..8s	510	12000	0	0	510	none	none
+grid 4 | band 300 4000 @ 7s..8s	510	12000	2040	2040	510	none	none
+grid 4 | band 300 4000 @ 7s..8s	510	12000	4080	4080	510	none	none
+grid 4 | band 300 4000 @ 7s..8s	510	12000	6120	6120	510	none	none
+grid 4 | band 300 4000 @ 7s..8s	510	12000	8160	8160	510	none	none
+grid 4 | band 300 4000 @ 7s..8s	510	12000	10200	10200	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	0	0	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	510	510	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	1020	1020	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	1530	1530	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	2040	2040	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	2550	2550	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	3060	3060	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	3570	3570	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	4080	4080	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	4590	4590	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	5100	5100	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	5610	5610	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	6120	6120	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	6630	6630	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	7140	7140	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	7650	7650	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	8160	8160	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	8670	8670	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	9180	9180	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	9690	9690	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	10200	10200	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	10710	10710	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	11220	11220	510	none	none
+grid 1 | band 300 4000 @ 50..25	510	12000	11730	11730	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	0	0	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	510	510	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	1020	1020	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	1530	1530	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	2040	2040	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	2550	2550	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	3060	3060	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	3570	3570	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	4080	4080	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	4590	4590	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	5100	5100	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	5610	5610	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	6120	6120	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	6630	6630	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	7140	7140	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	7650	7650	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	8160	8160	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	8670	8670	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	9180	9180	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	9690	9690	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	10200	10200	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	10710	10710	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	11220	11220	510	none	none
+grid 1 | band 300 4000 @ 0..25 from 50..75	510	12000	11730	11730	510	none	none
+grid 4 | band 300 4000 @ 50..75	510	12000	0	0	510	none	none
+grid 4 | band 300 4000 @ 50..75	510	12000	2040	2040	510	none	none
+grid 4 | band 300 4000 @ 50..75	510	12000	4080	4080	510	none	none
+grid 4 | band 300 4000 @ 50..75	510	12000	6120	6120	510	300 4000	none
+grid 4 | band 300 4000 @ 50..75	510	12000	8160	8160	510	300 4000	none
+grid 4 | band 300 4000 @ 50..75	510	12000	10200	10200	510	none	none
