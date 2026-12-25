@@ -232,15 +232,18 @@ pub fn run_script_window(
                     total_ms.round() as i64
                 )
             }
+        } else if script.glued_placement {
+            // Checked before last_dropped_placement, matching placement_error_for_seconds: a
+            // glued line both triggers the glue flag and records a dropped placement, and the
+            // separator advice is the one that fits both statements.
+            "the script placed no grains: the dropped statement above glues two statements; separate them with '|'; nothing written"
+                .to_string()
         } else if let Some(dropped) = &script.last_dropped_placement {
             // The user wrote a placement, but it was dropped at parse (bad pattern, bad args):
             // do not tell them to add a placement they already wrote. The note above says why.
             format!(
                 "the script placed no grains: '{dropped}' was dropped above; fix it and run again; nothing written"
             )
-        } else if script.glued_placement {
-            "the script placed no grains: the dropped statement above glues two statements; separate them with '|'; nothing written"
-                .to_string()
         } else {
             "the script placed no grains: add a placement (grid, euclid, pat, poly, ...); nothing written"
                 .to_string()

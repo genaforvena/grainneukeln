@@ -69,6 +69,24 @@ fn a_dropped_placement_is_named_instead_of_asking_for_a_placement() {
         assert!(err.contains(dropped), "{tag}: {err}");
         assert!(!err.contains("add a placement"), "{tag}: {err}");
     }
+    // A glued statement is both glued and recorded as a dropped placement; the glue advice
+    // wins on both the pre-check and the evaluator (stretch skips the pre-check), even when
+    // the glued placement lands after another dropped statement.
+    for (tag, script) in [
+        ("glued-before-stretch", "pat xyz | slice /2 grid 2"),
+        (
+            "glued-after-stretch",
+            "pat xyz | slice /2 grid 2 | stretch 0.5",
+        ),
+    ] {
+        let (code, err) = run(tag, &["-e", script]);
+        assert_eq!(code, Some(2), "{tag}: {err}");
+        assert!(
+            err.contains("the dropped statement above glues two statements"),
+            "{tag}: {err}"
+        );
+        assert!(!err.contains("was dropped above"), "{tag}: {err}");
+    }
     // An unknown operator is not a placement; the advice stays.
     let (code, err) = run("bogus", &["-e", "bogus 3"]);
     assert_eq!(code, Some(2), "{err}");
