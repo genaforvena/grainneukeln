@@ -190,6 +190,49 @@ fn trailing_dotdot_out_resolves_to_the_folder_it_names() {
 }
 
 #[test]
+fn a_missing_folder_before_dotdot_is_resolved_without_creating_it_and_keeps_folder_style_refusal() {
+    let (dir, src) = setup("middotdot");
+    let out = dir.join("missing").join("..").join("out.wav");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        out.as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let wrote = dir.join("out.wav").exists() && dir.join("out.mp3").exists();
+    let stray = dir.join("missing").exists();
+    assert!(run.status.success(), "render failed: {stderr}");
+    assert!(
+        wrote,
+        "missing/../out.wav writes out.wav in the folder it names"
+    );
+    assert!(!stray, "the missing folder before .. is not created");
+
+    let victim = dir.join("victim.wav");
+    std::fs::write(&victim, b"keep me").expect("seed the victim");
+    let mut raw = std::ffi::OsString::from(dir.join("missing2").join("..").join("victim.wav"));
+    raw.push("/");
+    let run = gk(&[
+        "-e".as_ref(),
+        "grid 2".as_ref(),
+        src.as_os_str(),
+        raw.as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let kept = std::fs::read(&victim).expect("victim still there");
+    let stray = dir.join("missing2").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(run.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains("is a file, not a folder"),
+        "the existing victim is named as a file: {stderr}"
+    );
+    assert_eq!(kept, b"keep me", "the folder-style OUT did not replace it");
+    assert!(!stray, "the missing folder before .. is not created");
+}
+
+#[test]
 fn out_trailing_separator_on_an_existing_file_is_refused_before_writing() {
     for (tag, out_name, old_other) in [
         ("victimwav", "victim.wav", None),

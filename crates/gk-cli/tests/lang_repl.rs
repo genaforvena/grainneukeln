@@ -329,6 +329,30 @@ fn a_missing_outdir_with_a_trailing_slash_or_dot_is_created() {
 }
 
 #[test]
+fn a_repl_outdir_with_a_missing_folder_before_dotdot_resolves_without_creating_it() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_gk"));
+    let dir = std::env::temp_dir().join(format!("gk-repl-middotdot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = dir.join("src.wav");
+    write_silent_wav(&src, 44100);
+    let outdir = dir.join("missing").join("..").join("takes");
+    let (ok, stderr) = run_repl(cli, &[], &src, &outdir, b"grid 2\n:q\n");
+    let rendered = dir.join("takes").join("001.wav").exists();
+    let stray = dir.join("missing").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "the session exits 0: {stderr}");
+    assert!(
+        rendered,
+        "the take is written into the resolved OUTDIR: {stderr}"
+    );
+    assert!(
+        !stray,
+        "the missing folder before .. is not created: {stderr}"
+    );
+}
+
+#[test]
 fn a_repl_outdir_ending_in_dotdot_resolves_without_creating_the_missing_folder() {
     // `gk repl SRC NEWDIR/..` names the folder above NEWDIR (`.` here), like `gk -e`'s OUT.
     // `create_dir_all("newdir/..")` used to create `newdir` as a side effect and then write

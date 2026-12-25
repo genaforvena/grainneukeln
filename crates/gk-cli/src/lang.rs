@@ -671,7 +671,7 @@ pub fn repl(args: &[String], pick: Option<usize>) -> ExitCode {
         crate::errln!("OUTDIR is empty: give a folder name, like out");
         return ExitCode::from(2);
     }
-    let outdir = normalize_outdir(&outdir);
+    let outdir = resolve_folder_path(Path::new(&outdir));
     let interactive = std::io::stdin().is_terminal();
     if play && !interactive {
         crate::errln!("--play needs a terminal: piped input is export-only");
@@ -923,20 +923,25 @@ fn folder_write_failure(folder: &Path, existing: &Path, e: &std::io::Error) -> S
     }
 }
 
-/// Normalise a REPL OUTDIR before it is checked or created: drop trailing separators and `.`
-/// components (`newdir/`, `newdir/.`, `newdir/./` all name `newdir`). `fs::create_dir_all`
-/// fails with "no such file" on `newdir/.` when `newdir` does not exist yet. A trailing `..`
-/// resolves lexically like `output_paths` (`newdir/..` is `.`), so `create_dir_all` does not
-/// create `newdir` as a side effect. A path with no components left names the current folder.
-fn normalize_outdir(outdir: &str) -> PathBuf {
-    let path = Path::new(outdir);
-    let trailing_parent = matches!(path.components().next_back(), Some(Component::ParentDir));
+/// Resolve `.` and `..` without creating anything. Existing symlinks and existing non-folders
+/// are kept as written: `link/..` must follow the link, and `file/..` must still be refused by
+/// the component checks. A missing folder before `..` (`missing/../out.wav`) cancels lexically
+/// instead of `create_dir_all` creating `missing` on the way through it. A path with no
+/// components left names the current folder.
+fn resolve_folder_path(path: &Path) -> PathBuf {
     let mut folder = PathBuf::new();
     for comp in path.components() {
         match comp {
             Component::CurDir => {}
-            Component::ParentDir if trailing_parent => {
-                if folder.file_name().is_some() {
+            Component::ParentDir => {
+                let keep = matches!(folder.components().next_back(), Some(Component::Normal(_)))
+                    && match fs::symlink_metadata(&folder) {
+                        Ok(m) => m.file_type().is_symlink() || !m.is_dir(),
+                        Err(_) => false,
+                    };
+                if keep {
+                    folder.push(comp.as_os_str());
+                } else if folder.file_name().is_some() {
                     folder.pop();
                 } else if !folder.has_root() {
                     folder.push(comp.as_os_str());
@@ -1069,20 +1074,14 @@ fn is_non_regular_target(path: &Path) -> bool {
 /// this check the trimmed name would replace the existing file instead of refusing like any
 /// other path that names a file as a folder.
 pub fn preflight_out(out: &str) -> Result<(), (u8, String)> {
-    let path = Path::new(out);
-    if ends_with_separator(path) || names_a_folder(path) {
-        // Drop the trailing folder-style part (`out.wav/`, `out.wav/.`, `out.wav/..`) so the
-        // folder it names is checked for a file or broken symlink in the way.
-        let trimmed = if ends_with_separator(path) {
-            out.trim_end_matches(std::path::is_separator)
-        } else {
-            match out.rfind(std::path::is_separator) {
-                Some(i) => &out[..i],
-                None => "",
-            }
-        };
-        if !trimmed.is_empty() {
-            match first_file_component(Path::new(trimmed)) {
+    let raw = Path::new(out);
+    let resolved = resolve_folder_path(raw);
+    let path = resolved.as_path();
+    if ends_with_separator(raw) || names_a_folder(raw) {
+        // The folder the folder-style spelling names, after the same lexical resolution the
+        // write uses, so `missing/../victim.wav/` still sees the existing `victim.wav`.
+        if !path.as_os_str().is_empty() {
+            match first_file_component(path) {
                 Some(NonFolder::File(p)) => {
                     return Err((
                         2,
@@ -1177,14 +1176,15 @@ pub fn preflight_out(out: &str) -> Result<(), (u8, String)> {
 /// any other OUT name gets both extensions appended (`notes.txt` writes `notes.txt.wav` and
 /// `notes.txt.mp3`, not `notes.wav`).
 pub(crate) fn output_paths(out: &Path) -> (PathBuf, PathBuf) {
+    let resolved = resolve_folder_path(out);
+    let out = resolved.as_path();
     if out.is_dir() {
         return (out.join("out.wav"), out.join("out.mp3"));
     }
-    // A trailing `/..` (`newdir/..`) names the folder above `newdir` (`.`) while `newdir` is
-    // missing, so `Path::file_name` is None and appending the extensions would write
-    // `newdir/...wav`. Resolve the trailing parent steps lexically to the folder they name and
-    // use that path's naming rule (an existing folder gets `out.wav`/`out.mp3` inside it; a
-    // missing one gets its stem, like `newdir/`).
+    // `resolve_folder_path` cancels a missing folder before `..` lexically. A trailing `..`
+    // left here is behind an existing symlink or non-folder (`file/..`, broken `link/..`):
+    // resolve it lexically only to name the files for the preflight refusal, so the check sees
+    // the blocker instead of appending `.wav` to `..`.
     if matches!(out.components().next_back(), Some(Component::ParentDir)) {
         let mut folder = PathBuf::new();
         for comp in out.components() {
@@ -1523,8 +1523,12 @@ pub(crate) fn write_wav_mp3_and_dump(
     // audio from `take.wav`/`take.mp3` to `take/out.wav`/`take/out.mp3`, after the conflict
     // check compared the dump against the first pair, so the grain log replaces the WAV.
     let (wav_path, mp3_path) = output_paths(out);
+    let dump = dump.map(|(path, content)| (resolve_folder_path(path), content));
     let staged_log = match dump {
-        Some((path, ref content)) => Some((path, stage_grain_log(path, content)?)),
+        Some((path, content)) => {
+            let tmp = stage_grain_log(&path, &content)?;
+            Some((path, tmp))
+        }
         None => None,
     };
     let (wav, summary) = match write_wav_mp3(&wav_path, &mp3_path, audio, grains) {
@@ -1537,7 +1541,7 @@ pub(crate) fn write_wav_mp3_and_dump(
         }
     };
     if let Some((path, tmp)) = staged_log {
-        if let Err(e) = replace_file(&tmp, path) {
+        if let Err(e) = replace_file(&tmp, &path) {
             let _ = fs::remove_file(&tmp);
             return Err((
                 3,
@@ -1574,6 +1578,8 @@ pub fn preflight_grain_log(path: &Path) -> Result<(), (u8, String)> {
             ),
         ));
     }
+    let resolved = resolve_folder_path(path);
+    let path = resolved.as_path();
     if path.is_dir() {
         return Err((
             3,

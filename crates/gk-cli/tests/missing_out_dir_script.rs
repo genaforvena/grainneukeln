@@ -36,6 +36,35 @@ fn script_output_under_an_unmakeable_directory_names_the_directory() {
 }
 
 #[test]
+fn a_grain_log_with_a_missing_folder_before_dotdot_writes_the_resolved_file() {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference/seam2_click_120bpm_22050.wav"
+    );
+    let base = std::env::temp_dir().join(format!("gk-log-dotdot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("temp base");
+    let log = base.join("missing").join("..").join("log.tsv");
+    let out = Command::new(env!("CARGO_BIN_EXE_gk"))
+        .args(["-e", "grid 2", source])
+        .arg(base.join("out.wav"))
+        .arg("--dump-grains")
+        .arg(&log)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let wrote_log = base.join("log.tsv").exists();
+    let stray_dir = base.join("missing").exists();
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(out.status.success(), "render failed: {stderr}");
+    assert!(
+        wrote_log,
+        "the log is written at the resolved path: {stderr}"
+    );
+    assert!(!stray_dir, "the missing folder before .. is not created");
+}
+
+#[test]
 fn a_grain_log_under_a_file_says_the_file_is_not_a_folder() {
     let source = concat!(
         env!("CARGO_MANIFEST_DIR"),
