@@ -53,7 +53,15 @@ if [ -d "$SCRATCH" ]; then
     { find "$SCRATCH" ! -type d -exec sh -c '
         for p; do
           if [ -L "$p" ] && [ -d "$p" ] 2>/dev/null; then continue; fi
-          stat -c %s "$p" || exit 1
+          if ! s=$(stat -c %s "$p" 2>&1); then
+            # A live build can remove an entry between find listing it and stat
+            # reading it. A path that is gone now is skipped; a still-visible
+            # entry that stat cannot read fails the measurement.
+            if [ ! -e "$p" ] && [ ! -L "$p" ]; then continue; fi
+            printf "%s\n" "$s" >&2
+            exit 1
+          fi
+          printf "%s\n" "$s"
         done
       ' _ {} +
       printf 'find_status=%s\n' "$?"
