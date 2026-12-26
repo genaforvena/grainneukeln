@@ -29,10 +29,13 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   grammar, evaluation order, per-operator table, error notes and worked grain logs; README shows
   the ranged example.
   `gk -e`, `gk run`, `gk repl` and the browser build (`web/explain.js`, `gk-web`) accept ranges;
-  the Telegram bot (separate repo, commits `bcb5860` and `6c266e5`, bundled `gk` rebuilt from
-  `0295975`) accepts `@`/`from` in script messages. Oracle verified seams 1-5 and end-to-end
-  delivery (28 vs 36 grains, same bytes through the REPL, wasm eval, and a sandboxed bot
-  `--local` render).
+  the Telegram bot (separate repo, commits `bcb5860`, `6c266e5` and `b3c4c16`, bundled `gk`
+  rebuilt from `0295975`) accepts `@`/`from` in script messages; `b3c4c16` strips the standalone
+  `audio` control word before script parsing, so `audio grid 4 @ 75..100` reaches gk with its
+  range intact instead of falling back to `grid 1` with the range tokens dropped (oracle found
+  it via a video clip, verified the fix in the sandbox on 2026-12-26). Oracle verified seams 1-5
+  and end-to-end delivery (28 vs 36 grains, same bytes through the REPL, wasm eval, and a
+  sandboxed bot `--local` render).
 
 - **The `--dump-grains` log format is stated explicitly** (porter probe, release binary from HEAD
   6f4eeda): `docs/language.md` named the three columns but never said they are space-separated
