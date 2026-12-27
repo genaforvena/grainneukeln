@@ -149,6 +149,18 @@ pub fn run_script(
     run_script_window(text, source, an, dump_wanted, None)
 }
 
+/// Whether `p` was dropped during evaluation (not at parse): its range-resolution note is in
+/// `notes` with the same `'<written>' (statement N...)` prefix and the `(dropped)` suffix. Used
+/// so the closing refusal says the statement was dropped instead of claiming it put no hits.
+fn eval_dropped(notes: &[String], p: &gk_lang::Stmt) -> bool {
+    let prefix = format!("'{}' (statement {}", p.written, p.number);
+    notes.iter().any(|n| {
+        n.strip_prefix(&prefix).is_some_and(|rest| {
+            (rest.starts_with(')') || rest.starts_with(',')) && n.ends_with("(dropped)")
+        })
+    })
+}
+
 /// Render only the first `window_ms` of a script (the web page's auto-preview): the script is
 /// evaluated over the whole source exactly as [`run_script`] does (same grid, seed and draws),
 /// then only edits placed before the window are rendered, into a window-length buffer. A
@@ -217,6 +229,10 @@ pub fn run_script_window(
                     && n.contains("the list is unchanged")
                     && n.starts_with(&format!("'{stmt}':"))
             });
+            // A ranged placement dropped when its range was resolved (empty, reversed, outside
+            // the track, empty after snapping, no beat grid) never ran: its note above says
+            // `(dropped)`, so do not claim it put no hits inside its range.
+            let dropped_at_eval = eval_dropped(&notes, p);
             if cap_refused {
                 format!(
                     "the script placed no grains: '{written}' was refused at the 65536-grain cap; nothing written"
@@ -224,6 +240,10 @@ pub fn run_script_window(
             } else if cycle_refused {
                 format!(
                     "the script placed no grains: '{written}' was refused: its cycle is too long to represent at this tempo; nothing written"
+                )
+            } else if dropped_at_eval {
+                format!(
+                    "the script placed no grains: '{written}' was dropped above; fix it and run again; nothing written"
                 )
             } else if p.op == "euclid"
                 && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0)
@@ -409,6 +429,13 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
     if !edits.is_empty() {
         return None;
     }
+    // A ranged placement's hits depend on the measured beat: range snapping and the
+    // grid/pattern windows both scale with it, so the synthetic 500 ms beat cannot prove the
+    // placement places nothing on the real take (on a 2 s take `grid 4 @ 75..100` places none
+    // at a 500 ms beat but one at 1600 ms at a 400 ms beat). Leave it to the run after the take.
+    if seconds.is_some() && gk_lang::has_ranged_placement(&script) {
+        return None;
+    }
     if gk_lang::can_place(&script) {
         // A slot overflow or a cycle past the clamp is a property of the synthetic source, not
         // proof the script places nothing on the real take (a shorter source or another beat can
@@ -449,19 +476,33 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
             } else {
                 format!("{} {}", p.op, p.args.join(" "))
             };
-            if p.op == "euclid"
+            let written = if p.range.is_some() {
+                p.written.clone()
+            } else {
+                stmt
+            };
+            if eval_dropped(&all_notes, p) {
+                format!(
+                    "the script placed no grains: '{written}' was dropped above; fix it and run again; nothing written"
+                )
+            } else if p.op == "euclid"
                 && p.args.first().and_then(|w| w.parse::<i64>().ok()) == Some(0)
             {
                 format!(
-                    "the script placed no grains: '{stmt}' has 0 hits (a rest; write hits > 0 for grains); nothing written"
+                    "the script placed no grains: '{written}' has 0 hits (a rest; write hits > 0 for grains); nothing written"
                 )
             } else if p.op == "mix" {
                 format!(
-                    "the script placed no grains: '{stmt}' added no grains; nothing written"
+                    "the script placed no grains: '{written}' added no grains; nothing written"
+                )
+            } else if p.range.is_some() {
+                format!(
+                    "the script placed no grains: '{written}' put no hits inside its range in this {} ms source; nothing written",
+                    total_ms.round() as i64
                 )
             } else {
                 format!(
-                    "the script placed no grains: '{stmt}' put no hits in one cycle; nothing written"
+                    "the script placed no grains: '{written}' put no hits in one cycle; nothing written"
                 )
             }
         }
@@ -1623,6 +1664,31 @@ mod tests {
         // shorter take: 1 s at 500 ms/beat fits 6667 slots (observed with the real 1 s clip).
         assert!(placement_error("pat x cyc 0.0003").is_none());
         assert!(placement_error_for_seconds("pat x cyc 0.0003", Some(1.0)).is_none());
+        // A ranged placement dropped when its range is resolved says it was dropped, not that
+        // it put no hits inside its range; a valid range with no hits keeps the range line.
+        let bad_range =
+            placement_error("grid 1 @ 25..25").expect("empty range drops the only placement");
+        assert!(
+            bad_range.contains("range is empty")
+                && bad_range
+                    .contains("the script placed no grains: 'grid 1 @ 25..25' was dropped above")
+                && !bad_range.contains("put no hits"),
+            "{bad_range}"
+        );
+        let empty_range =
+            placement_error("grid 4 @ 75..80").expect("no grid-4 window in the range");
+        assert!(
+            empty_range.contains(
+                "the script placed no grains: 'grid 4 @ 75..80' put no hits inside its range in this 10000 ms source"
+            ),
+            "{empty_range}"
+        );
+        // `--record`'s synthetic 500 ms beat cannot rule a ranged placement out: on a 2 s take at
+        // 400 ms/beat `grid 4 @ 75..100` places a grain at 1600 ms, though the synthetic beat
+        // snaps the range to nothing.
+        assert!(placement_error_for_seconds("grid 4 @ 75..100", Some(2.0)).is_none());
+        assert!(placement_error_for_seconds(r#"mix "grid 4 @ 75..100""#, Some(2.0)).is_none());
+        assert!(placement_error("grid 4 @ 75..100").is_none());
         // A `pat` whose first hit lands past the synthetic clamp cannot be ruled out.
         assert!(placement_error("pat ..........x cyc 20000").is_none());
         // A pattern with no hits in any cycle is dropped at parse and refused with its note;

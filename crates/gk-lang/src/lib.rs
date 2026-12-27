@@ -2370,6 +2370,19 @@ pub fn needs_onsets(script: &Script) -> bool {
     })
 }
 
+/// Whether the script (or a `mix` layer inside it) leaves a placement under a range (`@` or
+/// `from`). Such a placement's hits depend on the source's measured beat (range snapping and
+/// the grid/pattern window period both scale with it), so `gk --record`'s synthetic-beat
+/// pre-check cannot prove it places nothing on the real take.
+pub fn has_ranged_placement(script: &Script) -> bool {
+    script.statements.iter().any(|s| {
+        (matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix")
+            && (s.range.is_some() || s.from.is_some()))
+            || (s.op == "mix"
+                && mix_script(&s.args).is_some_and(|inner| has_ranged_placement(&inner)))
+    })
+}
+
 /// The quoted script of `mix "SCRIPT"`, parsed. A script that itself contains `mix` gives `None`
 /// (no nesting), as does anything not quoted: the statement is dropped.
 fn mix_script(args: &[String]) -> Option<Script> {

@@ -415,6 +415,40 @@ fn a_ranged_placement_that_places_nothing_names_its_range() {
 }
 
 #[test]
+fn a_ranged_placement_with_a_bad_range_says_it_was_dropped() {
+    // A range that fails when resolved against the source drops the whole statement at
+    // evaluation. The closing refusal must name it as dropped, like a parse-dropped placement,
+    // not claim the placement put no hits inside its range.
+    for (tag, script, note) in [
+        ("raw-empty", "grid 1 @ 25..25", "range is empty"),
+        ("outside", "grid 1 @ 0..150", "outside the track"),
+        (
+            "reversed",
+            "grid 1 @ 5s..1s",
+            "range start is after its end",
+        ),
+        ("snaps-empty", "grid 1 @ 1..2", "snaps to an empty range"),
+        (
+            "from-reversed",
+            "grid 1 @ 25..50 from 75..50",
+            "range start is after its end",
+        ),
+    ] {
+        let (code, err) = run(tag, &["-e", script]);
+        assert_eq!(code, Some(2), "{tag}: {err}");
+        assert!(
+            err.contains(note) && err.contains("(dropped)"),
+            "{tag}: {err}"
+        );
+        assert!(
+            err.contains(&format!("'{script}' was dropped above")),
+            "{tag}: {err}"
+        );
+        assert!(!err.contains("put no hits"), "{tag}: {err}");
+    }
+}
+
+#[test]
 fn poly_placement_past_the_slot_cap_is_refused_with_a_note() {
     // 64 streams of 1024 on a 2-second source: 4 beats x 64 x 1024 raw slots = 262144, past
     // 65536. It used to allocate and render them all; now the poly is refused, grid 1 stays.

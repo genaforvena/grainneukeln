@@ -1112,9 +1112,12 @@ to start exactly at the track end while un-ranged includes it; it plays nothing 
   a `pat` whose hits all start past the source says how many ms the source has, and an empty `mix`
   layer says it added no grains. Only a script with no placement left keeps the
   `add a placement (grid, euclid, pat, poly, ...)` advice, except when the user wrote a placement
-  that was dropped at parse (bad pattern, bad arguments): the refusal names it instead
-  (`the script placed no grains: 'pat xyz' was dropped above; fix it and run again; nothing written`),
-  or when a dropped statement glued two statements (`slice /2 grid 2`): the note names the split for
+  that was dropped at parse or evaluation — a bad pattern or argument, or a range that fails
+  resolution against the source (empty raw range, reversed, outside the track, empty after
+  snapping, no beat grid): the refusal names the statement as written, with its range, instead
+  (`the script placed no grains: 'pat xyz' was dropped above; fix it and run again; nothing written`,
+  `'grid 1 @ 25..25' was dropped above`), while a valid range that simply has no hit in it keeps
+  `'grid 4 @ 75..100' put no hits inside its range in this 2000 ms source`; or when a dropped statement glued two statements (`slice /2 grid 2`): the note names the split for
   the words actually typed (`e.g. 'slice /2 | grid 2'`, `'slice /2 | speed 0.8'`) and the refusal says
   the glued statement was dropped instead of asking for a placement; a `seed` before it gets no
   no-operator note, so a seed the caller prepended is not blamed (#2816).
@@ -1199,7 +1202,11 @@ to start exactly at the track end while un-ranged includes it; it plays nothing 
   the `mute` removed every placement (a zero-hit `euclid` or empty `mix` names itself; otherwise
   `add a placement ...`), because it could only drop its statements after the take. A placement
   that may still land on a longer source (a sparse `pat ....x cyc 30`, whose first hit is past
-  10 s) is not refused: the pre-check looks one cycle of the longest `pat` ahead. The synthetic
+  10 s) is not refused: the pre-check looks one cycle of the longest `pat` ahead. A ranged
+  placement is left to the real run's evaluator too: range snapping and the grid/pattern windows
+  depend on the measured beat, so the synthetic 500 ms beat cannot prove a range places no grain
+  (on a 2 s take at a 400 ms beat `grid 4 @ 75..100` places a grain at 1600 ms although the
+  synthetic beat snaps its range to nothing). The synthetic
   source is the requested take length (10 s when unknown), so a dense placement that fits a short
   take is accepted (`--record 1 -e 'pat x cyc 0.0003'` places 6667 grains on a 1 s take); a slot
   overflow or a `pat` cycle past the pre-check's 16384-beat clamp is left to the real run's
