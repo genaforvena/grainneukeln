@@ -7,13 +7,18 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
-- **Script notes print in written statement order** (gk-eval `notes_in_statement_order`): parse
-  notes (unknown operator, malformed or unsupported range, `from` misuse) were prepended to the
-  run's notes, so an evaluation-time drop of an earlier statement printed after a later parse
-  drop. `gk -e 'grid 2 | grid 2 @ 0..0 | bogus 1'` reported statement 3 before statement 2; now
-  statement 2 prints first, and notes without a statement number (a `stretch` pile-up, the
-  note-cap summary) stay after the per-statement notes. Documented in `docs/language.md` "Errors
-  and notes"; unit test `notes_are_reported_in_statement_order` in `gk-eval`.
+- **Script notes print in written statement order** (gk-eval `notes_in_statement_order`, commits
+  `67b85e0` and `bda385b`): parse notes (unknown operator, malformed or unsupported range, `from`
+  misuse) were prepended to the run's notes, so an evaluation-time drop of an earlier statement
+  printed after a later parse drop. `gk -e 'grid 2 | grid 2 @ 0..0 | bogus 1'` reported statement 3
+  before statement 2; now statement 2 prints first, and notes without a statement number (a
+  `stretch` pile-up, the note-cap summary) stay after the per-statement notes. `bda385b` closes
+  two remaining order gaps: an inner-mix note (`statement N's inner mix: <inner note>`) sorted by
+  the inner statement number instead of the outer `mix` statement N, and written text containing
+  `(statement ` could win over the note's own suffix; the wrapper's outer number now wins and the
+  note uses its last `(statement N` suffix. Documented in `docs/language.md` "Errors and notes";
+  unit test `notes_are_reported_in_statement_order` in `gk-eval`, extended for inner mix and
+  quoted text. Rust CI run 52999893699 (bda385b) and Pages run 52999893590 passed.
 
 - **Telegram bot keeps an edit copy command whole under the 256-character copy limit** (gk-bot
   commit `f15db76`): a result's edit button is a copy-text button, and Telegram caps `copy_text` at
