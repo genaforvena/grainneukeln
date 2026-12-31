@@ -556,9 +556,29 @@ pub fn text_only_refusal(text: &str) -> Option<String> {
     placement_error(text)
 }
 
+/// The statement number a note names (`'<written>' (statement N...)`), if any.
+fn note_statement_number(note: &str) -> Option<usize> {
+    let rest = note.split_once("(statement ")?.1;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
+/// Put per-statement notes in written statement order. Parse notes and evaluation notes are
+/// raised in separate passes, so without this an evaluation note for statement 1 printed after a
+/// parse note for statement 3. Stable, so notes for one statement keep their order, and notes
+/// with no statement number stay at the end.
+fn notes_in_statement_order(notes: &mut [String]) {
+    notes.sort_by_key(|note| note_statement_number(note).unwrap_or(usize::MAX));
+}
+
 /// Parse and evaluate one script over `source` without rendering: the edit list the script
 /// places, the band, the onsets (detected only when a statement asks for them) and the notes.
 /// An `Err` carries its exit code and message, with the notes folded in first.
+///
+/// Parse notes carry `'<written>' (statement N...`; evaluation notes use the same prefix for
+/// dropped statements, and notes without a statement number (a stretch pile-up, the cap
+/// summary) stay after the per-statement ones. `notes_in_statement_order` merges the two lists
+/// by that number so a script's notes read in the order the user wrote the statements.
 pub fn evaluate(text: &str, source: &Audio, an: &Analysis) -> Result<Evaluated, (u8, String)> {
     let mut notes: Vec<String> = Vec::new();
     let script = gk_lang::parse(text);
@@ -590,6 +610,7 @@ pub fn evaluate(text: &str, source: &Audio, an: &Analysis) -> Result<Evaluated, 
     let ((edits, run_notes), band) =
         gk_lang::evaluate_with_band(&script, beat_ms, total_ms, &onsets);
     notes.extend(run_notes);
+    notes_in_statement_order(&mut notes);
     // Parse notes and run notes meet here for one source: cap the combined list so the run shows
     // at most MAX_SCRIPT_NOTES notes and one summary, not one capped list per layer.
     gk_lang::cap_notes(&mut notes);
@@ -1727,6 +1748,37 @@ mod tests {
             glued.contains("glues two statements; separate them with '|'")
                 && !glued.contains("add a placement"),
             "{glued}"
+        );
+    }
+
+    #[test]
+    fn notes_are_reported_in_statement_order() {
+        // Statement 1 places, statement 2 has an empty range (an evaluation note), statement 3
+        // is an unknown operator (a parse note). Evaluation notes used to print after every parse
+        // note, so statement 3 was reported before statement 2.
+        let src = ramp(2000);
+        let an = Analysis {
+            total_ms: 2000.0,
+            beat_ms: 500.0,
+        };
+        let got =
+            evaluate("grid 2 | grid 2 @ 0..0 | bogus 1", &src, &an).expect("grid 2 places grains");
+        assert_eq!(got.notes.len(), 2, "{:?}", got.notes);
+        assert!(
+            got.notes[0].contains("'grid 2 @ 0..0' (statement 2)")
+                && got.notes[1].contains("'bogus 1' (statement 3)"),
+            "{:?}",
+            got.notes
+        );
+        // A note with no statement number (the stretch pile-up) stays after the per-statement ones.
+        let collapsed = evaluate("grid 2 | grid 2 @ 0..0 | stretch 1000000", &src, &an)
+            .expect("grid 2 places grains");
+        assert_eq!(collapsed.notes.len(), 2, "{:?}", collapsed.notes);
+        assert!(
+            collapsed.notes[0].contains("'grid 2 @ 0..0' (statement 2)")
+                && collapsed.notes[1].contains("stretch 1000000"),
+            "{:?}",
+            collapsed.notes
         );
     }
 

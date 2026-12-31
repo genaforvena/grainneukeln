@@ -858,6 +858,12 @@ N): <reason> (dropped)`), and the rest of the script runs. Reasons name the faul
 - more than one `@` or `from`: `one range per statement`;
 - a ranged transform selecting no grains: `no grains start in that range, so it changes nothing`.
 
+Notes print in the order the statements were written (statement 1 first), even when one statement
+is dropped while parsing (an unknown operator or malformed range) and an earlier one is dropped
+while running (an empty or out-of-track range): `grid 2 | grid 2 @ 0..0 | bogus 1` reports
+statement 2 before statement 3. Notes without a statement number (a `stretch` pile-up, a note-cap
+summary) print after the per-statement notes.
+
 ### Worked examples
 
 Fixture: `tests/reference/seam2_click_120bpm_22050.wav`, 12 s, engine beat 510 ms (24 beats, last

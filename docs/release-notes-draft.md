@@ -7,6 +7,14 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Script notes print in written statement order** (gk-eval `notes_in_statement_order`): parse
+  notes (unknown operator, malformed or unsupported range, `from` misuse) were prepended to the
+  run's notes, so an evaluation-time drop of an earlier statement printed after a later parse
+  drop. `gk -e 'grid 2 | grid 2 @ 0..0 | bogus 1'` reported statement 3 before statement 2; now
+  statement 2 prints first, and notes without a statement number (a `stretch` pile-up, the
+  note-cap summary) stay after the per-statement notes. Documented in `docs/language.md` "Errors
+  and notes"; unit test `notes_are_reported_in_statement_order` in `gk-eval`.
+
 - **Telegram bot keeps an edit copy command whole under the 256-character copy limit** (gk-bot
   commit `f15db76`): a result's edit button is a copy-text button, and Telegram caps `copy_text` at
   256 characters. `commands.py` accepts scripts up to 300 characters, so for a long user script
