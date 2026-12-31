@@ -558,7 +558,17 @@ pub fn text_only_refusal(text: &str) -> Option<String> {
 
 /// The statement number a note names (`'<written>' (statement N...)`), if any.
 fn note_statement_number(note: &str) -> Option<usize> {
-    let rest = note.split_once("(statement ")?.1;
+    // An inner-mix note is wrapped as `statement N's inner mix: <inner note>`: N is the outer
+    // statement the note belongs to; the inner note's own `(statement M)` number must not win.
+    if let Some(rest) = note.strip_prefix("statement ") {
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() && rest[digits.len()..].starts_with("'s inner mix: ") {
+            return digits.parse().ok();
+        }
+    }
+    // The last `(statement N` is the note's own suffix, after the quoted written text, so
+    // written text containing `(statement ` cannot be mistaken for the number.
+    let rest = note.rsplit_once("(statement ")?.1;
     let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     digits.parse().ok()
 }
@@ -1779,6 +1789,32 @@ mod tests {
                 && collapsed.notes[1].contains("stretch 1000000"),
             "{:?}",
             collapsed.notes
+        );
+        // An inner-mix note belongs to the outer `mix` statement, not to its inner statement
+        // number: statement 4's inner bogus 2 must not sort ahead of outer statements 2 and 3.
+        let mixed = evaluate(
+            "grid 2 | bogus 1 | bogus 2 | mix \"grid 2 | bogus 3\"",
+            &src,
+            &an,
+        )
+        .expect("grid 2 places grains");
+        assert_eq!(mixed.notes.len(), 3, "{:?}", mixed.notes);
+        assert!(
+            mixed.notes[0].contains("'bogus 1' (statement 2)")
+                && mixed.notes[1].contains("'bogus 2' (statement 3)")
+                && mixed.notes[2].starts_with("statement 4's inner mix: 'bogus 3' (statement 2)"),
+            "{:?}",
+            mixed.notes
+        );
+        // Written text containing `(statement ` is quoted before the note's own statement number.
+        let quoted = evaluate("grid 2 | bogus (statement 99) | bogus 1", &src, &an)
+            .expect("grid 2 places grains");
+        assert_eq!(quoted.notes.len(), 2, "{:?}", quoted.notes);
+        assert!(
+            quoted.notes[0].contains("(statement 2)")
+                && quoted.notes[1].contains("'bogus 1' (statement 3)"),
+            "{:?}",
+            quoted.notes
         );
     }
 

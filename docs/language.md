@@ -861,8 +861,9 @@ N): <reason> (dropped)`), and the rest of the script runs. Reasons name the faul
 Notes print in the order the statements were written (statement 1 first), even when one statement
 is dropped while parsing (an unknown operator or malformed range) and an earlier one is dropped
 while running (an empty or out-of-track range): `grid 2 | grid 2 @ 0..0 | bogus 1` reports
-statement 2 before statement 3. Notes without a statement number (a `stretch` pile-up, a note-cap
-summary) print after the per-statement notes.
+statement 2 before statement 3. A note from inside a `mix` script (`statement N's inner mix: ...`)
+sorts by the outer `mix` statement N, not by the inner statement number. Notes without a statement
+number (a `stretch` pile-up, a note-cap summary) print after the per-statement notes.
 
 ### Worked examples
 
