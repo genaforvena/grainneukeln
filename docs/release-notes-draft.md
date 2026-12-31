@@ -7,6 +7,18 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Telegram bot keeps an edit copy command whole under the 256-character copy limit** (gk-bot
+  commit `f15db76`): a result's edit button is a copy-text button, and Telegram caps `copy_text` at
+  256 characters. `commands.py` accepts scripts up to 300 characters, so for a long user script
+  (e.g. 238 characters before the edit) `edit_command` was 255+ characters and `copy_button` cut
+  it at 256 in the middle of the statement, losing the edit entirely; `script_edit` now offers an
+  edit only when the full `gk: … | edit` command fits in 256 characters (trying the shorter
+  `stretch 0.8` when `backwards 0.25` does not fit, and offering no edit otherwise). Verified:
+  the 11-statement script whose backwards edit is 259 chars gets `stretch 0.8` and its copy text
+  ends `| stretch 0.8`; an even longer script gets no edit button; sandboxed `bot.py --local`
+  renders the long script (289689-byte `mix.mp3`, `dropped []`); `test_self` 110 tests OK (new
+  test `test_edit_is_never_cut_by_the_copy_text_limit`); service restarted active.
+
 - **Telegram bot suggestions keep a full-track `grid` when using ranges** (gk-bot commit
   `1b80393`): `suggestions.scripts()` could put `@ 25..50` / `@ 50..100` on `grid`, the only
   placement in a suggested script, and on a short source (e.g. a 1.2 s clip) the range snapped to
