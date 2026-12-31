@@ -41,6 +41,15 @@ is what that release carried. This file starts again from `ed74404`.
   for analysis like any other prose caption; reproduced through `guest.Guest.on_message` before
   the fix and verified after (`test_self` covers `# icon`, `#` and leading spaces, 104 tests OK).
 
+- **Telegram bot keeps `0` rest slots in single-statement patterns** (gk-bot commit `faf485e`):
+  `0` is one of gk's rest glyphs in a slot string (`. - _ 0`), but the bot's command token check
+  listed only the other pattern characters, so a standalone `pat x0.. @ 25..50` fell through to
+  the legacy reader, which kept `pat x0..` and silently dropped the range (running the whole
+  track), while a quoted pattern with a space (`pat "x0.. x..0"`) lost the statement entirely.
+  The token check now includes `0`; verified with `bot.py --local` in the sandbox:
+  `pat x0.. @ 25..50` is sent as `pat x0.. @ 25..50` with `dropped []` and writes a 289689-byte
+  `mix.mp3`; `test_self` covers unquoted, quoted, ranged and `cyc` forms (106 tests OK).
+
 ## Open for the owner
 
 - **Ranged `stretch` rule** (owner answer pending; proposed in `docs/language.md` "Open questions for
