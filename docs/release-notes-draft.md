@@ -103,11 +103,15 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## What does not work yet
 
-- **YouTube download** is refused by a bot check for almost every video from this host
-  (`LOGIN_REQUIRED`), last re-tested 2026-12-25 on the release binary at `ab4ac05`:
-  `jNQXAC9IVRw` exited 2 in 5 s on ANDROID, IOS and ANDROID_VR, while `dQw4w9WgXcQ` downloaded and
-  rendered (exit 0 in 122 s). A 12-23 sample of 14 public videos refused 13. No code regression; the
-  PO token stays out of scope per the 12-08 ruling. Standing commitment (`docs/rust-port.md`).
+- **YouTube download** still fails for some videos from this host; last re-tested 2026-12-31 on the
+  release binary built from code HEAD `be9d51d`: `jNQXAC9IVRw` now downloads and renders (exit 0 in
+  12.6 s, `Me at the zoo.m4a`, 75 grains) and the search `me at the zoo` with `--pick 1` downloads
+  and renders (exit 0, `me at - the zoo.webm`), while `9bZkp7q19f0` exits 2 with
+  `download of 9bZkp7q19f0 failed: ANDROID: GET https://…/videoplayback…`. Earlier: 2026-12-25
+  `jNQXAC9IVRw` exited 2 in 5 s on ANDROID, IOS and ANDROID_VR while `dQw4w9WgXcQ` worked (122 s),
+  and a 12-23 sample of 14 public videos refused 13. No code change between the two `jNQXAC9IVRw`
+  results; the refusals are YouTube-side. The PO token stays out of scope per the 12-08 ruling.
+  Standing commitment (`docs/rust-port.md`).
 - **Long sources (issue #986):** the renderer holds the whole source and the whole render in memory,
   so time and memory grow with source length; keep sources modest on the 5 GiB plant (the bot already
   trims sources to 25 minutes).
