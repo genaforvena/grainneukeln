@@ -96,6 +96,15 @@ is what that release carried. This file starts again from `ed74404`.
   sandbox: `gk: pat "x.. ..."` runs as `pat "x.. ..."` with `dropped []` and writes a 300974-byte
   `mix.mp3`; `test_self` covers quoted groups with spaces, separators and ranges (108 tests OK).
 
+- **Telegram bot keeps a single `mix` statement with escaped inner quotes** (gk-bot commit
+  `6a000ca`): gk accepts a quoted mix script whose inner quotes are escaped, such as
+  `mix "pat \"x..\""`, but the bot's command token check rejected the backslash and treated the
+  lone statement as prose, so the bot queued the audio instead of rendering the mix. Escaped
+  quotes are now unescaped before the token check; verified with `bot.py --local` in the sandbox:
+  the script runs as `mix "pat \"x..\""` with `dropped []` and writes a 300974-byte `mix.mp3`;
+  `test_self` covers single-statement mixes with escaped quotes and a quoted prose caption (111
+  tests OK), and the service was restarted.
+
 ## Open for the owner
 
 - **Ranged `stretch` rule** (owner answer pending; proposed in `docs/language.md` "Open questions for
