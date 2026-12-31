@@ -35,7 +35,9 @@ SOURCE OUT.wav` runs a file, `gk repl SOURCE OUTDIR` runs one script per line an
 002.wav, ... A script without `seed N` uses seed 0; `-` as the script reads it from stdin. `--dump-grains
 PATH` writes the edit list as `place_ms source_ms reversed` lines. Every render writes a 16-bit WAV and an
 MP3 with the same stem. `gk patterns` lists the built-in `pat NAME` rhythms and the slot characters
-(the REPL has the same list as `:patterns`).
+(the REPL has the same list as `:patterns`). A statement may carry a range: `grid 4 @ 75..100` or
+`backwards 0.5 @ 25..50` (percent, or `s` seconds and `b` beats), and material operators may add
+`from C..D` to read another part; docs/language.md has the details.
 
 SOURCE is a local audio file (WAV, W64, AIFF/AIFC, MP3, FLAC, Ogg, M4A, AAC, WebM), a YouTube or direct `http(s)://` audio URL, or `artist - track` search
 text. `--pick N` chooses search result N (1-based, default 1).
@@ -52,6 +54,7 @@ Options:
 Examples:
   gk -e 'grid 2 | pick random' song.mp3 out.wav
   gk -e 'slice /2 | grid 2 | pick random | backwards 0.2' song.mp3 out.wav
+  gk -e 'grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50' song.mp3 out.wav
   gk run tresillo.gk song.mp3 out.wav
   gk repl song.mp3 takes/
   gk lib song.mp3 out.wav --policy con --clusters 8

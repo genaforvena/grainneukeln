@@ -91,6 +91,12 @@ fn an_unknown_colon_command_is_a_repl_error_not_a_script_line() {
     assert!(ok, "the session exits 0: {stderr}");
     assert!(stderr.contains("REPL commands:"), "{stderr}");
     assert!(
+        stderr.contains("Script ranges:")
+            && stderr.contains("@ 25..50")
+            && stderr.contains("from C..D"),
+        ":help teaches ranges: {stderr}"
+    );
+    assert!(
         stderr.contains("':qu' is not a REPL command; did you mean ':q'?"),
         "{stderr}"
     );
@@ -147,6 +153,10 @@ fn repl_patterns_command_lists_names_and_slot_characters() {
     assert!(
         stderr.contains("hits x X 1 # o") && stderr.contains("rests . - _ 0"),
         ":patterns prints the slot characters: {stderr}"
+    );
+    assert!(
+        stderr.contains("pat tresillo @ 25..50") && stderr.contains("from C..D"),
+        ":patterns teaches ranges: {stderr}"
     );
     assert!(!rendered, ":patterns is informational and renders no take");
 }

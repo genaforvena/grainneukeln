@@ -351,7 +351,9 @@ pub fn pattern_help() -> String {
     }
     out.push_str(
         "Slot string for `pat SLOTS`: hits x X 1 # o, rests . - _ 0; spaces, | , ; are ignored.\n\
-         Additive meter: `pat +2,2,3`. Options: `cyc C` (beats), `rot N` (slots), `acc K1,K2,...` (dB).\n",
+         Additive meter: `pat +2,2,3`. Options: `cyc C` (beats), `rot N` (slots), `acc K1,K2,...` (dB).\n\
+         Ranges: `pat tresillo @ 25..50` touches only that part (`@` percent, s seconds or b beats);\n\
+         add `from C..D` to read material from another part, e.g. `pat tresillo @ 0..25 from 50..75`.\n",
     );
     out
 }

@@ -23,7 +23,7 @@ const USAGE_REPL: &str = "usage: gk repl [--play] SOURCE OUTDIR   (one script pe
 pub const USAGE_PATTERNS: &str =
     "usage: gk patterns   (prints the built-in pat names, slot characters and options; takes no arguments or options)";
 const REPL_HELP: &str =
-    "REPL commands: :help (this list), :patterns (list built-in pattern names and slot characters), :q or :quit (quit), :stop (silence the preview)";
+    "REPL commands: :help (this list), :patterns (list built-in pattern names and slot characters), :q or :quit (quit), :stop (silence the preview)\nScript ranges: add `@ A..B` (percent, or s seconds / b beats) to touch only that part, e.g. `backwards 0.5 @ 25..50`, and `from C..D` on material operators to read another part";
 
 /// Largest script file or standard-input script gk reads. One render holds at most 65,536 grains,
 /// so 16 MiB is far beyond any real script; the cap makes `gk run` on a huge media file or

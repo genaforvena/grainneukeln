@@ -1449,6 +1449,10 @@ fn leading_help_prints_the_named_command_usage_and_global_help_otherwise() {
             out.starts_with("Granular rhythm-driven resynthesis") && out.contains("Usage: gk -e"),
             "{args:?}: global help expected, got {out:?}"
         );
+        assert!(
+            out.contains("@ 25..50") && out.contains("from C..D"),
+            "{args:?}: help teaches ranges: {out:?}"
+        );
     }
     // A known command after a leading help word gets that command's own usage (`gk --help run`
     // as well as `gk run --help`).
