@@ -20,6 +20,15 @@ is what that release carried. This file starts again from `ed74404`.
   unit test `notes_are_reported_in_statement_order` in `gk-eval`, extended for inner mix and
   quoted text. Rust CI run 52999893699 (bda385b) and Pages run 52999893590 passed.
 
+- **Telegram bot runs the current gk (rebuild from master `778e24e`)** (gk-bot commit `e287ff5`):
+  the bundled binary was built from `8a4caa8` before the statement-order fixes above, so a bot
+  reply to `grid 2 | grid 2 @ 0..0 | bogus 1` printed statement 3's note before statement 2's;
+  the rebuilt binary now prints them in written order (checked with `bot.make_mix`: notes for
+  statements 2, 3, then the inner mix of statement 4). `test_recipe_audio` now accepts ranged
+  recipes that move only the grains inside their range (`pick random @ 25..50` changes only those
+  grains, not all of them), while un-ranged recipes still must move 90% of grains; `test_self`
+  111 tests and `test_recipe_audio` 2 tests passed; `gk-bot.service` restarted active.
+
 - **Telegram bot keeps an edit copy command whole under the 256-character copy limit** (gk-bot
   commit `f15db76`): a result's edit button is a copy-text button, and Telegram caps `copy_text` at
   256 characters. `commands.py` accepts scripts up to 300 characters, so for a long user script
