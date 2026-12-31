@@ -14,6 +14,11 @@ is what that release carried. This file starts again from `ed74404`.
   as well; verified with `bot.py --local` in the sandbox: `grid 4 @ 75..100` is sent as
   `grid 4 fill @ 75..100` and writes a 78411-byte `mix.mp3`. `test_self` covers ranged grids
   (closed, open from, attached `@`) and leaves already-filled statements alone.
+- **Telegram bot accepts standalone `pick random`, `pick onset` and `band raw` scripts** (gk-bot
+  commit `ef3f86c`): those argument words were missing from `COMMAND_WORDS`, so a single statement
+  without `|` such as `pick random @ 25..50` fell through the legacy reader and was reported as
+  not understood instead of reaching gk. Now `commands.script_words` keeps them whole (with or
+  without a range or `from`), and `test_self` covers the single-statement ranged forms.
 
 ## Open for the owner
 
