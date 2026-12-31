@@ -36,6 +36,16 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   it via a video clip, verified the fix in the sandbox on 2026-12-26). Oracle verified seams 1-5
   and end-to-end delivery (28 vs 36 grains, same bytes through the REPL, wasm eval, and a
   sandboxed bot `--local` render).
+  Ranges go everywhere (owner gaps, closed 2026-12-31): the public page links its source code
+  (`5ed95ed`, seen on https://genaforvena.github.io/grainneukeln/), operator cards and the
+  example generator show and produce `@`/`from` (`b960026`) and the Operators section explains
+  them (`259d9af`); `gk --help`, `gk patterns` and the REPL `:help` teach ranges (`be9d51d`,
+  seen on a release binary built from HEAD); `docs/HOW_IT_WORKS.md` and `docs/language.md`
+  have run ranged examples (`df23a35`); the bot shows and generates ranges in styles,
+  suggestions, random commands, `/help`, `/commands` and `/how` in English and Russian
+  (gk-bot `b217977`, service active since 11:35Z, 103 self-tests and the recipe-audio tests
+  pass); novice T08 passed on the binary with `grid 1 | grid 4 @ 50..100` (5 grains kept, end
+  one grain) and bot-novice passed the bot-first-use tasks.
 
 - **The `--dump-grains` log format is stated explicitly** (porter probe, release binary from HEAD
   6f4eeda): `docs/language.md` named the three columns but never said they are space-separated
