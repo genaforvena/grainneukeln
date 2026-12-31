@@ -50,6 +50,13 @@ is what that release carried. This file starts again from `ed74404`.
   `pat x0.. @ 25..50` is sent as `pat x0.. @ 25..50` with `dropped []` and writes a 289689-byte
   `mix.mp3`; `test_self` covers unquoted, quoted, ranged and `cyc` forms (106 tests OK).
 
+- **Telegram bot accepts `pat list`** (gk-bot commit `33869ca`): `docs/language.md` documents
+  `pat list` as a statement gk answers with the built-in pattern table, but the bot's command
+  token check lacked `list`, so the message was treated as a prose caption and never reached gk.
+  `list` is allowed as a statement token without joining the leading-word vocabulary, so a
+  caption starting with "list" stays a caption; `test_self` covers both (107 tests OK) and the
+  service was restarted.
+
 ## Open for the owner
 
 - **Ranged `stretch` rule** (owner answer pending; proposed in `docs/language.md` "Open questions for
