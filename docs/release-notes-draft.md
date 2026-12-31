@@ -19,6 +19,11 @@ is what that release carried. This file starts again from `ed74404`.
   without `|` such as `pick random @ 25..50` fell through the legacy reader and was reported as
   not understood instead of reaching gk. Now `commands.script_words` keeps them whole (with or
   without a range or `from`), and `test_self` covers the single-statement ranged forms.
+- **Telegram bot keeps a single-statement script with an inline `#` comment** (gk-bot commit
+  `a75ccc7`): `grid 4 @ 25..50 # last quarter` failed the command-word check because the comment
+  words were read as arguments, so the statement was dropped and the bot ran a default
+  `grid 1 fill` instead. Comments outside quotes are now stripped before the check (`pat "x#x#"`
+  keeps its hits); verified with `bot.py --local` in the sandbox, and `test_self` covers both.
 
 ## Open for the owner
 
