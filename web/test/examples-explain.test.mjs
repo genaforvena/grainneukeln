@@ -39,6 +39,10 @@ for (let i = 0; i < 300; i++) {
       assert.ok(Number(h) >= 1 && Number(h) <= Number(s) && Number(s) <= 16, seg);
     }
     if (op === "pat") assert.ok(EXAMPLE_PATTERNS.includes(base.split(" ")[1]), seg);
+    if (op === "slice") {
+      // `slice *N` needs a positive whole number; `slice *0.5` is dropped by gk.
+      assert.ok(["*1", "*2", "/2", "/4"].includes(base.split(" ")[1]), seg);
+    }
     if (op === "grid") assert.ok([1, 2, 4].includes(Number(base.split(" ")[1])), seg);
   }
   // Every generated script explains without an unknown-operator line or a
@@ -46,6 +50,9 @@ for (let i = 0; i < 300; i++) {
   const lines = explainScript(script, null);
   assert.ok(lines.every((l) => !l.includes("I don't know")), script);
   assert.ok(lines.every((l) => !l.includes("drops")), `${script}\n${lines.join("\n")}`);
+  // A range goes only where it acts: not on a `slice` before its placement, and not on a
+  // `grid` that a later pat/euclid/poly replaces.
+  assert.ok(!/slice [^|]* @ /.test(script), `ranged slice before placement: ${script}`);
 }
 assert.ok(seen.size > 250, `examples vary across clicks (${seen.size} distinct of 300)`);
 assert.ok(sawAt > 50, `examples sometimes use @ ranges (${sawAt} of 300)`);

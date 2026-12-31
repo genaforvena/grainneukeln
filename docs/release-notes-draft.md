@@ -7,6 +7,20 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Time stretch no longer panics on tiny grains at rates like 1.4** (`crates/gk-stretch/src/lib.rs`):
+  `grid 1 | pat habanera | pick onset | speed 1.40` on the click fixture panicked at
+  `stretch_stream` (`phase vocoder reads analysis frames in order`, exit 101): the time-step count
+  with `ceil(n_frames / rate)` can add a step whose frame index rounds to the frame one past the
+  spectrogram (`n_frames = 21`, `15 * 1.4 = 21`). The vocoder now reads the zero pad frame librosa
+  uses at that step, so the script renders (47 grains, 269494 frames, exit 0); regression test
+  `last_step_past_the_last_frame_reads_silence` in `gk-stretch`.
+
+- **Web "An example" no longer generates a dropped slice or no-op ranges** (`web/examples.js`):
+  the slice list included `*0.5`, which gk drops (`slice *N needs N as a positive whole number`),
+  and a generated range could land on a `slice` before its placement or on a `grid` that a later
+  `pat`/`euclid`/`poly` replaces, giving a range that changes nothing. `*0.5` is gone and ranges
+  go only on statements that act; `web/test/examples-explain.test.mjs` covers both.
+
 - **`docs/language.md` no longer shows `pat +g,g,g` as a literal script**: the operator summary
   wrote the additive-meter placeholder in a code span, so a reader copying it got gk's note
   `unknown pattern "+g,g,g": "g" is not a group size`. It now reads `pat +G,G,G` (whole-number

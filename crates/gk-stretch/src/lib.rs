@@ -183,9 +183,14 @@ fn stretch_stream(x: &[f64], rate: f64, length: usize) -> Vec<f64> {
         let alpha = step - step.floor();
         while lo_idx < idx {
             lo_idx += 1;
-            lo = hi
-                .take()
-                .expect("phase vocoder reads analysis frames in order");
+            lo = match hi.take() {
+                Some(frame) => frame,
+                // Rate/length pairs whose float ceiling adds one time step that lands on the
+                // frame one past the spectrogram's end (e.g. 21 frames at rate 1.4: 21/1.4
+                // rounds up so the last step floors to frame 21). librosa pads the spectrogram
+                // with a zero frame, so the vocoder reads silence there; never panic.
+                None => vec![zero; BINS],
+            };
             hi = if lo_idx + 1 < n_frames {
                 Some(stft_frame(&padded, &w, lo_idx + 1))
             } else {
@@ -544,6 +549,18 @@ mod tests {
     fn rejects_bad_rate() {
         assert!(time_stretch_channel(&[0.0; 10], 0.0).is_err());
         assert!(time_stretch_channel(&[0.0; 10], f64::NAN).is_err());
+    }
+
+    #[test]
+    fn last_step_past_the_last_frame_reads_silence() {
+        // 10240 samples -> n_frames = 1 + 10240 / 512 = 21; 21 / 1.4 rounds up to 16 time
+        // steps and step 15 * 1.4 = 21, one past the last real frame. The vocoder must treat
+        // that frame as silence instead of panicking ("phase vocoder reads analysis frames in
+        // order"); this was `grid 1 | pat habanera | pick onset | speed 1.40`.
+        let x: Vec<f32> = (0..10240).map(|i| (i as f32 * 0.01).sin() * 0.5).collect();
+        let y = time_stretch_channel(&x, 1.4).expect("stretch");
+        assert_eq!(y.len(), 7314);
+        assert!(y.iter().all(|v| v.is_finite()));
     }
 
     #[test]

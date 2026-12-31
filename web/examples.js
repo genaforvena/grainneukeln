@@ -4,7 +4,8 @@
 //
 // Validity (checked against crates/gk-lang/src/lib.rs parse rules):
 // - seed is a plain integer 0..9973.
-// - slice factors are beat fractions the parser accepts: *1, *2, *0.5, /2, /4.
+// - slice factors are beat fractions the parser accepts: *1, *2, /2, /4 (`*N` needs a
+//   positive whole number; `slice *0.5` is dropped with a note, so it must not be generated).
 // - grid divisor is 1, 2 or 4 beats per window.
 // - placements: a named pattern from the pattern library, `euclid H S` with
 //   1 <= H <= S <= 16, or `poly A against B` with small counts (A,B in 2..5, A != B).
@@ -20,7 +21,7 @@ const PATTERNS = [
   "huayno", "teental", "keherwa", "dadra",
 ];
 
-const SLICES = ["*1", "*2", "*0.5", "/2", "/4"];
+const SLICES = ["*1", "*2", "/2", "/4"];
 const GRIDS = [1, 1, 2, 2, 4];
 const RANGES = ["0..25", "25..50", "50..75", "75..100", "25..75", "0..50", "50..100"];
 // Ranges that stay inside the track and never overlap their own `from` window.
@@ -68,7 +69,14 @@ export function generateExample(rng) {
   // Ranges: sometimes touch only part of the track, and on a material operator
   // sometimes read the material from another part (`from` needs an `@`).
   // `seed` and `stretch` take no range.
-  const rangeable = parts.map((_, i) => i).filter((i) => ![0].includes(i) && !parts[i].startsWith("stretch "));
+  const hasLaterPlacement = parts.some((p) => ["pat ", "euclid ", "poly "].some((op) => p.startsWith(op)));
+  const rangeable = parts.map((_, i) => i).filter((i) =>
+    i !== 0
+    && !parts[i].startsWith("stretch ")
+    // A ranged `slice` before the placement acts on no grains yet, and a ranged `grid`
+    // before `pat`/`euclid`/`poly` is replaced by that placement: both were no-ops.
+    && !parts[i].startsWith("slice ")
+    && !(parts[i].startsWith("grid ") && hasLaterPlacement));
   if (rangeable.length && rand() < 0.55) {
     const i = pick(rand, rangeable);
     const op = parts[i].split(" ")[0];
