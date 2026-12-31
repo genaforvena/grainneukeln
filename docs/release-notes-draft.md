@@ -7,6 +7,11 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **`docs/language.md` no longer shows `pat +g,g,g` as a literal script**: the operator summary
+  wrote the additive-meter placeholder in a code span, so a reader copying it got gk's note
+  `unknown pattern "+g,g,g": "g" is not a group size`. It now reads `pat +G,G,G` (whole-number
+  group sizes), matching the real example `pat +2,2,2,3` and `gk patterns --help`.
+
 - **Script notes print in written statement order** (gk-eval `notes_in_statement_order`, commits
   `67b85e0` and `bda385b`): parse notes (unknown operator, malformed or unsupported range, `from`
   misuse) were prepended to the run's notes, so an evaluation-time drop of an earlier statement
