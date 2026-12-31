@@ -22,6 +22,13 @@ const PATTERNS = [
 
 const SLICES = ["*1", "*2", "*0.5", "/2", "/4"];
 const GRIDS = [1, 1, 2, 2, 4];
+const RANGES = ["0..25", "25..50", "50..75", "75..100", "25..75", "0..50", "50..100"];
+// Ranges that stay inside the track and never overlap their own `from` window.
+const RANGE_PAIRS = [
+  ["0..25", "50..75"], ["25..50", "0..25"], ["50..75", "0..25"],
+  ["50..100", "0..50"], ["25..75", "0..25"], ["0..50", "50..100"],
+];
+const MATERIAL = new Set(["grid", "euclid", "pat", "poly", "pick"]);
 
 function pick(rng, list) {
   return list[Math.floor(rng() * list.length)];
@@ -58,6 +65,26 @@ export function generateExample(rng) {
   else if (rand() < 0.18) parts.push("mirror");
   if (rand() < 0.18) parts.push(`speed ${(0.5 + rand() * 1.5).toFixed(2)}`);
   if (rand() < 0.15) parts.push(`stretch ${(0.6 + rand() * 1.1).toFixed(2)}`);
+  // Ranges: sometimes touch only part of the track, and on a material operator
+  // sometimes read the material from another part (`from` needs an `@`).
+  // `seed` and `stretch` take no range.
+  const rangeable = parts.map((_, i) => i).filter((i) => ![0].includes(i) && !parts[i].startsWith("stretch "));
+  if (rangeable.length && rand() < 0.55) {
+    const i = pick(rand, rangeable);
+    const op = parts[i].split(" ")[0];
+    if (MATERIAL.has(op) && rand() < 0.4) {
+      const pair = pick(rand, RANGE_PAIRS);
+      parts[i] += ` @ ${pair[0]} from ${pair[1]}`;
+    } else {
+      parts[i] += ` @ ${pick(rand, RANGES)}`;
+    }
+    // Sometimes a second statement gets its own range.
+    const rest = rangeable.filter((j) => j !== i);
+    if (rest.length && rand() < 0.3) {
+      const j = pick(rand, rest);
+      if (!parts[j].includes(" @ ")) parts[j] += ` @ ${pick(rand, RANGES)}`;
+    }
+  }
   return parts.join(" | ");
 }
 

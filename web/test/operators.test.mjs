@@ -43,6 +43,10 @@ assert.deepEqual(Object.keys(OP_TEXT).sort(), [...OPERATORS].sort(), "every oper
 assert.ok(OP_TEXT.grid.includes("grid 2") && !OP_TEXT.grid.includes("DIV"), `grid card: ${OP_TEXT.grid}`);
 assert.ok(OP_TEXT.slice.includes("slice 250"), `slice card: ${OP_TEXT.slice}`);
 assert.ok(OP_TEXT.gain.includes("gain 0.5"), `gain card: ${OP_TEXT.gain}`);
+// The cards teach ranges too: @ and from appear in their examples.
+assert.ok(OP_TEXT.grid.includes("@ 25..50") && OP_TEXT.grid.includes("from 50..75"), `grid card ranges: ${OP_TEXT.grid}`);
+assert.ok(OP_TEXT.backwards.includes("@ 25..50"), `backwards card range: ${OP_TEXT.backwards}`);
+assert.ok(OP_TEXT.mute.includes("@ 50..100"), `mute card range: ${OP_TEXT.mute}`);
 
 // The explainer accepts gain (scale) and refuses gain 0, and describes stretch as
 // moving grain starts rather than stretching the whole take.

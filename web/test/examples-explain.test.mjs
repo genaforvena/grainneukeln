@@ -18,30 +18,38 @@ function rng(seed) {
 }
 
 const seen = new Set();
+let sawAt = 0, sawFrom = 0;
 for (let i = 0; i < 300; i++) {
   const script = generateExample(rng(1000 + i));
   seen.add(script);
+  if (script.includes("@ ")) sawAt++;
+  if (script.includes(" from ")) sawFrom++;
   const segs = script.split(" | ");
   assert.match(segs[0], /^seed \d+$/, script);
   for (const seg of segs) {
-    const op = seg.split(" ")[0];
+    const base = seg.split(" @ ")[0];
+    const op = base.split(" ")[0];
     assert.ok(KNOWN.has(op), `${op} in ${script}`);
-    if (op === "backwards" && seg.split(" ")[1]) {
-      const p = Number(seg.split(" ")[1]);
+    if (op === "backwards" && base.split(" ")[1]) {
+      const p = Number(base.split(" ")[1]);
       assert.ok(p >= 0 && p <= 1, `backwards probability in range: ${seg}`);
     }
     if (op === "euclid") {
-      const [, h, s] = seg.split(" ").map((x) => Number(x) || x);
+      const [, h, s] = base.split(" ").map((x) => Number(x) || x);
       assert.ok(Number(h) >= 1 && Number(h) <= Number(s) && Number(s) <= 16, seg);
     }
-    if (op === "pat") assert.ok(EXAMPLE_PATTERNS.includes(seg.split(" ")[1]), seg);
-    if (op === "grid") assert.ok([1, 2, 4].includes(Number(seg.split(" ")[1])), seg);
+    if (op === "pat") assert.ok(EXAMPLE_PATTERNS.includes(base.split(" ")[1]), seg);
+    if (op === "grid") assert.ok([1, 2, 4].includes(Number(base.split(" ")[1])), seg);
   }
-  // Every generated script explains without an unknown-operator line.
+  // Every generated script explains without an unknown-operator line or a
+  // dropped statement (ranges included).
   const lines = explainScript(script, null);
   assert.ok(lines.every((l) => !l.includes("I don't know")), script);
+  assert.ok(lines.every((l) => !l.includes("drops")), `${script}\n${lines.join("\n")}`);
 }
 assert.ok(seen.size > 250, `examples vary across clicks (${seen.size} distinct of 300)`);
+assert.ok(sawAt > 50, `examples sometimes use @ ranges (${sawAt} of 300)`);
+assert.ok(sawFrom > 5, `examples sometimes use from ranges (${sawFrom} of 300)`);
 
 // Explainer: per-segment, concrete numbers from a result, unknowns called out.
 const lines = explainScript("seed 7 | grid 2 | pat tresillo | backwards 0.5", {

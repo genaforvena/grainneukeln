@@ -34,7 +34,7 @@ in the page (`decodeAudioData`), re-encoded as WAV, and become the source. Outpu
 - Write a script in the language (`docs/language.md`), join statements with `|` or a
   new line. `seed N` makes a run repeatable. Ranges work here too: `@ A..B` (percent, `s` or
   `b`) and `from C..D` touch only part of the track, and the plain-language explainer says what
-  each range covers.
+  each range covers. The operator cards and "An example" show and generate ranged scripts.
 - **Run** (Ctrl+Enter) renders the whole track, byte-identical to the CLI take.
 - **auto-preview** (after every source load, "An example", and 600 ms after the last script edit;
   pauses shorter than that coalesce into one preview) renders only the take's start — about 16 beats,
