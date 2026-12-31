@@ -45,7 +45,9 @@ Draft for the owner to decide on. Nothing here is published or tagged. Each line
   suggestions, random commands, `/help`, `/commands` and `/how` in English and Russian
   (gk-bot `b217977`, service active since 11:35Z, 103 self-tests and the recipe-audio tests
   pass); novice T08 passed on the binary with `grid 1 | grid 4 @ 50..100` (5 grains kept, end
-  one grain) and bot-novice passed the bot-first-use tasks.
+  one grain) and bot-novice passed the bot-first-use tasks. Rust CI run 52957768228 for
+  `6c1f12b` passed lint, tests on Ubuntu, macOS and Windows, and all five cross-check targets
+  (Linux musl x86_64/aarch64, Windows GNU/MSVC, macOS x86_64/aarch64).
 
 - **The `--dump-grains` log format is stated explicitly** (porter probe, release binary from HEAD
   6f4eeda): `docs/language.md` named the three columns but never said they are space-separated
