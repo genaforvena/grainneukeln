@@ -57,6 +57,14 @@ is what that release carried. This file starts again from `ed74404`.
   caption starting with "list" stays a caption; `test_self` covers both (107 tests OK) and the
   service was restarted.
 
+- **Telegram bot accepts quoted slot patterns with rest-only groups** (gk-bot commit `8a669cf`):
+  gk ignores spaces and separators inside a slot string, so `pat "x.. ..."` is valid (`...` is a
+  rest-only group), but the bot's command token check required a hit glyph in every token, so a
+  single-statement script fell through to the legacy reader and the statement (or its range) was
+  lost. Rest-only slot tokens now stay in the script; verified with `bot.py --local` in the
+  sandbox: `gk: pat "x.. ..."` runs as `pat "x.. ..."` with `dropped []` and writes a 300974-byte
+  `mix.mp3`; `test_self` covers quoted groups with spaces, separators and ranges (108 tests OK).
+
 ## Open for the owner
 
 - **Ranged `stretch` rule** (owner answer pending; proposed in `docs/language.md` "Open questions for
