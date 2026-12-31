@@ -1002,14 +1002,17 @@ Deadline 2026-12-08 12:00Z: gk fully migrated and fully working. Two goals were 
    `-e 'grid 1'`, logs `/mnt/mishe-scratch/grainneukeln/yt-retest-20261225/`): `jNQXAC9IVRw` still
    exits 2 in 5 s with the same LOGIN_REQUIRED on ANDROID, IOS and ANDROID_VR; `dQw4w9WgXcQ` still
    downloaded its webm and rendered (exit 0 in 122 s: 408 grains, 10242432 frames at 48 kHz, out.wav
-   40969772 bytes, out.mp3 8537280 bytes). Next experiment: re-test the
-   same URLs after this host's egress changes (the refusal
-   tracks the host IP, not gk); the only other pure-Rust path is a BotGuard PO token, which the
-   12-08 owner ruling keeps out of scope, so no code change is scheduled until the owner revisits it.
-   No code regression: the current clients still work where
-   YouTube returns streamingData (dQw4w9WgXcQ); practically YouTube now refuses almost every video from
-   this host with a bot check, so the 12-22 working `jNQXAC9IVRw` is a host/client-side refusal, not a gk
-   bug; the PO token stays out of scope per the 12-08 ruling.
+   40969772 bytes, out.mp3 8537280 bytes). A 12-31 15:22Z live re-test (release gk mtime 11:37Z from
+   code HEAD be9d51d, `-e 'grid 1'`): `jNQXAC9IVRw` again downloads and renders (exit 0 in 12.6 s,
+   downloads/Me at the zoo.m4a 309288 bytes, out.wav 3373692 bytes, out.mp3 767999 bytes, 75 grains,
+   843412 frames at 44.1 kHz — the same bytes as the 12-19/12-21 working runs); `--pick 1 -e 'grid 1'
+   'me at the zoo'` downloads and renders (exit 0, downloads/me at - the zoo.webm 533588 bytes, 73
+   grains, 1531248 frames at 48 kHz); `9bZkp7q19f0` still exits 2 with `download of 9bZkp7q19f0
+   failed: ANDROID: GET https://…/videoplayback…`. The same video flips between refused and working with
+   no code change, so the refusal varies on YouTube's side and is not a gk regression. The only other
+   pure-Rust path is a BotGuard PO token, which the 12-08 owner ruling keeps out of scope, so no code
+   change is scheduled until the owner revisits it; re-test after host egress changes and regularly
+   (next: 2027-01).
    The earlier 12-17/12-19 commands wrote `pick 1`, which is not a valid pick form and is dropped with a note;
    `grid 1` alone gives the same bytes. A bare 11-character id is search text (as in the
    reference): `jNQXAC9IVRw` searched and downloaded hit #1, an unrelated 19 s video, so always pass the full URL.
