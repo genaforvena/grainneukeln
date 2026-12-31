@@ -7,6 +7,17 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Telegram bot suggestions keep a full-track `grid` when using ranges** (gk-bot commit
+  `1b80393`): `suggestions.scripts()` could put `@ 25..50` / `@ 50..100` on `grid`, the only
+  placement in a suggested script, and on a short source (e.g. a 1.2 s clip) the range snapped to
+  an empty range and was dropped, so the suggested button's script placed no grains and failed;
+  6 of 116 unique generated suggestions failed on a 1.2 s source. Ranges now go on `pick` /
+  `backwards` (the grid stays whole-track), and the `ranges` exploration shows `@` and `from` on
+  `pick random @ 50..100 from 0..50`; `how_ranges` says "placement or pick". Verified on the
+  1.2 s source: all 132 generated suggestion and exploration scripts render (0 failures); the
+  sandboxed `bot.py --local` run of the new exploration writes a 30137-byte `mix.mp3` with
+  `dropped []`; `test_self` 109 tests OK (new test keeps the grid unranged).
+
 - **Telegram bot fills a ranged plain `grid` like any other plain grid** (gk-bot commit
   `7e4bb49`): `commands.fill_grids` only matched `grid` / `grid N`, so a script typed on Telegram
   with a range, `grid 4 @ 75..100`, stayed unfilled and placed no grains on a short source (the
