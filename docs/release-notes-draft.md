@@ -7,7 +7,13 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
-Nothing yet. Add one entry per landed change, with commit and observed evidence.
+- **Telegram bot fills a ranged plain `grid` like any other plain grid** (gk-bot commit
+  `7e4bb49`): `commands.fill_grids` only matched `grid` / `grid N`, so a script typed on Telegram
+  with a range, `grid 4 @ 75..100`, stayed unfilled and placed no grains on a short source (the
+  whole-track `grid 4` became `grid 4 fill`). The bot now inserts `fill` before `@ …` / `from …`
+  as well; verified with `bot.py --local` in the sandbox: `grid 4 @ 75..100` is sent as
+  `grid 4 fill @ 75..100` and writes a 78411-byte `mix.mp3`. `test_self` covers ranged grids
+  (closed, open from, attached `@`) and leaves already-filled statements alone.
 
 ## Open for the owner
 
