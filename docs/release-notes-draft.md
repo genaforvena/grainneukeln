@@ -25,6 +25,15 @@ is what that release carried. This file starts again from `ed74404`.
   `grid 1 fill` instead. Comments outside quotes are now stripped before the check (`pat "x#x#"`
   keeps its hits); verified with `bot.py --local` in the sandbox, and `test_self` covers both.
 
+- **Telegram bot keeps decimal and exponent numbers in single-statement scripts** (gk-bot
+  commit `25e105b`): the command-token check only accepted digits-then-dot numbers, so a lone
+  statement such as `backwards .5`, `speed .9` or `gain .5` fell through to the legacy reader
+  and became a full `slice *1 | grid 2 | pick random | backwards 0.5` preset, while
+  `grid 2 @ .25..50` silently became `grid 1` with its range dropped. The reader now accepts
+  every number form gk parses (`.5`, `1.`, `5e-1`, signed values, attached `ms`/`%`/`s`/`b`
+  units, `/N` and `*N` even when gk will refuse them with its own note); verified with
+  `bot.py --local` in the sandbox: `grid 2 @ .25..50` is sent as `grid 2 fill @ .25..50`,
+  drops nothing and writes a 145493-byte `mix.mp3`; `test_self` covers the forms, 105 tests OK.
 - **Telegram bot no longer crashes on a comment-only caption** (gk-bot commit `31222dd`): a
   file or link sent with a caption that is only a `#` comment (for example `# icon`) left
   `looks_like_command` with no words after stripping comments and raised `IndexError` in the
