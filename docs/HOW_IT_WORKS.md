@@ -67,6 +67,14 @@ What happens when you run a script (`gk -e`, `gk run` or `gk repl`):
    them) put grains on a timeline; transforms (`pick`, `backwards`, `mirror`, `speed`, `snap`,
    `mute`, `band`, `gain`) shape those grains; `stretch` moves every grain's start. The result is a
    list of edits: output time, source time, reverse flag, grain length and taper, speed, gain.
+   A statement may carry a **range**: `@ A..B` touches only that part of the track (percent of the
+   source by default, or `s` seconds and `b` beats), and material operators may add `from C..D`.
+   For example, `grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50` keeps the
+   tresillo opening, puts a sparser grid in the last quarter and reverses grains starting in the
+   second quarter; `grid 1 @ 0..25 from 50..75` places grains in the opening quarter but reads
+   their sound from the third quarter (6 grains on the 12 s click fixture). Ranges snap to the
+   beat grid, and a bad range drops the whole statement with a note instead of falling back to the
+   whole track. See [`language.md`](language.md) under **Ranges**.
 3. **Cut and render the grains.** The renderer reads each edit from the source, reverses it when asked,
    applies per-grain speed and the band filter, and places it at its output time. All channels read
    the same source position; `mix` layers add their grains to the same timeline.

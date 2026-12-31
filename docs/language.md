@@ -81,6 +81,12 @@ What to write for the things people ask first (novice LANGUAGE/DOCS #2736):
 - **Two rhythms at once**: `mix "pat bembe"` (layers add up, same time doubles) or `poly 4 against 3` (phasing).
 - **Band-pass / fit-to-slot** (rarely wanted, listed for completeness): `band LOW HIGH` filters every grain;
   `snap` stretches each grain to its slot.
+- **Different grinds in different parts**: add `@ A..B` to a statement (`grid 1 | pat tresillo |
+  grid 4 @ 75..100 | backwards 0.5 @ 25..50` keeps the tresillo opening, makes the last quarter
+  sparser and reverses grains starting in the second quarter). `@ A..B` is percent of the source
+  unless the edges carry `s` (seconds) or `b` (beats); edges snap to the beat grid. Material
+  operators can add `from C..D` to read another part: `grid 1 @ 0..25 from 50..75`. A bad range
+  drops the whole statement with a note. See **Ranges** below.
 
 ## Syntax
 
@@ -1261,6 +1267,11 @@ on purpose).
     `slice 200 | grid 2 | eucld 3 8 | backwards 0.5` → `'eucld 3 8' (statement 3): unknown operator 'eucld' (dropped); did you mean 'euclid'?` and the other three run.
 11. Two layers at different levels:
     `grid 1 | pat tresillo | gain 0.5 | mix "pat bembe | gain 0.8"`
+12. Different grinds in different parts (the opening tresillo, a sparser last quarter, reversed
+    grains in the second quarter):
+    `grid 1 | pat tresillo | grid 4 @ 75..100 | backwards 0.5 @ 25..50`
+13. Read the opening from another part of the source:
+    `grid 1 @ 0..25 from 50..75`
 
 ## Existing modes as scripts
 
