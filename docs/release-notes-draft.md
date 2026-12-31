@@ -25,6 +25,13 @@ is what that release carried. This file starts again from `ed74404`.
   `grid 1 fill` instead. Comments outside quotes are now stripped before the check (`pat "x#x#"`
   keeps its hits); verified with `bot.py --local` in the sandbox, and `test_self` covers both.
 
+- **Telegram bot no longer crashes on a comment-only caption** (gk-bot commit `31222dd`): a
+  file or link sent with a caption that is only a `#` comment (for example `# icon`) left
+  `looks_like_command` with no words after stripping comments and raised `IndexError` in the
+  upload handler. It now returns `False` for an empty stripped caption, so the upload is queued
+  for analysis like any other prose caption; reproduced through `guest.Guest.on_message` before
+  the fix and verified after (`test_self` covers `# icon`, `#` and leading spaces, 104 tests OK).
+
 ## Open for the owner
 
 - **Ranged `stretch` rule** (owner answer pending; proposed in `docs/language.md` "Open questions for
