@@ -7,6 +7,14 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Bad ranges keep their own note on sources with no beat grid** (`crates/gk-lang`):
+  `resolve_range` returned "the source has no beat grid to snap the range to" before checking
+  bounds, order or emptiness, so on a 0.1 s beatless file `grid 1 @ 0..120`, `@ 50..50` and
+  `@ 2s..-5s` all blamed the missing grid. It now validates the beat-independent refusals first
+  and reports the real reason (`outside the track (0..100%)`, `range is empty`, ...); a valid
+  range on a beatless source still reports the missing grid. Covered in
+  `resolve_range_checks_bounds_order_and_snaps_to_the_beat`.
+
 - **`gk --record` refuses a ranged placement whose range is already outside the take**
   (`crates/gk-lang`, `crates/gk-eval`): `gk --record 10 -e 'grid 1 @ 0s..100s'` used to record
   the take and only then drop the statement, because the pre-check deferred every ranged

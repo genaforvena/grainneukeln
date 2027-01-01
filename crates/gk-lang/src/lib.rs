@@ -3664,16 +3664,6 @@ pub fn resolve_range(
     beat_ms: f64,
     total_ms: f64,
 ) -> Result<ResolvedRange, String> {
-    if !beat_ms.is_finite() || beat_ms <= 0.0 {
-        return Err("the source has no beat grid to snap the range to".into());
-    }
-    let to_ms = |edge: &RangeEdge| match edge.unit {
-        RangeUnit::Percent => total_ms * edge.value / 100.0,
-        RangeUnit::Seconds => edge.value * 1000.0,
-        RangeUnit::Beats => edge.value * beat_ms,
-    };
-    let raw_a = to_ms(&spec.start);
-    let raw_b = to_ms(&spec.end);
     let outside = || {
         if spec.start.unit == RangeUnit::Percent {
             format!("range {} is outside the track (0..100%)", spec.written)
@@ -3686,21 +3676,38 @@ pub fn resolve_range(
         }
     };
     let tolerance = total_ms.abs() * 1e-9;
-    if !raw_a.is_finite()
-        || !raw_b.is_finite()
-        || raw_a < 0.0
-        || raw_b < 0.0
-        || raw_b > total_ms + tolerance
-    {
+    // Beat-independent refusals first: a reversed, empty or out-of-track range is reported as
+    // such even on a source with no beat grid to snap it to.
+    if !spec.start.value.is_finite() || !spec.end.value.is_finite() {
         return Err(outside());
     }
-    if spec.start.unit == RangeUnit::Percent
-        && (spec.start.value < 0.0
-            || spec.start.value > 100.0
-            || spec.end.value < 0.0
-            || spec.end.value > 100.0)
-    {
-        return Err(outside());
+    match spec.start.unit {
+        RangeUnit::Percent => {
+            if spec.start.value < 0.0
+                || spec.start.value > 100.0
+                || spec.end.value < 0.0
+                || spec.end.value > 100.0
+            {
+                return Err(outside());
+            }
+        }
+        RangeUnit::Seconds => {
+            let raw_a = spec.start.value * 1000.0;
+            let raw_b = spec.end.value * 1000.0;
+            if !raw_a.is_finite()
+                || !raw_b.is_finite()
+                || raw_a < 0.0
+                || raw_b < 0.0
+                || raw_b > total_ms + tolerance
+            {
+                return Err(outside());
+            }
+        }
+        RangeUnit::Beats => {
+            if spec.start.value < 0.0 || spec.end.value < 0.0 {
+                return Err(outside());
+            }
+        }
     }
     if spec.start.value > spec.end.value {
         return Err(format!(
@@ -3713,6 +3720,25 @@ pub fn resolve_range(
             "range is empty (write A..B with A < B, got {})",
             spec.written
         ));
+    }
+    if !beat_ms.is_finite() || beat_ms <= 0.0 {
+        return Err("the source has no beat grid to snap the range to".into());
+    }
+    let to_ms = |edge: &RangeEdge| match edge.unit {
+        RangeUnit::Percent => total_ms * edge.value / 100.0,
+        RangeUnit::Seconds => edge.value * 1000.0,
+        RangeUnit::Beats => edge.value * beat_ms,
+    };
+    let raw_a = to_ms(&spec.start);
+    let raw_b = to_ms(&spec.end);
+    if spec.start.unit == RangeUnit::Beats
+        && (!raw_a.is_finite()
+            || !raw_b.is_finite()
+            || raw_a < 0.0
+            || raw_b < 0.0
+            || raw_b > total_ms + tolerance)
+    {
+        return Err(outside());
     }
     let track_end_ms = total_ms.round() as i64;
     let snap = |raw: f64| {
@@ -5256,6 +5282,17 @@ mod tests {
         // No grid: even @ 0..100 is dropped.
         let err = resolve_range(&spec("grid 1 @ 0..100"), 0.0, 900.0).unwrap_err();
         assert!(err.contains("no beat grid"), "{err}");
+        // Without a grid, beat-independent bad ranges still get their own reason, not "no beat grid".
+        for (src, expected) in [
+            ("grid 1 @ 0..120", "outside the track (0..100%)"),
+            ("grid 1 @ 0s..30s", "outside the track (0..0.9s)"),
+            ("grid 1 @ 50..25", "range start is after its end"),
+            ("grid 1 @ 25..25", "range is empty"),
+            ("grid 1 @ -1b..4b", "outside the track"),
+        ] {
+            let err = resolve_range(&spec(src), 0.0, 900.0).unwrap_err();
+            assert!(err.contains(expected), "{src}: {err}");
+        }
     }
 
     #[test]
