@@ -1962,6 +1962,19 @@ mod tests {
             "{:?}",
             mixed.notes
         );
+        // Inner-mix notes follow the inner script's written order too: a parse note for inner
+        // statement 2 must not print before a range note for inner statement 1.
+        let inner_mixed = evaluate("grid 2 | mix \"grid 2 @ 0..0 | bogus 1\"", &src, &an)
+            .expect("grid 2 places grains");
+        assert_eq!(inner_mixed.notes.len(), 2, "{:?}", inner_mixed.notes);
+        assert!(
+            inner_mixed.notes[0]
+                .starts_with("statement 2's inner mix: 'grid 2 @ 0..0' (statement 1)")
+                && inner_mixed.notes[1]
+                    .starts_with("statement 2's inner mix: 'bogus 1' (statement 2)"),
+            "{:?}",
+            inner_mixed.notes
+        );
         // Written text containing `(statement ` is quoted before the note's own statement number.
         let quoted = evaluate("grid 2 | bogus (statement 99) | bogus 1", &src, &an)
             .expect("grid 2 places grains");

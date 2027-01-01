@@ -1212,13 +1212,17 @@ fn run(
                     // wrong outer statement (novice PROGRAM #2630: inner 'bogus 3' statement 2, outer
                     // mix is statement 3). Notes raised while evaluating the inner script get the
                     // same prefix, so every inner note is located the same way.
+                    // Inner parse and evaluation notes meet the same way as at top level: in the
+                    // inner script's written statement order (stable, unnumbered notes last).
+                    let mut inner_all: Vec<String> = sub
+                        .notes
+                        .iter()
+                        .chain(inner_notes.iter())
+                        .cloned()
+                        .collect();
+                    inner_all.sort_by_key(|n| note_statement_number(n).unwrap_or(usize::MAX));
                     notes.extend(
-                        sub.notes
-                            .iter()
-                            .map(|n| format!("statement {}'s inner mix: {n}", s.number)),
-                    );
-                    notes.extend(
-                        inner_notes
+                        inner_all
                             .iter()
                             .map(|n| format!("statement {}'s inner mix: {n}", s.number)),
                     );
@@ -3523,6 +3527,20 @@ impl NoteList {
         }
         self.kept
     }
+}
+
+/// The statement number a note names within its own script (`'<written>' (statement N...)`),
+/// or a nested inner-mix note's own outer statement `statement N's inner mix: ...`.
+fn note_statement_number(note: &str) -> Option<usize> {
+    if let Some(rest) = note.strip_prefix("statement ") {
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() && rest[digits.len()..].starts_with("'s inner mix: ") {
+            return digits.parse().ok();
+        }
+    }
+    let rest = note.rsplit_once("(statement ")?.1;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
 }
 
 fn malformed_range(got: &str) -> String {

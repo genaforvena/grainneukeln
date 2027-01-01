@@ -7,6 +7,12 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Notes inside `mix "..."` print in the inner script's written order** (`crates/gk-lang`):
+  inner parse notes (an unknown operator) were appended before inner evaluation notes (an empty
+  range), so `mix "grid 1 @ 0..0 | bogus 1"` reported inner statement 2 before statement 1,
+  unlike top-level scripts. Both lists are now merged and sorted by statement number the same
+  way `gk-eval` does for the top level; regression in `notes_are_reported_in_statement_order`.
+
 - **`from` written before `@` is dropped instead of accepted** (`crates/gk-lang`): the range
   clause parser accepted `grid 2 from 0..25 @ 25..50` although the syntax is `@ A..B from C..D`.
   It now drops that statement with the existing `from needs a range before it (write grid 1 @
