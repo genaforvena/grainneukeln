@@ -7,6 +7,13 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Telegram bot runs the current gk (rebuild from master `dbc5e67`)** (gk-bot commit `d6a91f0`):
+  the bundled binary was built from `9e7cc9e` before the inner-mix note ordering and `@`-before-`from`
+  fixes, so a bot reply to `grid 1 | mix "grid 1 @ 0..0 | bogus 1" | grid 1 @ 0..0` reported inner
+  statement 2 before statement 1. The rebuilt binary prints inner statement 1 then 2 (checked via
+  `sandbox.sh ... bot.py --local`, `mix.mp3` 97846 bytes); `test_recipe_audio` 2 tests passed;
+  `gk-bot.service` restarted active.
+
 - **Notes inside `mix "..."` print in the inner script's written order** (`crates/gk-lang`):
   inner parse notes (an unknown operator) were appended before inner evaluation notes (an empty
   range), so `mix "grid 1 @ 0..0 | bogus 1"` reported inner statement 2 before statement 1,
