@@ -7,6 +7,14 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **A bad `from` range also keeps its own note on sources with no beat grid** (`crates/gk-lang`):
+  with `grid 1 @ 0..50 from 0..200` on a 0.1 s beatless file, the valid `@` range's
+  "the source has no beat grid to snap the range to" hid the bad `from` range. The evaluator now
+  checks the beat-independent refusals of `from` (bounds, order, emptiness) before the `@`
+  range's missing-grid error, while a bad `@` range still comes first; a valid `from` still
+  reports the missing grid. Covered in
+  `bad_from_range_reports_its_own_reason_without_a_beat_grid`.
+
 - **Bad ranges keep their own note on sources with no beat grid** (`crates/gk-lang`):
   `resolve_range` returned "the source has no beat grid to snap the range to" before checking
   bounds, order or emptiness, so on a 0.1 s beatless file `grid 1 @ 0..120`, `@ 50..50` and

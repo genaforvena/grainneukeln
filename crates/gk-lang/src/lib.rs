@@ -1073,6 +1073,18 @@ fn run(
                     };
                     notes.push(format!("{at}: {reason} (dropped)"));
                 };
+                // A bad `from` has its own beat-independent reason; surface it before the `@`
+                // range's missing-grid error hides it. An error in `@` itself still comes first.
+                if (!beat_ms.is_finite() || beat_ms <= 0.0)
+                    && beat_independent_range_error(range, total_ms).is_none()
+                {
+                    if let Some(from) = s.from.as_ref() {
+                        if let Some(err) = beat_independent_range_error(from, total_ms) {
+                            drop_note(&err, notes);
+                            continue;
+                        }
+                    }
+                }
                 match resolve_range(range, beat_ms, total_ms) {
                     Err(e) => {
                         drop_note(&e, notes);
@@ -3656,30 +3668,25 @@ fn format_track_seconds(total_ms: f64) -> String {
     text
 }
 
-/// Resolve a written range against the track: raw units to milliseconds, bounds and raw order,
-/// then snap both edges to the nearest beat of the uniform grid and clamp to the track end.
-/// Returns the note reason on any bad range; the caller drops the whole statement.
-pub fn resolve_range(
-    spec: &RangeSpec,
-    beat_ms: f64,
-    total_ms: f64,
-) -> Result<ResolvedRange, String> {
-    let outside = || {
-        if spec.start.unit == RangeUnit::Percent {
-            format!("range {} is outside the track (0..100%)", spec.written)
-        } else {
-            format!(
-                "range {} is outside the track (0..{}s)",
-                spec.written,
-                format_track_seconds(total_ms)
-            )
-        }
-    };
+fn range_outside_message(spec: &RangeSpec, total_ms: f64) -> String {
+    if spec.start.unit == RangeUnit::Percent {
+        format!("range {} is outside the track (0..100%)", spec.written)
+    } else {
+        format!(
+            "range {} is outside the track (0..{}s)",
+            spec.written,
+            format_track_seconds(total_ms)
+        )
+    }
+}
+
+/// Refusals that do not need the beat grid: non-finite values, bounds outside the track,
+/// reversed edges and empty ranges. `None` when only snapping to the beat can refuse the range.
+pub fn beat_independent_range_error(spec: &RangeSpec, total_ms: f64) -> Option<String> {
+    let outside = || range_outside_message(spec, total_ms);
     let tolerance = total_ms.abs() * 1e-9;
-    // Beat-independent refusals first: a reversed, empty or out-of-track range is reported as
-    // such even on a source with no beat grid to snap it to.
     if !spec.start.value.is_finite() || !spec.end.value.is_finite() {
-        return Err(outside());
+        return Some(outside());
     }
     match spec.start.unit {
         RangeUnit::Percent => {
@@ -3688,7 +3695,7 @@ pub fn resolve_range(
                 || spec.end.value < 0.0
                 || spec.end.value > 100.0
             {
-                return Err(outside());
+                return Some(outside());
             }
         }
         RangeUnit::Seconds => {
@@ -3700,26 +3707,43 @@ pub fn resolve_range(
                 || raw_b < 0.0
                 || raw_b > total_ms + tolerance
             {
-                return Err(outside());
+                return Some(outside());
             }
         }
         RangeUnit::Beats => {
             if spec.start.value < 0.0 || spec.end.value < 0.0 {
-                return Err(outside());
+                return Some(outside());
             }
         }
     }
     if spec.start.value > spec.end.value {
-        return Err(format!(
+        return Some(format!(
             "range start is after its end (write 25..50, got {})",
             spec.written
         ));
     }
     if spec.start.value == spec.end.value {
-        return Err(format!(
+        return Some(format!(
             "range is empty (write A..B with A < B, got {})",
             spec.written
         ));
+    }
+    None
+}
+
+/// Resolve a written range against the track: raw units to milliseconds, bounds and raw order,
+/// then snap both edges to the nearest beat of the uniform grid and clamp to the track end.
+/// Returns the note reason on any bad range; the caller drops the whole statement.
+pub fn resolve_range(
+    spec: &RangeSpec,
+    beat_ms: f64,
+    total_ms: f64,
+) -> Result<ResolvedRange, String> {
+    let tolerance = total_ms.abs() * 1e-9;
+    // Beat-independent refusals first: a reversed, empty or out-of-track range is reported as
+    // such even on a source with no beat grid to snap it to.
+    if let Some(err) = beat_independent_range_error(spec, total_ms) {
+        return Err(err);
     }
     if !beat_ms.is_finite() || beat_ms <= 0.0 {
         return Err("the source has no beat grid to snap the range to".into());
@@ -3738,7 +3762,7 @@ pub fn resolve_range(
             || raw_b < 0.0
             || raw_b > total_ms + tolerance)
     {
-        return Err(outside());
+        return Err(range_outside_message(spec, total_ms));
     }
     let track_end_ms = total_ms.round() as i64;
     let snap = |raw: f64| {
@@ -5293,6 +5317,44 @@ mod tests {
             let err = resolve_range(&spec(src), 0.0, 900.0).unwrap_err();
             assert!(err.contains(expected), "{src}: {err}");
         }
+    }
+
+    #[test]
+    fn bad_from_range_reports_its_own_reason_without_a_beat_grid() {
+        for (src, expected) in [
+            (
+                "grid 1 @ 0..50 from 0..200",
+                "range 0..200 is outside the track (0..100%)",
+            ),
+            ("grid 1 @ 0..50 from 50..20", "range start is after its end"),
+            ("grid 1 @ 0..50 from 0..0", "range is empty"),
+        ] {
+            let script = parse(src);
+            assert!(script.notes.is_empty(), "{src}: {:?}", script.notes);
+            let (edits, notes) = evaluate_with_notes(&script, 0.0, 900.0, &[]);
+            assert!(edits.is_empty(), "{src}: {edits:?}");
+            assert!(
+                notes
+                    .iter()
+                    .any(|n| n.contains(expected) && n.contains("(dropped)")),
+                "{src}: {notes:?}"
+            );
+        }
+        // A bad `@` range still comes first, and a valid `from` still hits the missing grid.
+        let script = parse("grid 1 @ 0..120 from 0..50");
+        let (_, notes) = evaluate_with_notes(&script, 0.0, 900.0, &[]);
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("range 0..120 is outside the track")),
+            "{notes:?}"
+        );
+        let script = parse("grid 1 @ 0..50 from 0..50");
+        let (_, notes) = evaluate_with_notes(&script, 0.0, 900.0, &[]);
+        assert!(
+            notes.iter().any(|n| n.contains("no beat grid")),
+            "{notes:?}"
+        );
     }
 
     #[test]
