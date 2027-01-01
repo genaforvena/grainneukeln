@@ -7,7 +7,9 @@ name: Pages
 on:
   push:
     branches: [master]
-    paths: ["web/**", "crates/gk-web/**", "crates/gk-eval/**", "crates/gk-audio/**", "Cargo.toml", "Cargo.lock", ".github/workflows/pages.yml"]
+    # Crate changes can reach gk-web through gk-eval/gk-lang/gk-audio dependencies (gk-lang
+    # changes were previously missing and left the live wasm behind master); rebuild for all.
+    paths: ["web/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

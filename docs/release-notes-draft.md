@@ -7,6 +7,11 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **GitHub Pages rebuilds when `crates/gk-lang` (or any crate) changes**
+  (`.github/workflows/pages.yml`): the Pages workflow listed only `gk-web`, `gk-eval` and
+  `gk-audio`, so the two `gk-lang`-only range-note commits stayed off the live wasm page. The
+  trigger now covers `crates/**`, so the page cannot trail master on an unlisted crate.
+
 - **A bad `from` range also keeps its own note on sources with no beat grid** (`crates/gk-lang`):
   with `grid 1 @ 0..50 from 0..200` on a 0.1 s beatless file, the valid `@` range's
   "the source has no beat grid to snap the range to" hid the bad `from` range. The evaluator now
