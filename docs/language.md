@@ -682,8 +682,10 @@ dropped with a note pending the operator's rule.
 - Snap each edge to the nearest grid beat: `k = round(raw / beat_ms)` (half away from zero, the
   same `round()` placements use), `snapped = round(k * beat_ms)` whole ms, then clamp to
   `[0, end_ms]` where `end_ms = total_ms.round() as i64` (the whole-ms track end the engine uses,
-  e.g. `mirror`'s cap). So `100%` on a track whose length is not a beat multiple stays the track
-  end, and an edge near the end snaps to the nearest beat and clamps at the end. If snapped
+  e.g. `mirror`'s cap). `100%` is snapped like any other edge: on a track whose nearest beat is
+  past the end, it clamps to the track end (12 s, 510 ms beat: 12000 -> beat 24 = 12240 ->
+  12000); when the nearest beat is inside the track, it lands on that beat (4 s, 499 ms beat:
+  4000 -> beat 8 = 3992), so `@ 0..100` ends at 3992 and excludes a grain there. If snapped
   `A >= B` (both edges land on the same beat, or the clamp collapses them), the range is empty
   after snapping and the whole statement is dropped with a note naming the beat both edges landed
   on. Never fall back to the whole track.
@@ -990,9 +992,12 @@ the pins above are the agreed design. Two questions remain for operator:
   selects no grains, and the grid uses the earlier slice setting). Operator to confirm; the
   alternative is per-range slice settings for later placements.
 
-Known consequence, not open: half-open membership means `@ 0..100` excludes a grain that rounded
-to start exactly at the track end while un-ranged includes it; it plays nothing either way, but
-`--dump-grains` shows the difference.
+Known consequence, not open: `100%` snaps to the nearest beat like every other edge, and
+membership is half-open. So `@ 0..100` excludes a grain that starts on the last beat before a
+non-multiple track end when that beat is nearer than the clamp target (4 s, 499 ms beat: end
+3992, grain at 3992), and when the end clamps to the track end it excludes a grain that rounded
+to start exactly at the track end; un-ranged includes either grain. `--dump-grains` shows the
+difference.
 
 ## Errors (decided)
 

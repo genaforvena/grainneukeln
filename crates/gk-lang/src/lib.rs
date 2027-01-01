@@ -5295,12 +5295,19 @@ mod tests {
                 end_ms: 12000
             }
         );
-        // A track end that is not a beat multiple stays the track end.
+        // 100% snaps like any edge: the clamp keeps the track end when the nearest beat is past
+        // it (25 * 500 = 12500 -> 12345), but a nearer beat inside the track wins (24 * 510 = 12240).
         assert_eq!(
             resolve_range(&spec("grid 1 @ 0..100"), 500.0, 12345.0)
                 .unwrap()
                 .end_ms,
             12345
+        );
+        assert_eq!(
+            resolve_range(&spec("grid 1 @ 0..100"), 510.0, 12340.0)
+                .unwrap()
+                .end_ms,
+            12240
         );
 
         for (src, expected) in [

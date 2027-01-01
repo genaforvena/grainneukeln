@@ -7,6 +7,12 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Range-end snapping docs match the implementation** (`docs/language.md`): `100%` snaps to the
+  nearest beat like any other edge; it clamps to the track end only when that beat is past the
+  end. On a 4 s track with a 499 ms beat, `@ 0..100` ends at beat 8 (3992 ms), so a grain there is
+  outside the half-open range while un-ranged `grid 1` places it; the unit test now pins both the
+  clamp case and the inward-snap case.
+
 - **Telegram bot runs the current gk (rebuild from master `dbc5e67`)** (gk-bot commit `d6a91f0`):
   the bundled binary was built from `9e7cc9e` before the inner-mix note ordering and `@`-before-`from`
   fixes, so a bot reply to `grid 1 | mix "grid 1 @ 0..0 | bogus 1" | grid 1 @ 0..0` reported inner
