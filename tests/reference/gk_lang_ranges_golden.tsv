@@ -109,3 +109,17 @@ grid 1 | pat tresillo | grid 1 @ 25..50	2000	500	500	0	500	-
 grid 1 | pat tresillo | grid 1 @ 25..50	2000	1000	1000	0	500	-
 grid 1 | pat tresillo | grid 1 @ 25..50	2000	1375	1375	0	500	-
 grid 1 | pat tresillo | grid 1 @ 25..50	2000	1750	1750	0	500	-
+#
+# T13 100% snaps to the nearest beat like any edge, and clamps only when that beat passes the
+# track end: grid 1 @ 0..100 on a 4740 ms track with 500 ms beat. 100% = 4740 -> beat 9 = 4500
+# (inward, below track_end 4740), so the half-open range [0, 4500) drops grid 1's start at 4500
+# and keeps starts 0..4000. If 100% were forced to the whole track, 4500 would stay.
+grid 1 @ 0..100	4740	0	0	0	500	-
+grid 1 @ 0..100	4740	500	500	0	500	-
+grid 1 @ 0..100	4740	1000	1000	0	500	-
+grid 1 @ 0..100	4740	1500	1500	0	500	-
+grid 1 @ 0..100	4740	2000	2000	0	500	-
+grid 1 @ 0..100	4740	2500	2500	0	500	-
+grid 1 @ 0..100	4740	3000	3000	0	500	-
+grid 1 @ 0..100	4740	3500	3500	0	500	-
+grid 1 @ 0..100	4740	4000	4000	0	500	-

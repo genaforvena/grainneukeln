@@ -68,7 +68,7 @@ fn ranged_placements_match_the_reference_golden() {
         }
         start = end;
     }
-    assert_eq!(checked, 60, "golden rows read");
+    assert_eq!(checked, 69, "golden rows read");
 }
 
 #[test]
