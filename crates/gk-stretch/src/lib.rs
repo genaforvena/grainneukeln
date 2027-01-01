@@ -598,4 +598,15 @@ mod tests {
             2.0,
         );
     }
+
+    #[test]
+    fn boundary_rate_1_4_matches_golden() {
+        // 21 frames at rate 1.4: the last vocoder step reads frame 21, one past the spectrogram;
+        // librosa pads it with silence. Pins the de0487b past-end read against the Python golden.
+        check_case(
+            "input_boundary10240_44100.wav",
+            "stretch_boundary10240_rate1.4.wav",
+            1.4,
+        );
+    }
 }

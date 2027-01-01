@@ -57,11 +57,29 @@
       "rate": 2.0,
       "samples": 2646,
       "sha256_f32le": "37b53f31031dd0d0bca6e66615af24c635fe355691b84879c9763ce32d4b89a6"
+    },
+    {
+      "file": "input_boundary10240_44100.wav",
+      "kind": "input",
+      "name": "boundary10240",
+      "samples": 10240,
+      "sha256_f32le": "172652f886ec9896fbd1eae1931838c1b325b551a939733823b0a6b2098dd3de"
+    },
+    {
+      "expected_samples": 7314,
+      "file": "stretch_boundary10240_rate1.4.wav",
+      "input": "boundary10240",
+      "kind": "stretch",
+      "length_ok": true,
+      "peak_abs": 0.5031546354293823,
+      "rate": 1.4,
+      "samples": 7314,
+      "sha256_f32le": "5518e257536989290b6ad3f0cf4461cccac2491363e4ee883ca30f0ca6caa356"
     }
   ],
-  "command": ".venv/bin/python tests/reference/make_timestretch_reference.py",
+  "command": ".venv/bin/python scripts/reference/make_timestretch_reference.py",
   "dtype": "float32",
-  "generator": "tests/reference/make_timestretch_reference.py",
+  "generator": "scripts/reference/make_timestretch_reference.py",
   "librosa_version": "0.11.0",
   "numpy_version": "2.4.6",
   "sample_rate": 44100,

@@ -233,14 +233,16 @@ Command: `oracle-m1-dist40 <rust_root> F1|F2|F3` with Rust renders for seeds 0..
 
 ## Seam 5 — time stretch (phase vocoder, `librosa.effects.time_stretch`)
 
-Golden: `tests/reference/timestretch/` (generator `tests/reference/make_timestretch_reference.py`,
+Golden: `tests/reference/timestretch/` (generator `scripts/reference/make_timestretch_reference.py`,
 librosa 0.11.0, n_fft 2048, hop 512, hann, center=True; see `manifest.json` for sha256 per file).
 Fixed by oracle BEFORE any Rust time-stretch is compared. Never loosen after a failing result.
 
 Cases: `sine440_1s` (440 Hz, 1 s, 44100 Hz, amp 0.5) and `grain120ms` (120 ms slice from 0.25 s),
-each at rate 0.5 and 2.0. Samples are float32 in [-1, 1].
+each at rate 0.5 and 2.0; `boundary10240` (10240 samples of `sin(i * 0.01) * 0.5`, oracle 2027-01-01)
+at rate 1.4, whose last vocoder step reads the frame one past the spectrogram (10240 samples -> 21
+frames, 16 steps, step 15 * 1.4 = 21; librosa pads with silence). Samples are float32 in [-1, 1].
 
-- Length: exact. `samples == round(len_in / rate)`: 88200 and 22050 for the sine; 10584 and 2646 for the grain.
+- Length: exact. `samples == round(len_in / rate)`: 88200 and 22050 for the sine; 10584 and 2646 for the grain; 7314 for `boundary10240`.
 - Samples: `max_abs_diff <= 1e-4` (about -80 dBFS) against the golden, per case.
 - Stability: the Python golden must reproduce its manifest hashes byte-for-byte on a rerun of the generator.
 - Not checked here: rubberband (the Python tree no longer uses it; `change_tempo.py` uses librosa).
