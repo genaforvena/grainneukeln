@@ -7,6 +7,12 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **`from` written before `@` is dropped instead of accepted** (`crates/gk-lang`): the range
+  clause parser accepted `grid 2 from 0..25 @ 25..50` although the syntax is `@ A..B from C..D`.
+  It now drops that statement with the existing `from needs a range before it (write grid 1 @
+  0..25 from 50..75)` note; `docs/language.md` states the order and
+  `bad_or_misused_ranges_drop_the_whole_statement_with_a_note` covers it.
+
 - **GitHub Pages rebuilds when `crates/gk-lang` (or any crate) changes**
   (`.github/workflows/pages.yml`): the Pages workflow listed only `gk-web`, `gk-eval` and
   `gk-audio`, so the two `gk-lang`-only range-note commits stayed off the live wasm page. The

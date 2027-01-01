@@ -651,7 +651,8 @@ dropped with a note pending the operator's rule.
   Numbers may be decimal and must be finite. Both edges of one range must use the same unit (bare
   and `%` are the same unit); `@ 25s..50b` is a unit mismatch. Both edges are required: there are
   no open-ended ranges. `@` may be glued to the range (`@25..50`) or separated (`@ 25..50`);
-  `from` is a word followed by its range (`from 50..75`).
+  `from` is a word followed by its range (`from 50..75`) and comes after `@`; writing
+  `from` before `@` drops the statement with the "from needs a range before it" note.
 - `from` requires `@` on the same statement and is allowed only on material operators (`grid`,
   `euclid`, `pat`, `poly`, `pick random`, `pick onset`). `from` on `mix` is refused with a note to
   put it inside the quoted script; `from` on any other operator is refused. `@` is allowed on every

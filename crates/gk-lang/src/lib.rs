@@ -3616,6 +3616,11 @@ fn split_range_clause(op: &str, parts: &[String]) -> Result<RangeClause, String>
             at = Some(parse_range_spec(rest)?);
             i += 1;
         } else if tok == "from" {
+            if at.is_none() {
+                return Err(
+                    "from needs a range before it (write grid 1 @ 0..25 from 50..75)".into(),
+                );
+            }
             if from.is_some() {
                 return Err("one range per statement".into());
             }
@@ -5205,6 +5210,7 @@ mod tests {
                 "one range per statement",
             ),
             ("grid 1 from 50..75", "from needs a range before it"),
+            ("grid 1 from 50..75 @ 0..25", "from needs a range before it"),
             (
                 "grid 1 @ 0..25 from 50s..75b",
                 "range edges must use the same unit",
