@@ -7,6 +7,15 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **`gk --record` refuses a ranged placement whose range is already outside the take**
+  (`crates/gk-lang`, `crates/gk-eval`): `gk --record 10 -e 'grid 1 @ 0s..100s'` used to record
+  the take and only then drop the statement, because the pre-check deferred every ranged
+  placement to the measured beat. Ranges that fail bounds, order or emptiness against the
+  requested take length for every beat now refuse before opening the mic, quoting that length
+  (`outside the track (0..10.0s)`); a range that can fit for some beat (`@ 75..100` on a 2 s
+  take) still defers to the measured beat. Regression test
+  `ranged_placements_outside_the_requested_take_refuse_before_recording` in `gk-eval`.
+
 - **A ranged statement that can never place no longer opens the mic on `gk --record`**
   (`crates/gk-lang`, `crates/gk-eval`): `has_ranged_placement` treated `euclid 0 8 @ 25..50` and
   `mix "euclid 0 8" @ 25..50` as ranged placements, so the pre-check bailed out and `--record`

@@ -431,20 +431,35 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
     // range on a short no-grid track would be dropped). A script with no placement still
     // cannot place, so ignore its range clauses while keeping its other notes (an unknown
     // operator inside a `mix`, a transform before any placement).
-    let (edits, eval_notes) = if can_place || !gk_lang::has_any_range(&script) {
-        gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[])
-    } else {
-        gk_lang::evaluate_with_notes_ignoring_ranges(&script, BEAT_MS, total_ms, &[])
+    let evaluate = |total: f64| {
+        if can_place || !gk_lang::has_any_range(&script) {
+            gk_lang::evaluate_with_notes(&script, BEAT_MS, total, &[])
+        } else {
+            gk_lang::evaluate_with_notes_ignoring_ranges(&script, BEAT_MS, total, &[])
+        }
     };
+    let (edits, mut eval_notes) = evaluate(total_ms);
     if !edits.is_empty() {
         return None;
     }
     // A ranged placement's hits depend on the measured beat: range snapping and the
     // grid/pattern windows both scale with it, so the synthetic 500 ms beat cannot prove the
     // placement places nothing on the real take (on a 2 s take `grid 4 @ 75..100` places none
-    // at a 500 ms beat but one at 1600 ms at a 400 ms beat). Leave it to the run after the take.
+    // at a 500 ms beat but one at 1600 ms at a 400 ms beat). Leave it to the run after the take
+    // only while some ranged placement's range can still resolve on the requested take length.
     if seconds.is_some() && gk_lang::has_ranged_placement(&script) {
-        return None;
+        if gk_lang::ranged_placement_may_resolve(&script, base_ms) {
+            return None;
+        }
+        // Every ranged placement is dropped on a take this long whatever the beat; quote the
+        // requested take length in its range note, not the pattern-extended synthetic total.
+        if base_ms != total_ms {
+            let (base_edits, base_notes) = evaluate(base_ms);
+            if !base_edits.is_empty() {
+                return None;
+            }
+            eval_notes = base_notes;
+        }
     }
     if can_place {
         // A slot overflow or a cycle past the clamp is a property of the synthetic source, not
@@ -1851,6 +1866,55 @@ mod tests {
                 .expect("a script that cannot place is refused before recording");
             assert!(err.contains(closing), "{script}: {err}");
         }
+    }
+
+    #[test]
+    fn ranged_placements_outside_the_requested_take_refuse_before_recording() {
+        // A range that is already outside/reversed/empty against the requested take length is
+        // dropped whatever the measured beat, so `--record` refuses before opening the mic.
+        for (script, expected) in [
+            (
+                "grid 1 @ 0s..100s",
+                "range 0s..100s is outside the track (0..10.0s) (dropped)",
+            ),
+            (
+                "grid 1 @ 0..120",
+                "range 0..120 is outside the track (0..100%) (dropped)",
+            ),
+            (
+                "grid 1 @ 50..25",
+                "range start is after its end (write 25..50, got 50..25) (dropped)",
+            ),
+            (
+                "grid 1 @ 25..25",
+                "range is empty (write A..B with A < B, got 25..25) (dropped)",
+            ),
+            (
+                r#"mix "grid 1" @ 0s..100s"#,
+                "range 0s..100s is outside the track (0..10.0s) (dropped)",
+            ),
+            (
+                r#"mix "grid 1 @ 0s..100s" @ 25..50"#,
+                "range 0s..100s is outside the track (0..10.0s) (dropped)",
+            ),
+        ] {
+            let err = placement_error_for_seconds(script, Some(10.0))
+                .unwrap_or_else(|| panic!("{script} cannot place on a 10 s take"));
+            assert!(err.contains(expected), "{script}: {err}");
+            assert!(err.contains("nothing written"), "{script}: {err}");
+        }
+        // A sub-beat synthetic source must still quote the requested take length, not 0.5 s.
+        let short = placement_error_for_seconds("grid 1 @ 0s..100s", Some(0.01))
+            .expect("0s..100s is outside a 10 ms take");
+        assert!(
+            short.contains("range 0s..100s is outside the track (0..0.01s) (dropped)"),
+            "{short}"
+        );
+        // A range that may fit for some beat stays for the run after the take: snapping and the
+        // grid/pattern windows depend on the measured beat, not the synthetic 500 ms one.
+        assert!(placement_error_for_seconds("grid 1 @ 0..50", Some(10.0)).is_none());
+        assert!(placement_error_for_seconds("grid 1 @ 0b..100b", Some(2.0)).is_none());
+        assert!(placement_error_for_seconds(r#"mix "grid 1" @ 25..50"#, Some(10.0)).is_none());
     }
 
     #[test]

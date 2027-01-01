@@ -2428,6 +2428,77 @@ pub fn has_ranged_placement(script: &Script) -> bool {
     })
 }
 
+/// Whether a written range can still resolve on a track of `total_ms` for some positive beat.
+/// Checks only the beat-independent refusals of [`resolve_range`] (bounds, order, empty, and for
+/// beats the raw edge order; snapping is left to the real beat), so a false result proves the
+/// statement is dropped on the take whatever its beat grid. Used by the `--record` pre-check with
+/// the requested take length instead of the synthetic beat/total.
+fn range_may_resolve(spec: &RangeSpec, total_ms: f64) -> bool {
+    if !total_ms.is_finite() || total_ms <= 0.0 {
+        return false;
+    }
+    if !spec.start.value.is_finite() || !spec.end.value.is_finite() {
+        return false;
+    }
+    if spec.start.value < 0.0 || spec.end.value < 0.0 || spec.start.value >= spec.end.value {
+        return false;
+    }
+    match spec.start.unit {
+        RangeUnit::Percent => spec.end.value <= 100.0,
+        RangeUnit::Seconds => {
+            let raw_b = spec.end.value * 1000.0;
+            raw_b.is_finite() && raw_b <= total_ms + total_ms.abs() * 1e-9
+        }
+        // Snapped edges depend on the beat; the raw order above is the only beat-independent
+        // refusal, so a beats range may still resolve.
+        RangeUnit::Beats => true,
+    }
+}
+
+/// Whether any placeable statement in the script or a `mix` layer carries a range that may
+/// resolve on a track of `total_ms` (see [`range_may_resolve`]). A ranged placement whose range
+/// is already outside the requested take for every beat cannot place there, so `--record` can
+/// refuse before opening the mic instead of waiting for the measured beat grid.
+pub fn ranged_placement_may_resolve(script: &Script, total_ms: f64) -> bool {
+    script.statements.iter().any(|s| {
+        let placeable = match s.op.as_str() {
+            "grid" | "pat" | "poly" => true,
+            "euclid" => s
+                .args
+                .first()
+                .and_then(|w| w.parse::<i64>().ok())
+                .is_some_and(|k| k > 0),
+            "mix" => mix_script(&s.args).is_some_and(|inner| can_place_with(&inner, false)),
+            _ => false,
+        };
+        if !placeable {
+            return false;
+        }
+        let own_ranges_ok = s
+            .range
+            .as_ref()
+            .is_none_or(|r| range_may_resolve(r, total_ms))
+            && s.from
+                .as_ref()
+                .is_none_or(|r| range_may_resolve(r, total_ms));
+        if s.op == "mix" {
+            let Some(inner) = mix_script(&s.args) else {
+                return false;
+            };
+            if !own_ranges_ok {
+                return false;
+            }
+            if has_ranged_placement(&inner) {
+                return ranged_placement_may_resolve(&inner, total_ms);
+            }
+            return s.range.is_some() || s.from.is_some();
+        }
+        let has_own_range_clause = matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly")
+            && (s.range.is_some() || s.from.is_some());
+        has_own_range_clause && own_ranges_ok
+    })
+}
+
 /// Whether any surviving statement in the script or a `mix` layer carries a range clause.
 /// Range resolution needs the real track length and beat grid, so note-only evaluation on a
 /// synthetic source must not report those ranges as valid or outside.
