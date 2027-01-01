@@ -715,6 +715,20 @@ pub fn evaluate_with_notes(
     evaluate_with_band(script, beat_ms, total_ms, onsets).0
 }
 
+/// As `evaluate_with_notes`, ignoring every range clause instead of resolving it. The synthetic
+/// pre-check for a script that cannot place grains has no real track length or beat grid, so
+/// range notes from it would be false (`outside the track`, a range snapped to nothing); the
+/// non-range notes (an unknown operator inside a `mix`, a transform before any placement) are
+/// still raised.
+pub fn evaluate_with_notes_ignoring_ranges(
+    script: &Script,
+    beat_ms: f64,
+    total_ms: f64,
+    onsets: &[i64],
+) -> (Vec<Edit>, Vec<String>) {
+    evaluate_with_band_ranges(script, beat_ms, total_ms, onsets, false).0
+}
+
 /// A stretch factor shown in a note: plain decimal for ordinary sizes, scientific notation for
 /// extremes, so `stretch 1e300` names `1e300` instead of a 301-digit literal.
 fn format_factor(v: f64) -> String {
@@ -733,6 +747,16 @@ pub fn evaluate_with_band(
     total_ms: f64,
     onsets: &[i64],
 ) -> ((Vec<Edit>, Vec<String>), Option<Band>) {
+    evaluate_with_band_ranges(script, beat_ms, total_ms, onsets, true)
+}
+
+fn evaluate_with_band_ranges(
+    script: &Script,
+    beat_ms: f64,
+    total_ms: f64,
+    onsets: &[i64],
+    resolve_ranges: bool,
+) -> ((Vec<Edit>, Vec<String>), Option<Band>) {
     let mut mix = MixSettings {
         stretch: 1.0,
         band: None,
@@ -748,6 +772,7 @@ pub fn evaluate_with_band(
             grain: Grain::default_for(beat_ms),
             length_ms: beat_ms,
             in_mix: false,
+            resolve_ranges,
         },
         &mut mix,
         &mut notes,
@@ -817,6 +842,9 @@ struct RunStart {
     /// implicit two-beat grid (the oracle's (b) answer, 2026-12-22: a mix adds the quoted script's
     /// placements; slice is not a placement).
     in_mix: bool,
+    /// Whether range clauses resolve against the track. False in the synthetic pre-check for a
+    /// script that cannot place, where the track length and beat grid are not the real ones.
+    resolve_ranges: bool,
 }
 
 /// A grain transform (`pick`, `backwards`, `speed`, `gain`, `mirror`, `snap`) changes only the
@@ -956,6 +984,7 @@ fn run(
     mix: &mut MixSettings,
     notes: &mut Vec<String>,
 ) -> (Vec<Edit>, SeedFate) {
+    let resolve_ranges = start.resolve_ranges;
     let mut list: Vec<Edit> = Vec::new();
     let mut grain = start.grain;
     let mut length_ms = start.length_ms;
@@ -1033,7 +1062,9 @@ fn run(
         // and never falls back to the whole track. A resolved `from C..D` material window rides
         // with its `@ A..B` range.
         let (ranged, from_range): (Option<ResolvedRange>, Option<ResolvedRange>) =
-            if let Some(range) = s.range.as_ref() {
+            if !resolve_ranges {
+                (None, None)
+            } else if let Some(range) = s.range.as_ref() {
                 let drop_note = |reason: &str, notes: &mut Vec<String>| {
                     let at = if script.is_file {
                         format!("'{}' (statement {}, line {})", s.written, s.number, s.line)
@@ -1127,6 +1158,7 @@ fn run(
                             grain,
                             length_ms,
                             in_mix: true,
+                            resolve_ranges,
                         },
                         &mut inner_mix,
                         &mut inner_notes,
@@ -10064,6 +10096,7 @@ mod tests {
                     grain: Grain::default_for(500.0),
                     length_ms: 500.0,
                     in_mix: false,
+                    resolve_ranges: true,
                 },
                 &mut mix,
                 &mut notes,
@@ -10129,6 +10162,7 @@ mod tests {
                     grain: Grain::default_for(500.0),
                     length_ms: 500.0,
                     in_mix: false,
+                    resolve_ranges: true,
                 },
                 &mut mix,
                 &mut notes,

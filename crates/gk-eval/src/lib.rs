@@ -429,11 +429,12 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
     // But a range resolves against the source length and beat grid; on this synthetic 10 s /
     // 500 ms source those notes can be false (`@ 0s..100s` on a 12 s track is valid, and a
     // range on a short no-grid track would be dropped). A script with no placement still
-    // cannot place, so leave its range clauses out of the refusal notes.
+    // cannot place, so ignore its range clauses while keeping its other notes (an unknown
+    // operator inside a `mix`, a transform before any placement).
     let (edits, eval_notes) = if can_place || !gk_lang::has_any_range(&script) {
         gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[])
     } else {
-        (Vec::new(), Vec::new())
+        gk_lang::evaluate_with_notes_ignoring_ranges(&script, BEAT_MS, total_ms, &[])
     };
     if !edits.is_empty() {
         return None;
@@ -1799,6 +1800,32 @@ mod tests {
                 "{script}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn ranged_scripts_that_cannot_place_keep_their_non_range_notes() {
+        // Ignoring the synthetic track's ranges must not drop the unrelated evaluation notes:
+        // an unknown inner operator still explains `mix "bogus 1" @ 25..50`, and a transform
+        // before any placement still says it changes nothing.
+        let mix = placement_error_for_seconds(r#"mix "bogus 1" @ 25..50"#, Some(10.0))
+            .expect("mix of a dropped statement places nothing");
+        assert!(
+            mix.contains("statement 1's inner mix: 'bogus 1' (statement 1): unknown operator 'bogus' (dropped)"),
+            "{mix}"
+        );
+        assert!(
+            !mix.contains("range ")
+                && !mix.contains("outside the track")
+                && !mix.contains("no grains start in that range"),
+            "{mix}"
+        );
+        let transform = placement_error("backwards 0.5 @ 0s..100s")
+            .expect("a ranged transform alone places nothing");
+        assert!(
+            transform.contains("no grains placed yet, so it changes nothing"),
+            "{transform}"
+        );
+        assert!(!transform.contains("outside the track"), "{transform}");
     }
 
     #[test]
