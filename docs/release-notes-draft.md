@@ -7,6 +7,17 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **Transform-only ranged scripts are no longer diagnosed against the synthetic pre-check source**
+  (`crates/gk-lang`, `crates/gk-eval`, commit `54cf67d`): `gk -e` rejects a script with no
+  placement that can place before reading SOURCE, by evaluating it on a synthetic 10 s / 500 ms
+  track. A range clause needs the real track length and beat grid, so that evaluation leaked false
+  notes: `gk -e 'backwards 0.5 @ 0s..100s'` on a 12 s track printed `outside the track (0..10.0s)`,
+  and `backwards 0.5 @ 0..100` on a 0.1 s no-beat source printed `no grains start in that range`.
+  `gk_lang::has_any_range` now tells the pre-check to skip evaluation notes when no placement
+  exists, including inside `mix`; the refusal still says a placement is missing. Covered by
+  `transform_only_ranges_are_not_resolved_against_the_synthetic_source` in `gk-eval` and
+  `transform_only_ranges_do_not_report_the_synthetic_precheck_track` in `gk-cli`.
+
 - **Time stretch no longer panics on tiny grains at rates like 1.4** (`crates/gk-stretch/src/lib.rs`):
   `grid 1 | pat habanera | pick onset | speed 1.40` on the click fixture panicked at
   `stretch_stream` (`phase vocoder reads analysis frames in order`, exit 101): the time-step count
