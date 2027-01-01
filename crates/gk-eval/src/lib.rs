@@ -423,9 +423,18 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
         .map_or(TOTAL_MS, |s| (s * 1000.0).min(3_600_000.0));
     let max_cycle = gk_lang::max_pat_cycle_beats(&script);
     let total_ms = base_ms.max((max_cycle.min(MAX_SYNTHETIC_BEATS) + 1.0) * BEAT_MS);
+    let can_place = gk_lang::can_place(&script);
     // Evaluate even when `can_place` is false: a `mix` layer that places nothing still raises
     // inner notes (e.g. `mix "bogus 1"` names the unknown operator) that explain the refusal.
-    let (edits, eval_notes) = gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[]);
+    // But a range resolves against the source length and beat grid; on this synthetic 10 s /
+    // 500 ms source those notes can be false (`@ 0s..100s` on a 12 s track is valid, and a
+    // range on a short no-grid track would be dropped). A script with no placement still
+    // cannot place, so leave its range clauses out of the refusal notes.
+    let (edits, eval_notes) = if can_place || !gk_lang::has_any_range(&script) {
+        gk_lang::evaluate_with_notes(&script, BEAT_MS, total_ms, &[])
+    } else {
+        (Vec::new(), Vec::new())
+    };
     if !edits.is_empty() {
         return None;
     }
@@ -436,7 +445,7 @@ pub fn placement_error_for_seconds(text: &str, seconds: Option<f64>) -> Option<S
     if seconds.is_some() && gk_lang::has_ranged_placement(&script) {
         return None;
     }
-    if gk_lang::can_place(&script) {
+    if can_place {
         // A slot overflow or a cycle past the clamp is a property of the synthetic source, not
         // proof the script places nothing on the real take (a shorter source or another beat can
         // fit it): let the run after recording give the evaluator's note.
@@ -1759,6 +1768,37 @@ mod tests {
                 && !glued.contains("add a placement"),
             "{glued}"
         );
+    }
+
+    #[test]
+    fn transform_only_ranges_are_not_resolved_against_the_synthetic_source() {
+        // No placement means the refusal is source-independent, but a range still resolves
+        // against the real track length and beat grid. The synthetic 10 s / 500 ms evaluation
+        // must not tell the user their 12 s range is outside 10 s or that a no-beat source has
+        // a usable range.
+        for (script, closing) in [
+            (
+                "backwards 0.5 @ 0s..100s",
+                "the script placed no grains: add a placement",
+            ),
+            (
+                "pick random @ 0..100",
+                "the script placed no grains: add a placement",
+            ),
+            (
+                r#"mix "backwards 0.5 @ 0s..100s""#,
+                "the script placed no grains: 'mix \"backwards 0.5 @ 0s..100s\"' added no grains",
+            ),
+        ] {
+            let err = placement_error(script).expect("a transform alone places nothing");
+            assert!(err.contains(closing), "{script}: {err}");
+            assert!(
+                !err.contains("outside the track")
+                    && !err.contains("range ")
+                    && !err.contains("no grains start in that range"),
+                "{script}: {err}"
+            );
+        }
     }
 
     #[test]

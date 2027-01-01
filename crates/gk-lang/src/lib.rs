@@ -2383,6 +2383,17 @@ pub fn has_ranged_placement(script: &Script) -> bool {
     })
 }
 
+/// Whether any surviving statement in the script or a `mix` layer carries a range clause.
+/// Range resolution needs the real track length and beat grid, so note-only evaluation on a
+/// synthetic source must not report those ranges as valid or outside.
+pub fn has_any_range(script: &Script) -> bool {
+    script.statements.iter().any(|s| {
+        s.range.is_some()
+            || s.from.is_some()
+            || (s.op == "mix" && mix_script(&s.args).is_some_and(|inner| has_any_range(&inner)))
+    })
+}
+
 /// The quoted script of `mix "SCRIPT"`, parsed. A script that itself contains `mix` gives `None`
 /// (no nesting), as does anything not quoted: the statement is dropped.
 fn mix_script(args: &[String]) -> Option<Script> {

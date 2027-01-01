@@ -449,6 +449,39 @@ fn a_ranged_placement_with_a_bad_range_says_it_was_dropped() {
 }
 
 #[test]
+fn transform_only_ranges_do_not_report_the_synthetic_precheck_track() {
+    // `backwards 0.5 @ 0s..5s` is valid on a 12 s track but outside this 2 s test source; the
+    // text-only pre-check used to resolve it against a synthetic 10 s source and print a range
+    // note that was false for the real file. The refusal still says a placement is missing.
+    for (tag, script, stale, closing) in [
+        (
+            "transform-short-range",
+            "backwards 0.5 @ 0s..5s",
+            "no grains start in that range",
+            "the script placed no grains: add a placement",
+        ),
+        (
+            "transform-long-range",
+            "backwards 0.5 @ 0s..100s",
+            "outside the track",
+            "the script placed no grains: add a placement",
+        ),
+        (
+            "mix-transform-range",
+            r#"mix "backwards 0.5 @ 0s..5s""#,
+            "no grains start in that range",
+            "the script placed no grains: 'mix \"backwards 0.5 @ 0s..5s\"' added no grains",
+        ),
+    ] {
+        let (code, err) = run(tag, &["-e", script]);
+        assert_eq!(code, Some(2), "{tag}: {err}");
+        assert!(err.contains(closing), "{tag}: {err}");
+        assert!(!err.contains(stale), "{tag}: {err}");
+        assert!(!err.contains("10.0s"), "{tag}: {err}");
+    }
+}
+
+#[test]
 fn poly_placement_past_the_slot_cap_is_refused_with_a_note() {
     // 64 streams of 1024 on a 2-second source: 4 beats x 64 x 1024 raw slots = 262144, past
     // 65536. It used to allocate and render them all; now the poly is refused, grid 1 stays.
