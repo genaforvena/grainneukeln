@@ -2376,6 +2376,19 @@ pub fn needs_onsets(script: &Script) -> bool {
 /// pre-check cannot prove it places nothing on the real take.
 pub fn has_ranged_placement(script: &Script) -> bool {
     script.statements.iter().any(|s| {
+        let placeable = match s.op.as_str() {
+            "grid" | "pat" | "poly" => true,
+            "euclid" => s
+                .args
+                .first()
+                .and_then(|w| w.parse::<i64>().ok())
+                .is_some_and(|k| k > 0),
+            "mix" => mix_script(&s.args).is_some_and(|inner| can_place_with(&inner, false)),
+            _ => false,
+        };
+        if !placeable {
+            return false;
+        }
         (matches!(s.op.as_str(), "grid" | "euclid" | "pat" | "poly" | "mix")
             && (s.range.is_some() || s.from.is_some()))
             || (s.op == "mix"

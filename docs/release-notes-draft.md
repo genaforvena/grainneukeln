@@ -7,6 +7,14 @@ is what that release carried. This file starts again from `ed74404`.
 
 ## New since rust-rc6
 
+- **A ranged statement that can never place no longer opens the mic on `gk --record`**
+  (`crates/gk-lang`, `crates/gk-eval`): `has_ranged_placement` treated `euclid 0 8 @ 25..50` and
+  `mix "euclid 0 8" @ 25..50` as ranged placements, so the pre-check bailed out and `--record`
+  captured a take before refusing. It now counts only statements that can actually place; both
+  scripts are refused before capture (`has 0 hits` / `added no grains`), while a ranged `grid`
+  still defers to the measured beat. Regression test
+  `ranged_placements_that_cannot_place_still_refuse_before_recording` in `gk-eval`.
+
 - **Transform-only ranged scripts are no longer diagnosed against the synthetic pre-check source**
   (`crates/gk-lang`, `crates/gk-eval`, commit `54cf67d`): `gk -e` rejects a script with no
   placement that can place before reading SOURCE, by evaluating it on a synthetic 10 s / 500 ms

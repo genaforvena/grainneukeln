@@ -1802,6 +1802,31 @@ mod tests {
     }
 
     #[test]
+    fn ranged_placements_that_cannot_place_still_refuse_before_recording() {
+        // A range on a statement that can never place (`euclid 0 8`, a mix of one) must not
+        // make the synthetic pre-check bail out as if the real beat might make it place: the
+        // refusal has to come before `--record` opens the mic.
+        for (script, closing) in [
+            (
+                "euclid 0 8 @ 25..50",
+                "'euclid 0 8 @ 25..50' has 0 hits (a rest; write hits > 0 for grains); nothing written",
+            ),
+            (
+                r#"mix "euclid 0 8 @ 25..50""#,
+                r#"the script placed no grains: 'mix "euclid 0 8 @ 25..50"' added no grains; nothing written"#,
+            ),
+            (
+                r#"mix "euclid 0 8" @ 25..50"#,
+                r#"the script placed no grains: 'mix "euclid 0 8" @ 25..50' added no grains; nothing written"#,
+            ),
+        ] {
+            let err = placement_error_for_seconds(script, Some(10.0))
+                .expect("a script that cannot place is refused before recording");
+            assert!(err.contains(closing), "{script}: {err}");
+        }
+    }
+
+    #[test]
     fn notes_are_reported_in_statement_order() {
         // Statement 1 places, statement 2 has an empty range (an evaluation note), statement 3
         // is an unknown operator (a parse note). Evaluation notes used to print after every parse
